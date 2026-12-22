@@ -872,7 +872,7 @@ def test_the_file_pairs_the_kpis_as_the_tab_does_on_the_shared_cases():
 
 
 @pytest.mark.parametrize("name_start, kinds", [("two parts, PV then storage", ("pv", "storage")), ("the same two parts, storage then PV", ("storage", "pv")),
-                                               ("load then PV", ("load", "pv"))])
+                                               ("load then PV", ("load", "pv")), ("a flexible load", ("flexible",))])
 def test_the_combined_cases_are_the_engines_own_figures_on_its_hand_built_station(name_start, kinds):
     from test_scenario_engine import _spec, _station
 
@@ -882,7 +882,7 @@ def test_the_combined_cases_are_the_engines_own_figures_on_its_hand_built_statio
     from pddt_scenarios.engine import run
 
     part = {"pv": AddPV(station_id="S1", size_kw=150), "storage": AddStorage(station_id="S1", power_kw=30, duration_h=2),
-            "load": AddLoad(station_id="S1", size_kw=60)}
+            "load": AddLoad(station_id="S1", size_kw=60), "flexible": AddLoad(station_id="S1", size_kw=60, connection="flexible")}
     kpis = run(_station(), _spec(*(part[k] for k in kinds))).kpis
     case, rows = _case(name_start)
     assert {r["kpi"]: r["value"] for r in rows} == pytest.approx({r["kpi"]: kpis[r["kpi"]] for r in rows}), case["name"]

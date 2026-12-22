@@ -1365,6 +1365,13 @@ export interface components {
                      * @enum {string}
                      */
                     profile: "flat" | "demand";
+                    /**
+                     * Connection
+                     * @description firm: the load is never curtailed; flexible: a non-firm connection, curtailed last in, first out where it would take the forward flow above the operating margin.
+                     * @default firm
+                     * @enum {string}
+                     */
+                    connection: "firm" | "flexible";
                 };
                 /**
                  * AddPV
@@ -1852,6 +1859,13 @@ export interface components {
              * @enum {string}
              */
             profile: "flat" | "demand";
+            /**
+             * Connection
+             * @description firm: the load is never curtailed; flexible: a non-firm connection, curtailed last in, first out where it would take the forward flow above the operating margin.
+             * @default firm
+             * @enum {string}
+             */
+            connection: "firm" | "flexible";
         };
         /**
          * AddPV

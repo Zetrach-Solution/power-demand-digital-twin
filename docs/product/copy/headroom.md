@@ -539,7 +539,14 @@ first. The rows live here, not in a file of their own, because the tab is part o
   "What-if, curve, intro" says how; "What-if, curve, size" is the size column, in MW, and "What-if, curve, entered"
   (`{size}`) marks the size entered. "What-if, curve, overload" and "What-if, curve, curtailed" caption a table and
   head its chart; the curtailed one shows only when some point is above zero, in "What-if, unit, energy, large".
-  "What-if, curve, none" is a run without a curve. No row gives a verdict on any size.
+  "What-if, curve, none" is a run without a curve. No row gives a verdict on any size. A run with a flexible load adds
+  "What-if, curve, flexible", in the same unit, when some point is above zero.
+- **Flexible connection** ([#1681](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1681)): an
+  added load's "What-if, connection" select offers "What-if, connection, firm" (the default) and "What-if, connection,
+  flexible". Under a succeeded run, "What-if, flexible" captions one table per added load, headed by its project row:
+  "What-if, flexible, firm size" in "What-if, unit, power" and, when flexible, "What-if, flexible, hours", "energy"
+  and "share"; "What-if, flexible, caveat" closes it. The assumptions name the connection. A screening estimate at one
+  substation: no verdict, no ranking.
 - **Scenario assumptions** ([#1643](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1643)): under
   a succeeded run, "What-if, assumptions" lists what the run was screened with, one row per input as "What-if,
   assumptions, item" and "What-if, assumptions, value". Each part is "What-if, part" with the export header's "What-if,
@@ -579,6 +586,9 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, dispatch | How the storage runs |
 | What-if, dispatch, reverse flow | Charges from reverse flow, discharges into load |
 | What-if, dispatch, peak shave | Peak shaving: discharges above the operating margin, charges from the grid below it |
+| What-if, connection | Connection |
+| What-if, connection, firm | Firm: never curtailed |
+| What-if, connection, flexible | Flexible (non-firm): curtailed last in, first out where it would take the flow above the operating margin |
 | What-if, power | Power (kW) |
 | What-if, duration | Hours at full power (h) |
 | What-if, efficiency | Round-trip efficiency |
@@ -642,6 +652,13 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, curve, curtailed | Curtailed energy by project size |
 | What-if, curve, none | This run has no curve: it was run before curves were added, or a part has no size to scale. |
 | What-if, unit, energy, large | MWh |
+| What-if, curve, flexible | Load curtailed by project size |
+| What-if, flexible | Firm size and curtailment |
+| What-if, flexible, firm size | Firm size: the largest load of this shape that adds no hour above the operating margin |
+| What-if, flexible, hours | Hours curtailed |
+| What-if, flexible, energy | Energy curtailed |
+| What-if, flexible, share | Share of the load's energy curtailed |
+| What-if, flexible, caveat | A screening estimate at one substation. It is not a utility's flexible connection offer or a connection study, and it ranks no site. |
 | What-if, hourly | Which hours: net flow over the year |
 | What-if, hourly, intro | Net flow at this substation in every hour of the year, without the project and with it, set against the operating margin, {margin} of the operating capacity, either way. A screening delta on an estimate: it is not the headroom left after the project. |
 | What-if, hourly, no margin | This substation has no operating capacity in the register, so no operating margin is drawn. |
@@ -734,6 +751,9 @@ JA UI copy:
 | What-if, dispatch | 蓄電池の運転方法 |
 | What-if, dispatch, reverse flow | 逆潮流で充電し、需要に向けて放電する |
 | What-if, dispatch, peak shave | ピークカット運転:運用マージンを超える分を放電し、下回る時間に系統から充電する |
+| What-if, connection | 接続の種類 |
+| What-if, connection, firm | ファーム型:抑制しない |
+| What-if, connection, flexible | ノンファーム型接続:運用マージンを超える分を、後から接続したものから順に抑制する |
 | What-if, power | 出力(kW) |
 | What-if, duration | 最大出力で続く時間(時間) |
 | What-if, efficiency | 往復効率 |
@@ -797,6 +817,13 @@ JA UI copy:
 | What-if, curve, curtailed | 事業の規模ごとの出力抑制の電力量 |
 | What-if, curve, none | この試算には規模ごとの結果がありません。この機能より前の試算か、規模を変えられない要素を含む試算です。 |
 | What-if, unit, energy, large | MWh |
+| What-if, curve, flexible | 事業の規模ごとの負荷の抑制電力量 |
+| What-if, flexible | ファーム容量と抑制 |
+| What-if, flexible, firm size | ファーム容量:運用マージンを超える時間を生じない、この形の負荷の最大の規模 |
+| What-if, flexible, hours | 抑制される時間 |
+| What-if, flexible, energy | 抑制される電力量 |
+| What-if, flexible, share | 負荷の電力量のうち抑制される割合 |
+| What-if, flexible, caveat | 1つの配変での試算による推計です。電力会社のノンファーム型接続の提示でも接続検討でもなく、地点の順位付けでもありません。 |
 | What-if, hourly | どの時間か:1年間のネット潮流 |
 | What-if, hourly, intro | この配変のネット潮流を、事業がない場合とある場合について1年間の毎時で示し、順方向と逆方向の両側で、運用容量の{margin}に当たる運用マージンと比べます。推計にもとづくスクリーニングの差分であり、事業の後に残る接続余地ではありません。 |
 | What-if, hourly, no margin | この配変は台帳に運用容量がないため、運用マージンの線を示しません。 |

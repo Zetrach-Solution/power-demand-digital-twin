@@ -12,8 +12,10 @@ gives the empty delta, and a list of one gives that modification's delta exactly
 The order matters because D1 curtails last in, first out (`d1_added_pv`): an added PV is curtailed against the frame it is given, which
 holds what was added before it and nothing added after it, as a connection's curtailment terms are set against what is already connected.
 A load listed before a PV absorbs part of the PV's output, so that PV is curtailed less; the same load listed after it finds the PV's
-curtailment already set and changes nothing of it. Two PVs: the later one is curtailed first. Load is never curtailed, so a spec of loads
-alone gives the same scenario in any order.
+curtailment already set and changes nothing of it. Two PVs: the later one is curtailed first. A firm load is never curtailed, so a spec of
+firm loads alone gives the same scenario in any order. A flexible load (D2's `flexible` connection) is curtailed last in, first out
+against forward flow as an added PV is against reverse flow: it is curtailed against the frame it is given, so of two flexible loads the
+later one is curtailed first, and a firm load listed after a flexible one finds its curtailment already set.
 
 Storage (D3) leaves PV unchanged, and D1 shapes an added PV by the frame's PV, so the store discharges only in hours where a later added
 PV produces nothing. A store listed before a PV charges from the export it finds and discharges after, which lifts that PV's reverse flow
@@ -39,6 +41,9 @@ from pddt_scenarios.spec import ScenarioSpec
 CURTAILED = "curtailed_energy_kwh"
 """The KPI a modification type that curtails reports its curtailed energy under, in kWh."""
 
+LOAD_CURTAILED = "load_curtailed_energy_kwh"
+"""The KPI a flexible load (D2) reports its curtailed energy under, in kWh: load, kept apart from generation's `CURTAILED`."""
+
 
 def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
     """The scenario delta of `spec` at the base case's station: its modifications composed in order (the module's composition rule).
@@ -51,6 +56,8 @@ def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
     - `reverse_flow_hours_base`, `reverse_flow_hours`, `overload_hours_base`, `overload_hours`, `overload_energy_kwh_base`,
       `overload_energy_kwh`: the flow KPIs (`base_case.flow_kpis`) of the base case and of the scenario's last frame;
     - `curtailed_energy_kwh`: the modifications' curtailed energy summed, in kWh (0 when none curtails);
+    - `load_curtailed_energy_kwh`: the flexible loads' curtailed energy summed, in kWh; only when a modification reports one, so a spec
+      without a flexible load keeps the KPIs it had before the connection existed;
 
     and each modification's own KPIs, named `<position>.<type>.<kpi>`, the position counted from 0: `0.add_pv.curtailed_energy_kwh`.
     """
@@ -58,6 +65,7 @@ def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
     total = Delta.empty(base_case)
     kpis: dict[str, float] = {}
     curtailed = 0.0
+    load_curtailed: float | None = None
     for position, modification in enumerate(spec.modifications):
         delta = apply_modification(frame, modification)
         frame = apply_delta(frame, delta)
@@ -70,9 +78,13 @@ def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
         name = getattr(modification, DISCRIMINATOR)
         kpis |= {f"{position}.{name}.{k}": v for k, v in delta.kpis.items()}
         curtailed += delta.kpis.get(CURTAILED, 0.0)
+        if LOAD_CURTAILED in delta.kpis:
+            load_curtailed = (load_curtailed or 0.0) + delta.kpis[LOAD_CURTAILED]
 
     before, after = flow_kpis(base_case), flow_kpis(frame)
     scenario = {f"{k}_base": v for k, v in before.items()} | after | {CURTAILED: curtailed}
+    if load_curtailed is not None:
+        scenario[LOAD_CURTAILED] = load_curtailed
     return replace(total, kpis=scenario | kpis)
 
 
@@ -80,8 +92,14 @@ SWEEP_PERCENT = (25, 50, 75, 150, 200, 300, 400)
 """The sizes of the sensitivity curve, in percent of the size entered. The 100 point is the run's own scenario KPIs and the 0 point their
 `_base` KPIs, so neither is run again."""
 
-SWEEP_KPIS = ("reverse_flow_hours", "overload_hours", "overload_energy_kwh", CURTAILED)
-"""The scenario-level KPIs the sensitivity curve keeps at each size."""
+SWEEP_KPIS = (
+    "reverse_flow_hours",
+    "overload_hours",
+    "overload_energy_kwh",
+    CURTAILED,
+    LOAD_CURTAILED,
+)
+"""The scenario-level KPIs the sensitivity curve keeps at each size, those the run has: `LOAD_CURTAILED` only with a flexible load."""
 
 
 def sweep(base_case: BaseCase, spec: ScenarioSpec) -> dict[str, float]:

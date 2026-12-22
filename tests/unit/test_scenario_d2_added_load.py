@@ -1,4 +1,5 @@
-"""D2, added load: its own monotonicity, and examples computed by hand. Its property under composition is in test_engine.py."""
+"""D2, added load: its own monotonicity, firm and flexible, and examples computed by hand. Its property under composition is in
+test_engine.py."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ from hypothesis import strategies as st
 
 from pddt_scenarios.base_case import HOURS, BaseCase, apply_delta
 from pddt_scenarios.d2_added_load import AddLoad, apply
+from pddt_scenarios.limits import SIZE_KW_MAX
 from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
 
 _size = st.floats(min_value=0, max_value=50_000, allow_nan=False, allow_infinity=False)
@@ -101,6 +103,108 @@ def test_a_modification_for_another_station_is_refused():
         apply(_station([40.0] * 24, 100), AddLoad(station_id="S2", size_kw=10))
 
 
+def _flexible(base: BaseCase, size: float, profile: str = "flat"):
+    return apply(
+        base, AddLoad(station_id="S1", size_kw=size, profile=profile, connection="flexible")
+    )
+
+
+@given(base_cases(), _size, _size, _profile)
+def test_a_larger_flexible_load_never_lowers_its_curtailed_energy(
+    base: BaseCase, a: float, b: float, profile: str
+):
+    assume(profile == "flat" or base.demand_kw.max() > 0)
+    small, large = sorted((a, b))
+    k_small, k_large = _flexible(base, small, profile).kpis, _flexible(base, large, profile).kpis
+    assert k_large["load_curtailed_energy_kwh"] >= k_small["load_curtailed_energy_kwh"] - 1e-6
+    assert k_large["load_curtailed_hours"] >= k_small["load_curtailed_hours"]
+
+
+@given(base_cases(), _size, _profile)
+def test_a_flexible_load_adds_no_hour_above_the_margin_and_loses_what_the_firm_one_would_add(
+    base: BaseCase, size: float, profile: str
+):
+    assume(profile == "flat" or base.demand_kw.max() > 0)
+    flexible = _flexible(base, size, profile)
+    firm = apply(base, AddLoad(station_id="S1", size_kw=size, profile=profile))
+    net, limit = base.net_flow_kw, base.limit_kw
+    scenario = apply_delta(base, flexible).net_flow_kw
+    # No forward hour above the margin that the frame did not have, and none raised where the frame had one.
+    assert np.all((scenario <= limit + 1e-6) | (scenario <= net + 1e-6))
+    assert np.all(flexible.demand_kw >= 0) and np.all(flexible.demand_kw <= firm.demand_kw + 1e-9)
+    lost = firm.demand_kw.sum() - flexible.demand_kw.sum()
+    assert lost == pytest.approx(flexible.kpis["load_curtailed_energy_kwh"], rel=1e-9, abs=1e-6)
+    assert flexible.kpis["overload_energy_kwh"] == pytest.approx(
+        flexible.kpis["overload_energy_kwh_base"], abs=1e-6
+    )
+    assert 0 <= flexible.kpis["load_curtailed_share"] <= 1
+    assert flexible.kpis["firm_size_kw"] == firm.kpis["firm_size_kw"]
+    assert "load_curtailed_energy_kwh" not in firm.kpis
+
+
+@given(base_cases())
+def test_a_flexible_load_of_size_0_gives_the_empty_delta(base: BaseCase):
+    delta = _flexible(base, 0)
+    assert delta.is_empty()
+    assert delta.kpis["load_curtailed_energy_kwh"] == 0 and delta.kpis["load_curtailed_share"] == 0
+
+
+@given(base_cases(), _profile)
+def test_a_flexible_load_at_its_firm_size_is_not_curtailed_and_one_kw_above_it_is(
+    base: BaseCase, profile: str
+):
+    assume(profile == "flat" or base.demand_kw.max() > 0)
+    firm_size = _flexible(base, 0, profile).kpis["firm_size_kw"]
+    assume(firm_size > 0)
+    assert _flexible(base, firm_size, profile).kpis["load_curtailed_energy_kwh"] == pytest.approx(
+        0, abs=1e-6
+    )
+    assert _flexible(base, firm_size + 1, profile).kpis["load_curtailed_energy_kwh"] > 0
+
+
+def test_a_flexible_load_by_hand():
+    # Margin 90 kW. Demand and net flow 100 kW in hour 0 (already 10 kW over) and 50 kW in the other 23 hours.
+    # A flat flexible 60 kW load: hour 0 is the frame's overload, so all 60 kW is curtailed; in the others 50 + 60 = 110 kW, so 20 kW is
+    # curtailed. Curtailed in every hour: 8,760 hours, (60 + 23 * 20) * 365 = 189,800 kWh of 60 * 8,760 = 525,600 kWh added.
+    # The firm size: hour 0 already over the margin, so 0. The base case's overload stands: 365 hours, 3,650 kWh.
+    base = _station([100.0] + [50.0] * 23, 100)
+    delta = _flexible(base, 60)
+    assert delta.kpis["load_curtailed_hours"] == HOURS
+    assert delta.kpis["load_curtailed_energy_kwh"] == pytest.approx(189_800)
+    assert delta.kpis["load_curtailed_share"] == pytest.approx(189_800 / 525_600)
+    assert delta.kpis["firm_size_kw"] == 0
+    assert delta.kpis["overload_hours"] == 365
+    assert delta.kpis["overload_energy_kwh"] == pytest.approx(3_650)
+    assert apply_delta(base, delta).net_flow_kw[:24] == pytest.approx([100.0] + [90.0] * 23)
+
+
+def test_the_firm_size_by_hand_for_each_profile():
+    # Margin 180 kW. Demand 50 kW in hours 0 to 11 and 100 kW in hours 12 to 23. Flat: 180 - 100 = 80 kW. Shaped by demand (0.5 then 1):
+    # min((180 - 50) / 0.5, (180 - 100) / 1) = min(260, 80) = 80 kW as well.
+    base = _station([50.0] * 12 + [100.0] * 12, 200)
+    assert apply(base, AddLoad(station_id="S1", size_kw=1)).kpis["firm_size_kw"] == pytest.approx(
+        80
+    )
+    assert apply(base, AddLoad(station_id="S1", size_kw=1, profile="demand")).kpis[
+        "firm_size_kw"
+    ] == pytest.approx(80)
+    # Demand 20 kW in hours 0 to 11 and 170 kW in hours 12 to 23. Flat: 180 - 170 = 10 kW. Shaped by demand (20/170, then 1):
+    # min((180 - 20) * 170 / 20, (180 - 170) / 1) = min(1,360, 10) = 10 kW. Demand 170 then 20 is the same by symmetry.
+    evening = _station([20.0] * 12 + [170.0] * 12, 200)
+    assert apply(evening, AddLoad(station_id="S1", size_kw=1)).kpis[
+        "firm_size_kw"
+    ] == pytest.approx(10)
+    assert apply(evening, AddLoad(station_id="S1", size_kw=1, profile="demand")).kpis[
+        "firm_size_kw"
+    ] == pytest.approx(10)
+    # Demand never above zero: the demand profile adds to no hour, so its firm size is the model's cap.
+    none = _station([0.0] * 24, 100)
+    assert (
+        apply(none, AddLoad(station_id="S1", size_kw=0, profile="demand")).kpis["firm_size_kw"]
+        == SIZE_KW_MAX
+    )
+
+
 @pytest.mark.parametrize(
     "fields",
     [
@@ -108,6 +212,7 @@ def test_a_modification_for_another_station_is_refused():
         {"size_kw": float("inf")},
         {"size_kw": float("nan")},
         {"size_kw": 1.0, "profile": "pv"},
+        {"size_kw": 1.0, "connection": "interruptible"},
     ],
 )
 def test_the_size_and_profile_are_bounded_by_the_model(fields: dict[str, object]):

@@ -114,6 +114,26 @@
       ]
     },
     {
+      "name": "a flexible load: its firm size and load curtailment (scenario and part) are neither compare rows nor part rows, and never read as generation's curtailed energy",
+      "station": "S1",
+      "rows": [
+        ["S1", "overload_hours_base", 0],
+        ["S1", "overload_hours", 0],
+        ["S1", "curtailed_energy_kwh", 0],
+        ["S1", "load_curtailed_energy_kwh", 69350],
+        ["S1", "0.add_load.added_energy_kwh", 525600],
+        ["S1", "0.add_load.firm_size_kw", 50],
+        ["S1", "0.add_load.load_curtailed_hours", 6935],
+        ["S1", "0.add_load.load_curtailed_energy_kwh", 69350]
+      ],
+      "want": [
+        { "kpi": "overload_hours", "base": 0, "scenario": 0 },
+        { "kpi": "added_energy_kwh", "base": null, "scenario": 525600 },
+        { "kpi": "curtailed_energy_kwh", "base": null, "scenario": 0 }
+      ],
+      "parts": []
+    },
+    {
       "name": "a part with no own KPI has no part row, and the run still pairs as one of two parts",
       "station": "S1",
       "rows": [

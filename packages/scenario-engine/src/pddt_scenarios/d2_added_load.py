@@ -1,4 +1,4 @@
-"""D2, added load (decision 0081 point 7): add a load at a station and report forward overload hours and energy.
+"""D2, added load (decision 0081 point 7): add a load at a station, firm or flexible, and report forward overload hours and energy.
 
 The size is in kW, the added load's highest hourly value in the year. The profile is one of two:
 
@@ -6,13 +6,27 @@ The size is in kW, the added load's highest hourly value in the year. The profil
 - `demand`: the base case's own demand shape, normalised as D1 normalises PV: the base case's demand divided by its peak hour, times the
   size, so the added load in hour h is `size_kw * max(demand_kw[h], 0) / max(demand_kw)` kW. An hour of negative demand adds nothing.
 
-An added load is demand, so it raises the demand and the net flow by the same amount in every hour and leaves PV unchanged. It is never
-curtailed. The overload is the forward net flow above the operating margin, 90 percent of the operating capacity (`OPERATING_MARGIN`, the
-limit D1 curtails reverse flow against): an hour is an overload hour when its net flow towards the load exceeds the margin, and the
-overload energy is the excess summed over the hours.
+An added load is demand, so it raises the demand and the net flow by the same amount in every hour and leaves PV unchanged. The overload
+is the forward net flow above the operating margin, 90 percent of the operating capacity (`OPERATING_MARGIN`, the limit D1 curtails reverse
+flow against): an hour is an overload hour when its net flow towards the load exceeds the margin, and the overload energy is the excess
+summed over the hours.
 
-A screening delta against the base case, not a connection study or a utility's capacity assessment. The operating capacity in kVA is
-compared with flows in kW at unity power factor.
+The connection is one of two:
+
+- `firm` (the default): the load is never curtailed, so it adds whatever overload it causes;
+- `flexible`: a non-firm connection under active network management, curtailed last in, first out against the margin, as D1 curtails an
+  added PV (UK Power Networks, *Curtailment Assessment: Methodology and Assumptions*, May 2024), mirrored to forward flow. Forward flow
+  beyond the margin that the frame already has is not the added load's to curtail: in such an hour all of the added load is curtailed and
+  the frame's flow stands. In each hour, with `net` the frame's net flow, `added` the added load and `limit` the margin, all in kW:
+
+      scenario net flow = min(net + added, max(net, limit))
+      curtailed         = min(added, max(0, net + added - limit))
+
+Either way the part reports its firm size: the largest size of its profile that adds to no hour above the margin on this frame, so a
+flexible load of that size is never curtailed.
+
+A screening delta against the base case, not a connection study, a utility's capacity assessment or a utility's flexible connection offer.
+The operating capacity in kVA is compared with flows in kW at unity power factor.
 """
 
 from __future__ import annotations
@@ -23,7 +37,7 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
-from pddt_scenarios.base_case import BaseCase, Delta, apply_delta, flow_kpis
+from pddt_scenarios.base_case import BaseCase, Delta, Series, apply_delta, flow_kpis
 from pddt_scenarios.contract import ModificationType
 from pddt_scenarios.limits import SIZE_KW_MAX, STATION_ID_MAX, STATION_ID_PATTERN
 
@@ -50,18 +64,51 @@ class AddLoad(BaseModel):
         default="flat",
         description="flat: the size in every hour; demand: the base case's demand divided by its peak hour, times the size.",
     )
+    connection: Literal["firm", "flexible"] = Field(
+        default="firm",
+        exclude_if=lambda connection: connection == "firm",
+        description=(
+            "firm: the load is never curtailed; flexible: a non-firm connection, curtailed last in, first out where it would take the "
+            "forward flow above the operating margin."
+        ),
+    )
+
+
+def _shape(base_case: BaseCase, spec: AddLoad) -> Series:
+    """The added load of 1 kW peak in each hour, by the spec's profile.
+
+    Raises ValueError when the profile is the demand's and the base case's demand is never above zero, unless the size is 0."""
+    demand = base_case.demand_kw
+    peak = float(demand.max())
+    if spec.profile == "flat":
+        return np.ones_like(demand)
+    if peak > 0:
+        return np.maximum(demand, 0.0) / peak
+    if spec.size_kw > 0:
+        raise ValueError(
+            f"station {base_case.station_id!r}: the base case's demand is never above zero, so there is no profile to shape added load"
+        )
+    return np.zeros_like(demand)
 
 
 def apply(base_case: BaseCase, spec: AddLoad) -> Delta:
     """The delta of adding a `spec.size_kw` kW load at the base case's station.
 
-    The delta's series, in kW per hour: net flow and demand rise by the added load, PV is unchanged. Its KPIs:
+    The delta's series, in kW per hour: net flow and demand rise by the added load less what is curtailed, PV is unchanged. Its KPIs:
 
     - `overload_hours_base`, `overload_hours`: hours whose net flow towards the load is above the operating margin, in the base case and in
       the scenario (a count of hours);
     - `overload_energy_kwh_base`, `overload_energy_kwh`: the net flow above the operating margin summed over the hours, in the base case and
       in the scenario, in kWh;
-    - `added_energy_kwh`: the added load's energy, in kWh.
+    - `added_energy_kwh`: the added load's energy before curtailment, in kWh;
+    - `firm_size_kw`: the largest size of this part's profile that adds to no hour above the operating margin on this frame, in kW, floored
+      at 0 and capped at `limits.SIZE_KW_MAX` (the cap when the profile adds to no hour);
+
+    and with a flexible connection, never under D1's `curtailed_energy_kwh`, which is generation's:
+
+    - `load_curtailed_hours`: hours in which part of the added load is curtailed (a count of hours);
+    - `load_curtailed_energy_kwh`: the added load's energy curtailed against the operating margin, in kWh;
+    - `load_curtailed_share`: that energy over `added_energy_kwh`, a fraction (0 when nothing is added).
 
     Raises ValueError when the spec names another station, or shapes a load by a base case's demand that is never above zero.
     """
@@ -69,32 +116,42 @@ def apply(base_case: BaseCase, spec: AddLoad) -> Delta:
         raise ValueError(
             f"the modification is for station {spec.station_id!r}, the base case for {base_case.station_id!r}"
         )
-    demand = base_case.demand_kw
-    peak = float(demand.max())
-    if spec.profile == "flat":
-        added = np.full_like(demand, spec.size_kw)
-    elif peak > 0:
-        added = spec.size_kw * (np.maximum(demand, 0.0) / peak)
-    elif spec.size_kw > 0:
-        raise ValueError(
-            f"station {base_case.station_id!r}: the base case's demand is never above zero, so there is no profile to shape added load"
-        )
-    else:
-        added = np.zeros_like(demand)
+    shape = _shape(base_case, spec)
+    added = spec.size_kw * shape
+    net = base_case.net_flow_kw
+    limit = base_case.limit_kw
+    flexible = spec.connection == "flexible"
+    curtailed = (
+        np.minimum(added, np.maximum(0.0, net + added - limit))
+        if flexible
+        else np.zeros_like(added)
+    )
+    served = added - curtailed
 
-    delta = Delta(base_case.station_id, added, added, np.zeros_like(added))
+    delta = Delta(base_case.station_id, served, served, np.zeros_like(added))
     before = flow_kpis(base_case)
     after = flow_kpis(apply_delta(base_case, delta))
-    return replace(
-        delta,
-        kpis={
-            "overload_hours_base": before["overload_hours"],
-            "overload_hours": after["overload_hours"],
-            "overload_energy_kwh_base": before["overload_energy_kwh"],
-            "overload_energy_kwh": after["overload_energy_kwh"],
-            "added_energy_kwh": float(added.sum()),
-        },
-    )
+    adds = shape > 0
+    # An hour of a vanishing share of the peak bounds nothing: its quotient overflows to infinity.
+    with np.errstate(over="ignore"):
+        firm = float(np.min((limit - net[adds]) / shape[adds])) if np.any(adds) else SIZE_KW_MAX
+    added_energy = float(added.sum())
+    kpis = {
+        "overload_hours_base": before["overload_hours"],
+        "overload_hours": after["overload_hours"],
+        "overload_energy_kwh_base": before["overload_energy_kwh"],
+        "overload_energy_kwh": after["overload_energy_kwh"],
+        "added_energy_kwh": added_energy,
+        "firm_size_kw": min(max(firm, 0.0), SIZE_KW_MAX),
+    }
+    if flexible:
+        energy = float(curtailed.sum())
+        kpis |= {
+            "load_curtailed_hours": float(np.count_nonzero(curtailed > 0)),
+            "load_curtailed_energy_kwh": energy,
+            "load_curtailed_share": energy / added_energy if added_energy > 0 else 0.0,
+        }
+    return replace(delta, kpis=kpis)
 
 
 MODIFICATION_TYPE = ModificationType(model=AddLoad, apply=apply, size_field="size_kw")
