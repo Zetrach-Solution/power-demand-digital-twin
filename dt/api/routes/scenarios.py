@@ -40,6 +40,7 @@ from dt import disclosure
 from dt.api import app as api
 from dt.api import scenario_export
 from dt.api.store import QuotaSpent
+from pddt_scenarios.base_case import OPERATING_MARGIN
 from pddt_scenarios.spec import (
     PUBLISHED_WEATHER_YEAR,
     SPEC_JSON_BYTES_MAX,
@@ -335,7 +336,8 @@ def add_routes(
     )  # one station's delta, hour by hour: the series routes' grain
     def scenario_run_hourly(request: Request, run_id: str, key: str) -> Any:
         """The hourly delta of one succeeded scenario run of the caller's organisation at one station: run_id, spec_hash, station_id and net_flow_kw,
-        demand_kw and pv_kw, one value per hour of the base case's year. The KPI route's 403, 404, 409 `not_ready` and 503; 404 for a station the run
+        demand_kw and pv_kw, one value per hour of the base case's year, and operating_margin, the engine's share of the operating capacity its overload
+        and curtailment are read against (`pddt_scenarios.base_case.OPERATING_MARGIN`). The KPI route's 403, 404, 409 `not_ready` and 503; 404 for a station the run
         does not hold, 404 `not_served` for a run whose hours were not served (over the serving bound); 400 for any parameter."""
         organisation = request.scope.get("organisation")
         if not isinstance(organisation, str) or not organisation:
@@ -361,6 +363,7 @@ def add_routes(
             "spec_hash": row["spec_hash"],
             "station_id": key,
             **{c: [r[c] for r in rows] for c in ("net_flow_kw", "demand_kw", "pv_kw")},
+            "operating_margin": OPERATING_MARGIN,
         }
 
     export_route = api.route(

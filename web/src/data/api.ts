@@ -105,6 +105,10 @@ export function createApiData(baseUrl: string, fetchImpl?: typeof fetch): GridDa
           params: { path: { run_id }, query: cursor === undefined ? {} : { cursor } },
         }),
       ),
+    getScenarioHourly: async (run_id, key) =>
+      await need(
+        client.GET("/v1/scenarios/runs/{run_id}/stations/{key}/hourly", { params: { path: { run_id, key } } }),
+      ),
     getCopy: async () => (await need(client.GET("/v1/copy", {}))) as Copy,
     getKeyNumbers: async () => (await need(client.GET("/v1/key-numbers", {}))).values,
     getRegisterSources: async () => {

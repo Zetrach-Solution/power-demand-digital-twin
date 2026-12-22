@@ -1417,6 +1417,8 @@ export interface components {
             demand_kw: number[];
             /** @description The change of PV, kW. */
             pv_kw: number[];
+            /** @description The share of the station's operating capacity the run's overload and curtailment are read against (pddt_scenarios.base_case.OPERATING_MARGIN). */
+            operating_margin: number;
         };
         ScenarioRunKpis: {
             /** Format: uuid */

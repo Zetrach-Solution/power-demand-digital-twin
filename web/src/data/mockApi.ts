@@ -68,6 +68,12 @@ export function mockHandlers(audience: Audience, base = "http://127.0.0.1:18960"
         .getScenarioKpis(String(params.runId), q(request).get("cursor") ?? undefined)
         .then((p) => HttpResponse.json(p satisfies S["ScenarioRunKpis"]), refusal),
     ),
+    // One station's hourly delta and the fixture's operating margin (409 not_ready until the run succeeds; 404 for a station the run does not name).
+    http.get(url("/v1/scenarios/runs/:runId/stations/:key/hourly"), async ({ params }) =>
+      data
+        .getScenarioHourly(String(params.runId), key(params.key))
+        .then((h) => HttpResponse.json(h satisfies S["ScenarioRunHourly"]), refusal),
+    ),
     // The result as a file, under the name the route gives it (409 not_ready until the run succeeds).
     http.get(url("/v1/scenarios/runs/:runId/export"), async ({ params, request }) => {
       const format = q(request).get("format") === "geojson" ? "geojson" : "csv";

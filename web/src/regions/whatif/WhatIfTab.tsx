@@ -41,6 +41,7 @@ import {
   type PartRow,
   type Profile,
 } from "./whatIf";
+import { ScenarioHourly } from "./ScenarioHourly";
 import { SensitivityCurve } from "./SensitivityCurve";
 
 const FIELD_ROW: Record<Field, string> = {
@@ -265,6 +266,15 @@ export function WhatIfTab() {
           rows={kpis.data}
           station={focus}
           sizeKw={shown.reduce((s, m) => s + projectOf(m).size, 0)}
+          lang={lang}
+        />
+      )}
+      {!comparing && status === "succeeded" && runId && (
+        <ScenarioHourly
+          runId={runId}
+          station={focus}
+          served={base.data}
+          run={all.find((r) => r.run_id === runId)?.base_case}
           lang={lang}
         />
       )}

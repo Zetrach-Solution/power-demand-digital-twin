@@ -238,6 +238,8 @@ export type ScenarioBaseCase = components["schemas"]["ScenarioBaseCase"];
 export type ScenarioRunPage = components["schemas"]["ScenarioRunList"];
 /** One of the member's runs: the status route's fields and the project as it was entered. */
 export type ScenarioRunListed = ScenarioRunPage["runs"][number];
+/** A succeeded run's hourly delta at one station, in kW, hour 0 first, and the operating margin the engine reads it against. */
+export type ScenarioRunHourly = components["schemas"]["ScenarioRunHourly"];
 
 export interface GridData {
   /** The base case of a member's scenario spec (GET /v1/scenarios/base-case). A refusal (403, 503) throws an `ApiError`. */
@@ -250,6 +252,8 @@ export interface GridData {
   listScenarioRuns(pageToken?: string): Promise<ScenarioRunPage>;
   /** One page of a scenario run's KPIs. A run that has not succeeded throws an `ApiError` 409 whose body has `code` not_ready. */
   getScenarioKpis(runId: string, cursor?: string): Promise<ScenarioKpiPage>;
+  /** A succeeded run's hourly delta at one station. 409 not_ready, 404 and 404 `not_served` (over the serving bound) throw an `ApiError`. */
+  getScenarioHourly(runId: string, key: string): Promise<ScenarioRunHourly>;
   /** A succeeded run's result as one file the data side makes (GET /v1/scenarios/runs/{run_id}/export). The page saves it as it is. A refusal throws an `ApiError`. */
   getScenarioExport(runId: string, format: StationExportFormat, lang: Lang): Promise<StationExportFile>;
   getCopy(): Promise<Copy>;

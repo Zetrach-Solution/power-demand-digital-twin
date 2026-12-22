@@ -1,7 +1,15 @@
 import { ApiError } from "@/data/api";
 import BOUNDS from "@/data/scenarioBounds.json";
-import type { HeadroomKind, ScenarioBaseCase, ScenarioKpiRow, ScenarioRunAccepted, ScenarioSpec } from "@/data/types";
-import { SWEEP_KPIS, compareRows } from "./compare";
+import type {
+  HeadroomKind,
+  ScenarioBaseCase,
+  ScenarioKpiRow,
+  ScenarioRunAccepted,
+  ScenarioRunListed,
+  ScenarioSpec,
+} from "@/data/types";
+import { START } from "@/lib/time";
+import { SWEEP_KPIS, compareRows, sameBaseCase } from "./compare";
 
 // The What-if tab's rules, apart from its drawing: the form's bounds, the spec it submits, the copy row of each refusal, and the rows of the compare view.
 // The bounds are the API's own (src/data/scenarioBounds.json, made by `gen:api` from dt/api/openapi.yaml); the API's 422 stays the authority.
@@ -184,6 +192,65 @@ export function curveOf(rows: ScenarioKpiRow[], station: string, sizeKw: number)
     { percent: 0, sizeKw: 0, overloadHours: base, curtailedKwh: own.has("curtailed_energy_kwh") ? 0 : null },
     ...[...at].sort(([a], [b]) => a - b).map(([p, kpis]) => point(p, kpis)),
   ];
+}
+
+const KW_PER_MW = 1000;
+/** A base case as the served route, a listed run or nothing yet names it. */
+type BaseCase = ScenarioBaseCase | ScenarioRunListed["base_case"] | undefined;
+
+/** A run's year at one station in MW: net flow without the project (the series route) and with it, and the operating margin's flow (null with no capacity). */
+export interface HourlyYear {
+  without: Float32Array;
+  with: Float32Array;
+  marginMw: number | null;
+}
+
+/**
+ * The station's year with the project (#1564): the series route's net flow plus the run's hourly delta in kW, and the margin, `operating_margin` times the
+ * operating capacity C in MW, as the answer and the headroom record serve them. Null unless the run's base case is the served one (`sameBaseCase`): a
+ * delta on another base case is never added to this year (#1488).
+ */
+export function hourlyWithProject(
+  base: { net: ArrayLike<number>; baseCase: BaseCase; capacityMw: number | null },
+  delta: { net_flow_kw: ArrayLike<number>; operating_margin: number; baseCase: BaseCase },
+): HourlyYear | null {
+  if (!sameBaseCase(base.baseCase ?? null, delta.baseCase ?? null)) return null;
+  const without = Float32Array.from(base.net);
+  return {
+    without,
+    with: Float32Array.from(without, (v, h) => v + (delta.net_flow_kw[h] ?? Number.NaN) / KW_PER_MW),
+    marginMw: base.capacityMw === null ? null : delta.operating_margin * base.capacityMw,
+  };
+}
+
+/** One month of the year without and with the project: its first hour, and the highest and lowest net flow of each, NaN where it has no value. */
+export interface MonthExtremes {
+  firstHour: number;
+  maxWithout: number;
+  minWithout: number;
+  maxWith: number;
+  minWith: number;
+}
+
+/** The twelve months' highest and lowest net flow without and with the project, April first, as the fiscal year runs (hour 0 is `START`). */
+export function monthlyExtremes(without: ArrayLike<number>, withProject: ArrayLike<number>): MonthExtremes[] {
+  const months: MonthExtremes[] = [];
+  const keep = (a: number, b: number | undefined, pick: (x: number, y: number) => number) =>
+    b === undefined || !Number.isFinite(b) ? a : Number.isNaN(a) ? b : pick(a, b);
+  let month = -1;
+  for (let h = 0; h < without.length; h++) {
+    const m = new Date(START + h * 3_600_000).getUTCMonth();
+    if (m !== month) {
+      month = m;
+      months.push({ firstHour: h, maxWithout: NaN, minWithout: NaN, maxWith: NaN, minWith: NaN });
+    }
+    const r = months[months.length - 1]!;
+    r.maxWithout = keep(r.maxWithout, without[h], Math.max);
+    r.minWithout = keep(r.minWithout, without[h], Math.min);
+    r.maxWith = keep(r.maxWith, withProject[h], Math.max);
+    r.minWith = keep(r.minWith, withProject[h], Math.min);
+  }
+  return months;
 }
 
 export {

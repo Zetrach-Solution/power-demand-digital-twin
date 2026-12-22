@@ -322,6 +322,8 @@ type Modification = NonNullable<ScenarioSpec["modifications"]>[number];
 const countBelow = (a: ArrayLike<number>, v: number) => Array.from(a).filter((x) => x < v).length;
 /** The API's bound on one modification's size in kW, the same for every type (src/data/scenarioBounds.json). */
 const SIZE_KW_MAX = BOUNDS.add_load.size_kw.maximum;
+/** The fixture's stand-in for the engine's operating margin, served in its hourly answer: the page reads the margin from there, never from here. */
+const FIXTURE_OPERATING_MARGIN = 0.9;
 
 /** One modification's KPIs with the names its modification type documents (D1 to D3), on synthetic values from the fixture's own series. */
 function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
@@ -592,6 +594,35 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
         limit: 2,
         truncated: more,
         next: more ? String(from + 2) : null,
+      };
+    },
+    // The run's own hourly delta at a station it names, in kW, from the fixture's series as `runKpisOf` reads them (storage moves no flow here), and the
+    // margin the fixture's engine reads it against. A station the run does not name is the route's 404.
+    getScenarioHourly: async (id, key) => {
+      const r = runOf(id);
+      if (r.run.status !== "succeeded")
+        throw new ApiError(409, { code: "not_ready", message: "not ready", status: r.run.status });
+      const mods = (r.spec.modifications ?? []).filter((m) => m.station_id === key);
+      if (mods.length === 0) throw new ApiError(404, { code: "not_found", message: "Not found" });
+      const y = years[at(key)]!;
+      const [demandPeak, pvPeak] = [Math.max(...y.gross) || 1, Math.max(...y.pv) || 1];
+      const demand_kw = Array.from(y.gross, (v) =>
+        mods.reduce(
+          (s, m) => s + (m.type !== "add_load" ? 0 : m.profile === "demand" ? (v / demandPeak) * m.size_kw : m.size_kw),
+          0,
+        ),
+      );
+      const pv_kw = Array.from(y.pv, (v) =>
+        mods.reduce((s, m) => s + (m.type === "add_pv" ? (v / pvPeak) * m.size_kw : 0), 0),
+      );
+      return {
+        run_id: id,
+        spec_hash: r.run.spec_hash,
+        station_id: key,
+        net_flow_kw: demand_kw.map((d, h) => d - pv_kw[h]!),
+        demand_kw,
+        pv_kw,
+        operating_margin: FIXTURE_OPERATING_MARGIN,
       };
     },
     // A stand-in for the data side's result file: the title row with the data date, the column row, then each station's compare rows; the name as the route gives it.
