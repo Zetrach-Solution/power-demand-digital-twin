@@ -1,6 +1,7 @@
 """The scenario runs (decision 0081 points 3, 5.3 and 6), the Async Request-Reply pattern: a member submits a scenario spec (POST /v1/scenarios/runs,
 202 with the status route in `Location`), reads the status of their own organisation's run (GET /v1/scenarios/runs/{run_id}) and, once it has
 succeeded, its KPIs (GET /v1/scenarios/runs/{run_id}/kpis; 409 `not_ready` before) and the same result as a file (GET .../export, CSV or GeoJSON, #1467).
+A member finds their own runs again in GET /v1/scenarios/runs (#1478): the token's subject's runs, newest first, in pages with an opaque page token.
 
 The submit validates the body with `pddt_scenarios.spec.ScenarioSpec` (its bounds and its cost cap; 422 otherwise), then, in one transaction of the
 caller's organisation, reuses that organisation's open or succeeded run of the same spec hash or inserts a queued one, and triggers `scenario_run` in
@@ -25,6 +26,7 @@ import hashlib
 import json
 import logging
 import threading
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -59,6 +61,7 @@ INVALID = {"code": "invalid", "message": "the body is not a valid scenario spec"
 QUOTA = {"code": "quota", "message": "the organisation has its quota of runs queued or running"}
 NOT_READY = {"code": "not_ready", "message": "the run has not succeeded; poll its status route"}
 KPI_LIMIT_DEFAULT, KPI_LIMIT_MAX = 1000, 5000  # KPI rows per page
+RUNS_PAGE_DEFAULT, RUNS_PAGE_MAX = 20, 100  # a member's runs per page of the list
 STATUS_ROUTE = "/api/v1/scenarios/runs/{run_id}"  # as the client sees it: the gateway strips /api
 # what the result file reads beside the organisation's rows: the station list's register rows and geometry (PubStore.station_list), the copy rows and the date
 EXPORT_READS = [
@@ -214,6 +217,40 @@ def add_routes(
             content={"run_id": run_id, "status": row["status"], "spec_hash": row["spec_hash"]},
             headers={"location": STATUS_ROUTE.format(run_id=run_id)},
         )
+
+    @router.get(
+        "/v1/scenarios/runs",
+        **api.route("area_hourly", [], organisation_reads=["scenario.scenario_run"]),
+    )  # the status route's rows and the project as entered, no station data: the status route's grain
+    def list_scenario_runs(
+        request: Request, page_size: str | None = None, page_token: str | None = None
+    ) -> Any:  # as text: runs_page reads them, so a bad one is the fixed 400
+        """The caller's own runs (the token's subject, within its organisation), newest first, a page at a time: runs, each the status route's five
+        fields and the spec's modifications, and next_page_token, null on the last page. The status route's 403 and 503; 400 for any other
+        parameter, a repeat, a page_size outside 1 to RUNS_PAGE_MAX or a page_token this route did not give."""
+        organisation, subject = request.scope.get("organisation"), request.scope.get("subject")
+        if (
+            not isinstance(organisation, str)
+            or not organisation
+            or not isinstance(subject, str)
+            or not subject
+        ):
+            return JSONResponse(status_code=403, content=NO_ORGANISATION)
+        page = runs_page(request.query_params)
+        if page is None:
+            return JSONResponse(status_code=400, content=api.MEMBER_REFUSED)
+        size, after = page
+        # one more than the page: whether there is a next one; a store that cannot be used is the status route's 503
+        try:
+            rows = runs().list(organisation, subject, size + 1, after)
+        except Exception as e:
+            log.warning("the scenario run list is unavailable: %s", type(e).__name__)
+            return JSONResponse(status_code=503, content=UNAVAILABLE)
+        more, rows = len(rows) > size, rows[:size]
+        return {
+            "runs": [{**run_answer(r), "modifications": modifications_of(r)} for r in rows],
+            "next_page_token": page_token_of(rows[-1]) if more else None,
+        }
 
     @router.get(
         "/v1/scenarios/runs/{run_id}",
@@ -406,3 +443,44 @@ def kpi_page(query: Any) -> tuple[int, tuple[str, str]] | None:
             return None
         after = (pair[0], pair[1])
     return int(text), after
+
+
+def modifications_of(row: dict[str, Any]) -> list[Any]:
+    """The run's modifications as its spec was submitted (`spec_json->'modifications'`), a list; none written is the empty list."""
+    found = row.get("modifications")
+    found = json.loads(found) if isinstance(found, str | bytes) else found
+    return found if isinstance(found, list) else []
+
+
+def page_token_of(row: dict[str, Any]) -> str:
+    """The opaque page token naming the last run of a page, its keyset (created_at, run_id): base64url of the JSON pair, unpadded, as the KPI cursor."""
+    pair = [utc_text(row["created_at"]), str(row["run_id"])]
+    return base64.urlsafe_b64encode(json.dumps(pair).encode()).decode().rstrip("=")
+
+
+def runs_page(query: Any) -> tuple[int, tuple[datetime.datetime, uuid.UUID] | None] | None:
+    """(page size, keyset or None for the first page) from the query, or None: a parameter but page_size and page_token, a repeat, a page_size that
+    is not 1 to RUNS_PAGE_MAX in plain digits, or a page_token that is not one `page_token_of` makes."""
+    if set(query.keys()) - {"page_size", "page_token"} or any(
+        len(query.getlist(k)) > 1 for k in query.keys()
+    ):
+        return None
+    text = query.get("page_size", str(RUNS_PAGE_DEFAULT))
+    if (
+        not (text.isascii() and text.isdigit() and len(text) <= 3)
+        or not 1 <= int(text) <= RUNS_PAGE_MAX
+    ):
+        return None
+    if "page_token" not in query:
+        return int(text), None
+    # not base64, not JSON, not a pair, not a timestamp as utc_text writes it, not a UUID; or another spelling than the token this route gave
+    raw = query["page_token"]
+    try:
+        created, run_id = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode())
+        when = datetime.datetime.strptime(created, "%Y-%m-%dT%H:%M:%S.%fZ")
+        when, key = when.replace(tzinfo=datetime.UTC), uuid.UUID(run_id)
+    except (ValueError, TypeError, AttributeError, UnicodeDecodeError):
+        return None
+    if page_token_of({"created_at": when, "run_id": key}) != raw:
+        return None
+    return int(text), (when, key)

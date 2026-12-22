@@ -66,6 +66,7 @@ class FakeRuns:
         }
         self.kpi_rows = {DONE: KPI_ROWS, THEIRS_DONE: KPI_ROWS[:1]}
         self.specs = {DONE: EXPORT_SPEC, THEIRS_DONE: EXPORT_SPEC}
+        self.subjects = {}  # run id: the subject that submitted it; "u1", the tokens' default, when not named
         self.calls = []
 
     def status(self, organisation, run_id):
@@ -91,6 +92,16 @@ class FakeRuns:
         """`ScenarioRuns.spec`: the run's spec_json, hidden as the status hides the run."""
         row = self.status(organisation, run_id)
         return None if row is None else self.specs.get(str(row["run_id"]))
+
+    def list(self, organisation, subject, limit, after=None):
+        """`ScenarioRuns.list`: the subject's runs of the organisation (row-level security), newest first after the keyset, with every column the
+        table holds, so the route is seen to pick its fields."""
+        self.calls.append((organisation, subject))
+        rows = sorted((r for r in self.rows.values() if r["organisation"] == organisation and self.subjects.get(str(r["run_id"]), "u1") == subject),
+                      key=lambda r: (r["created_at"], r["run_id"]), reverse=True)
+        rows = [r for r in rows if after is None or (r["created_at"], r["run_id"]) < after][:limit]
+        return [{**r, "subject": subject, "dag_run_id": "scenario__x", "error": "boom",
+                 "modifications": (self.specs.get(str(r["run_id"])) or {}).get("modifications")} for r in rows]
 
 
 def make_app(runs=None, log=None, factory=None):
@@ -350,6 +361,100 @@ def test_the_kpi_route_declares_its_station_grain_and_organisation_scoped_read()
     route = next(r for r in make_app().routes if getattr(r, "path", "") == KPIS)
     assert route.openapi_extra == {api.GRAIN_KEY: "station_summary", api.READS_KEY: [],
                                    api.READS_ORGANISATION_KEY: ["scenario.scenario_result_kpi"]}
+
+
+# ---- my scenarios: GET /v1/scenarios/runs (#1478) -----------------------------------------------------------------------------------------------
+def listed(app, query="", **claims):
+    got = call(app, "/v1/scenarios/runs", headers=bearer(**({"organization": [ORG]} | claims)), query=query)
+    return got["status"], json.loads(got["body"]) if got["body"] else None
+
+
+def many_runs():
+    """FakeRuns with seven more runs of u1 in ORG, three of them sharing one created_at, and one of another subject of ORG."""
+    runs = FakeRuns()
+    for n, hours in ((10, 1), (11, 2), (12, 2), (13, 2), (14, 3), (15, 4), (16, 5), (17, 9)):
+        key = str(uuid.UUID(int=n))
+        runs.rows[key] = {"run_id": uuid.UUID(key), "organisation": ORG, "status": "queued", "spec_hash": f"h{n}",
+                          "created_at": WHEN + datetime.timedelta(hours=hours), "updated_at": WHEN}
+    runs.subjects[str(uuid.UUID(int=17))] = "u2"
+    return runs
+
+
+def test_a_member_lists_their_own_runs_newest_first_with_the_project_and_nothing_else():
+    status, body = listed(make_app())
+    assert status == 200 and body["next_page_token"] is None
+    assert [r["run_id"] for r in body["runs"]] == [DONE, MINE]                                # the same created_at: run_id descending
+    assert body["runs"][0] == {"run_id": DONE, "status": "succeeded", "spec_hash": "h3", "created_at": "2026-12-15T01:02:03.000004Z",
+                               "updated_at": "2026-12-15T01:02:03.000004Z", "modifications": EXPORT_SPEC["modifications"]}
+    assert body["runs"][1]["modifications"] == []                                            # no spec held: no project, never an error
+    for run in body["runs"]:
+        assert not {"subject", "organisation", "dag_run_id", "error"} & set(run)
+
+
+def test_pages_list_every_run_once_in_order_when_runs_share_a_created_at_and_the_last_page_has_no_token():
+    runs = many_runs()
+    app, seen, query = make_app(runs), [], "page_size=2"
+    while True:
+        status, body = listed(app, query)
+        assert status == 200 and len(body["runs"]) <= 2
+        seen += [r["run_id"] for r in body["runs"]]
+        if body["next_page_token"] is None:
+            break
+        query = f"page_size=2&page_token={body['next_page_token']}"
+    mine = sorted((r for k, r in runs.rows.items() if r["organisation"] == ORG and runs.subjects.get(k, "u1") == "u1"),
+                  key=lambda r: (r["created_at"], r["run_id"]), reverse=True)
+    assert seen == [str(r["run_id"]) for r in mine] and len(seen) == len(set(seen)) == 9
+    assert listed(app, "page_size=9")[1]["next_page_token"] is None and listed(app, "page_size=8")[1]["next_page_token"] is not None
+    assert len(listed(app)[1]["runs"]) == 9                                                   # the default page holds them all
+
+
+def test_another_subjects_run_and_another_organisations_run_are_not_listed():
+    runs = many_runs()
+    app = make_app(runs)
+    ids = [r["run_id"] for r in listed(app, "page_size=100")[1]["runs"]]
+    assert str(uuid.UUID(int=17)) not in ids and THEIRS not in ids and THEIRS_DONE not in ids
+    assert [r["run_id"] for r in listed(app, sub="u2")[1]["runs"]] == [str(uuid.UUID(int=17))]
+    assert [r["run_id"] for r in listed(app, organization=[OTHER])[1]["runs"]] == [THEIRS_DONE, THEIRS]
+    assert set(runs.calls) == {(ORG, "u1"), (ORG, "u2"), (OTHER, "u1")}                     # the organisation and the subject are the token's
+
+
+def test_the_subject_and_the_organisation_come_from_the_token_never_from_a_parameter():
+    runs = FakeRuns()
+    assert listed(make_app(runs), query="subject=u2")[0] == 400 and runs.calls == []
+    got = call(make_app(runs), "/v1/scenarios/runs", headers=bearer(organization=[ORG]) | {"x-organisation": OTHER, "x-subject": "u2"})
+    assert got["status"] == 200 and runs.calls == [(ORG, "u1")]
+
+
+@pytest.mark.parametrize("query", ["page_size=0", "page_size=101", "page_size=x", "page_size=-1", "page_size=1&page_size=2", "page_size=%EF%BC%91",
+                                   "page_token=abc", "page_token=WyJhIl0", "page_token=1&page_token=1", "limit=2", "cursor=x", "organisation=org-b",
+                                   "page_token=" + scenarios.cursor_of("A/1", "kpi"),                                      # the KPI route's cursor
+                                   "page_token=" + scenarios.page_token_of({"created_at": WHEN, "run_id": "not-a-uuid"}),
+                                   "page_token=" + scenarios.page_token_of({"created_at": WHEN, "run_id": MINE}) + "%3D"])    # padded: not as given
+def test_a_bad_parameter_or_page_token_is_the_one_fixed_400_and_the_store_is_never_asked(query):
+    runs = FakeRuns()
+    assert listed(make_app(runs), query=query) == (400, {"code": "bad-request", "message": "invalid request"}) and runs.calls == []
+
+
+def test_a_page_token_names_the_keyset_of_the_last_row_and_reads_back_as_it():
+    from starlette.datastructures import QueryParams
+
+    token = scenarios.page_token_of({"created_at": LATER, "run_id": uuid.UUID(MINE)})   # written in JST, read back as the same instant in UTC
+    assert "=" not in token and MINE not in token                                          # unpadded base64url: opaque to the client
+    assert scenarios.runs_page(QueryParams(f"page_token={token}")) == (20, (WHEN.replace(microsecond=0), uuid.UUID(MINE)))
+    assert scenarios.runs_page(QueryParams("")) == (20, None) and scenarios.runs_page(QueryParams("page_size=100")) == (100, None)
+
+
+@pytest.mark.parametrize("organization", [..., [], [ORG, OTHER]])
+def test_the_list_needs_one_organisation_and_an_unusable_store_is_503(organization):
+    runs = FakeRuns()
+    assert listed(make_app(runs), organization=organization)[0] == 403 and runs.calls == []
+    app = api.create_app(FixtureStore(), resolve=RESOLVE, scenario_runs=lambda: pubstore.ScenarioRuns(env={}))
+    assert listed(app) == (503, {"code": "unavailable", "message": "unavailable"})
+
+
+def test_the_list_route_declares_the_status_routes_grain_and_organisation_scoped_read():
+    route = next(r for r in make_app().routes if getattr(r, "path", "") == "/v1/scenarios/runs" and r.methods == {"GET"})
+    assert route.openapi_extra == {api.GRAIN_KEY: "area_hourly", api.READS_KEY: [], api.READS_ORGANISATION_KEY: ["scenario.scenario_run"]}
 
 
 # ---- the result as a file: GET /v1/scenarios/runs/{run_id}/export (#1467) -----------------------------------------------------------------------
@@ -800,7 +905,7 @@ def test_the_access_log_records_the_post_with_its_subject(tmp_path, audit):
 
 
 def test_the_write_route_declares_its_organisation_scoped_write():
-    route = next(r for r in make_app().routes if getattr(r, "path", "") == RUNS)
+    route = next(r for r in make_app().routes if getattr(r, "path", "") == RUNS and "POST" in r.methods)
     assert route.methods == {"POST"}
     assert route.openapi_extra == {api.GRAIN_KEY: "area_hourly", api.READS_KEY: [], api.WRITES_ORGANISATION_KEY: ["scenario.scenario_run"]}
     for bad in (["pub.station"], ["scenario.scenario_run; drop"]):

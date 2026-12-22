@@ -1759,6 +1759,70 @@
     }
    },
    "/v1/scenarios/runs": {
+    "get": {
+     "description": "The caller's own runs (the token's subject, within its organisation), newest first, a page at a time: runs, each the status route's five\nfields and the spec's modifications, and next_page_token, null on the last page. The status route's 403 and 503; 400 for any other\nparameter, a repeat, a page_size outside 1 to RUNS_PAGE_MAX or a page_token this route did not give.",
+     "operationId": "list_scenario_runs_v1_scenarios_runs_get",
+     "parameters": [
+      {
+       "in": "query",
+       "name": "page_size",
+       "required": false,
+       "schema": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Page Size"
+       }
+      },
+      {
+       "in": "query",
+       "name": "page_token",
+       "required": false,
+       "schema": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Page Token"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {}
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "List Scenario Runs",
+     "x-grain": "area_hourly",
+     "x-reads": [],
+     "x-reads-organisation": [
+      "scenario.scenario_run"
+     ]
+    },
     "post": {
      "description": "Submit a scenario spec as a run of the caller's organisation: 202 with `Location`, the run's status route, and {run_id, status, spec_hash}.\nThe same spec again answers its open or succeeded run. 403 when the token names no single organisation, 422 for a body that is not a valid\nspec, 429 over the organisation's quota, 503 when the audit location, the Airflow settings, the store or the trigger is unavailable.",
      "operationId": "submit_scenario_run_v1_scenarios_runs_post",
@@ -2935,6 +2999,13 @@
     "POST"
    ],
    "submit_scenario_run"
+  ],
+  [
+   "/v1/scenarios/runs",
+   [
+    "GET"
+   ],
+   "list_scenario_runs"
   ],
   [
    "/v1/scenarios/runs/{run_id}",

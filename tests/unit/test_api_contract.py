@@ -28,19 +28,20 @@ def _implemented():
     for route in app.routes:
         if getattr(route, "path", "") in ("/v1/openapi.json", "/openapi.json"):
             continue
-        out[re.sub(r"[{]key:path[}]", "{key}", route.path)] = sorted(route.methods - {"HEAD"})
+        path = re.sub(r"[{]key:path[}]", "{key}", route.path)
+        out[path] = sorted(set(out.get(path, [])) | (route.methods - {"HEAD"}))
     return out
 
 
-WRITE_PATH = "/v1/scenarios/runs"   # the one write route (dt/api/app.py WRITE_ROUTES): POST only
+WRITE_PATH = "/v1/scenarios/runs"   # the one write route (dt/api/app.py WRITE_ROUTES): POST, beside the GET that lists the caller's runs (#1478)
 
 
 def test_every_implemented_route_is_a_path_of_the_contract_and_get_only_but_the_one_post():
     impl = _implemented()
     assert impl and set(impl) <= set(SPEC["paths"]), sorted(set(impl) - set(SPEC["paths"]))
     for path, methods in impl.items():
-        want = "post" if path == WRITE_PATH else "get"
-        assert methods == [want.upper()] and set(SPEC["paths"][path]) == {want}, path
+        want = {"get", "post"} if path == WRITE_PATH else {"get"}
+        assert methods == sorted(m.upper() for m in want) and set(SPEC["paths"][path]) == want, path
     assert {(m, p) for p, ms in impl.items() for m in ms if m != "GET"} == set(api.WRITE_ROUTES)
 
 
@@ -48,7 +49,7 @@ def test_the_contract_has_only_get_operations_but_the_one_post_with_unique_opera
     ids = [op["operationId"] for item in SPEC["paths"].values() for op in item.values()]
     assert len(ids) == len(set(ids)) >= 18
     assert all(set(item) == {"get"} for path, item in SPEC["paths"].items() if path != WRITE_PATH)
-    assert set(SPEC["paths"][WRITE_PATH]) == {"post"} and SPEC["paths"][WRITE_PATH]["post"]["operationId"] == "submitScenarioRun"
+    assert set(SPEC["paths"][WRITE_PATH]) == {"get", "post"} and SPEC["paths"][WRITE_PATH]["post"]["operationId"] == "submitScenarioRun"
     assert SPEC["openapi"].startswith("3.1") and SPEC["security"] == [{"bearer": []}]
 
 

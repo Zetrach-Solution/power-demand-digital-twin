@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PGDT publication API
-  version: 0.7.0-draft
+  version: 0.8.0-draft
   summary: Read-only API over the publication database (decision 0033, Phase 1).
   description: |
     DRAFT (Platform, 2026-10-22). The contract the Product Engineer generates types from (openapi-typescript) and mocks against. It moves into the
@@ -636,6 +636,26 @@ paths:
         "403": {$ref: "#/components/responses/Error"}
         "503": {$ref: "#/components/responses/Error"}
   /v1/scenarios/runs:
+    get:
+      tags: [scenarios]
+      operationId: listScenarioRuns
+      summary: The caller's own scenario runs, newest first, a page at a time.
+      description: |
+        The List method of the scenario runs (#1478; Google AIP-132 and AIP-158): the runs the access token's subject (`sub`) submitted, within the
+        organisation the token names, so a member finds a run again without its address. The organisation and the subject come from the verified token,
+        never from a parameter; the database's row-level security bounds the organisation. Runs are ordered by `created_at`, then `run_id`, both
+        descending. Each run is the status route's five fields and `modifications`, the spec's list as it was submitted. `page_size` is 1 to 100, default
+        20; `next_page_token` is the opaque token to send as `page_token` for the next page, null on the last. The status route's 403 and 503; any other
+        parameter, a repeat, a bad `page_size` or a `page_token` this route did not give is the one fixed 400. Declared grain area_hourly, the coarsest:
+        the answer carries no station data but the stations the member entered.
+      parameters:
+        - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+        - {name: page_token, in: query, schema: {type: string}, description: "The `next_page_token` of the previous page, as it was given."}
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRunList"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
     post:
       tags: [scenarios]
       operationId: submitScenarioRun
@@ -1058,6 +1078,25 @@ components:
         spec_hash: {type: string, description: "The hash of the run's scenario specification, as the write half recorded it."}
         created_at: {type: string, format: date-time, description: "When the run was submitted, ISO 8601 in UTC."}
         updated_at: {type: string, format: date-time, description: "When the status last changed, ISO 8601 in UTC."}
+    ScenarioRunList:
+      type: object
+      additionalProperties: false
+      required: [runs, next_page_token]
+      properties:
+        runs:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [run_id, status, spec_hash, created_at, updated_at, modifications]
+            properties:
+              run_id: {type: string, format: uuid}
+              status: {type: string, enum: [queued, running, succeeded, failed]}
+              spec_hash: {type: string, description: "The hash of the run's scenario specification."}
+              created_at: {type: string, format: date-time, description: "When the run was submitted, ISO 8601 in UTC."}
+              updated_at: {type: string, format: date-time, description: "When the status last changed, ISO 8601 in UTC."}
+              modifications: {$ref: "#/components/schemas/ScenarioSpec/properties/modifications"}
+        next_page_token: {type: [string, "null"], description: "The token of the next page; null on the last."}
     ScenarioSpec: {"$defs": {"AddLoad": {"additionalProperties": false, "description": "Add a load at one station: `size_kw` is its peak hourly value in kW, flat or shaped by the base case's own demand.", "properties": {"type": {"const": "add_load", "default": "add_load", "title": "Type", "type": "string"}, "station_id": {"description": "The station the load is added at.", "maxLength": 64, "minLength": 1, "pattern": "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)?$", "title": "Station Id", "type": "string"}, "size_kw": {"description": "The added load's highest hourly value in the year, in kW; 0 adds nothing.", "maximum": 300000, "minimum": 0, "title": "Size Kw", "type": "number"}, "profile": {"default": "flat", "description": "flat: the size in every hour; demand: the base case's demand divided by its peak hour, times the size.", "enum": ["flat", "demand"], "title": "Profile", "type": "string"}}, "required": ["station_id", "size_kw"], "title": "AddLoad", "type": "object"}, "AddPV": {"additionalProperties": false, "description": "Add PV at one station: `size_kw` is the added PV's peak hourly output in kW, shaped by the base case's own PV profile.", "properties": {"type": {"const": "add_pv", "default": "add_pv", "title": "Type", "type": "string"}, "station_id": {"description": "The station the PV is added at.", "maxLength": 64, "minLength": 1, "pattern": "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)?$", "title": "Station Id", "type": "string"}, "size_kw": {"description": "The added PV's highest hourly output in the year, in kW; 0 adds nothing.", "maximum": 300000, "minimum": 0, "title": "Size Kw", "type": "number"}}, "required": ["station_id", "size_kw"], "title": "AddPV", "type": "object"}, "AddStorage": {"additionalProperties": false, "description": "Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it.", "properties": {"type": {"const": "add_storage", "default": "add_storage", "title": "Type", "type": "string"}, "station_id": {"description": "The station the storage is added at.", "maxLength": 64, "minLength": 1, "pattern": "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)?$", "title": "Station Id", "type": "string"}, "power_kw": {"description": "The most the store charges or discharges in an hour, in kW; 0 adds nothing.", "maximum": 300000, "minimum": 0, "title": "Power Kw", "type": "number"}, "duration_h": {"description": "Hours at full power: the energy capacity is power_kw * duration_h kWh.", "exclusiveMinimum": 0, "maximum": 24, "title": "Duration H", "type": "number"}, "round_trip_efficiency": {"default": 1.0, "description": "The share of the energy charged that can be discharged; all of the loss is counted on charge.", "exclusiveMinimum": 0, "maximum": 1, "title": "Round Trip Efficiency", "type": "number"}}, "required": ["station_id", "power_kw", "duration_h"], "title": "AddStorage", "type": "object"}, "BaseCaseRef": {"additionalProperties": false, "description": "The versioned base case a scenario changes: a registered model, resolved through its MLflow alias, and a weather year.", "properties": {"model_name": {"description": "The registered estimate model's name in the MLflow registry.", "maxLength": 128, "minLength": 1, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$", "title": "Model Name", "type": "string"}, "alias": {"default": "champion", "description": "The MLflow alias resolved to a version and run when the run starts: models:/<model_name>@<alias>.", "maxLength": 64, "pattern": "^[A-Za-z0-9_-]+$", "title": "Alias", "type": "string"}, "weather_year": {"description": "The year of weather the base case is driven by.", "maximum": 2100, "minimum": 1940, "title": "Weather Year", "type": "integer"}}, "required": ["model_name", "weather_year"], "title": "BaseCaseRef", "type": "object"}}, "additionalProperties": false, "description": "A scenario: the base case it changes, its modifications in the order they apply, and its parameters.", "properties": {"base_case": {"$ref": "#/components/schemas/ScenarioSpec/$defs/BaseCaseRef"}, "modifications": {"description": "The modifications, applied in this order. An empty list is the empty scenario delta: the base case itself.", "items": {"discriminator": {"mapping": {"add_load": "#/components/schemas/ScenarioSpec/$defs/AddLoad", "add_pv": "#/components/schemas/ScenarioSpec/$defs/AddPV", "add_storage": "#/components/schemas/ScenarioSpec/$defs/AddStorage"}, "propertyName": "type"}, "oneOf": [{"$ref": "#/components/schemas/ScenarioSpec/$defs/AddLoad"}, {"$ref": "#/components/schemas/ScenarioSpec/$defs/AddPV"}, {"$ref": "#/components/schemas/ScenarioSpec/$defs/AddStorage"}]}, "maxItems": 20000, "title": "Modifications", "type": "array"}, "parameters": {"description": "The run's parameters, by name.", "maxProperties": 32, "patternProperties": {"^[A-Za-z][A-Za-z0-9_.-]*$": {"anyOf": [{"maxLength": 256, "type": "string"}, {"type": "integer"}, {"type": "number"}, {"type": "boolean"}]}}, "propertyNames": {"maxLength": 64, "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"}, "title": "Parameters", "type": "object"}}, "required": ["base_case"], "title": "ScenarioSpec", "type": "object"}
     ScenarioRunKpis:
       type: object

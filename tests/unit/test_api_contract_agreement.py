@@ -57,9 +57,20 @@ def document():
     return api.create_app(object()).openapi()
 
 
-def operation(doc, path):
-    """The path's one operation: GET, but POST on the one write route (test_api_contract.WRITE_PATH)."""
-    return doc["paths"][path]["post" if path == WRITE_PATH else "get"]
+# An operation is named by its path when it is a GET, and as "POST <path>" for the one write route (test_api_contract.WRITE_PATH), whose path also
+# has a GET (the caller's runs, #1478).
+WRITE = f"POST {WRITE_PATH}"
+
+
+def keys(doc):
+    """The name of every operation of the document."""
+    return [path if method == "get" else f"{method.upper()} {path}" for path, item in doc["paths"].items() for method in item]
+
+
+def operation(doc, key):
+    """The operation a key names: the path's GET, or the POST of `POST <path>`."""
+    method, path = ("post", key.removeprefix("POST ")) if key.startswith("POST ") else ("get", key)
+    return doc["paths"][path][method]
 
 
 def contract_parameters(spec, path):
@@ -84,7 +95,7 @@ def refuses_missing_with_400(path, name):
 
 def parameter_problems(spec, doc, proves_missing_400=refuses_missing_with_400):
     problems = []
-    for path in sorted(doc["paths"]):
+    for path in sorted(keys(doc)):
         want, have = contract_parameters(spec, path), app_parameters(doc, path)
         for key in sorted(set(have) - set(want)):
             problems.append(f"{path}: the app takes {key[0]} ({key[1]}), the contract does not name it")
@@ -249,17 +260,20 @@ def answers():
         for sealed, organisation in ((scenarios.SealedStore(), [scenarios.ORG]), (scenarios.SealedStore(), []), (scenarios.SealedStore(None), [scenarios.ORG])):  # 200, 403, 503
             got = call(api.create_app(sealed, resolve=scenarios.RESOLVE), "/v1/scenarios/base-case", headers=scenarios.bearer(organisation, audience=audience))
             out.append(("/v1/scenarios/base-case", audience, got["status"], json.loads(got["body"])))
+        for organisation, query in (([scenarios.ORG], "page_size=1"), ([scenarios.ORG], ""), ([], ""), ([scenarios.ORG], "page_size=0")):  # 200 x2, 403, 400
+            got = call(app, WRITE_PATH, headers=scenarios.bearer(organisation, audience=audience), query=query)
+            out.append((WRITE_PATH, audience, got["status"], json.loads(got["body"])))
     with tempfile.TemporaryDirectory() as d, mock.patch.dict("os.environ", {disclosure.AUDIT_ENV: str(pathlib.Path(d) / "audit.jsonl")}):
         for audience in AUDIENCES:
             app = scenarios.write_app(pathlib.Path(d))
             for body, organisation in ((scenarios.SPEC, [scenarios.ORG]), ({"base_case": {}}, [scenarios.ORG]), (scenarios.SPEC, [])):  # 202, 422, 403
                 got = scenarios.post(app, body, organization=organisation, audience=audience)
-                out.append((WRITE_PATH, audience, got["status"], json.loads(got["body"])))
+                out.append((WRITE, audience, got["status"], json.loads(got["body"])))
         app = scenarios.write_app(pathlib.Path(d), store=scenarios.FakeStore(quota=0))
         got = scenarios.post(app, {**scenarios.SPEC, "parameters": {"x": 1}})                                       # 429
-        out.append((WRITE_PATH, "partner", got["status"], json.loads(got["body"])))
+        out.append((WRITE, "partner", got["status"], json.loads(got["body"])))
         got = scenarios.post(scenarios.write_app(pathlib.Path(d), env={}), scenarios.SPEC)                          # 503
-        out.append((WRITE_PATH, "partner", got["status"], json.loads(got["body"])))
+        out.append((WRITE, "partner", got["status"], json.loads(got["body"])))
         for audience in AUDIENCES:
             app = scenarios.export_app(scenarios.FakeRuns())[0]
             for run_id in (scenarios.DONE, scenarios.MINE, scenarios.THEIRS):                                          # a file (no JSON schema to hold it to), 409, 404
@@ -307,7 +321,7 @@ def test_every_route_takes_the_parameters_the_contract_names_with_the_required_f
 def test_the_required_parameters_the_handlers_check_themselves_are_all_in_the_baseline():
     """A route whose contract-required parameter is optional in FastAPI's eyes must be in BASELINE, or refuses_missing_with_400 cannot prove it."""
     doc = document()
-    for path in doc["paths"]:
+    for path in keys(doc):
         for key, required in contract_parameters(SPEC, path).items():
             if required and not app_parameters(doc, path).get(key, True):
                 assert path in BASELINE and re.search(rf"(^|&){key[0]}=", BASELINE[path]), (path, key)
@@ -315,13 +329,14 @@ def test_the_required_parameters_the_handlers_check_themselves_are_all_in_the_ba
 
 def test_what_each_implemented_route_answers_a_member_and_an_internal_caller_is_what_its_200_schema_says():
     seen = answers()
-    assert {path for path, *_ in seen} == set(document()["paths"])                                   # every implemented route has a case
+    assert {path for path, *_ in seen} == set(keys(document()))                                      # every implemented operation has a case
     problems = {p for path, _, status, body in seen for p in body_problems(SPEC, path, status, body)}
     assert not problems - KNOWN_UNDECLARED, sorted(problems - KNOWN_UNDECLARED)
     assert KNOWN_UNDECLARED <= problems, sorted(KNOWN_UNDECLARED - problems)                       # a known field no longer answered leaves the list
-    assert all(schema_of(SPEC, path) is not None for path in document()["paths"] if path not in ("/v1/service-areas", "/v1/frames/file", "/v1/lens/{lens}/frame", "/v1/stations/{key}/series.bin", "/v1/headroom/export", "/v1/export/series", "/v1/export/stations", "/v1/export/dataset", "/v1/scenarios/runs/{run_id}/export", WRITE_PATH))      # no 200 is passed for want of a schema
-    assert {(path, status) for path, _, status, _ in seen if status == 200} >= {(p, 200) for p in document()["paths"] if p not in ("/v1/service-areas", WRITE_PATH)}
-    assert schema_of(SPEC, WRITE_PATH, "202") is not None and {s for p, _, s, _ in seen if p == WRITE_PATH} == {202, 403, 422, 429, 503}      # the write route answers 202
+    assert all(schema_of(SPEC, path) is not None for path in keys(document()) if path not in ("/v1/service-areas", "/v1/frames/file", "/v1/lens/{lens}/frame", "/v1/stations/{key}/series.bin", "/v1/headroom/export", "/v1/export/series", "/v1/export/stations", "/v1/export/dataset", "/v1/scenarios/runs/{run_id}/export", WRITE))      # no 200 is passed for want of a schema
+    assert {(path, status) for path, _, status, _ in seen if status == 200} >= {(p, 200) for p in keys(document()) if p not in ("/v1/service-areas", WRITE)}
+    assert schema_of(SPEC, WRITE, "202") is not None and {s for p, _, s, _ in seen if p == WRITE} == {202, 403, 422, 429, 503}      # the write route answers 202
+    assert {s for p, _, s, _ in seen if p == WRITE_PATH} == {200, 400, 403}                         # the list of the caller's runs (#1478)
 
 
 # ---- the checks bite --------------------------------------------------------------------------------------------------------------------------
