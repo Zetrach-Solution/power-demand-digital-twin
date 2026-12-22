@@ -46,6 +46,7 @@ ORG, OTHER = "org-a", "org-b"
 MINE, THEIRS, UNKNOWN, DONE, THEIRS_DONE = (str(uuid.UUID(int=n)) for n in (1, 2, 3, 4, 5))
 KPI_ROWS = [{"station_id": s, "kpi": k, "value": v} for s, k, v in (("A/1", "curtailed_kwh", 3.5), ("A/1", "reverse_flow_hours", 12.0),
                                                                     ("A/2", "curtailed_kwh", 0.0), ("B/1", "peak_kw", 41.25), ("B/1", "x", -1.0))]
+HOURLY_ROWS = [{"hour": h, "net_flow_kw": 5000.0 + h, "demand_kw": 5000.0, "pv_kw": -0.5 * h} for h in range(8760)]
 EXPORT_SPEC = {"base_case": {"model_name": "estimate", "alias": "champion", "weather_year": 2024},
                "modifications": [{"type": "add_load", "station_id": "A/1", "size_kw": 5000.0, "profile": "flat"}]}
 WHEN = datetime.datetime(2026, 12, 15, 1, 2, 3, 4, tzinfo=datetime.UTC)
@@ -66,6 +67,7 @@ class FakeRuns:
         }
         self.kpi_rows = {DONE: KPI_ROWS, THEIRS_DONE: KPI_ROWS[:1]}
         self.specs = {DONE: EXPORT_SPEC, THEIRS_DONE: EXPORT_SPEC}
+        self.hourly_rows = {DONE: {"A/1": HOURLY_ROWS}, THEIRS_DONE: {"A/1": HOURLY_ROWS}}
         self.subjects = {}  # run id: the subject that submitted it; "u1", the tokens' default, when not named
         self.calls = []
 
@@ -87,6 +89,17 @@ class FakeRuns:
             return row, []
         rows = sorted(self.kpi_rows.get(str(row["run_id"]), []), key=lambda r: (r["station_id"], r["kpi"]))
         return row, [r for r in rows if (r["station_id"], r["kpi"]) > after][:limit]
+
+    def hourly(self, organisation, run_id, station_id):
+        """`ScenarioRuns.hourly`: the status row, a succeeded run's hours at the station, and whether the run has any hour served."""
+        self.calls.append((organisation, run_id, station_id))
+        row = self.status(organisation, run_id)
+        if row is None:
+            return None
+        if row["status"] != "succeeded":
+            return row, [], False
+        held = self.hourly_rows.get(str(row["run_id"]), {})
+        return row, held.get(station_id, []), bool(held)
 
     def spec(self, organisation, run_id):
         """`ScenarioRuns.spec`: the run's spec_json, hidden as the status hides the run."""
@@ -362,6 +375,58 @@ def test_the_kpi_route_declares_its_station_grain_and_organisation_scoped_read()
     route = next(r for r in make_app().routes if getattr(r, "path", "") == KPIS)
     assert route.openapi_extra == {api.GRAIN_KEY: "station_summary", api.READS_KEY: [],
                                    api.READS_ORGANISATION_KEY: ["scenario.scenario_result_kpi"]}
+
+
+# ---- one station's hours: GET /v1/scenarios/runs/{run_id}/stations/{key}/hourly (#1564) -----------------------------------------------------------
+HOURLY = "/v1/scenarios/runs/{run_id}/stations/{key}/hourly"
+
+
+def hourly(app, run_id, key="A/1", query="", **claims):   # the ASGI path is the decoded one: A%2F1 on the wire
+    got = call(app, HOURLY.format(run_id=run_id, key=key), headers=bearer(**({"organization": [ORG]} | claims)), query=query)
+    return got["status"], json.loads(got["body"]) if got["body"] else None
+
+
+def test_a_succeeded_runs_station_answers_its_three_series_in_hour_order():
+    runs = FakeRuns()
+    status, body = hourly(make_app(runs), DONE)
+    assert status == 200 and set(body) == {"run_id", "spec_hash", "station_id", "net_flow_kw", "demand_kw", "pv_kw"}
+    assert (body["run_id"], body["spec_hash"], body["station_id"]) == (DONE, "h3", "A/1") and runs.calls[0] == (ORG, DONE, "A/1")
+    assert body["net_flow_kw"] == [r["net_flow_kw"] for r in HOURLY_ROWS] and len(body["demand_kw"]) == len(body["pv_kw"]) == 8760
+
+
+@pytest.mark.parametrize("status", ["queued", "running", "failed"])
+def test_the_hours_of_a_run_that_has_not_succeeded_are_409_not_ready(status):
+    runs = FakeRuns()
+    runs.rows[MINE]["status"] = status
+    assert hourly(make_app(runs), MINE) == (409, {**NOT_READY_BODY, "status": status})
+
+
+def test_a_station_the_run_does_not_hold_is_the_one_404_and_a_run_over_the_bound_is_404_not_served():
+    runs = FakeRuns()
+    app = make_app(runs)
+    answers = [call(app, HOURLY.format(run_id=r, key=k), headers=bearer(organization=[ORG]))
+               for r, k in ((DONE, "B/1"), (THEIRS_DONE, "A/1"), (UNKNOWN, "A/1"), ("not-a-uuid", "A/1"))]
+    assert {a["status"] for a in answers} == {404} and len({a["body"] for a in answers}) == 1 and json.loads(answers[0]["body"]) == scenarios.NOT_FOUND
+    runs.hourly_rows[DONE] = {}                                                       # the run's hours were not served: none of its stations has one
+    assert hourly(app, DONE) == (404, scenarios.NOT_SERVED) and scenarios.NOT_SERVED["code"] == "not_served"
+
+
+@pytest.mark.parametrize("organization", [..., [], [ORG, OTHER]])
+def test_the_hours_need_one_organisation_no_parameter_and_a_usable_store(organization):
+    runs = FakeRuns()
+    assert hourly(make_app(runs), DONE, organization=organization)[0] == 403 and runs.calls == []
+    assert hourly(make_app(runs), DONE, query="limit=1") == (400, {"code": "bad-request", "message": "invalid request"}) and runs.calls == []
+    app = api.create_app(FixtureStore(), resolve=RESOLVE, scenario_runs=lambda: pubstore.ScenarioRuns(env={}))
+    assert hourly(app, DONE) == (503, {"code": "unavailable", "message": "unavailable"})
+
+
+def test_the_hourly_route_declares_the_series_grain_and_its_organisation_scoped_read():
+    route = next(r for r in make_app().routes if getattr(r, "path", "") == HOURLY.replace("{key}", "{key:path}"))
+    assert route.openapi_extra == {api.GRAIN_KEY: "station_hourly", api.READS_KEY: [],
+                                   api.READS_ORGANISATION_KEY: ["scenario.scenario_result_hourly"]}
+    # bound parameters, no organisation WHERE: row-level security is the only organisation filter
+    for sql in (pubstore.SCENARIO_HOURLY, pubstore.SCENARIO_HOURLY_SERVED):
+        assert "organisation" not in sql and "%s" in sql and "'" not in sql
 
 
 # ---- my scenarios: GET /v1/scenarios/runs (#1478) -----------------------------------------------------------------------------------------------

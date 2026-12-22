@@ -1,6 +1,7 @@
 """The scenario runs (decision 0081 points 3, 5.3 and 6), the Async Request-Reply pattern: a member submits a scenario spec (POST /v1/scenarios/runs,
 202 with the status route in `Location`), reads the status of their own organisation's run (GET /v1/scenarios/runs/{run_id}) and, once it has
-succeeded, its KPIs (GET /v1/scenarios/runs/{run_id}/kpis; 409 `not_ready` before) and the same result as a file (GET .../export, CSV or GeoJSON, #1467).
+succeeded, its KPIs (GET /v1/scenarios/runs/{run_id}/kpis; 409 `not_ready` before) and the same result as a file (GET .../export, CSV or GeoJSON, #1467),
+and one station's hourly delta (GET .../stations/{key}/hourly, #1564, from scenario.scenario_result_hourly).
 A member finds their own runs again in GET /v1/scenarios/runs (#1478): the token's subject's runs, newest first, in pages with an opaque page token.
 
 The submit validates the body with `pddt_scenarios.spec.ScenarioSpec` (its bounds and its cost cap; 422 otherwise), then, in one transaction of the
@@ -60,6 +61,10 @@ UNAVAILABLE = {"code": "unavailable", "message": "unavailable"}
 INVALID = {"code": "invalid", "message": "the body is not a valid scenario spec"}
 QUOTA = {"code": "quota", "message": "the organisation has its quota of runs queued or running"}
 NOT_READY = {"code": "not_ready", "message": "the run has not succeeded; poll its status route"}
+NOT_SERVED = {
+    "code": "not_served",
+    "message": "the run's hours are not served: it holds more stations than the serving bound",
+}
 KPI_LIMIT_DEFAULT, KPI_LIMIT_MAX = 1000, 5000  # KPI rows per page
 RUNS_PAGE_DEFAULT, RUNS_PAGE_MAX = 20, 100  # a member's runs per page of the list
 STATUS_ROUTE = "/api/v1/scenarios/runs/{run_id}"  # as the client sees it: the gateway strips /api
@@ -322,6 +327,40 @@ def add_routes(
             "limit": size,
             "truncated": truncated,
             "next": cursor_of(rows[-1]["station_id"], rows[-1]["kpi"]) if truncated else None,
+        }
+
+    @router.get(
+        "/v1/scenarios/runs/{run_id}/stations/{key:path}/hourly",
+        **api.route("station_hourly", [], organisation_reads=["scenario.scenario_result_hourly"]),
+    )  # one station's delta, hour by hour: the series routes' grain
+    def scenario_run_hourly(request: Request, run_id: str, key: str) -> Any:
+        """The hourly delta of one succeeded scenario run of the caller's organisation at one station: run_id, spec_hash, station_id and net_flow_kw,
+        demand_kw and pv_kw, one value per hour of the base case's year. The KPI route's 403, 404, 409 `not_ready` and 503; 404 for a station the run
+        does not hold, 404 `not_served` for a run whose hours were not served (over the serving bound); 400 for any parameter."""
+        organisation = request.scope.get("organisation")
+        if not isinstance(organisation, str) or not organisation:
+            return JSONResponse(status_code=403, content=NO_ORGANISATION)
+        if request.query_params:
+            return JSONResponse(status_code=400, content=api.MEMBER_REFUSED)
+        try:
+            found = runs().hourly(organisation, run_id, key)
+        except Exception as e:  # as the KPI route
+            log.warning("the scenario run hours are unavailable: %s", type(e).__name__)
+            return JSONResponse(status_code=503, content=UNAVAILABLE)
+        if found is None:
+            return JSONResponse(status_code=404, content=NOT_FOUND)
+        row, rows, served = found
+        if row["status"] != "succeeded":
+            return JSONResponse(status_code=409, content={**NOT_READY, "status": row["status"]})
+        if not served:
+            return JSONResponse(status_code=404, content=NOT_SERVED)
+        if not rows:
+            return JSONResponse(status_code=404, content=NOT_FOUND)
+        return {
+            "run_id": str(row["run_id"]),
+            "spec_hash": row["spec_hash"],
+            "station_id": key,
+            **{c: [r[c] for r in rows] for c in ("net_flow_kw", "demand_kw", "pv_kw")},
         }
 
     export_route = api.route(
