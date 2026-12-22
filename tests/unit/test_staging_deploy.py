@@ -1115,12 +1115,41 @@ def test_images_refuses_a_failed_verification_before_any_pull(tmp_path):
     assert [e["action"] for e in sd.read_log(stage / sd.DEPLOY_LOG)] == ["deploy"]
 
 
-def test_images_in_production_runs_the_verifier_and_refuses_a_digest_it_rejects_before_any_pull(tmp_path, monkeypatch):
+REL = "grid-0.8.0"
+ENGINE = "ghcr.io/zetrach-solution/pgdt-substation-load@" + digest_of("ghcr engine")
+
+
+def prd_record(id_, ref=REL, state="success", ghcr=(GHCR_API, GHCR_WEB), created="2026-12-20T00:00:00Z", task="promote"):
+    """A production record as conf/deploy/promote.py writes it (deployment_body) and GitHub returns it with its statuses; `ghcr` None: a record without it."""
+    payload = {"tag": ref, "sha": B, "run_url": f"https://github.com/o/r/actions/runs/{id_}00"}
+    if ghcr:
+        payload["ghcr"] = {"api": ghcr[0], "web": ghcr[1], "engine": ENGINE}
+    states = [{"id": 1, "state": "in_progress", "created_at": created}] + ([{"id": 2, "state": state, "created_at": created}] if state != "pending" else [])
+    return {"id": id_, "ref": ref, "sha": B, "task": task, "environment": "production", "created_at": created, "payload": payload, "statuses": states}
+
+
+class FakeRecords:
+    """promote.GitHub as release_refs reads it: the production records (task promote or rollback), each with its statuses."""
+
+    def __init__(self, *records):
+        self.records, self.reads = list(records), 0
+
+    def deployments(self):
+        self.reads += 1
+        return self.records
+
+
+def served_production(tmp_path, monkeypatch):
     monkeypatch.setattr(sd, "host_served", lambda profile: PRD_VALUES)
     stage, host = tmp_path / "prd", FakeRegistryHost(tmp_path)
     encrypted_secrets(pathlib.Path(host.secrets), names=sd.PRODUCTION.secret_names)
     pathlib.Path(host.secrets).chmod(0o600)
     first = sd.user_deploy(make_bundle(tmp_path / "releases", TAG1), stage, host, prober=lambda: (True, "ok"), profile=sd.PRODUCTION, values=PRD_VALUES)
+    return stage, host, first
+
+
+def test_images_in_production_runs_the_verifier_and_refuses_a_digest_it_rejects_before_any_pull(tmp_path, monkeypatch):
+    stage, host, first = served_production(tmp_path, monkeypatch)
     seen = []
 
     def gh(argv, env=None):                                           # as gh answers for a digest another workflow or ref signed
@@ -1129,18 +1158,55 @@ def test_images_in_production_runs_the_verifier_and_refuses_a_digest_it_rejects_
     real = sd.UserHost(docker=tmp_path / "no docker", run=gh)
     host.verify = real.verify
     with pytest.raises(sd.Stop, match="does not verify.*nothing was pulled; verifying with the signer workflow"):
-        sd.user_images(stage, host, GHCR_API, GHCR_WEB, prober=lambda: (True, "ok"), profile=sd.PRODUCTION)
+        sd.user_images(stage, host, prober=lambda: (True, "ok"), profile=sd.PRODUCTION, release=REL, gh=FakeRecords(prd_record(5)))
     assert seen == [sd.verify_command(GHCR_API)] and not [c for c in host.calls if c[0] == "pull"]
     assert served(stage) == sd.served_values(first, sd.PRODUCTION, PRD_VALUES)
+
+
+def test_production_images_serves_only_the_two_references_of_the_tags_newest_record(tmp_path, monkeypatch, capsys):
+    stage, host, first = served_production(tmp_path, monkeypatch)
+    records = FakeRecords(prd_record(4, "grid-0.7.9", created="2026-12-19T00:00:00Z", ghcr=(GHCR_WEB, GHCR_API)), prd_record(5, state="pending"),
+                          prd_record(6, "data-platform-0.3.0", created="2026-12-21T00:00:00Z", ghcr=None))       # another product's newer record does not count
+    entry = sd.user_images(stage, host, prober=lambda: (True, "ok"), profile=sd.PRODUCTION, release=REL, gh=records)
+    assert [c[1] for c in host.calls if c[0] in ("verify", "pull")] == [GHCR_API, GHCR_WEB, GHCR_API, GHCR_WEB]
+    assert [c[0] for c in host.calls if c[0] in ("verify", "pull", "restart")][-5:] == ["verify", "verify", "pull", "pull", "restart"]
+    assert (entry["release"], entry["commit"], entry["deployment"], entry["run_id"], entry["outcome"]) == (REL, B, 5, "500", "served")
+    assert served(stage)["PGDT_API_IMAGE"] == GHCR_API and served(stage)["PGDT_WEB_IMAGE"] == GHCR_WEB and records.reads == 1
+    assert sd.user_show(stage, host, sd.PRODUCTION)[0].startswith(f"served: {entry['tag']} of release {REL} ({B[:10]}, run 500), images at ")
+
+
+@pytest.mark.parametrize("records,why", [
+    ((prd_record(5), prd_record(6, "grid-0.8.1", created="2026-12-21T00:00:00Z")), "grid-0.8.0 is not the newest grid production record \\(grid-0.8.1\\)"),
+    ((prd_record(5, state="failure"),), "record 5 of grid-0.8.0 ended in failure"),
+    ((prd_record(5, ghcr=None),), "record 5 of grid-0.8.0 carries no GHCR references"),
+    ((prd_record(5, ghcr=("ghcr.io/zetrach-solution/pgdt-api:latest", GHCR_WEB)),), "names its GHCR references as"),
+    ((), "not the newest grid production record \\(there is none\\)"),
+])
+def test_production_images_refuses_any_other_record_before_any_verify_or_pull(tmp_path, monkeypatch, records, why):
+    stage, host, first = served_production(tmp_path, monkeypatch)
+    calls = len(host.calls)
+    with pytest.raises(sd.Stop, match=why):
+        sd.user_images(stage, host, prober=lambda: (True, "ok"), profile=sd.PRODUCTION, release=REL, gh=FakeRecords(*records))
+    assert host.calls[calls:] == [] and served(stage) == sd.served_values(first, sd.PRODUCTION, PRD_VALUES)
+
+
+@pytest.mark.parametrize("profile,kw", [(sd.PRODUCTION, {"api": GHCR_API, "web": GHCR_WEB}), (sd.PRODUCTION, {}),
+                                        (sd.PRODUCTION, {"api": GHCR_API, "release": REL}), (sd.STAGING, {"release": REL})])
+def test_production_takes_release_alone_and_staging_never_takes_it(tmp_path, profile, kw):
+    host, records = FakeRegistryHost(tmp_path), FakeRecords(prd_record(5))
+    with pytest.raises(sd.Stop, match="production takes --release TAG alone"):
+        sd.user_images(tmp_path / "stage", host, prober=lambda: (True, "ok"), profile=profile, gh=records, **kw)
+    assert host.calls == [] and records.reads == 0
 
 
 def test_the_images_command_takes_the_environment(monkeypatch):
     seen = {}
     monkeypatch.setattr(sd, "UserHost", lambda **kw: seen.update(host=kw))
-    monkeypatch.setattr(sd, "user_images", lambda stage, host, api, web, profile: seen.update(stage=stage, profile=profile))
-    assert sd.main(["images", "--api", GHCR_API, "--web", GHCR_WEB, "--environment", "production"]) == 0
+    monkeypatch.setattr(sd, "user_images", lambda stage, host, api, web, profile, release: seen.update(stage=stage, profile=profile, api=api, release=release))
+    assert sd.main(["images", "--release", REL, "--environment", "production"]) == 0
     assert seen["profile"] is sd.PRODUCTION and seen["host"]["secrets"] == sd.PRODUCTION.secrets and seen["stage"] == sd.expand(sd.PRODUCTION.stage_dir)
-    assert sd.main(["images", "--api", GHCR_API, "--web", GHCR_WEB]) == 0 and seen["profile"] is sd.STAGING
+    assert (seen["release"], seen["api"]) == (REL, None)
+    assert sd.main(["images", "--api", GHCR_API, "--web", GHCR_WEB]) == 0 and seen["profile"] is sd.STAGING and seen["release"] is None
 
 
 def test_images_with_a_failed_probe_serves_the_previous_pins_again(tmp_path):
