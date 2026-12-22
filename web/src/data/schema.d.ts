@@ -1109,6 +1109,17 @@ export interface components {
         /** @enum {string} */
         HeadroomKind: "load" | "reverse";
         /**
+         * @description A register key, `<utility>/<station id>`. Its pattern and length are pddt_scenarios.limits.STATION_ID_PATTERN and STATION_ID_MAX (a test holds them equal).
+         * @example AREA_A/S01
+         */
+        StationKey: string;
+        /** @description An area key from the bundle's areas, the utility part of a register key, so the key's character set and length. */
+        AreaKey: string;
+        /** @description An estimate run id, the shape the seal accepts (dt/core/seal.py RUN_ID). */
+        EstimateRunId: string;
+        /** @description The service areas' content hash, twelve hexadecimal characters (station_list_export's build hash). */
+        BuildHash: string;
+        /**
          * @description Why a station has no value on the reverse headroom map, in the two words a member may be told. Present only where the value is absent. The text
          *     shown comes from the copy rows headroom.memberReason.noOwnSeries and headroom.memberReason.negativeDemand, never from the data. Served to
          *     members and internal alike, beside the full reason (decision 0038). The page does not cross it with the engine layer, which a member never receives.
@@ -1926,10 +1937,12 @@ export interface components {
         LensVariable: "net" | "pv" | "demand";
         /** @description Which series the frame holds: net flow (the default, and what a request without this parameter has always got), PV generation, or gross demand. The three frames have the same units, the same columns and the same blank units. A run that holds no frame of the variable answers 404; a value outside the three, or a repeat, is a 400. The ETag is the hash of that variable's file. */
         FrameVariable: "net" | "pv" | "demand";
-        /** @description The register key, URL-encoded (the slash becomes %2F). */
-        Key: string;
+        /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
+        Key: components["schemas"]["StationKey"];
         /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        RunId: string;
+        RunId: components["schemas"]["EstimateRunId"];
+        /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
+        ScenarioRunId: string;
     };
     requestBodies: never;
     headers: never;
@@ -1985,7 +1998,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description INTERNAL ONLY. A member's request names no run. */
-                run_id?: string;
+                run_id?: components["schemas"]["EstimateRunId"];
             };
             header?: never;
             path?: never;
@@ -2111,7 +2124,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description The content hash from Bundle.serviceAreasHref. A hash that is not the run's current one answers 404, never the new body under an old address. */
-                buildHash: string;
+                buildHash: components["schemas"]["BuildHash"];
             };
             cookie?: never;
         };
@@ -2335,7 +2348,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The register key, URL-encoded (the slash becomes %2F). */
+                /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
                 key: components["parameters"]["Key"];
             };
             cookie?: never;
@@ -2362,7 +2375,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The register key, URL-encoded (the slash becomes %2F). */
+                /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
                 key: components["parameters"]["Key"];
             };
             cookie?: never;
@@ -2389,7 +2402,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The register key, URL-encoded (the slash becomes %2F). */
+                /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
                 key: components["parameters"]["Key"];
             };
             cookie?: never;
@@ -2417,7 +2430,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The register key, URL-encoded (the slash becomes %2F). */
+                /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
                 key: components["parameters"]["Key"];
             };
             cookie?: never;
@@ -2470,6 +2483,7 @@ export interface operations {
             query: {
                 /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description 40 characters at most (SEARCH_MAX_QUERY), none a control character. */
                 q: string;
                 limit?: number;
             };
@@ -2495,7 +2509,9 @@ export interface operations {
     listChecks: {
         parameters: {
             query?: {
+                /** @description A dataset id: check_result.SUBJECT's pattern and length. */
                 subject?: string;
+                /** @description A check id: check_result.CHECK_ID's pattern and length. */
                 check_id?: string;
                 limit?: number;
                 /** @description How many of each check's latest results to answer, newest first. */
@@ -2552,8 +2568,8 @@ export interface operations {
                 /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
                 variable: components["schemas"]["Variable"];
-                /** @description Area codes as one comma-separated value (areas=AREA_A,AREA_B); empty or omitted means all. The contract test sends two. */
-                areas?: string[];
+                /** @description Area codes as one comma-separated value (areas=AREA_A,AREA_B); empty or omitted means all. The contract test sends two. At most the register's ten utility areas. */
+                areas?: components["schemas"]["AreaKey"][];
                 eligibleOnly?: boolean;
                 /** @description First hour of a window (inclusive). With from and to the response holds only that window, so a brushed range does not need the whole year. */
                 from?: number;
@@ -2633,6 +2649,7 @@ export interface operations {
     getDatasetFile: {
         parameters: {
             query: {
+                /** @description A dataset id: an identifier as datasets.IDENTIFIER writes one. */
                 dataset: string;
                 format: "parquet" | "csv";
             };
@@ -2663,8 +2680,9 @@ export interface operations {
         parameters: {
             query: {
                 scope: "station" | "area";
-                key?: string;
-                area?: string;
+                key?: components["schemas"]["StationKey"];
+                area?: components["schemas"]["AreaKey"];
+                /** @description At most the three names once each, as series_export.variables reads them. */
                 vars?: string;
                 lang?: "en" | "ja";
             };
@@ -2697,13 +2715,13 @@ export interface operations {
                 /** @description scope=list only. The bundle's unit indexes as a base64url bitmask (no padding): bit i of byte i//8, least significant first, is unit i. 995 characters at most for 5,968 units. */
                 units?: string;
                 /** @description scope=list only. The hash at the end of the bundle's serviceAreasHref. A different one is a stale page (409). */
-                build?: string;
-                /** @description scope=list only. The filters in force as the panel words them, printed in the file header. The server does not evaluate it. */
+                build?: components["schemas"]["BuildHash"];
+                /** @description scope=list only. The filters in force as the panel words them, printed in the file header. The server does not evaluate it. Short text (station_list_export.MAX_FILTERS) without a control character. */
                 filters?: string;
                 /** @description scope=area only. An area key from the bundle's areas. */
-                area?: string;
+                area?: components["schemas"]["AreaKey"];
                 /** @description scope=station only. A register key. */
-                key?: string;
+                key?: components["schemas"]["StationKey"];
                 lang?: "en" | "ja";
                 format?: "csv" | "geojson";
             };
@@ -2738,13 +2756,13 @@ export interface operations {
                 /** @description scope=list only. The bundle's unit indexes as a base64url bitmask (no padding): bit i of byte i//8, least significant first, is unit i. 995 characters at most for 5,968 units. */
                 units?: string;
                 /** @description scope=list only. The hash at the end of the bundle's serviceAreasHref. A different one is a stale page (409). */
-                build?: string;
-                /** @description scope=list only. The filters in force as the panel words them, printed in the file header. The server does not evaluate it. */
+                build?: components["schemas"]["BuildHash"];
+                /** @description scope=list only. The filters in force as the panel words them, printed in the file header. The server does not evaluate it. Short text (station_list_export.MAX_FILTERS) without a control character. */
                 filters?: string;
                 /** @description scope=area only. An area key from the bundle's areas. */
-                area?: string;
+                area?: components["schemas"]["AreaKey"];
                 /** @description scope=station only. A register key. */
-                key?: string;
+                key?: components["schemas"]["StationKey"];
                 lang?: "en" | "ja";
             };
             header?: never;
@@ -2778,7 +2796,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The register key, URL-encoded (the slash becomes %2F). */
+                /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
                 key: components["parameters"]["Key"];
             };
             cookie?: never;
@@ -2810,7 +2828,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The register key, URL-encoded (the slash becomes %2F). */
+                /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
                 key: components["parameters"]["Key"];
             };
             cookie?: never;
@@ -2926,7 +2944,7 @@ export interface operations {
         parameters: {
             query?: {
                 page_size?: number;
-                /** @description The `next_page_token` of the previous page, as it was given. */
+                /** @description The `next_page_token` of the previous page, as it was given: base64url of a timestamp and a UUID, under 100 characters. */
                 page_token?: string;
             };
             header?: never;
@@ -2984,8 +3002,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The scenario run's id, a UUID. */
-                run_id: string;
+                /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
+                run_id: components["parameters"]["ScenarioRunId"];
             };
             cookie?: never;
         };
@@ -3009,13 +3027,13 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                /** @description The `next` of the previous page, as it was given. */
+                /** @description The `next` of the previous page, as it was given: base64url of a station id (at most 64 characters) and a KPI name. */
                 cursor?: string;
             };
             header?: never;
             path: {
-                /** @description The scenario run's id, a UUID. */
-                run_id: string;
+                /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
+                run_id: components["parameters"]["ScenarioRunId"];
             };
             cookie?: never;
         };
@@ -3050,9 +3068,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The scenario run's id, a UUID. */
-                run_id: string;
-                /** @description The register key, URL-encoded (the slash becomes %2F). */
+                /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
+                run_id: components["parameters"]["ScenarioRunId"];
+                /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
                 key: components["parameters"]["Key"];
             };
             cookie?: never;
@@ -3091,8 +3109,8 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The scenario run's id, a UUID. */
-                run_id: string;
+                /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
+                run_id: components["parameters"]["ScenarioRunId"];
             };
             cookie?: never;
         };
@@ -3130,8 +3148,8 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The scenario run's id, a UUID. */
-                run_id: string;
+                /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
+                run_id: components["parameters"]["ScenarioRunId"];
             };
             cookie?: never;
         };

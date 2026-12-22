@@ -80,7 +80,7 @@ paths:
         register, municipality or prefecture; `variable` is net, pv or demand; `periodStart` and `periodEnd` are ISO dates. `bytes` and `sha256` come from the build record. Only stored
         files are listed: the exports generated for each request are not. `href` is the download path, which answers a Range request. A frame the build does not hold is not listed.
       parameters:
-        - {name: run_id, in: query, required: false, schema: {type: string}, description: INTERNAL ONLY. A member's request names no run.}
+        - {name: run_id, in: query, required: false, schema: {$ref: "#/components/schemas/EstimateRunId"}, description: INTERNAL ONLY. A member's request names no run.}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Files"}}}}
         "404": {$ref: "#/components/responses/Error"}
@@ -156,7 +156,7 @@ paths:
         cannot reach the aim it is tiled by the gateway, not by the API. Geometry is the same for both audiences.
       parameters:
         - {$ref: "#/components/parameters/RunId"}
-        - {name: buildHash, in: path, required: true, schema: {type: string}, description: "The content hash from Bundle.serviceAreasHref. A hash that is not the run's current one answers 404, never the new body under an old address."}
+        - {name: buildHash, in: path, required: true, schema: {$ref: "#/components/schemas/BuildHash"}, description: "The content hash from Bundle.serviceAreasHref. A hash that is not the run's current one answers 404, never the new body under an old address."}
       responses:
         "200":
           description: ok
@@ -338,7 +338,7 @@ paths:
         the one fixed 400. Declared grain area_hourly, the coarsest, like the version: an identity list carries no value; the audience is still required and the same fields go to both views.
       parameters:
         - {$ref: "#/components/parameters/RunId"}
-        - {name: q, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 40}}
+        - {name: q, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 40, pattern: "^[^\\u0000-\\u001f\\u007f-\\u009f]+$"}, description: "40 characters at most (SEARCH_MAX_QUERY), none a control character."}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 20, default: 10}}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/StationSearch"}}}}
@@ -364,8 +364,8 @@ paths:
         never typed; null when no declaration schedules the producer. A check with an interval and no row is unknown; one whose newest row is older than its interval is stale.
         A member sees the expected checks whose rows are member rows, without `scheduledBy` and `audience`.
       parameters:
-        - {name: subject, in: query, schema: {type: string, pattern: "^[a-z0-9_.-]{1,80}$"}}
-        - {name: check_id, in: query, schema: {type: string, pattern: "^[A-Za-z0-9_.:-]{1,80}$"}}
+        - {name: subject, in: query, schema: {type: string, maxLength: 80, pattern: "^[a-z0-9_.-]{1,80}$"}, description: "A dataset id: check_result.SUBJECT's pattern and length."}
+        - {name: check_id, in: query, schema: {type: string, maxLength: 80, pattern: "^[A-Za-z0-9_.:-]{1,80}$"}, description: "A check id: check_result.CHECK_ID's pattern and length."}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 200}}
         - {name: history, in: query, schema: {type: integer, minimum: 1, maximum: 30, default: 1}, description: "How many of each check's latest results to answer, newest first."}
       responses:
@@ -401,7 +401,7 @@ paths:
       parameters:
         - {$ref: "#/components/parameters/RunId"}
         - {name: variable, in: query, required: true, schema: {$ref: "#/components/schemas/Variable"}}
-        - {name: areas, in: query, style: form, explode: false, schema: {type: array, items: {type: string}}, description: "Area codes as one comma-separated value (areas=AREA_A,AREA_B); empty or omitted means all. The contract test sends two."}
+        - {name: areas, in: query, style: form, explode: false, schema: {type: array, maxItems: 10, items: {$ref: "#/components/schemas/AreaKey"}}, description: "Area codes as one comma-separated value (areas=AREA_A,AREA_B); empty or omitted means all. The contract test sends two. At most the register's ten utility areas."}
         - {name: eligibleOnly, in: query, schema: {type: boolean, default: false}}
         - {name: from, in: query, schema: {type: integer, minimum: 0, maximum: 8759}, description: "First hour of a window (inclusive). With from and to the response holds only that window, so a brushed range does not need the whole year."}
         - {name: to, in: query, schema: {type: integer, minimum: 0, maximum: 8759}, description: Last hour of the window (inclusive).}
@@ -457,7 +457,7 @@ paths:
         audit location and `dataset_export.max_concurrent` in the disclosure policy), when the run cannot give the file, or with code `busy` while that many files are being
         sent. Signed-in members and the lab.
       parameters:
-        - {name: dataset, in: query, required: true, schema: {type: string}}
+        - {name: dataset, in: query, required: true, schema: {type: string, maxLength: 63, pattern: "^[a-z_][a-z0-9_]{0,62}$"}, description: "A dataset id: an identifier as datasets.IDENTIFIER writes one."}
         - {name: format, in: query, required: true, schema: {type: string, enum: [parquet, csv]}}
       responses:
         "200": {description: the file, content: {application/vnd.apache.parquet: {schema: {type: string, format: binary}}, text/csv: {schema: {type: string}}, application/zip: {schema: {type: string, format: binary}}}}
@@ -481,9 +481,9 @@ paths:
         switched the export on (a kept audit location and a size limit); 413 above the size limit. Signed-in members and the lab; UTF-8 with a byte order mark.
       parameters:
         - {name: scope, in: query, required: true, schema: {type: string, enum: [station, area]}}
-        - {name: key, in: query, required: false, schema: {type: string}}
-        - {name: area, in: query, required: false, schema: {type: string}}
-        - {name: vars, in: query, required: false, schema: {type: string, default: "net,demand,pv"}}
+        - {name: key, in: query, required: false, schema: {$ref: "#/components/schemas/StationKey"}}
+        - {name: area, in: query, required: false, schema: {$ref: "#/components/schemas/AreaKey"}}
+        - {name: vars, in: query, required: false, schema: {type: string, default: "net,demand,pv", maxLength: 13, pattern: "^(net|demand|pv)(,(net|demand|pv)){0,2}$"}, description: "At most the three names once each, as series_export.variables reads them."}
         - {name: lang, in: query, required: false, schema: {type: string, enum: [en, ja], default: en}}
       responses:
         "200": {description: the file, content: {text/csv: {schema: {type: string}}}}
@@ -509,11 +509,11 @@ paths:
         file's copy rows; 413 above the size limit; 409 for a list from an earlier build. Signed-in members and the lab.
       parameters:
         - {name: scope, in: query, required: true, schema: {type: string, enum: [list, area, station]}}
-        - {name: units, in: query, required: false, schema: {type: string}, description: "scope=list only. The bundle's unit indexes as a base64url bitmask (no padding): bit i of byte i//8, least significant first, is unit i. 995 characters at most for 5,968 units."}
-        - {name: build, in: query, required: false, schema: {type: string}, description: "scope=list only. The hash at the end of the bundle's serviceAreasHref. A different one is a stale page (409)."}
-        - {name: filters, in: query, required: false, schema: {type: string, maxLength: 300}, description: "scope=list only. The filters in force as the panel words them, printed in the file header. The server does not evaluate it."}
-        - {name: area, in: query, required: false, schema: {type: string}, description: "scope=area only. An area key from the bundle's areas."}
-        - {name: key, in: query, required: false, schema: {type: string}, description: "scope=station only. A register key."}
+        - {name: units, in: query, required: false, schema: {type: string, maxLength: 995, pattern: "^[A-Za-z0-9_-]+$"}, description: "scope=list only. The bundle's unit indexes as a base64url bitmask (no padding): bit i of byte i//8, least significant first, is unit i. 995 characters at most for 5,968 units."}
+        - {name: build, in: query, required: false, schema: {$ref: "#/components/schemas/BuildHash"}, description: "scope=list only. The hash at the end of the bundle's serviceAreasHref. A different one is a stale page (409)."}
+        - {name: filters, in: query, required: false, schema: {type: string, maxLength: 300, pattern: "^[^\\u0000-\\u001f\\u007f]*$"}, description: "scope=list only. The filters in force as the panel words them, printed in the file header. The server does not evaluate it. Short text (station_list_export.MAX_FILTERS) without a control character."}
+        - {name: area, in: query, required: false, schema: {$ref: "#/components/schemas/AreaKey"}, description: "scope=area only. An area key from the bundle's areas."}
+        - {name: key, in: query, required: false, schema: {$ref: "#/components/schemas/StationKey"}, description: "scope=station only. A register key."}
         - {name: lang, in: query, required: false, schema: {type: string, enum: [en, ja], default: en}}
         - {name: format, in: query, required: false, schema: {type: string, enum: [csv, geojson], default: csv}}
       responses:
@@ -534,11 +534,11 @@ paths:
         the panel can say it before the click; `fits` is false above `limit` (the file route answers 413 for the same request). `builtOn` is the build date.
       parameters:
         - {name: scope, in: query, required: true, schema: {type: string, enum: [list, area, station]}}
-        - {name: units, in: query, required: false, schema: {type: string}, description: "scope=list only. The bundle's unit indexes as a base64url bitmask (no padding): bit i of byte i//8, least significant first, is unit i. 995 characters at most for 5,968 units."}
-        - {name: build, in: query, required: false, schema: {type: string}, description: "scope=list only. The hash at the end of the bundle's serviceAreasHref. A different one is a stale page (409)."}
-        - {name: filters, in: query, required: false, schema: {type: string, maxLength: 300}, description: "scope=list only. The filters in force as the panel words them, printed in the file header. The server does not evaluate it."}
-        - {name: area, in: query, required: false, schema: {type: string}, description: "scope=area only. An area key from the bundle's areas."}
-        - {name: key, in: query, required: false, schema: {type: string}, description: "scope=station only. A register key."}
+        - {name: units, in: query, required: false, schema: {type: string, maxLength: 995, pattern: "^[A-Za-z0-9_-]+$"}, description: "scope=list only. The bundle's unit indexes as a base64url bitmask (no padding): bit i of byte i//8, least significant first, is unit i. 995 characters at most for 5,968 units."}
+        - {name: build, in: query, required: false, schema: {$ref: "#/components/schemas/BuildHash"}, description: "scope=list only. The hash at the end of the bundle's serviceAreasHref. A different one is a stale page (409)."}
+        - {name: filters, in: query, required: false, schema: {type: string, maxLength: 300, pattern: "^[^\\u0000-\\u001f\\u007f]*$"}, description: "scope=list only. The filters in force as the panel words them, printed in the file header. The server does not evaluate it. Short text (station_list_export.MAX_FILTERS) without a control character."}
+        - {name: area, in: query, required: false, schema: {$ref: "#/components/schemas/AreaKey"}, description: "scope=area only. An area key from the bundle's areas."}
+        - {name: key, in: query, required: false, schema: {$ref: "#/components/schemas/StationKey"}, description: "scope=station only. A register key."}
         - {name: lang, in: query, required: false, schema: {type: string, enum: [en, ja], default: en}}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/StationListCount"}}}}
@@ -651,7 +651,7 @@ paths:
         the answer carries no station data but the stations the member entered.
       parameters:
         - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
-        - {name: page_token, in: query, schema: {type: string}, description: "The `next_page_token` of the previous page, as it was given."}
+        - {name: page_token, in: query, schema: {type: string, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$"}, description: "The `next_page_token` of the previous page, as it was given: base64url of a timestamp and a UUID, under 100 characters."}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRunList"}}}}
         "400": {$ref: "#/components/responses/Error"}
@@ -699,7 +699,7 @@ paths:
         route is unaffected. No result is served here: a run's results are published as datasets. Declared grain area_hourly, the coarsest: the answer carries
         no station data. `run_id` here names a scenario run, not an estimate run, so the member rule on the `run_id` query parameter does not apply to it.
       parameters:
-        - {name: run_id, in: path, required: true, schema: {type: string}, description: "The scenario run's id, a UUID."}
+        - {$ref: "#/components/parameters/ScenarioRunId"}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRun"}}}}
         "403": {$ref: "#/components/responses/Error"}
@@ -719,9 +719,9 @@ paths:
         `next` is the opaque cursor to send as `cursor` for the next page, null on the last. Any other parameter, a repeat, a bad `limit` or a cursor this
         route did not give is the one fixed 400. Declared grain station_summary: one value per station and KPI, no hourly value.
       parameters:
-        - {name: run_id, in: path, required: true, schema: {type: string}, description: "The scenario run's id, a UUID."}
+        - {$ref: "#/components/parameters/ScenarioRunId"}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 5000, default: 1000}}
-        - {name: cursor, in: query, schema: {type: string}, description: "The `next` of the previous page, as it was given."}
+        - {name: cursor, in: query, schema: {type: string, maxLength: 512, pattern: "^[A-Za-z0-9_-]+$"}, description: "The `next` of the previous page, as it was given: base64url of a station id (at most 64 characters) and a KPI name."}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRunKpis"}}}}
         "400": {$ref: "#/components/responses/Error"}
@@ -744,7 +744,7 @@ paths:
         bound) answers 404 with `code` not_served; its KPIs are served. Any query parameter is the one fixed 400. A screening delta, never a verdict.
         Declared grain station_hourly, as the series routes.
       parameters:
-        - {name: run_id, in: path, required: true, schema: {type: string}, description: "The scenario run's id, a UUID."}
+        - {$ref: "#/components/parameters/ScenarioRunId"}
         - {$ref: "#/components/parameters/Key"}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRunHourly"}}}}
@@ -772,7 +772,7 @@ paths:
         Every file made is recorded by the disclosure audit (organisation, spec hash, row count, SHA-256); 503 without a kept audit location or when the build
         lacks the file's copy rows. Declared grain station_summary.
       parameters:
-        - {name: run_id, in: path, required: true, schema: {type: string}, description: "The scenario run's id, a UUID."}
+        - {$ref: "#/components/parameters/ScenarioRunId"}
         - {name: format, in: query, required: false, schema: {type: string, enum: [csv, geojson], default: csv}}
         - {name: lang, in: query, required: false, schema: {type: string, enum: [en, ja], default: en}}
       responses:
@@ -800,7 +800,7 @@ paths:
         characters>.csv`. A screening delta, never a verdict. Every file made is recorded by the disclosure audit (organisation, spec hash, row count,
         SHA-256); 503 without a kept audit location or when the build lacks the file's copy rows. Declared grain station_hourly.
       parameters:
-        - {name: run_id, in: path, required: true, schema: {type: string}, description: "The scenario run's id, a UUID."}
+        - {$ref: "#/components/parameters/ScenarioRunId"}
         - {name: lang, in: query, required: false, schema: {type: string, enum: [en, ja], default: en}}
       responses:
         "200": {description: the file, content: {text/csv: {schema: {type: string}}}}
@@ -844,13 +844,19 @@ components:
       name: key
       in: path
       required: true
-      schema: {type: string, examples: ["AREA_A/S01"]}
-      description: The register key, URL-encoded (the slash becomes %2F).
+      schema: {$ref: "#/components/schemas/StationKey"}
+      description: The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station.
     RunId:
       name: run_id
       in: query
-      schema: {type: string}
+      schema: {$ref: "#/components/schemas/EstimateRunId"}
       description: The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`.
+    ScenarioRunId:
+      name: run_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid, maxLength: 36, pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"}
+      description: The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run.
   responses:
     Error:
       description: |
@@ -979,6 +985,27 @@ components:
     Layer: {type: string, enum: [z1, z1s, z2]}
     Variable: {type: string, enum: [net, pv, demand]}
     HeadroomKind: {type: string, enum: [load, reverse]}
+    StationKey:
+      type: string
+      maxLength: 64
+      pattern: "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)?$"
+      examples: ["AREA_A/S01"]
+      description: A register key, `<utility>/<station id>`. Its pattern and length are pddt_scenarios.limits.STATION_ID_PATTERN and STATION_ID_MAX (a test holds them equal).
+    AreaKey:
+      type: string
+      maxLength: 64
+      pattern: "^[A-Za-z0-9_-]+$"
+      description: An area key from the bundle's areas, the utility part of a register key, so the key's character set and length.
+    EstimateRunId:
+      type: string
+      maxLength: 64
+      pattern: "^[A-Za-z0-9_.-]{1,64}$"
+      description: An estimate run id, the shape the seal accepts (dt/core/seal.py RUN_ID).
+    BuildHash:
+      type: string
+      maxLength: 12
+      pattern: "^[0-9a-f]{12}$"
+      description: The service areas' content hash, twelve hexadecimal characters (station_list_export's build hash).
     MemberReason:
       type: string
       enum: [noOwnSeries, negativeDemand]
