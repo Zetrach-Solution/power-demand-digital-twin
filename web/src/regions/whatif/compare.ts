@@ -16,7 +16,8 @@ export const KPIS = [
 
 /**
  * The sensitivity curve's sizes in percent of the size entered, and the scenario KPIs kept at each, as pddt_scenarios.engine.sweep names them:
- * `sweep.<percent>.<kpi>`. Neither the compare rows nor the part rows read them (tests/fixtures/scenario_compare_cases.json).
+ * `sweep.<percent>.<kpi>`. Neither the compare rows nor the part rows read them, nor the storage sizing hint's `storage_hint.<kpi>`
+ * (tests/fixtures/scenario_compare_cases.json).
  */
 export const SWEEP_PERCENT = [25, 50, 75, 150, 200, 300, 400] as const;
 export const SWEEP_KPIS = [

@@ -195,6 +195,38 @@ export function curveOf(rows: ScenarioKpiRow[], station: string, sizeKw: number)
 }
 
 const KW_PER_MW = 1000;
+
+/** The storage sizing hint at a station in MW, MWh and hours, and whether it is beyond what a run takes as added storage; or the year's shortfall in MWh. */
+export type StorageHint =
+  | { powerMw: number; energyMwh: number; durationH: number; efficiency: number; beyondBounds: boolean }
+  | { shortMwh: number };
+
+/**
+ * The station's storage sizing hint from a run's KPI rows, `storage_hint.<kpi>` as pddt_scenarios.sizing names them: the sizes, with the duration their
+ * ratio (0 for no power) and `beyondBounds` against the API's own bounds on added storage's power and duration; or the shortfall when no store meets the rule.
+ * Null when the run carries no hint there: a run from before the hint.
+ */
+export function storageHintOf(rows: ScenarioKpiRow[], station: string): StorageHint | null {
+  const hint = new Map<string, number>();
+  for (const r of rows) {
+    const m = r.station_id === station ? /^storage_hint\.(.+)$/.exec(r.kpi) : null;
+    if (m) hint.set(m[1]!, r.value);
+  }
+  const short = hint.get("recharge_short_kwh");
+  if (short !== undefined) return { shortMwh: short / KW_PER_MW };
+  const [power, energy, efficiency] = ["power_kw", "energy_kwh", "round_trip_efficiency"].map((k) => hint.get(k));
+  if (power === undefined || energy === undefined || efficiency === undefined) return null;
+  const durationH = power > 0 ? energy / power : 0;
+  const over = (v: number, f: Field) => v > (boundOf("add_storage", f).maximum ?? Number.POSITIVE_INFINITY);
+  return {
+    powerMw: power / KW_PER_MW,
+    energyMwh: energy / KW_PER_MW,
+    durationH,
+    efficiency,
+    beyondBounds: over(power, "power_kw") || over(durationH, "duration_h"),
+  };
+}
+
 /** A base case as the served route, a listed run or nothing yet names it. */
 type BaseCase = ScenarioBaseCase | ScenarioRunListed["base_case"] | undefined;
 
