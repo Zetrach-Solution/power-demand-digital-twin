@@ -1,5 +1,5 @@
-"""The run's served headroom (#1671, epic #1395; decision 0081 point 7): the rows of pub.station_headroom, pub.headroom_load and pub.headroom_flags, read
-from the base case's Iceberg table scenario.base_case_headroom (source scenario_lake.base_case_headroom, which the DAG scenario_run with base_run writes
+"""The run's served headroom (#1671, epic #1395; decision 0081 point 7): the rows of pub.station_headroom, pub.headroom_load and pub.headroom_flags,
+read from the base case's Iceberg table scenario.base_case_headroom (source scenario_lake.base_case_headroom, which the DAG scenario_run with base_run writes
 through pddt_scenarios.lake.write_headroom), one relation with the table each row belongs to in `tbl`. The map's two build definitions
 (headroom_map_scale_mw, headroom_gridlines_mw) are left in a table of the in-memory catalog (DEFINITIONS) for stg_pub__headroom_definition. A table of
 the pub target's in-memory catalog (database memory): nothing of it reaches pgdt_pub; pub_station_headroom, pub_headroom_load and pub_headroom_flags merge
@@ -23,7 +23,7 @@ import re
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 KINDS = ("load", "reverse")
 DEFINITIONS = "memory.main.stg_pub__headroom_definition_rows"
-LAKE_NAME = {"capacity_mw": "operating_capacity_mw", "capacity_source": "operating_capacity_source"}   # pddt_scenarios.lake._PLAN_NAME, inverted
+LAKE_NAME = {"capacity_mw": "operating_capacity_mw", "capacity_source": "operating_capacity_source"}   # pddt_scenarios.lake._PLAN_NAME: the lake's name -> pub's
 VALUES = ("capacity_mw", "capacity_source", "reached90", "exceeds_capacity", "long_feeder_likely", "median", "hours_above", "lowest_hour", "lowest_value",
           "duration_curve", "member_reason", "as_of", "claim_id")                       # the lake's value columns (lake._HEADROOM_VALUES), in its order
 COLUMNS = ("tbl", "station_key", "kind", "operating_capacity_mw", "operating_capacity_source", "reached90", "exceeds_capacity", "long_feeder_likely",
