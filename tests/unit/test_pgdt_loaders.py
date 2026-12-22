@@ -472,8 +472,9 @@ def test_the_audit_selection_names_a_declared_source_and_tagged_tests():
     import yaml
     sources = yaml.safe_load((REPO / "dbt" / "models" / "sources_inputs.yml").read_text(encoding="utf-8"))["sources"]
     (src,) = [s for s in sources if s["name"] == "public_data_audit"]
-    (table,) = src["tables"]
+    table, *catalogued = src["tables"]
     assert (src["schema"], table["name"]) == ("public_data", "flow_measured_audit") and src["meta"]["grant_migration"] == "202612221200"
+    assert [(t["name"], t["config"]["meta"]["catalogue_only"]) for t in catalogued] == [("flow_input_hold", True), ("flow_measured", True)]   # #1500
     tests = list(table["data_tests"]) + [t for c in table["columns"] for t in c.get("data_tests") or []]
     assert tests and all("audit" in (next(iter(t.values())).get("config") or {}).get("tags", []) for t in tests)
     (key,) = [t for t in table["data_tests"] if "dbt_utils.unique_combination_of_columns" in t]
