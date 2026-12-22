@@ -21,6 +21,7 @@ from substation_load import inputs
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 import migration_engine_reads as mer  # noqa: E402
+from test_dbt_project import retired_sensitivity  # noqa: E402
 
 ID = "202612221700"
 FILE = REPO / "db" / f"migrate_{ID}_tokyo_circuit_snapshot.sql"
@@ -63,8 +64,9 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
 
 
 def test_its_version_is_unique_and_the_latest():
+    # a later migration's pull request bounds this to the versions below its own: 202612221800 (#1502) came after it
     versions = [re.match(r"migrate_(\d+)_", p.name).group(1) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert versions.count(ID) == 1 and max(versions, key=int) == ID
+    assert versions.count(ID) == 1 and max((v for v in versions if int(v) < 202612221800), key=int) == ID
 
 
 def test_the_committed_file_is_lf_and_has_no_placeholder():
@@ -136,10 +138,9 @@ def test_the_source_is_reference_with_the_snapshots_limits_and_lab_catalogue_row
     rows = re.search(r"INSERT INTO metadata\.table_catalog[^;]*;", _code(SQL)).group(0)
     for t, cols in zip(src["tables"], _tables().values(), strict=True):
         assert [c["name"] for c in t["columns"]] == [c for c, _, _ in cols], t["name"]
-        sensitivity = t["config"]["meta"]["sensitivity"]
-        assert sensitivity not in ("public", "proprietary", None), t["name"]          # the internal value: never public, and not the NDA data
-        assert t["config"]["meta"] == {"sensitivity": sensitivity, "usage": "source", "owner": "platform", "update_freq": "once", "source": f"migrate_{ID}"}
-        assert re.search(rf"\('public_data', '{t['name']}', 'once', 'source',\s*'[^']*(''[^']*)*',\s*'migrate_{ID}', '{sensitivity}', 'platform'\)", rows), t["name"]
+        # the internal value: never public, and not the NDA data. The rows are written with the retired value, which migrate_202612221800 rewrites (#1502)
+        assert t["config"]["meta"] == {"sensitivity": "internal", "usage": "source", "owner": "platform", "update_freq": "once", "source": f"migrate_{ID}"}
+        assert re.search(rf"\('public_data', '{t['name']}', 'once', 'source',\s*'[^']*(''[^']*)*',\s*'migrate_{ID}', '{retired_sensitivity()}', 'platform'\)", rows), t["name"]
 
 
 def _properties():

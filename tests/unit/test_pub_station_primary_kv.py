@@ -362,9 +362,11 @@ FLAT = " ".join(CODE.split())
 FUNCTION = "metadata.key_number_build_refuses_sealed_run()"
 
 
-def test_the_migration_is_the_newest_and_runs_only_in_pgdt_pub_without_transaction_control():
-    assert apply_pub.version_of(MIGRATION) == "pub_202612221500" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
-    assert [p.name for p in migrate.files_above_baseline("pub")][-1] == MIGRATION.name and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
+def test_the_migration_is_the_newest_below_the_sensitivity_rename_and_runs_only_in_pgdt_pub_without_transaction_control():
+    # a later migration's pull request bounds this to the versions below its own: pub_202612221801 (#1502) came after it
+    assert apply_pub.version_of(MIGRATION) == "pub_202612221500" == [v for v in (apply_pub.version_of(p) for p in apply_pub.files()) if v < "pub_202612221801"][-1]
+    above = [p.name for p in migrate.files_above_baseline("pub")]
+    assert above.index(MIGRATION.name) == above.index("migrate_pub_202612221801_sensitivity_internal.sql") - 1 and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first:first + 300]
     assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE) and not re.search(r"(?i)WITH +PASSWORD|ENCRYPTED +PASSWORD|PASSWORD +'", CODE)

@@ -510,6 +510,7 @@ def test_a_catalogue_only_relation_is_a_catalogue_row_dbt_neither_holds_a_grant_
     assert ("estimates", "estimation_run") in by_table                       # a table-level flag under a granted source (#1489)
     assert ("public_data", "jepx_spot") in by_table                          # and in the catalogue file, sources.yml (#1500)
     assert ("public_data_audit", "flow_measured") in by_table                # and under the internal source of the flow audit (#1500)
+    assert ("grid", "pv_station_weight") in by_table                         # and grid's three, in sources.yml (#1502)
     for src, t in only:
         rel = f"{src['schema']}.{t['name']}"
         assert not re.search(rf"""source\(\s*['"]{src['name']}['"]\s*,\s*['"]{t['name']}['"]""", code), rel
@@ -545,12 +546,33 @@ def test_every_declared_tables_catalogue_owner_is_one_of_the_projects_owners():
     assert not bad, bad
 
 
-def test_every_declared_table_carries_the_five_catalogue_facts_with_a_sensitivity_the_catalogue_allows():
-    """The five facts of metadata.table_catalog, each key present; sensitivity one of the values its CHECK allows. A table the catalogue has no row
-    for carries all five as null, never some."""
-    check = re.search(r"CHECK \(sensitivity IN \(([^)]*)\)\)", (REPO / "db" / "init" / "04_metadata_catalog.sql").read_text(encoding="utf-8"))
+def retired_sensitivity():
+    """The stored value of metadata.table_catalog.sensitivity the naming registry retires (docs/architecture/model.yaml, names, retired; #1502)."""
+    names = yaml.safe_load((REPO / "docs" / "architecture" / "model.yaml").read_text(encoding="utf-8"))["names"]["retired"]
+    (row,) = [r for r in names if r["kind"] == "stored value" and "metadata.table_catalog.sensitivity" in r["name"]]
+    assert row["target"] == "internal"
+    return re.match(r"'(\w+)'", row["name"])[1]
+
+
+def _sensitivity_check():
+    """The values the sensitivity CHECK of metadata.table_catalog allows on the warehouse of record: db/init/04_metadata_catalog.sql's, as the
+    newest migration that replaces it leaves it (migrate_202612221800, #1502). Until the contract step of #1320 that is the retired value beside its
+    target; a declaration may name only the others. init, which builds only an empty volume, keeps the three values it had."""
+    pattern = r"CHECK \(sensitivity IN \(([^)]*)\)\)"
+    init = re.search(pattern, (REPO / "db" / "init" / "04_metadata_catalog.sql").read_text(encoding="utf-8"))
+    assert set(re.findall(r"'([^']*)'", init[1])) == {"public", retired_sensitivity(), "proprietary"}
+    check = init
+    for path in sorted((REPO / "db").glob("migrate_*.sql")):
+        check = re.search(r"ADD CONSTRAINT table_catalog_sensitivity_check " + pattern, path.read_text(encoding="utf-8")) or check
     allowed = set(re.findall(r"'([^']*)'", check[1]))
-    assert allowed == {"public", "lab", "proprietary"}
+    assert allowed == {"public", "internal", retired_sensitivity(), "proprietary"}
+    return allowed - {retired_sensitivity()}
+
+
+def test_every_declared_table_carries_the_five_catalogue_facts_with_a_sensitivity_the_catalogue_allows():
+    """The five facts of metadata.table_catalog, each key present; sensitivity one of the values its CHECK allows, never the retired one. A table
+    the catalogue has no row for carries all five as null, never some."""
+    allowed = _sensitivity_check()
     for label, meta in _catalogue_facts().items():
         assert set(CATALOGUE_FACTS) <= set(meta), (label, sorted(set(CATALOGUE_FACTS) - set(meta)))
         if meta["sensitivity"] is None:
@@ -604,9 +626,9 @@ def test_the_generated_table_catalogue_has_metadata_table_catalogs_columns_in_it
 def test_every_sensitivity_the_graph_can_give_the_generated_catalogue_is_one_its_check_allows():
     """The model's sensitivity is a declaration's config meta, so its values are held here, before any build, rather than by a dbt accepted_values
     test, whose list would spell a value the retired-names hook refuses (docs/architecture/model.yaml, names). Every properties file under models/
-    is read, as the graph reads them all (models/published/ too): a source's own meta, each of its tables' and each model's."""
-    check = re.search(r"CHECK \(sensitivity IN \(([^)]*)\)\)", (REPO / "db" / "init" / "04_metadata_catalog.sql").read_text(encoding="utf-8"))
-    allowed = set(re.findall(r"'([^']*)'", check[1]))
+    is read, as the graph reads them all (models/published/ too): a source's own meta, each of its tables' and each model's. The retired value,
+    which the CHECK still accepts for one release, is refused (#1502)."""
+    allowed = _sensitivity_check()
     found = {}
     for path in sorted((DBT / "models").rglob("*.yml")):
         doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}

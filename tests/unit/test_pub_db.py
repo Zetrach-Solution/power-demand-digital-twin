@@ -299,7 +299,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
     assert apply_pub.container() == "pgdt_pub_rehearsal"
     assert [apply_pub.version_of(p) for p in apply_pub.files()] == ["pub_001", "pub_002", "pub_003", "pub_004", "pub_005", "pub_006", "pub_007", "pub_008", "pub_009", "pub_010", "pub_011", "pub_012", "pub_202612152201",
                                                                       "pub_202612152230", "pub_202612181611", "pub_202612211300", "pub_202612211600",
-                                                                      "pub_202612212000", "pub_202612212359", "pub_202612221200", "pub_202612221500"]
+                                                                      "pub_202612212000", "pub_202612212359", "pub_202612221200", "pub_202612221500", "pub_202612221801"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():
