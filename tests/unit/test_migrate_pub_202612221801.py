@@ -31,7 +31,8 @@ def test_the_version_is_the_newest_below_the_station_roster_build_and_flyway_tak
     above = [p.name for p in migrate.files_above_baseline("pub")]
     assert above.index(FILE.name) == above.index("migrate_pub_202612222000_station_roster_build.sql") - 1 and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
     warehouse = [int(re.match(r"migrate_(\d+)_", p.name)[1]) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert max(warehouse) < 202612221801                                                    # above the warehouse's too (outOfOrder = false)
+    # above the warehouse's too (outOfOrder = false), but for the later ones: 202612222100 (#1542) came after it
+    assert max(n for n in warehouse if n < 202612222100) < 202612221801
 
 
 def test_it_runs_only_in_pgdt_pub_once_and_without_transaction_control():

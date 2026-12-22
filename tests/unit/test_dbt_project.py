@@ -512,6 +512,7 @@ def test_a_catalogue_only_relation_is_a_catalogue_row_dbt_neither_holds_a_grant_
     assert ("public_data_audit", "flow_measured") in by_table                # and under the internal source of the flow audit (#1500)
     assert ("grid", "pv_station_weight") in by_table                         # and grid's three, in sources.yml (#1502)
     assert ("canonical", "audit_scorecard") in by_table                      # and canonical's eighteen, in sources.yml (#1320)
+    assert ("metadata", "table_catalog") in by_table                         # and the metadata schema's four, in sources.yml (#1542)
     for src, t in only:
         rel = f"{src['schema']}.{t['name']}"
         assert not re.search(rf"""source\(\s*['"]{src['name']}['"]\s*,\s*['"]{t['name']}['"]""", code), rel
@@ -553,6 +554,25 @@ def retired_sensitivity():
     (row,) = [r for r in names if r["kind"] == "stored value" and "metadata.table_catalog.sensitivity" in r["name"]]
     assert row["target"] == "internal"
     return re.match(r"'(\w+)'", row["name"])[1]
+
+
+def retired_sources():
+    """The stored values of metadata.table_catalog.source the naming registry retires, and their target (docs/architecture/model.yaml; #1542)."""
+    names = yaml.safe_load((REPO / "docs" / "architecture" / "model.yaml").read_text(encoding="utf-8"))["names"]["retired"]
+    (row,) = [r for r in names if r["kind"] == "stored value" and "metadata.table_catalog.source" in r["name"]]
+    values = re.findall(r"'(\w+)'", row["name"])
+    assert len(values) == 2 and row["target"] == "platform"
+    return values, row["target"]
+
+
+def test_no_declared_table_carries_a_retired_catalogue_source():
+    """The catalogue's provenance word for the platform's own bookkeeping is platform (#1542): a declaration that says a retired one fails, as one
+    with the retired sensitivity does."""
+    retired, target = retired_sources()
+    facts = _catalogue_facts()
+    bad = {k: m["source"] for k, m in facts.items() if m.get("source") in retired}
+    assert not bad, bad
+    assert [m["source"] for k, m in facts.items() if k.startswith("source ") and k.endswith(".table_catalog")] == [target]   # the catalogue's own row
 
 
 def _sensitivity_check():
