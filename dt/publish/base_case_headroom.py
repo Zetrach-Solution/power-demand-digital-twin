@@ -1,6 +1,6 @@
 """The step of the DAG scenario_run with `base_run` (tier 1, decision 0081 point 7): a published build's base case headroom, planned by
-`dt.publish.headroom.plan_base_case` from what pgdt_pub holds of the build and written to scenario.base_case_headroom, while the loader
-(db/pub/load_headroom.py) still fills pgdt_pub (parallel run).
+`dt.publish.headroom.plan_base_case` from what pgdt_pub holds of the build and written to scenario.base_case_headroom, from which dbt's
+stage stg_pub__headroom builds the served headroom of pgdt_pub (#1671; RUNBOOK.md, step 6).
 
 It is a module of its own, apart from `dt.publish.headroom`, because the API imports that module and the API image holds neither the lake nor the
 published base case's source (decision 0081 point 5.2, tests/unit/test_api_closure.py).

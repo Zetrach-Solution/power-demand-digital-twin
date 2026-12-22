@@ -5,7 +5,7 @@ the migration that extends pub_build_w to the three tables. dbt is not in the en
 and run in DuckDB, the merges as dbt-duckdb's merge strategy writes them from the models' merge_clauses, and the Python model is called with a DuckDB
 session and without the dt package. The Iceberg table is PyIceberg's SqlCatalog on SQLite, read into DuckDB under the name the source renders to.
 
-Parity: the stage's rows are the retired loader's, db/pub/load_headroom.py over dt/publish/headroom.py at BASE, both read through git show. The loader's
+Parity: the stage's rows are the retired loader's (LOADER) over dt/publish/headroom.py at BASE, both read through git show. The loader's
 main() is driven in its dry run, one chunk, with apply_pub.psql replaced by a fake database that answers from the fixture and reads back what it was sent,
 and its three COPY blocks are decoded; its map definitions are the ones its dry run says it would record. On the stage's side the same build is planned
 by dt.publish.headroom.plan_base_case and written with pddt_scenarios.lake.write_headroom, as the DAG scenario_run with base_run does. Every column of the
@@ -57,6 +57,7 @@ STOPS, SERVED, DEFINITIONS_SERVED = (TESTS / f"{n}.sql" for n in ("stg_pub__head
 MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612231301_headroom_build.sql"
 PUB = VARS["pub_target"]
 BASE = "fc2e38a5653266a2d9e6f3d481a7f6eb1975efa6"                              # main before #1671 retired the loader
+LOADER = "db/pub/load_headroom.py"                                                # the retired loader, read at BASE through git show
 HOURS = headroom.HOURS
 RUN, VERSION, AS_OF = "r1", "estimate.3", "2026-10-23"
 REALS, INTS, BOOLS = ("operating_capacity_mw", "reached90", "median", "lowest_value"), ("hours_above", "lowest_hour"), ("exceeds_capacity", "long_feeder_likely")
@@ -136,7 +137,7 @@ def stop_case():
 def base(tmp_path_factory):
     """The loader and its rule as they were at BASE, imported from copies; the loader imports the rule at BASE."""
     folder, files = tmp_path_factory.mktemp("base"), {}
-    for name, path in (("headroom", "dt/publish/headroom.py"), ("load_headroom", "db/pub/load_headroom.py")):
+    for name, path in (("headroom", "dt/publish/headroom.py"), ("loader", LOADER)):
         got = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE}:{path}"], capture_output=True, text=True, encoding="utf-8")
         if got.returncode != 0:
             pytest.skip(f"this clone does not hold {BASE}")
@@ -146,7 +147,7 @@ def base(tmp_path_factory):
         rule = _load("headroom_at_base", files["headroom"])
         mp.setattr(dt.publish, "headroom", rule, raising=False)
         mp.setitem(sys.modules, "dt.publish.headroom", rule)
-        loader = _load("load_headroom_at_base", files["load_headroom"])
+        loader = _load("loader_at_base", files["loader"])
     assert loader.headroom is rule
     return types.SimpleNamespace(rule=rule, loader=loader)
 
@@ -490,12 +491,12 @@ def test_the_runbook_builds_the_headroom_in_step_6_and_the_build_records_rollbac
     steps = dict(re.findall(r"(?ms)^# (\d)\. (.*?)(?=^# \d\. |^```)", section))
     assert "--exclude tag:pub_after_series tag:pub_after_headroom" in steps["4"] and "--exclude tag:pub_after_headroom" in steps["5"]
     assert "--select tag:pub_after_headroom" in steps["6"] and "base_run" in steps["6"] and MIGRATION.name in section
-    assert "load_headroom" not in text and "parallel run" not in text[text.index("### The headroom of a build"):][:2000]
+    assert pathlib.Path(LOADER).stem not in text and "parallel run" not in text[text.index("### The headroom of a build"):][:2000]
     record = (REPO / "db" / "pub" / "load_build_record.py").read_text(encoding="utf-8")
     order = ["DELETE FROM pub.station_headroom ", "DELETE FROM pub.headroom_load ", "DELETE FROM pub.headroom_flags ", "DELETE FROM pub.station_rank ",
              "DELETE FROM metadata.build_info "]
     assert [record.index(d) for d in order] == sorted(record.index(d) for d in order)
-    assert not (REPO / "db" / "pub" / "load_headroom.py").exists()
+    assert not (REPO / LOADER).exists()
 
 
 # ---- the migration, as text ---------------------------------------------------------------------------------------------------------------------

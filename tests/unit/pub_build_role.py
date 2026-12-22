@@ -7,7 +7,8 @@ import pathlib
 import yaml
 
 GRANTS = pathlib.Path(__file__).resolve().parents[2] / "db" / "pub" / "grants.yml"
-HEADROOM = ("pub.station_headroom", "pub.headroom_load", "pub.headroom_flags")  # SELECT, INSERT and UPDATE of their value columns
+# SELECT, INSERT and UPDATE of their value columns
+HEADROOM = ("pub.station_headroom", "pub.headroom_load", "pub.headroom_flags")
 SERIES = {
     "select": ["pub.station_mean"],
     "insert": ["pub.station_series", "pub.station_mean"],

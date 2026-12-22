@@ -5,8 +5,8 @@ or the base case's headroom of one published build (tier 1, decision 0081 point 
 picks the path. With `run_id` the steps below run. With `base_run` one task runs, **base_case_headroom**
 (`dt.publish.base_case_headroom:main`): it reads the build's headroom inputs from the publication database as `pub_scenario_runner`, plans
 them with `dt.publish.headroom`'s rule and writes them to the Iceberg table `scenario.base_case_headroom`, its outlet. A build already
-written is refused, and the task fails. It is triggered by hand once a build is recorded (RUNBOOK.md, "The headroom of a build"); the
-served headroom tables are still filled by db/pub/load_headroom.py until a parity check on real rows retires it (#1305).
+written is refused, and the task fails. It is triggered by hand once a build is recorded (RUNBOOK.md, "The headroom of a build"); dbt's
+step 6 then builds the served headroom tables from that table (stg_pub__headroom, #1671).
 
 A member submits a scenario spec through the API, which validates it and stores it as a `queued` row of `scenario.scenario_run` in the
 publication database (migrate_pub_202612152201). A run of this DAG takes that row's `run_id` as its one param and runs the steps of

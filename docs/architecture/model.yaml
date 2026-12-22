@@ -91,7 +91,7 @@ containers:
     name: Publish
     technology: Python 3.12
     description: loads, seals a run
-    # decision 0081: db/pub/load_headroom.py retires; dbt builds the served headroom from the scenario job's output
+    # decision 0081: the headroom loader retired (#1671); dbt's target pub builds the served headroom from the scenario job's Iceberg table
     to_be: {technology: "Python 3.12 \u00b7 Airflow task", description: "seals a run; no headroom load", change: changes,
             decisions: ["0049", "0081"]}
   web:
@@ -399,8 +399,8 @@ components:
     to_be: {change: retires, decisions: ["0080", "0081"]}
   headroom_loader:
     name: Headroom loader
-    technology: db/pub/load_headroom.py
-    description: loads headroom with the roster's radius
+    technology: "deleted (#1671): dbt's tag pub_after_headroom"
+    description: loaded headroom with the roster's radius
     to_be: {change: retires, decisions: ["0081"]}
 
 infrastructure:

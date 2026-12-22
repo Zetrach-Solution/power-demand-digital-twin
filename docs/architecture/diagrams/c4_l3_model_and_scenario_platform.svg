@@ -32,10 +32,18 @@
 <text x="1430.0" y="132.7" font-size="10" fill="#4A6380" text-anchor="middle">[Container: append-only]</text>
 <text x="1430.0" y="148.2" font-size="11" fill="#16304F" text-anchor="middle">scenario versions by content hash</text>
 <rect x="60" y="330" width="180" height="100" rx="8" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
-<text x="150.0" y="363.5" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">estimate_run</text>
-<text x="150.0" y="376.8" font-size="10" fill="#4A6380" text-anchor="middle">[Component: Airflow DAG, generic]</text>
-<text x="150.0" y="392.3" font-size="11" fill="#16304F" text-anchor="middle">batch inference: predict, area by</text>
-<text x="150.0" y="406.1" font-size="11" fill="#16304F" text-anchor="middle">area</text>
+<text x="150.0" y="308.5" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">estimate_run</text>
+<text x="150.0" y="321.8" font-size="10" fill="#4A6380" text-anchor="middle">[Component: Airflow DAG, generic]</text>
+<text x="150.0" y="337.3" font-size="11" fill="#16304F" text-anchor="middle">batch inference: predict, area by</text>
+<text x="150.0" y="351.1" font-size="11" fill="#16304F" text-anchor="middle">area, the version&#x27;s image by</text>
+<text x="150.0" y="364.8" font-size="11" fill="#16304F" text-anchor="middle">digest (DockerOperator, the</text>
+<text x="150.0" y="378.6" font-size="11" fill="#16304F" text-anchor="middle">provider&#x27;s operator for an image</text>
+<text x="150.0" y="392.3" font-size="11" fill="#16304F" text-anchor="middle">with a batch entry point;</text>
+<text x="150.0" y="406.1" font-size="11" fill="#16304F" text-anchor="middle">@task.docker would replace the</text>
+<text x="150.0" y="419.8" font-size="11" fill="#16304F" text-anchor="middle">entry point with a Python callable,</text>
+<text x="150.0" y="433.6" font-size="11" fill="#16304F" text-anchor="middle">which this image does not take); a</text>
+<text x="150.0" y="447.3" font-size="11" fill="#16304F" text-anchor="middle">shadow run, its output in MLflow</text>
+<text x="150.0" y="461.1" font-size="11" fill="#16304F" text-anchor="middle">only</text>
 <rect x="300" y="330" width="190" height="100" rx="8" fill="#85BBF0" stroke="#E67E22" stroke-width="3"/>
 <text x="395.0" y="357.3" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Evaluation harness</text>
 <text x="395.0" y="370.6" font-size="10" fill="#2F4A66" text-anchor="middle">[Component:</text>
@@ -116,11 +124,12 @@
 <text x="1330.0" y="430.0" font-size="10" fill="#E3ECF5" text-anchor="middle">dbt-duckdb]</text>
 <text x="1330.0" y="445.4" font-size="11" fill="#FFFFFF" text-anchor="middle">contracts; scenario KPIs</text>
 <rect x="1420" y="370" width="140" height="100" rx="8" fill="#FBEAE8" stroke="#C0392B" stroke-width="2"/>
-<text x="1490.0" y="397.3" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold" text-decoration="line-through">Headroom loader</text>
-<text x="1490.0" y="410.6" font-size="10" fill="#4A6380" text-anchor="middle">[Component:</text>
-<text x="1490.0" y="423.1" font-size="10" fill="#4A6380" text-anchor="middle">db/pub/load_headroom.py]</text>
-<text x="1490.0" y="438.6" font-size="11" fill="#16304F" text-anchor="middle">loads headroom with the</text>
-<text x="1490.0" y="452.3" font-size="11" fill="#16304F" text-anchor="middle">roster&#x27;s radius</text>
+<text x="1490.0" y="391.0" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold" text-decoration="line-through">Headroom loader</text>
+<text x="1490.0" y="404.3" font-size="10" fill="#4A6380" text-anchor="middle">[Component: deleted</text>
+<text x="1490.0" y="416.8" font-size="10" fill="#4A6380" text-anchor="middle">(#1671): dbt&#x27;s tag</text>
+<text x="1490.0" y="429.3" font-size="10" fill="#4A6380" text-anchor="middle">pub_after_headroom]</text>
+<text x="1490.0" y="444.8" font-size="11" fill="#16304F" text-anchor="middle">loaded headroom with the</text>
+<text x="1490.0" y="458.6" font-size="11" fill="#16304F" text-anchor="middle">roster&#x27;s radius</text>
 <path d="M1260,540 A150.0,10 0 0 1 1560,540 L1560,610 A150.0,10 0 0 1 1260,610 Z" fill="#E1EDF9" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
 <path d="M1260,540 A150.0,10 0 0 0 1560,540" fill="none" stroke="#E67E22" stroke-width="2" stroke-dasharray="6 4"/>
 <text x="1410.0" y="569.4" font-size="13" fill="#16304F" text-anchor="middle" font-weight="bold">Scenario results</text>
@@ -293,7 +302,7 @@
 <rect x="149.03359375" y="449.25" width="101.9328125" height="41.5" fill="#FFFFFF"/>
 <text x="200.0" y="461.0" font-size="10" fill="#2B3640" text-anchor="middle">Calls predict, area by</text>
 <text x="200.0" y="473.5" font-size="10" fill="#2B3640" text-anchor="middle">area</text>
-<text x="200.0" y="486.0" font-size="10" fill="#4A6380" text-anchor="middle">[@task.docker]</text>
+<text x="200.0" y="486.0" font-size="10" fill="#4A6380" text-anchor="middle">[DockerOperator]</text>
 <rect x="33.301171875" y="619.25" width="83.39765625" height="41.5" fill="#FFFFFF"/>
 <text x="75.0" y="631.0" font-size="10" fill="#2B3640" text-anchor="middle">Writes run-keyed</text>
 <text x="75.0" y="643.5" font-size="10" fill="#2B3640" text-anchor="middle">estimates</text>
