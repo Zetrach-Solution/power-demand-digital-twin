@@ -243,9 +243,9 @@ def test_it_grants_insert_and_the_three_names_never_delete_and_adds_the_trigger_
     assert re.findall(r"(?m)^GRANT .*$", CODE) == ["GRANT INSERT ON pub.area TO pub_build_w;",
                                                     "GRANT UPDATE (name_en, name_ja, north_south) ON pub.area TO pub_build_w;"]
     assert "DELETE ON" not in FLAT and "FUNCTION metadata" not in FLAT.replace(f"EXECUTE FUNCTION {FUNCTION}", "") and "CREATE ROLE" not in FLAT
-    assert ("CREATE TRIGGER area_build_refuses_sealed_run BEFORE INSERT OR UPDATE ON pub.area FOR EACH ROW "
+    assert ("CREATE OR REPLACE TRIGGER area_build_refuses_sealed_run BEFORE INSERT OR UPDATE ON pub.area FOR EACH ROW "
             f"WHEN (current_user = 'pub_build_w') EXECUTE FUNCTION {FUNCTION};") in FLAT
-    assert FLAT.index("SET ROLE pub_owner;") < FLAT.index("GRANT") < FLAT.index("CREATE TRIGGER") < FLAT.index("RESET ROLE;")
+    assert FLAT.index("SET ROLE pub_owner;") < FLAT.index("GRANT") < FLAT.index("CREATE OR REPLACE TRIGGER") < FLAT.index("RESET ROLE;")
     assert "COMMENT ON ROLE pub_build_w IS" in FLAT
 
 

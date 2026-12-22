@@ -10,8 +10,8 @@
 --     missing from metadata.build_info. Other writers are not affected.
 --
 -- Who runs it. Flyway, as pgdt_migrator (db/flyway/migrate.py --target pub), which grants as pub_owner, the table's and the function's owner.
--- The version is the UTC-minute form of db/flyway/migrate.py, above every version on main (outOfOrder = false); 2201: 2200 is the warehouse's.
--- No transaction control in this file: Flyway runs it in one transaction with its history row.
+-- The version is the UTC-minute form of db/flyway/migrate.py, above every version on main (outOfOrder = false); 2201: 2200 is the warehouse's (#1559).
+-- No transaction control: Flyway runs it in one transaction with its history row. Renumbered before any release applied it; it may run twice.
 -- Reversal (before any build relies on it): SET ROLE pub_owner;  DROP TRIGGER area_build_refuses_sealed_run ON pub.area;
 --   REVOKE INSERT ON pub.area FROM pub_build_w;  REVOKE UPDATE (name_en, name_ja, north_south) ON pub.area FROM pub_build_w;  RESET ROLE;
 --   the COMMENT ON ROLE of migrate_pub_202612222000 again;  then Flyway's history row of this version.
@@ -40,7 +40,7 @@ GRANT INSERT ON pub.area TO pub_build_w;
 GRANT UPDATE (name_en, name_ja, north_south) ON pub.area TO pub_build_w;
 
 -- 2. the seal in the database, on the one function every table the build writes uses
-CREATE TRIGGER area_build_refuses_sealed_run BEFORE INSERT OR UPDATE ON pub.area
+CREATE OR REPLACE TRIGGER area_build_refuses_sealed_run BEFORE INSERT OR UPDATE ON pub.area
   FOR EACH ROW WHEN (current_user = 'pub_build_w') EXECUTE FUNCTION metadata.key_number_build_refuses_sealed_run();
 
 RESET ROLE;

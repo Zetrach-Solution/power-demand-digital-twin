@@ -4495,6 +4495,9 @@ the setting stays unset there, and the release step migrates the warehouse alone
 - **A failed `validate`** means an applied file and its recorded checksum or name no longer agree, an applied version is missing
   from `db/`, or the history records a version newer than any file in the release. `migrate` was not run. Do not run `repair` from the release: find the commit that changed or removed the applied file
   (`git log -- db/<file>`) and revert it in a pull request (a change to the schema is a new migration), then release again.
+  One exception: an unapplied file renumbered as above that a host had applied by hand under its old version (no release does).
+  There the operator, not the release, deletes that one row from the target's `metadata.flyway_schema_history` (what `flyway repair`
+  does), and the next release applies the new version, which a renumbered file must allow to run twice (`migrate_pub_202612222201`).
 
 The operator calls the same file by hand:
 
