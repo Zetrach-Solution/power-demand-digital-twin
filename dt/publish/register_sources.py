@@ -180,3 +180,39 @@ def load_sources(text):
                 jp.append(ja_source_cell(ja[k], urls, k) if i == 0 else [[ja[k], None]])
             out.append({"en": en, "ja": jp})
     return out
+
+
+SOURCES_FILE = "docs/product/copy/register-sources.md"
+VINTAGE_HEADING = "## Data vintage of the FIT sources"
+VINTAGE_KEYS = ("fit_city_month", "fit_facility_saved", "fit_facility_retrieved")
+
+
+def fit_vintage(sources_text):
+    """{"en": {key: value}, "ja": {key: value}} from the sources file's "Data vintage of the FIT sources" section: the English list items (`- `key`: value. ...`, the value is the
+    text up to the first ". ") and the first text fence's "key: value" lines. Each of the three keys must occur exactly once in each language: the dates are written in one place only."""
+    i = sources_text.find(VINTAGE_HEADING)
+    if i < 0:
+        raise SystemExit(
+            f"stop: {SOURCES_FILE} has no section {VINTAGE_HEADING!r}; the source line's FIT dates come only from there"
+        )
+    sec = sources_text[i + len(VINTAGE_HEADING) :]
+    nxt = re.search(r"^## ", sec, re.M)
+    sec = sec[: nxt.start()] if nxt else sec
+    en = {}
+    for m in re.finditer(r"^- `([a-z_]+)`: (.+?)(?:\. |\.$|$)", sec, re.M):
+        en.setdefault(m.group(1), []).append(m.group(2).strip())
+    fence = re.search(r"^```text\s*$(.*?)^```\s*$", sec, re.M | re.S)
+    ja = {}
+    for line in fence.group(1).splitlines() if fence else []:
+        if ": " in line:
+            k, v = line.split(": ", 1)
+            ja.setdefault(k.strip(), []).append(v.strip())
+    out = {}
+    for lang, found in (("en", en), ("ja", ja)):
+        bad = [k for k in VINTAGE_KEYS if len(found.get(k, [])) != 1]
+        if bad:
+            raise SystemExit(
+                f"stop: {SOURCES_FILE}: the FIT vintage entries {bad} must each occur exactly once ({lang})"
+            )
+        out[lang] = {k: found[k][0] for k in VINTAGE_KEYS}
+    return out

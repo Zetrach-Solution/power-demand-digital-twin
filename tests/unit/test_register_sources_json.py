@@ -61,8 +61,8 @@ def test_the_vintage_is_on_the_two_fit_rows_only_under_the_copy_files_own_keys()
     assert set(withv) == {"FIT per facility", "FIT by municipality"}
     assert set(withv["FIT per facility"]["en"]) == {"fit_facility_saved", "fit_facility_retrieved"}
     assert set(withv["FIT by municipality"]["ja"]) == {"fit_city_month"}
-    from dt.publish import grid_platform
-    v = grid_platform.fit_vintage(TEXT)
+    from dt.publish import register_sources
+    v = register_sources.fit_vintage(TEXT)
     assert withv["FIT per facility"]["en"]["fit_facility_saved"] == v["en"]["fit_facility_saved"] and withv["FIT by municipality"]["ja"]["fit_city_month"] == v["ja"]["fit_city_month"]
 
 
