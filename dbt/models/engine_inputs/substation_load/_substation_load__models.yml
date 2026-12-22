@@ -380,6 +380,114 @@ models:
         description: "True where the far end matched a station name of the capacity lists, the register or the metering stations; the engine credits a far end only where it is true."
         data_type: boolean
 
+  # Rows 22 to 24 (#1434): the Tokyo circuit tables, from the frozen snapshot in the source reference (migrate_202612221700), the latest version.
+  # Each is granted to the engine's login, pgdt_engine, alone, by dbt's grants config, on the prod target only; the source tables themselves stay
+  # readable by dbt's layer role alone. The not-empty test fails until the Lead loads the snapshot's rows: the engine must not run without them.
+  - name: substation_load_tokyo_circuit_members
+    description: "The substation load engine's input tokyo_circuit_members: the substations each 66 kV circuit of a Tokyo busbar supplies, from which the engine shares a circuit's measured flow among its substations. Read from the latest snapshot of the source reference (a reading of TEPCO Power Grid's system diagrams, frozen; its known limits are in the source's description)."
+    config:
+      grants:
+        select: "{{ (['pgdt_engine'] if target.name == 'prod' else []) | as_native }}"
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
+        engine_input: tokyo_circuit_members.parquet
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [busbar, circuit, substation]
+          description: "(busbar, circuit, substation) is the key, one row per circuit and member; any row returned is a key held by more than one row."
+    columns:
+      - name: busbar
+        description: "The busbar (the supplying station) the circuit leaves from."
+        data_type: text
+        data_tests:
+          - not_null
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: circuit
+        description: "The circuit's name as the diagram writes it. Together with the busbar it names the circuit."
+        data_type: text
+        data_tests: [not_null]
+      - name: substation
+        description: "A substation the circuit supplies, as the engine's substation key. Empty where the reading names none; the engine leaves an empty member out."
+        data_type: text
+
+  - name: substation_load_tokyo_circuit_grades
+    description: "The substation load engine's input tokyo_circuit_grades: the kind of each Tokyo 66 kV circuit and the grade of its reading; the engine values only a confirmed circuit that serves substations. Read from the latest snapshot of the source reference (a reading of TEPCO Power Grid's system diagrams, frozen; its known limits are in the source's description)."
+    config:
+      grants:
+        select: "{{ (['pgdt_engine'] if target.name == 'prod' else []) | as_native }}"
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
+        engine_input: tokyo_circuit_grades.parquet
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [busbar, circuit]
+          description: "(busbar, circuit) is the key, one grade per circuit: the engine keeps one per circuit. Any row returned is a key held by more than one row."
+    columns:
+      - name: busbar
+        description: "The busbar (the supplying station) the circuit leaves from."
+        data_type: text
+        data_tests:
+          - not_null
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: circuit
+        description: "The circuit's name as the diagram writes it. Together with the busbar it is the key."
+        data_type: text
+        data_tests: [not_null]
+      - name: kind
+        description: "What the circuit serves, as the reading classes it; the engine values only a circuit of kind to_substations."
+        data_type: text
+      - name: grade
+        description: "How sure the reading of the circuit is; the engine values only a confirmed one."
+        data_type: text
+
+  - name: substation_load_tokyo_circuit_connections
+    description: "The substation load engine's input tokyo_circuit_connections: the customers supplied directly and the generators connected on each Tokyo 66 kV circuit; the engine values only a circuit with no direct customer and no generator. A circuit may have more than one row, and the engine stops when they disagree. Read from the latest snapshot of the source reference (a reading of TEPCO Power Grid's system diagrams, frozen; its known limits are in the source's description)."
+    config:
+      grants:
+        select: "{{ (['pgdt_engine'] if target.name == 'prod' else []) | as_native }}"
+      meta:
+        sensitivity: null
+        usage: null
+        owner: null
+        update_freq: null
+        source: null
+        engine_input: tokyo_circuit_connections.parquet
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [busbar, circuit, direct_customers, generators]
+          description: "Every column is the key: a row repeated whole carries nothing the engine reads, so a repeat is a fault of the load. Any row returned is a key held by more than one row."
+    columns:
+      - name: busbar
+        description: "The busbar (the supplying station) the circuit leaves from."
+        data_type: text
+        data_tests:
+          - not_null
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
+      - name: circuit
+        description: "The circuit's name as the diagram writes it. Together with the busbar it names the circuit."
+        data_type: text
+        data_tests: [not_null]
+      - name: direct_customers
+        description: "The number of customers the circuit supplies directly. Empty where the reading gives none."
+        data_type: double precision
+      - name: generators
+        description: "The number of generators connected to the circuit. Empty where the reading gives none."
+        data_type: double precision
+
   - name: substation_load_pv_registry_size_bands
     description: "The substation load engine's input pv_registry_size_bands: PV capacity in operation by utility area and FIT size band, AC, from ANRE's Table B for the quarter ending 2024-09-30. Loaded as published, from the seed fit_regional_capacity_202409, the tracked file artifacts/fit/fit_regional_capacity_202409.csv the production engine reads; whether it is recomputed from public_data.fit_area_pv is an open decision (docs/proposals/2026-12-15_engine_input_contracts.md)."
     config:

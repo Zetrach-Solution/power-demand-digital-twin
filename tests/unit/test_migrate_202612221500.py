@@ -64,7 +64,8 @@ def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one(
 
 def test_its_version_is_unique_and_the_latest():
     versions = [re.match(r"migrate_(\d+)_", p.name).group(1) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert versions.count(ID) == 1 and max(versions, key=int) == ID
+    # a later migration's pull request changes max(versions) here to the greatest version below its own.
+    assert versions.count(ID) == 1 and max((v for v in versions if int(v) < 202612221700), key=int) == ID
 
 
 def test_the_committed_file_is_lf_and_has_no_placeholder():
