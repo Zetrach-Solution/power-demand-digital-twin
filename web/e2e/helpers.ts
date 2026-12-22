@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { createFixtureData } from "../src/data/fixture";
+import type { GridSide, MonthHourGrid } from "../src/regions/whatif/whatIf";
 
 /** The key of the build's opening station. The map opens at the national scope with nothing selected; a test that needs a station asks for this one in the address. */
 export const openingStation = async () => (await createFixtureData("member").getBundle()).opening.station.unitKey;
@@ -243,6 +244,48 @@ export const allAreas = async (page: Page) => {
   const all = page.getByTestId("area-all");
   if (await all.isEnabled()) await all.click();
 };
+
+/**
+ * The month-by-hour grid and its opening side the page should show for a flat firm added load of `sizeKw` at a station, from the fixture's own routes; the
+ * functions run in the page, through Vite, as whatIfLimitingHour's do.
+ */
+export async function expected(
+  page: Page,
+  key: string,
+  sizeKw: number,
+): Promise<{ grid: MonthHourGrid; side: GridSide }> {
+  const data = createFixtureData("member");
+  const base = await data.getScenarioBaseCase();
+  const { run_id } = await data.submitScenario({
+    base_case: base,
+    modifications: [{ type: "add_load", station_id: key, size_kw: sizeKw, profile: "flat", connection: "firm" }],
+  });
+  while ((await data.getScenarioRun(run_id)).status !== "succeeded");
+  const capacityMw = (await data.getHeadroom(key, "load"))!.operatingCapacityMw ?? null;
+  const net = Array.from((await data.getYear(key)).net);
+  const { net_flow_kw, operating_margin } = await data.getScenarioHourly(run_id, key);
+  return page.evaluate(
+    async ([net, delta, margin, capacityMw, baseCase]) => {
+      const path = "/src/regions/whatif/whatIf.ts";
+      const m = (await import(/* @vite-ignore */ path)) as typeof import("../src/regions/whatif/whatIf");
+      const year = m.hourlyWithProject(
+        { net, baseCase, capacityMw },
+        { net_flow_kw: delta, operating_margin: margin, baseCase },
+      )!;
+      return { grid: m.monthHourHeadroom(year)!, side: m.GRID_SIDE[m.limitingHour(year)!.side] };
+    },
+    [net, Array.from(net_flow_kw), operating_margin, capacityMw, base] as const,
+  );
+}
+
+/** Signs the page in as a member of an organisation, which the What-if tab asks for. */
+export async function signInWithOrganisation(page: Page) {
+  await page.evaluate(async () => {
+    const path = "/src/auth/session.ts";
+    const m = await import(/* @vite-ignore */ path);
+    m.setSignedIn({ account: "Test User", organisation: "fixture-org", signOut: async () => undefined });
+  });
+}
 
 /** The legend's not-drawn row is collapsed; this opens it to the two notes (the legend itself is open or opened by the caller). */
 export const openNotes = async (page: Page) => {

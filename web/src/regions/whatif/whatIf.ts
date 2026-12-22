@@ -651,7 +651,7 @@ const ENERGY = /_kwh$/;
 export function figuresOf(t: TFunction, lang: Lang) {
   const unit = (kpi: string) => t(ENERGY.test(kpi) ? "What-if, unit, energy" : "What-if, unit, hours");
   const figure = (v: number, kpi: string) => `${nf(v, lang, 0)} ${unit(kpi)}`;
-  const change = (v: number, kpi: string) => `${v > 0 ? "+" : ""}${figure(v, kpi)}`;
+  const change = (v: number, kpi: string) => `${nf(v, lang, 0, false, true)} ${unit(kpi)}`;
   return { figure, change };
 }
 

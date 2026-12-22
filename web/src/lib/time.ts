@@ -23,11 +23,19 @@ export function longDate(iso: string, lang: Lang): string {
   );
 }
 
-export const nf = (v: number, lang: Lang, digits = 1, fixed = false) =>
+/**
+ * A number as the page writes it, in the language's grouping: at most `digits` decimals, or exactly `digits` when `fixed` (a table column). A value below
+ * zero carries the typographic minus (U+2212), and a value that rounds to zero carries no sign ("0.0", never "-0.0"). `signed` writes a change: "+" or "−"
+ * off zero, none at zero.
+ */
+export const nf = (v: number, lang: Lang, digits = 1, fixed = false, signed = false) =>
   new Intl.NumberFormat(lang === "ja" ? "ja-JP" : "en-GB", {
     maximumFractionDigits: digits,
     ...(fixed ? { minimumFractionDigits: digits } : {}),
-  }).format(v);
+    signDisplay: signed ? "exceptZero" : "negative",
+  })
+    .format(v)
+    .replace("-", "−");
 
 /**
  * The detail window: the calendar day (or the Monday-to-Sunday week; 1 April 2024 is a Monday) that holds the cursor.

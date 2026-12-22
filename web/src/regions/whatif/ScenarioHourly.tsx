@@ -112,7 +112,7 @@ function MonthTable({
     month: "short",
     year: "numeric",
   });
-  const cell = (v: number) => (Number.isFinite(v) ? nf(v, lang, 2) : "");
+  const cell = (v: number) => (Number.isFinite(v) ? nf(v, lang, 2, true) : "");
   const column = { Without: "What-if, column, base", With: "What-if, column, scenario" } as const;
   return (
     <table className="w-full text-left text-xs" data-testid={testId}>
@@ -254,7 +254,7 @@ function MonthHourTable({
                       data-testid="whatif-monthhour-cell"
                       data-past={days > 0 ? days : undefined}
                     >
-                      {Number.isFinite(v) ? nf(v, lang, 1) : ""}
+                      {Number.isFinite(v) ? nf(v, lang, 1, true) : ""}
                       {days > 0 && (
                         <>
                           <span aria-hidden="true"> {t("What-if, monthhour, past", { days: nf(days, lang, 0) })}</span>

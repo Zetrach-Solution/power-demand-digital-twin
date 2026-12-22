@@ -187,17 +187,17 @@ export function MapRegion() {
           {/* The station dots' bar is laid out in the square root of |value| / cap, so 25% of the cap is halfway to an end: the ticks sit at true values. The wash is linear and has only its ends. */}
           <div className="relative w-48 tabular-nums text-mute">
             <div className="flex justify-between" data-testid="legend-ends">
-              <span>-{nf(scale, lang)}</span>
+              <span>{nf(-scale, lang, 1, false, true)}</span>
               <span>0</span>
-              <span>+{nf(scale, lang)}</span>
+              <span>{nf(scale, lang, 1, false, true)}</span>
             </div>
             {!layers.serviceAreas && (
               <>
                 <span className="absolute left-1/4 top-0 -translate-x-1/2" data-testid="legend-quarter-neg">
-                  -{nf(scale / 4, lang)}
+                  {nf(-scale / 4, lang, 1, false, true)}
                 </span>
                 <span className="absolute left-3/4 top-0 -translate-x-1/2" data-testid="legend-quarter-pos">
-                  +{nf(scale / 4, lang)}
+                  {nf(scale / 4, lang, 1, false, true)}
                 </span>
               </>
             )}

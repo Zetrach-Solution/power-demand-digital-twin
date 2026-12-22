@@ -1,5 +1,31 @@
 import { expect, test } from "vitest";
-import { detailDomain, hourParts, windowEnds, windowTicks } from "./time";
+import { detailDomain, hourParts, nf, windowEnds, windowTicks } from "./time";
+
+test("a figure writes the true minus and never a signed zero, in either language (#1689)", () => {
+  for (const lang of ["en", "ja"] as const) {
+    expect(nf(-0.04, lang, 1, true)).toBe("0.0");
+    expect(nf(-0.04, lang, 1)).toBe("0");
+    expect(nf(-0, lang, 0)).toBe("0");
+    expect(nf(-3.21, lang, 1)).toBe("−3.2");
+    expect(nf(-0.1, lang, 1, true)).toBe("−0.1");
+    expect(nf(-10, lang, 1, true)).toBe("−10.0");
+    expect(nf(-1234.5, lang, 1)).toBe("−1,234.5");
+    expect(nf(1.5, lang, 1)).toBe("1.5");
+    expect(nf(20, lang, 1, true)).toBe("20.0");
+    expect(nf(-3.21, lang, 1)).not.toContain("-");
+  }
+});
+
+test("a signed figure carries + or − off zero and no sign at zero (#1689)", () => {
+  for (const lang of ["en", "ja"] as const) {
+    expect(nf(12, lang, 0, false, true)).toBe("+12");
+    expect(nf(-12, lang, 0, false, true)).toBe("−12");
+    expect(nf(0, lang, 0, false, true)).toBe("0");
+    expect(nf(0.3, lang, 0, false, true)).toBe("0");
+    expect(nf(-0.3, lang, 0, false, true)).toBe("0");
+    expect(nf(-0.04, lang, 1, true, true)).toBe("0.0");
+  }
+});
 
 test("hour 0 is 1 April 2024, 00:00", () => {
   expect(hourParts(0, "en").hh).toBe("00");

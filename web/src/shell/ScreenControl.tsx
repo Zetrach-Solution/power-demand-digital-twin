@@ -63,10 +63,10 @@ const STATISTIC_ROW: Record<Statistic, string> = {
 };
 
 /**
- * A number the member typed, as the line prints it: grouped as the tag's counts are (99,999), every decimal the member typed kept, and a negative number with the minus sign (U+2212)
- * rather than the hyphen it was typed with.
+ * A number the member typed, as the line prints it: grouped as the tag's counts are (99,999), every decimal the member typed kept, and a negative number with the minus sign (U+2212,
+ * from `nf`) rather than the hyphen it was typed with.
  */
-export const typedNumber = (v: number, lang: Lang) => nf(v, lang, 20).replace("-", "−");
+export const typedNumber = (v: number, lang: Lang) => nf(v, lang, 20);
 
 /**
  * The condition in the product manager's words: direction, statistic, value and unit, as the tag's second line says it. The first condition uses the PM's rows; each later one, the {next} of

@@ -5,7 +5,7 @@ import { AreaShares } from "@/components/AreaShares";
 import { StationSwatch, useSelectedYears } from "@/components/TimeDockChart";
 import { useBundle, useOutline } from "@/data/hooks";
 import type { Lang, Unit } from "@/data/types";
-import { lowestFinite, trueMinus } from "@/lib/lowest";
+import { lowestFinite } from "@/lib/lowest";
 import { basisChip, sameMunicipality } from "@/lib/nearby";
 import { hourParts, nf } from "@/lib/time";
 import { MW } from "@/lib/units";
@@ -270,7 +270,7 @@ function PropertiesSection() {
               // The hour stands beside the value where the column has room for both, and under it where it has not; it always names the year (its long form).
               <span className="flex flex-wrap items-baseline gap-x-1">
                 <span className="whitespace-nowrap tabular-nums">
-                  {trueMinus(nf(low.value, lang, 1, true))} <span className="text-[11px] text-mute">{MW}</span>
+                  {nf(low.value, lang, 1, true)} <span className="text-[11px] text-mute">{MW}</span>
                 </span>
                 <span className="text-[11px] leading-4 text-mute" data-testid="property-lowest-hour">
                   {tw("Profile, station, lowest net flow, hour", { hour: `${at.date} ${at.hh}:00` })}

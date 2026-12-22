@@ -52,6 +52,7 @@ import {
   type Modification,
   assumptionsOf,
   assumptionsText,
+  figuresOf,
   reportOf,
 } from "./whatIf";
 
@@ -520,6 +521,21 @@ describe("a scenario comparison's rows (#1488)", () => {
     ];
     for (const b of other)
       expect(compareRuns({ kpis: pv, base_case: base }, { kpis: bigger, base_case: b }, "A/1")).toBeNull();
+  });
+});
+
+describe("a KPI's change (#1689)", () => {
+  it("carries + or the true minus off zero and no sign at zero, in either language", () => {
+    for (const lang of ["en", "ja"] as const) {
+      const t = createI18n(SERVED_COPY, {}, lang).getFixedT(lang, "headroom");
+      const { change } = figuresOf(t, lang);
+      const kwh = t("What-if, unit, energy");
+      expect(change(1234.4, "added_energy_kwh")).toBe(`+1,234 ${kwh}`);
+      expect(change(-12, "added_energy_kwh")).toBe(`−12 ${kwh}`);
+      expect(change(0.3, "added_energy_kwh")).toBe(`0 ${kwh}`);
+      expect(change(-0.3, "added_energy_kwh")).toBe(`0 ${kwh}`);
+      expect(change(-3, "overload_hours")).toBe(`−3 ${t("What-if, unit, hours")}`);
+    }
   });
 });
 
