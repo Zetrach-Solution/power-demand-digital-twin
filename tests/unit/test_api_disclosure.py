@@ -211,7 +211,7 @@ def test_the_access_log_is_written_for_allowed_and_refused_requests_and_a_failin
     call(app, f"/v1/stations/{Z1}/headroom", audience="partner", query="kind=reverse")
     call(app, f"/v1/stations/{Z1}/headroom", audience="nobody", query="kind=reverse")
     call(app, f"/v1/stations/{Z1}/headroom", audience="partner", query="kind=load")
-    assert [(e["status"], e["refusal"]) for e in seen] == [(200, None), (401, "unauthorised"), (200, None)]
+    assert [(e["status"], e["refusal"]) for e in seen] == [(200, None), (401, "unauthorised:unresolved"), (200, None)]
 
     def broken(entry):
         raise OSError("log database unreachable")
@@ -284,7 +284,7 @@ def test_the_log_carries_the_real_audience_name_and_a_401_is_logged_without_the_
     call(app, f"/v1/stations/{Z1}/headroom", audience="internal", query="kind=load")
     call(app, f"/v1/stations/{Z1}/headroom", audience="nobody", query="kind=reverse")
     assert [(e["audience"], e["status"], e["refusal"]) for e in seen] == [
-        ("partner", 200, None), ("authenticated", 404, "headroom-kind"), ("internal", 200, None), ("public", 401, "unauthorised")]
+        ("partner", 200, None), ("authenticated", 404, "headroom-kind"), ("internal", 200, None), ("public", 401, "unauthorised:unresolved")]
     assert all(e["audience"] in ("internal", "authenticated", "partner", "public") for e in seen)          # what metadata.access_log accepts
     assert all(set(e) == {"audience", "method", "path", "status", "refusal", "subject", "bytes"} for e in seen)
     assert all(e["subject"] is None for e in seen) and all(isinstance(e["bytes"], int) and e["bytes"] > 0 for e in seen)      # this test resolver names no caller; every row says how much was sent

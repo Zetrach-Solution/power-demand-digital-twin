@@ -73,6 +73,29 @@ def _mlflow_uris_do_not_leak():
             os.environ[name] = value
 
 
+@pytest.fixture(autouse=True)
+def _every_access_log_refusal_is_a_registered_word(monkeypatch):
+    """Every row the API's disclosure middleware writes in any test, through whichever fake log, names its refusal with a key of
+    dt.api.app.REFUSALS, the access log's one vocabulary (ASVS 5.0 V16.3.3). The rows are read where the middleware writes them, in `_record`."""
+    import sys
+    app = sys.modules.get("dt.api.app")
+    if app is None:
+        yield
+        return
+    seen = []
+    original = app.DisclosureMiddleware._record
+
+    def record(self, scope, method, path, opened, reply, aborted=False):
+        if self.log is not None and not opened:
+            seen.append(reply.refusal if reply is not None else ("aborted" if aborted else None))
+        return original(self, scope, method, path, opened, reply, aborted)
+
+    monkeypatch.setattr(app.DisclosureMiddleware, "_record", record)
+    yield
+    unknown = sorted({w for w in seen if w is not None and w not in app.REFUSALS})
+    assert not unknown, f"access log refusal words not in dt.api.app.REFUSALS: {unknown}"
+
+
 # ---- a test that writes or creates in a database needs a named throw-away target --------------------------------------------------
 # 2026-10-30, 11:08: a test run with no DT_DB_CONTAINER fell back to dt/db's default container, pgdt-db, and about 30 superuser transactions of
 # test_flow_reload.py (CREATE SCHEMA ... ROLLBACK) reached it while the merge gate held the lock. A database test therefore never uses the default: it takes the

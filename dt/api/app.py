@@ -8,7 +8,7 @@ The middleware runs on every request, before and after the handler, so nothing d
   4. the handler's JSON body is passed through `disclose.for_audience`, so a member never receives a field the audience may not see (the run id, the
      estimate version, the build id, the engine layer, the series basis, the provenance block) whatever the route returned;
   5. the request is written to the access log, refused ones too (a 401 is logged with audience "public", the log's word for a caller with no valid
-     audience; the token is never logged); if the write of an answered request fails the request is refused (fail closed).
+     audience, with refusal `unauthorised:<reason>`; every refusal word is a key of REFUSALS; the token is never logged); if the write of an answered request fails the request is refused (fail closed).
 HEAD is served as GET with the same disclosure path and an empty body.
 `check_routes` fails at startup if a route has no declared grain and is not on the open list.
 The routes themselves are feature routers in dt/api/routes/, included by `create_app` in their matching order.
@@ -114,6 +114,35 @@ MEMBER_SAFE_SCHEMAS = (
     "pub.",
     "metadata.",
 )  # what the member role may read: schema pub and the metadata tables
+# The access log's refusal vocabulary (ASVS 5.0 V16.3.1 to V16.3.3; the OWASP Logging Vocabulary's authn and authz events), the one registry:
+# every word the middleware or a route writes to a row's `refusal` is a key here, and its meaning is the documentation of the event. A 401's
+# reason comes from the resolver (`scope["auth_refusal"]`, dt/api/tokens.py); a route names its denial in `scope["refusal"]`. The caller is
+# never told the word: the status, body and headers stay as they were. A row of an answered request has no refusal.
+REFUSALS: dict[str, str] = {
+    "unauthorised:missing": "no bearer token, or an Authorization header of another form",
+    "unauthorised:expired": "the token's exp has passed",
+    "unauthorised:not-yet-valid": "the token's nbf or iat is in the future",
+    "unauthorised:signature": "the token's signature does not verify against the issuer's key",
+    "unauthorised:algorithm": "the token is signed with an algorithm other than RS256 (none, or the HS256 confusion)",
+    "unauthorised:issuer": "the token was issued by another issuer",
+    "unauthorised:audience": "the token's aud does not name this API",
+    "unauthorised:claims": "the token lacks a required claim (exp, iss or aud)",
+    "unauthorised:malformed": "the token cannot be decoded",
+    "unauthorised:invalid": "PyJWT refused the token for another reason",
+    "unauthorised:not-access": "a verified token that is not an access token (an ID or refresh token)",
+    "unauthorised:audience-claim": "a verified access token whose audience claim names none of the API's audiences",
+    "unauthorised:verifier-unavailable": "the verifier could not decide (the key lookup failed or the JWKS is unreachable)",
+    "unauthorised:unresolved": "the resolver resolved nobody and named no reason (a resolver that raised, or the default deny_all)",
+    "method-not-allowed": "a method other than GET or HEAD, but the one write route (405)",
+    "headroom-kind": "a headroom request without exactly one kind, reverse or load (the fixed 404)",
+    "parameter-not-allowed": "a member named a run_id (400)",
+    "refused": "a route refused the caller (403)",
+    "refused:no-organisation": "a scenario route: the token names no single organisation (403)",
+    "quota": "a scenario submit over the organisation's quota of open runs (429)",
+    "run-not-found": "a scenario run id the caller's organisation does not hold: unknown, malformed or another organisation's, which read alike (404)",
+    "internal": "the handler raised; the generic 500",
+    "aborted": "the request was cancelled before an answer",
+}
 # A resolver maps a request to its audience claim value, or None. The access log takes one row per request and may return anything: an awaitable
 # counts as a failed write (DisclosureMiddleware._record).
 Resolver = Callable[[Scope], str | None]
@@ -292,7 +321,7 @@ class DisclosureMiddleware:
                 None if opened or public or unsupported else self.resolve(scope)
             )  # a public path never asks who the caller is: the answer does not depend on it
         except Exception:  # a resolver that fails resolves nobody
-            name = None
+            name, scope["auth_refusal"] = None, None
         audience = disclose.MEMBER if opened or public else _audience_class(name)
         scope["audience_view"] = audience
         scope["audience_name"] = (
@@ -392,7 +421,7 @@ class DisclosureMiddleware:
             return _packed(
                 401,
                 json.dumps({"code": "unauthorised", "message": "no valid audience"}).encode(),
-                refusal="unauthorised",
+                refusal=f"unauthorised:{scope.get('auth_refusal') or 'unresolved'}",
             )
 
         if audience == disclose.MEMBER and not member_may_ask(scope):
@@ -416,7 +445,10 @@ class DisclosureMiddleware:
 
         await self.app(scope, receive, capture)
         status = start.get("status", 500)
-        refusal = "refused" if status == 403 else None
+        named = scope.get(
+            "refusal"
+        )  # a route's own word for its denial; a word not in REFUSALS falls back to the status's
+        refusal = named if named in REFUSALS else ("refused" if status == 403 else None)
         body = b"".join(chunks)
         # one caching rule for the whole API, set here and nowhere else: nothing is `public`, and every response varies by the credential. A body that
         # differs by audience is `no-store`; a route that declared x-cache immutable (geometry, the same for both audiences) may be kept privately.
