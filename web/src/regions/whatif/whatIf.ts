@@ -374,6 +374,50 @@ export function limitingHour(year: HourlyYear): LimitingHour | null {
   };
 }
 
+/** A side of the month-by-hour grid, as its arrays are named: load (the forward side) and reverse flow. */
+export type GridSide = "load" | "reverse";
+export const GRID_SIDE: Record<MarginSide, GridSide> = { forward: "load", reverse: "reverse" };
+
+/** The month-by-hour headroom in MW, 12 months from April by 24 hours of the day (JST), each side's least slack (NaN for a cell with no finite hour), and per cell the days past the margin. */
+export interface MonthHourGrid {
+  load: number[][];
+  reverse: number[][];
+  pastDays: Record<GridSide, number[][]>;
+}
+
+/**
+ * The month-by-hour headroom (#1659), the 576 profile of hosting-capacity maps: for each month, April first, and each hour of the day (hour 0 is `START`,
+ * midnight JST), the least slack of the year with the project, `limitingHour`'s own, `marginMw - with` for load and `with + marginMw` for reverse flow, and
+ * the days whose slack there is below zero. A non-finite hour is skipped; a cell with none stays NaN, never zero. Null with no margin.
+ */
+export function monthHourHeadroom(year: HourlyYear): MonthHourGrid | null {
+  const m = year.marginMw;
+  if (m === null) return null;
+  const cells = (fill: number) => Array.from({ length: 12 }, () => new Array<number>(24).fill(fill));
+  const grid: MonthHourGrid = {
+    load: cells(NaN),
+    reverse: cells(NaN),
+    pastDays: { load: cells(0), reverse: cells(0) },
+  };
+  for (let h = 0; h < year.with.length; h++) {
+    const v = year.with[h]!;
+    if (!Number.isFinite(v)) continue;
+    const d = new Date(START + h * 3_600_000);
+    const month = (d.getUTCMonth() + 9) % 12; // April is 0
+    const hour = d.getUTCHours();
+    for (const [side, slack] of [
+      ["load", m - v],
+      ["reverse", v + m],
+    ] as const) {
+      const row = grid[side][month]!;
+      if (!(slack >= row[hour]!)) row[hour] = slack; // NaN compares false, so the first finite hour sets the cell
+      const past = grid.pastDays[side][month]!;
+      if (slack < 0) past[hour] = past[hour]! + 1;
+    }
+  }
+  return grid;
+}
+
 /** One row of a run's scenario assumptions: its label, its value, its unit (empty when the value carries its own) and where it comes from (empty for none). */
 export interface Assumption {
   label: string;

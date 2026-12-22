@@ -1,5 +1,5 @@
 import type { EChartsCoreOption } from "echarts/core";
-import { useId, useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EChartBox } from "@/components/EChartBox";
 import { HeatMap } from "@/components/HeatMap";
@@ -7,13 +7,25 @@ import { useHeadroom, useScenarioHourly, useYear } from "@/data/hooks";
 import { notServed } from "@/data/scenario";
 import { HOURS, type Lang, type ScenarioBaseCase, type ScenarioRunListed } from "@/data/types";
 import type { ChartColours } from "@/lib/chartTheme";
+import { mapRamp } from "@/lib/color";
+import { segment } from "@/lib/controlStyles";
 import { sampleCurve } from "@/lib/curveOption";
 import { windowDuration } from "@/lib/derivedViews";
 import { START, hourParts, nf } from "@/lib/time";
 import { MW } from "@/lib/units";
 import { useMapScale } from "@/regions/MapRegion";
 import { useGrid } from "@/state/store";
-import { hourlyWithProject, limitingHour, monthlyExtremes, type LimitingHour, type MonthExtremes } from "./whatIf";
+import {
+  GRID_SIDE,
+  hourlyWithProject,
+  limitingHour,
+  monthHourHeadroom,
+  monthlyExtremes,
+  type GridSide,
+  type LimitingHour,
+  type MonthExtremes,
+  type MonthHourGrid,
+} from "./whatIf";
 
 const YEAR = [0, HOURS - 1] as const;
 const CURVE_POINTS = 241;
@@ -178,6 +190,115 @@ function LimitingHourList({ limit, lang }: { limit: LimitingHour; lang: Lang }) 
   );
 }
 
+const SIDE_CELL = { load: "What-if, monthhour, forward", reverse: "What-if, monthhour, reverse" } as const;
+/** A cell's shade: the net-flow map's ramp, see-through enough that the ink on it keeps its contrast. */
+const SHADE_ALPHA = 0.35;
+
+/**
+ * The month-by-hour headroom (#1659), the 576 profile: a 12 × 24 table of the least headroom with the project on one side, switched between load and
+ * reverse flow and opening on the limiting hour's side. Each cell is shaded by the net flow that sets it (margin less headroom forward, headroom less margin
+ * reverse) on the net-flow map's own ramp and cap, as the heat map below; a cell with days past the margin also carries a mark in words, not colour alone.
+ * The table is the accessible form itself; on a narrow screen it scrolls sideways in its own box. Indicative, one station's year: no cell is ranked.
+ */
+function MonthHourTable({
+  grid,
+  marginMw,
+  initial,
+  cap,
+  dots,
+  lang,
+}: {
+  grid: MonthHourGrid;
+  marginMw: number;
+  initial: GridSide;
+  cap: number;
+  dots: boolean;
+  lang: Lang;
+}) {
+  const { t } = useTranslation("headroom");
+  const [side, setSide] = useState(initial);
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const colour = box ? mapRamp(box, dots) : null;
+  const month = new Intl.DateTimeFormat(lang === "ja" ? "ja-JP" : "en-GB", { timeZone: "UTC", month: "short" });
+  const caption = t("What-if, monthhour", { side: t(SIDE_CELL[side]) });
+  const shade = (slack: number) => {
+    if (!colour || !Number.isFinite(slack)) return undefined;
+    const [r, g, b] = colour(side === "load" ? marginMw - slack : slack - marginMw, cap);
+    return { backgroundColor: `rgb(${r} ${g} ${b} / ${SHADE_ALPHA})` };
+  };
+  return (
+    <div className="space-y-1 text-xs" data-testid="whatif-monthhour" data-side={side}>
+      <p className="text-mute">{t("What-if, monthhour, intro")}</p>
+      <div className="flex" role="group" aria-label={t("What-if, limiting, side")}>
+        {(["load", "reverse"] as const).map((s) => (
+          <button
+            key={s}
+            type="button"
+            className={segment(side === s)}
+            aria-pressed={side === s}
+            onClick={() => setSide(s)}
+            data-testid={`whatif-monthhour-${s}`}
+          >
+            {t(SIDE_CELL[s])}
+          </button>
+        ))}
+      </div>
+      {/* The caption is drawn above the box, which scrolls sideways; the table keeps it for a screen reader. */}
+      <p className="font-medium" aria-hidden="true">
+        {caption}
+      </p>
+      <div ref={setBox} className="max-w-full overflow-x-auto" tabIndex={0} role="region" aria-label={caption}>
+        <table className="border-collapse text-right tabular-nums">
+          <caption className="sr-only">{caption}</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="sticky left-0 bg-surface pr-1 text-left">
+                {t("What-if, hourly, month")}
+              </th>
+              {Array.from({ length: 24 }, (_, h) => (
+                <th key={h} scope="col" className="px-1 font-normal text-mute">
+                  {String(h).padStart(2, "0")}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {grid[side].map((row, m) => (
+              <tr key={m}>
+                <th scope="row" className="sticky left-0 whitespace-nowrap bg-surface pr-1 text-left font-normal">
+                  {month.format(new Date(Date.UTC(2024, 3 + m, 1)))}
+                </th>
+                {row.map((v, h) => {
+                  const days = grid.pastDays[side][m]![h]!;
+                  return (
+                    <td
+                      key={h}
+                      className="whitespace-nowrap px-1"
+                      style={shade(v)}
+                      data-testid="whatif-monthhour-cell"
+                      data-past={days > 0 ? days : undefined}
+                    >
+                      {Number.isFinite(v) ? nf(v, lang, 1) : ""}
+                      {days > 0 && (
+                        <>
+                          <span aria-hidden="true"> {t("What-if, monthhour, past", { days: nf(days, lang, 0) })}</span>
+                          <span className="sr-only">
+                            {t("What-if, monthhour, past, read", { days: nf(days, lang, 0) })}
+                          </span>
+                        </>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Which hours (#1564): a succeeded run's net flow at the station over the base case's year, without the project and with it, as a duration curve against
  * the operating margin either way and as a day by hour heat map on the net-flow map's own scale, each after a table of the months. The year with the
@@ -216,6 +337,7 @@ export function ScenarioHourly({
   );
   const months = useMemo(() => (result ? monthlyExtremes(result.without, result.with) : []), [result]);
   const limit = useMemo(() => (result ? limitingHour(result) : null), [result]);
+  const grid = useMemo(() => (result ? monthHourHeadroom(result) : null), [result]);
 
   const body = (() => {
     if (notServed(hourly.error))
@@ -232,6 +354,16 @@ export function ScenarioHourly({
         </p>
         {result.marginMw === null && <p data-testid="whatif-hourly-no-margin">{t("What-if, hourly, no margin")}</p>}
         {limit && <LimitingHourList limit={limit} lang={lang} />}
+        {limit && grid && (
+          <MonthHourTable
+            grid={grid}
+            marginMw={limit.marginMw}
+            initial={GRID_SIDE[limit.side]}
+            cap={cap}
+            dots={dots}
+            lang={lang}
+          />
+        )}
         <MonthTable
           months={months}
           caption={t("What-if, hourly, months")}

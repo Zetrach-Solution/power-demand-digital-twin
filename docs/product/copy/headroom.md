@@ -549,6 +549,12 @@ first. The rows live here, not in a file of their own, because the tab is part o
   files), "What-if, caveat", workbench's "Footer, caveat" and "Series export, terms". "What-if, assumptions, copy" puts
   the rows on the clipboard as `label: value unit (source)` lines and announces "What-if, assumptions, copied". It
   names no model, alias, version or run id (decision 0041 point 4) and no verdict.
+- **Month-by-hour headroom** ([#1659](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1659)):
+  under the limiting hour, "What-if, monthhour" (`{side}`, "What-if, monthhour, forward" or "reverse") captions a 12 × 24
+  table of the least headroom with the project, months from April, "What-if, monthhour, intro" before it. Its switch
+  is labelled "What-if, limiting, side" and starts on the limiting hour's side. A cell with days past the margin adds
+  "What-if, monthhour, past", read as "What-if, monthhour, past, read". A cell with no hour of value is empty, never
+  zero. One substation's year: no best hour, no order.
 
 | Key | EN |
 |---|---|
@@ -636,6 +642,12 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, hourly, heat map | Net flow with the project, by day and hour of the day (MW) |
 | What-if, hourly, months | Highest and lowest net flow by month (MW) |
 | What-if, hourly, months, with | Highest and lowest net flow by month, with the project (MW) |
+| What-if, monthhour | Month-by-hour headroom with the project, {side} (MW): indicative, not a connection study |
+| What-if, monthhour, intro | With the project, the least headroom left in each month at each hour of the day, on the side chosen; ▲ and a number count the days of that month past the operating margin at that hour. Indicative, from the estimate: not a connection study. |
+| What-if, monthhour, forward | Load headroom |
+| What-if, monthhour, reverse | Reverse-flow headroom |
+| What-if, monthhour, past | ▲{days} |
+| What-if, monthhour, past, read | past the margin on {days} days |
 | What-if, hourly, month | Month |
 | What-if, hourly, highest | {side}, highest |
 | What-if, hourly, lowest | {side}, lowest |
@@ -772,6 +784,12 @@ JA UI copy:
 | What-if, hourly, heat map | 事業ありのネット潮流、日と時刻ごと(MW) |
 | What-if, hourly, months | 月ごとのネット潮流の最大と最小(MW) |
 | What-if, hourly, months, with | 事業ありの月ごとのネット潮流の最大と最小(MW) |
+| What-if, monthhour | 事業ありの月×時刻の余地、{side}(MW):目安であり、接続検討ではありません |
+| What-if, monthhour, intro | 事業がある場合に、選んだ側で各月の各時刻に残る余地の最小値です。▲と数字は、その月のうち、その時刻に運用マージンを超える日数です。推計にもとづく目安であり、接続検討ではありません。 |
+| What-if, monthhour, forward | 需要の余地 |
+| What-if, monthhour, reverse | 逆潮流の余地 |
+| What-if, monthhour, past | ▲{days} |
+| What-if, monthhour, past, read | 運用マージンを超える日が{days}日 |
 | What-if, hourly, month | 月 |
 | What-if, hourly, highest | {side}の最大 |
 | What-if, hourly, lowest | {side}の最小 |

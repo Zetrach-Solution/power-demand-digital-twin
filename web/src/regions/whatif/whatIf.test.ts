@@ -35,6 +35,7 @@ import {
   curveOf,
   hourlyWithProject,
   limitingHour,
+  monthHourHeadroom,
   monthlyExtremes,
   specOf,
   storageHintOf,
@@ -608,6 +609,63 @@ describe("the limiting hour (#1625)", () => {
     const r = limitingHour(year([1, 9.5, 2]))!;
     expect([r.side, r.hour, r.firstPastHour]).toEqual(["forward", 1, null]);
     expect(r.slackMw).toBeCloseTo(0.5, 6);
+  });
+});
+
+describe("the month-by-hour headroom (#1659)", () => {
+  // Net flow with the project: the month from April (0 to 11) plus the hour of the day over 100, so a cell's value names its own month and hour.
+  const flow = Float32Array.from({ length: HOURS }, (_, h) => {
+    const d = new Date(Date.UTC(2024, 3, 1) + h * 3_600_000);
+    return ((d.getUTCMonth() + 9) % 12) + d.getUTCHours() / 100;
+  });
+  const year = (w: Float32Array, marginMw: number | null = 10) => ({ without: w, with: w, marginMw });
+
+  it("runs its months April to March and its hours of the day from midnight JST", () => {
+    const g = monthHourHeadroom(year(flow))!;
+    expect(g.load).toHaveLength(12);
+    for (const row of g.load) expect(row).toHaveLength(24);
+    expect(g.load[0]![0]).toBeCloseTo(10, 5); // April, 00:00: hour 0 of the fiscal year
+    expect(g.reverse[11]![23]).toBeCloseTo(10 + 11.23, 5); // March, 23:00: the year's last hour
+    expect(g.load[1]![9]).toBeCloseTo(10 - 1.09, 5);
+  });
+  it("keeps each cell's least slack over the month's days and counts the days past the margin", () => {
+    const w = flow.slice();
+    w[24 * 3 + 14] = 13; // April 4th, 14:00, 3 MW past a 10 MW margin forward
+    w[24 * 9 + 14] = 12;
+    w[24 * 5 + 2] = -10.5; // April 6th, 02:00, past it on the reverse side
+    const g = monthHourHeadroom(year(w))!;
+    expect(g.load[0]![14]).toBeCloseTo(-3, 5);
+    expect(g.pastDays.load[0]![14]).toBe(2);
+    expect(g.reverse[0]![2]).toBeCloseTo(-0.5, 5);
+    expect(g.pastDays.reverse[0]![2]).toBe(1);
+    expect(g.pastDays.load[0]![2]).toBe(0);
+  });
+  it("skips an hour that is not finite and leaves a cell with none empty, never zero", () => {
+    const w = flow.slice();
+    for (let d = 0; d < 30; d++) w[d * 24 + 7] = Number.NaN; // every April 07:00
+    w[24 + 8] = Number.POSITIVE_INFINITY;
+    const g = monthHourHeadroom(year(w))!;
+    expect(g.load[0]![7]).toBeNaN();
+    expect(g.reverse[0]![7]).toBeNaN();
+    expect(g.pastDays.load[0]![7]).toBe(0);
+    expect(g.load[0]![8]).toBeCloseTo(10 - 0.08, 5);
+  });
+  it("has on each side the limiting hour's slack as its least cell when that side limits", () => {
+    for (const shift of [9, -9.5]) {
+      const w = Float32Array.from(flow, (v, h) => v + (h === 5000 ? shift : 0) - 6);
+      const limit = limitingHour(year(w))!;
+      const g = monthHourHeadroom(year(w))!;
+      const least = Math.min(...g[limit.side === "forward" ? "load" : "reverse"].flat());
+      expect(least).toBeCloseTo(limit.slackMw, 5);
+    }
+  });
+  it("is null with no margin", () => {
+    expect(monthHourHeadroom(year(flow, null))).toBeNull();
+  });
+  it("has its copy rows in both languages", () => {
+    for (const lang of ["en", "ja"] as const)
+      for (const k of ["", ", intro", ", forward", ", reverse", ", past", ", past, read"])
+        expect(SERVED_COPY.headroom![lang]![`What-if, monthhour${k}`], `${lang} ${k}`).toBeTruthy();
   });
 });
 
