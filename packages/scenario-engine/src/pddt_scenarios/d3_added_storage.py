@@ -158,5 +158,5 @@ def apply(base_case: BaseCase, spec: AddStorage) -> Delta:
     )
 
 
-MODIFICATION_TYPE = ModificationType(model=AddStorage, apply=apply)
+MODIFICATION_TYPE = ModificationType(model=AddStorage, apply=apply, size_field="power_kw")
 """The entry point `add_storage` of the group `pddt.scenarios`."""

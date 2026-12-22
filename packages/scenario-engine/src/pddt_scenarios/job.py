@@ -8,7 +8,7 @@ The steps, each a separate process under Airflow:
    resolution (`tracking.scenario_run`), and return the sorted areas of the spec's stations;
 2. `run_area(run_id, area)`, once per area: read the resolution back from the MLflow run (`ResolvedBaseCase.from_run`), so every area
    reads the same model version however the alias moves; for each station of the spec in that area, `engine.run` on its base case with
-   the station's own modifications; then one `lake.write_result` of the area's deltas under the row's `run_id`, whose snapshot is logged
+   the station's own modifications, its sensitivity curve (`engine.sweep`) merged into the delta's KPIs; then one `lake.write_result` of the area's deltas under the row's `run_id`, whose snapshot is logged
    to the MLflow run (`tracking.log_snapshots`);
 3. `kpi_snapshot(run_id)`: the KPI table's snapshot that the run's last logged hourly snapshot names, which the DAG's `serve` (dbt, target
    lake) reads the KPIs at, while the row is still `running`;
@@ -45,14 +45,15 @@ import os
 import sys
 import uuid
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel, ValidationError
 
 from pddt_scenarios import lake, tracking
-from pddt_scenarios.base_case import BaseCase
-from pddt_scenarios.engine import run
+from pddt_scenarios.base_case import BaseCase, Delta
+from pddt_scenarios.engine import run, sweep
 from pddt_scenarios.spec import ScenarioSpec, spec_hash
 from pddt_scenarios.tracking import ResolvedBaseCase
 
@@ -184,13 +185,19 @@ def run_area(
         logged = tracking.find_run(run_id, client)
         resolved = ResolvedBaseCase.from_run(logged)
         with tracking.resume(logged):  # a station that raises ends the MLflow run FAILED as well
-            deltas = [run(source.base_case(resolved, s), station_spec(spec, s)) for s in here]
+            deltas = [_with_curve(source.base_case(resolved, s), station_spec(spec, s)) for s in here]
             snapshot = lake.write_result(catalog, spec_hash(spec), run_id, deltas)
             tracking.log_snapshots({HOURLY: snapshot})
         return len(here)
     except Exception as exc:
         store.finish(run_id, FAILED, _error(exc, f"area {area}"))
         raise
+
+
+def _with_curve(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
+    """The station's delta (`engine.run`) with its sensitivity curve (`engine.sweep`) among its KPIs; no hourly row of the curve is kept."""
+    delta = run(base_case, spec)
+    return replace(delta, kpis=dict(delta.kpis) | sweep(base_case, spec))
 
 
 def kpi_snapshot(run_id: str, *, catalog: Catalog, client: MlflowClient) -> int | None:
