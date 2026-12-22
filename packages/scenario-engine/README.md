@@ -21,6 +21,10 @@ Airflow DAG `scenario_run` calls its steps and it imports nothing of Airflow.
   efficiency, dispatched by a stated rule (charge from reverse flow, discharge into forward flow in hours without PV, in layers of power
   so that a larger store charges at least as much in every hour); `dispatch` gives its hourly flow and state of charge. It changes the
   net flow only.
+- The storage sizing hint (`pddt_scenarios.sizing`, not a modification type): `storage_hint(frame, efficiency)`, the battery that keeps a
+  frame's year at or under the operating margin by a stated rule (discharge the excess, charge from the grid below the margin), at
+  D3's default round-trip efficiency (`sizing.EFFICIENCY`). Its KPIs: `storage_hint.power_kw`, `storage_hint.energy_kwh` and
+  `storage_hint.round_trip_efficiency`, or `storage_hint.recharge_short_kwh` and no sizes when the year's room cannot recharge the store.
 
 The package has no `pyproject.toml` of its own: the repository's root `pyproject.toml` lists `src/` among its package roots, so the
 repository's `-e .` install (CLAUDE.md, the CI action setup-pgdt) installs `pddt_scenarios` from source with its dependencies from
@@ -113,7 +117,8 @@ catalogue and base case source, and each with a `main()`-style function that `pg
   MLflow run with `tracking.scenario_run` (above), and returns the sorted areas of the spec's stations;
 - `run_area(run_id, area)` finds that MLflow run (`tracking.find_run`) and reads the resolution back (`ResolvedBaseCase.from_run`), so
   every area reads the same model version however the alias moves. It runs `engine.run` at each station of the area, on that station's
-  own modifications in the spec's order, writes the area's deltas with one `lake.write_result` under the row's `run_id`, and logs the
+  own modifications in the spec's order, with its sensitivity curve (`engine.sweep`) and the storage sizing hint of the scenario's frame
+  (`sizing.storage_hint`) among the delta's KPIs, writes the area's deltas with one `lake.write_result` under the row's `run_id`, and logs the
   hourly table's snapshot to the MLflow run (`tracking.resume`, `log_snapshots`); `run_area_main` exits 99 (skipped) for an area with no
   station;
 - `succeed(run_id)` logs the summary metrics of every delta the run wrote (`log_summary` over `lake.read_result`), then finishes the row;

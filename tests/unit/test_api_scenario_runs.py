@@ -45,6 +45,7 @@ PATH = "/v1/scenarios/runs/{run_id}"
 ORG, OTHER = "org-a", "org-b"
 MINE, THEIRS, UNKNOWN, DONE, THEIRS_DONE = (str(uuid.UUID(int=n)) for n in (1, 2, 3, 4, 5))
 KPI_ROWS = [{"station_id": s, "kpi": k, "value": v} for s, k, v in (("A/1", "curtailed_kwh", 3.5), ("A/1", "reverse_flow_hours", 12.0),
+                                                                    ("A/1", "storage_hint.energy_kwh", 80.0), ("A/1", "storage_hint.power_kw", 20.0),
                                                                     ("A/2", "curtailed_kwh", 0.0), ("B/1", "peak_kw", 41.25), ("B/1", "x", -1.0))]
 HOURLY_ROWS = [{"hour": h, "net_flow_kw": 5000.0 + h, "demand_kw": 5000.0, "pv_kw": -0.5 * h} for h in range(8760)]
 EXPORT_SPEC = {"base_case": {"model_name": "estimate", "alias": "champion", "weather_year": 2024},
@@ -335,7 +336,7 @@ def test_pages_return_every_row_once_in_order_and_the_last_has_no_next():
             break
         query = f"limit=2&cursor={body['next']}"
     assert seen == KPI_ROWS
-    assert kpis(app, DONE, query="limit=5")[1]["truncated"] is False and kpis(app, DONE, query="limit=4")[1]["truncated"] is True
+    assert kpis(app, DONE, query="limit=7")[1]["truncated"] is False and kpis(app, DONE, query="limit=6")[1]["truncated"] is True
 
 
 def test_another_organisations_run_an_unknown_run_and_a_malformed_id_answer_the_status_routes_one_404():

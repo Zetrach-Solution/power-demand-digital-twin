@@ -24,8 +24,9 @@ from pydantic import ValidationError  # noqa: E402
 from pyiceberg.catalog.sql import SqlCatalog  # noqa: E402
 
 from pddt_scenarios import job, lake, tracking  # noqa: E402
-from pddt_scenarios.base_case import HOURS, BaseCase, Delta  # noqa: E402
+from pddt_scenarios.base_case import HOURS, BaseCase, Delta, apply_delta  # noqa: E402
 from pddt_scenarios.engine import SWEEP_PERCENT, run, sweep  # noqa: E402
+from pddt_scenarios.sizing import EFFICIENCY, storage_hint  # noqa: E402
 from pddt_scenarios.spec import SIZE_KW_MAX, ScenarioSpec, canonical_json, spec_hash  # noqa: E402
 from pddt_scenarios.tracking import ResolvedBaseCase  # noqa: E402
 
@@ -182,7 +183,9 @@ def test_a_queued_run_goes_through_plan_every_area_and_succeed(
         expected = run(base, here)
         curve = {k: v for k, v in d.kpis.items() if k.startswith("sweep.")}
         assert curve == sweep(base, here) and len(curve) == len(SWEEP_PERCENT) * 4, d.station_id
-        trimmed = replace(d, kpis={k: v for k, v in d.kpis.items() if k not in curve})
+        hint = {k: v for k, v in d.kpis.items() if k.startswith("storage_hint.")}
+        assert hint == storage_hint(apply_delta(base, expected), EFFICIENCY), d.station_id
+        trimmed = replace(d, kpis={k: v for k, v in d.kpis.items() if k not in curve | hint})
         assert _same(trimmed, expected), d.station_id  # the run's own rows as before
     assert [m.type for m in job.station_spec(spec, "kanto-1").modifications] == [
         "add_pv",

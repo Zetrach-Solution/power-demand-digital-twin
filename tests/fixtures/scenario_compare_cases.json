@@ -147,6 +147,25 @@
         { "kpi": "curtailed_energy_kwh", "base": null, "scenario": 0 }
       ],
       "parts": []
+    },
+    {
+      "name": "a run's storage sizing hint rows (storage_hint.<kpi>, pddt_scenarios.sizing.storage_hint) change neither the compare rows nor the part rows",
+      "station": "A/1",
+      "rows": [
+        ["A/1", "overload_hours_base", 2],
+        ["A/1", "overload_hours", 5],
+        ["A/1", "0.add_load.added_energy_kwh", 100],
+        ["A/1", "1.add_pv.added_energy_kwh", 200],
+        ["A/1", "storage_hint.power_kw", 300],
+        ["A/1", "storage_hint.energy_kwh", 900],
+        ["A/1", "storage_hint.round_trip_efficiency", 1],
+        ["A/1", "storage_hint.recharge_short_kwh", 50]
+      ],
+      "want": [{ "kpi": "overload_hours", "base": 2, "scenario": 5 }],
+      "parts": [
+        { "position": 0, "type": "add_load", "kpi": "added_energy_kwh", "scenario": 100 },
+        { "position": 1, "type": "add_pv", "kpi": "added_energy_kwh", "scenario": 200 }
+      ]
     }
   ]
 }
