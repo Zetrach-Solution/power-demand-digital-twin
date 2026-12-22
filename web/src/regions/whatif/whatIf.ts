@@ -394,7 +394,11 @@ export function monthHourHeadroom(year: HourlyYear): MonthHourGrid | null {
   const m = year.marginMw;
   if (m === null) return null;
   const cells = (fill: number) => Array.from({ length: 12 }, () => new Array<number>(24).fill(fill));
-  const grid: MonthHourGrid = { load: cells(NaN), reverse: cells(NaN), pastDays: { load: cells(0), reverse: cells(0) } };
+  const grid: MonthHourGrid = {
+    load: cells(NaN),
+    reverse: cells(NaN),
+    pastDays: { load: cells(0), reverse: cells(0) },
+  };
   for (let h = 0; h < year.with.length; h++) {
     const v = year.with[h]!;
     if (!Number.isFinite(v)) continue;
