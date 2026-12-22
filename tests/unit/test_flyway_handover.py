@@ -23,6 +23,8 @@ NEVER = {"proprietary", "dbt_dev", "dbt_prod", "exp_estimation"}
 # A schema pgdt_migrator creates in by a superuser's grant, not by the handover: the one migration that creates in it, whose header writes the grant out
 # (validation was never handed over: migrate_082's header; RUNBOOK.md, "The pipeline", step 5)
 GRANTED = {"validation": "migrate_202612181410_engine_calibration_reads.sql"}
+# A schema handed over so that Flyway can drop what db/init made there (#1320's contract steps, #1608): the db/init file that defines it
+CONTRACTED = {"digital_twin": "08_tables_digital_twin.sql"}
 ROLE = "pgdt_migrator LOGIN NOSUPERUSER CREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS"
 
 
@@ -59,8 +61,12 @@ def test_the_warehouse_hands_over_exactly_the_schemas_the_migrations_from_060_on
     assert files
     # the estimates schema is not written in the file (a retired name, docs/architecture/model.yaml `names`): it joins the list as the schema of the
     # run register that carries migrate_072's policy, which is where dt/db's ESTIMATES_SCHEMA names it
-    assert set(_schemas(WAREHOUSE)) | {ESTIMATES_SCHEMA} | set(GRANTED) == _created_in(files) - NEVER
+    assert set(_schemas(WAREHOUSE)) | {ESTIMATES_SCHEMA} | set(GRANTED) == _created_in(files) - NEVER | set(CONTRACTED)
     assert ESTIMATES_SCHEMA not in _schemas(WAREHOUSE)
+    for schema, name in CONTRACTED.items():
+        assert schema not in _created_in(files) and schema in _schemas(WAREHOUSE), schema
+        assert _created_in([REPO / "db" / "init" / name]) == {schema}, name
+        assert re.search(rf"(?m)^--   {schema}\s+the contract steps of #1320 drop db/init/{name}'s views", WAREHOUSE), schema
     assert not set(GRANTED) & (set(_schemas(WAREHOUSE)) | NEVER)
     for schema, name in GRANTED.items():
         assert schema not in _created_in([p for p in files if p.name != name]), schema   # no other migration creates in it
@@ -70,7 +76,8 @@ def test_the_warehouse_hands_over_exactly_the_schemas_the_migrations_from_060_on
     assert f"CREATE POLICY p_run_pgdt_ci_ro_read ON {ESTIMATES_SCHEMA}.estimation_run" in m072
     flat = _flat(WAREHOUSE)
     assert "WHERE p.polname = 'p_run_pgdt_ci_ro_read' AND c.relname = 'estimation_run'), ''), true);" in flat
-    assert "cardinality(string_to_array(current_setting('pgdt.handover_schemas'), ',')) <> 6" in flat        # stops if it was not found
+    assert "cardinality(string_to_array(current_setting('pgdt.handover_schemas'), ',')) <> 7" in flat        # stops if it was not found
+    assert len(_schemas(WAREHOUSE)) == 6 and "staging and digital_twin; never proprietary" in flat           # with it, seven; the role's comment names them
     assert _created_in(files) & NEVER <= {"dbt_prod"}                                    # migrate_061 makes dbt_prod's schema, which is dbt's: never handed over
     header = WAREHOUSE.split("-- Never:")[0]
     for s in _schemas(WAREHOUSE):
@@ -133,6 +140,29 @@ def test_the_warehouse_grants_the_views_reads_before_the_move_and_never_propriet
     assert "these views read proprietary and cannot pass to pgdt_migrator" in code[:grant]
     assert "the views would lose these relations under their new owner" in code[grant:move]
     assert code.index("SECURITY DEFINER functions run as a superuser") < move
+
+
+def test_a_rerun_grants_reads_only_for_the_views_a_superuser_still_owns():
+    # #1608: the file is re-run after the baseline; the grant and its "would lose" check cover only the views about to move, so a view already moved,
+    # or one dbt_runner owns, gains no read
+    code = _code(WAREHOUSE)
+    grant = code.index("EXECUTE format('GRANT SELECT ON %s TO pgdt_migrator', r);")
+    lose = code.index("the views would lose these relations under their new owner")
+    owner = "JOIN pg_class v ON v.oid = w.ev_class\n             JOIN pg_roles vo ON vo.oid = v.relowner AND vo.rolsuper"
+    assert owner in code[code.rfind("FOR r IN", 0, grant):grant]
+    assert " ".join(owner.split()) in " ".join(code[code.rfind("SELECT string_agg", 0, lose):lose].split())
+    header = WAREHOUSE.split("\n\n")[0]
+    assert "re-run, by the same route, whenever a schema" in header and "a re-run moves only what a superuser still owns" in header
+    assert "Run once" not in header
+
+
+def test_the_membership_rule_admits_only_the_admin_rows_of_the_roles_pgdt_migrator_created():
+    flat = _flat(WAREHOUSE)
+    assert ("WHERE m.member = 'pgdt_migrator'::regrole AND m.roleid NOT IN ('dbt_runner'::regrole, 'pgdt_ci_ro'::regrole) "
+            "AND NOT (m.admin_option AND NOT m.inherit_option AND NOT m.set_option);") in flat
+    for name in ("migrate_080_engine_role.sql", "migrate_081_dbt_target_roles.sql", "migrate_202612181600_projection_role.sql",
+                 "migrate_202612181620_ops_read_role.sql"):
+        assert "CREATE ROLE" in (REPO / "db" / name).read_text(encoding="utf-8"), name
 
 
 def test_the_warehouse_moves_every_kind_of_object_and_copies_the_default_privileges():
