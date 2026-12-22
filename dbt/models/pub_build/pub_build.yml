@@ -152,6 +152,39 @@ models:
       - {name: run_id, description: "The run the facts were built for."}
       - {name: station_key, description: "The station's register key."}
 
+  - name: stg_pub__area
+    description: >-
+      The ten utility areas, north to south, with their English and Japanese names: dt/publish/area_lines.py area_rows, loaded by file path. A Python
+      model: anything but ten rows, each area once and north_south 1 to 10, fails the build here. A table of the pub target's in-memory catalog:
+      nothing of it reaches pgdt_pub.
+    config:
+      area_lines_file: "{{ var('pub_target').area_lines_file }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: utility, description: "The utility area's code."}
+      - {name: name_en, description: "The area's English name, as the register page names it."}
+      - {name: name_ja, description: "The area's Japanese name, as the register page names it."}
+      - {name: north_south, description: "The area's place from north (1) to south (10)."}
+
+  - name: pub_area
+    description: >-
+      A run's ten areas in pub.area: the rows of stg_pub__area, merged on (run_id, utility). A matched area takes the stage's names and order, a new
+      one is inserted, and no row is deleted. Built by dbt (target pub).
+    config:
+      merge_clauses:
+        when_matched:
+          - action: update
+            mode: explicit
+            update: {name_en: DBT_INTERNAL_SOURCE.name_en, name_ja: DBT_INTERNAL_SOURCE.name_ja, north_south: DBT_INTERNAL_SOURCE.north_south}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      # every reader grants.yml gives pub.area: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the areas were built for."}
+      - {name: utility, description: "The utility area's code."}
+
 sources:
   - name: pub_inputs
     description: "The Operator's exports the pub target reads, each a file named in the environment. The pub target alone: off on every other target."

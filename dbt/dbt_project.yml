@@ -66,12 +66,13 @@ vars:
   # `run_id_var` in the environment, of seal.RUN_ID's form (`run_id_pattern`; tests/unit/test_pub_db.py holds the two equal); macros/guards.sql
   # holds the target to all of it. `key_number_file` is docs/key_numbers.json and `copy_dir` docs/product/copy, read from dbt/, where every dbt
   # command runs; a Python model reads no var, so pub_build.yml hands copy_dir to stg_pub__product_text, station_search_file (the primary-voltage
-  # rule) to stg_pub__station_primary_kv, and the roster's two rule files to stg_pub__station_roster, as config values. `internal_schema` is the one
-  # other schema of pgdt_pub a model of models/pub_build/ may write (pub_station_internal, #1524).
+  # rule) to stg_pub__station_primary_kv, the roster's two rule files to stg_pub__station_roster, and area_lines_file (the ten areas, #1549) to
+  # stg_pub__area, as config values. `internal_schema` is the one other schema of pgdt_pub a model of models/pub_build/ may write (pub_station_internal, #1524).
   pub_target: {database: pgdt_pub, schema: pub, internal_schema: pub_internal, login: pub_build_w, command: build, tag: pub_build,
                run_id_var: PGDT_PUB_RUN_ID, run_id_pattern: "^[A-Za-z0-9_.-]{1,64}$", seal_name: run_sealed, key_number_file: ../docs/key_numbers.json,
                copy_dir: ../docs/product/copy, station_search_file: ../dt/publish/station_search.py,
-               station_roster_file: ../dt/publish/station_roster.py, register_municipality_file: ../dt/publish/register_municipality.py}
+               station_roster_file: ../dt/publish/station_roster.py, register_municipality_file: ../dt/publish/register_municipality.py,
+               area_lines_file: ../dt/publish/area_lines.py}
   # docs/key_numbers.json as the member role may read it: dt/core/disclosure_rules.py's KEY_NUMBERS_PUBLISHED and KEY_NUMBERS_HELD_BACK, which
   # tests/unit/test_pub_key_number.py holds equal to these. A key belongs to a list when it equals an entry or lies under one (entry and a dot).
   key_number_disclosure:
