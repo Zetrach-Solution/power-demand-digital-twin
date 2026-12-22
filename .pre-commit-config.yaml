@@ -588,7 +588,6 @@ repos:
             db/pub/load_build_record\.py$|
             db/pub/load_check_results\.py$|
             db/pub/load_findings\.py$|
-            db/pub/load_frames\.py$|
             db/pub/load_headroom\.py$|
             db/pub/load_lens\.py$|
             db/pub/load_station_rank\.py$|
@@ -695,7 +694,6 @@ repos:
             db/pub/load_build_record\.py$|
             db/pub/load_check_results\.py$|
             db/pub/load_findings\.py$|
-            db/pub/load_frames\.py$|
             db/pub/load_headroom\.py$|
             db/pub/load_lens\.py$|
             db/pub/load_station_rank\.py$|
