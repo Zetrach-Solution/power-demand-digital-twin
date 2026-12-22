@@ -161,9 +161,62 @@ def test_a_wrong_token_is_logged_by_kind_and_the_token_never_appears_in_the_log(
         assert VERIFIER.claims(make({"exp": int(time.time()) - 3600})) is None
         assert VERIFIER.claims(make({"typ": "ID"})) is None
     messages = " | ".join(r.getMessage() for r in caplog.records)
-    assert "ExpiredSignatureError" in messages and "not an access token" in messages
+    assert "ExpiredSignatureError" in messages and "not-access" in messages
     assert all(r.levelname == "INFO" for r in caplog.records), "an ordinary refusal is not a warning"
     assert token not in messages and token.split(".")[1] not in messages
+
+
+def forged_hs256():
+    now = int(time.time())
+    header = b64(json.dumps({"alg": "HS256", "typ": "JWT", "kid": "k1"}).encode())
+    payload = b64(json.dumps({"iss": ISSUER, "aud": "pgdt-api", "exp": now + 300, "audience": "internal"}).encode())
+    return (header + b"." + payload + b"." + b64(hmac.new(PUBLIC_PEM, header + b"." + payload, hashlib.sha256).digest())).decode()
+
+
+@pytest.mark.parametrize("token, word", [
+    (lambda: None, "missing"),
+    (lambda: make({"exp": int(time.time()) - 3600}), "expired"),
+    (lambda: make({"nbf": int(time.time()) + 3600}), "not-yet-valid"),
+    (lambda: make(key=OTHER), "signature"),
+    (forged_hs256, "algorithm"),
+    (lambda: make({"iss": "https://evil.example/auth/realms/pgdt"}), "issuer"),
+    (lambda: make({"aud": ["account"]}), "audience"),
+    (lambda: make(drop=["exp"]), "claims"),
+    (lambda: "not.a.token", "malformed"),
+    (lambda: make({"typ": "ID"}), "not-access"),
+    (lambda: make({"audience": "public"}), "audience-claim"),
+    (lambda: make(kid="unknown"), "verifier-unavailable"),
+    (lambda: make(), None),
+])
+def test_the_resolver_names_why_a_token_is_refused_for_the_access_log(token, word):
+    """ASVS 5.0 V16.3.1: every failed authentication is named in the scope, and the middleware's 401 row says `unauthorised:<word>`."""
+    from dt.api import app as api
+    s = scope(token())
+    resolve(s)
+    assert s["auth_refusal"] == word and (word is None or f"unauthorised:{word}" in api.REFUSALS)
+
+
+def test_no_log_and_no_access_log_row_holds_the_token_or_a_claim_but_sub(caplog):
+    """ASVS 5.0 V16.2.5: a token with a canary claim and an email, sent expired, badly signed and valid, leaves neither the token, any of its three
+    segments, the canary nor the email in any log record (every logger at DEBUG, also as logjson renders it) or access-log row; only sub reaches a row."""
+    sys.path.insert(0, str(REPO / "tests" / "unit"))
+    from test_api_disclosure import Z1, FixtureStore, call
+
+    from dt.api import app as api
+    from dt.api import logjson
+    canary, email = "canary-7f3a9c41e2", "someone@example.org"
+    claims = {"x_canary": canary, "email": email, "sub": "pseudonym-1"}
+    sent = [make({**claims, "exp": int(time.time()) - 3600}), make(claims, key=OTHER), make(claims)]
+    rows = []
+    app = api.create_app(FixtureStore(), resolve=resolve, log=rows.append)
+    with caplog.at_level("DEBUG"):
+        got = [call(app, f"/v1/stations/{Z1}/headroom", query="kind=reverse", headers={"authorization": f"Bearer {t}"})["status"] for t in sent]
+    assert got == [401, 401, 200]
+    assert [(r["refusal"], r["subject"]) for r in rows] == [("unauthorised:expired", None), ("unauthorised:signature", None), (None, "pseudonym-1")]
+    formatter = logjson.JsonFormatter()
+    text = " | ".join([r.getMessage() for r in caplog.records] + [formatter.format(r) for r in caplog.records] + [json.dumps(r) for r in rows])
+    secrets = [canary, email] + [part for t in sent for part in [t, *t.split(".")]]
+    assert caplog.records and not [s for s in secrets if s in text]
 
 
 def test_a_key_id_with_a_line_break_cannot_split_a_log_line(caplog):

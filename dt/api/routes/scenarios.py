@@ -112,6 +112,18 @@ def run_answer(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def refused(request: Request, status: int, content: dict[str, Any], word: str) -> JSONResponse:
+    """A denial answered as before, its word (a key of dt.api.app.REFUSALS) named for the access log's row (ASVS 5.0 V16.3.2)."""
+    request.scope["refusal"] = word
+    return JSONResponse(status_code=status, content=content)
+
+
+def run_not_found(request: Request) -> JSONResponse:
+    """The one 404 for a run id the caller's organisation does not hold. Row-level security reads an unknown run and another organisation's alike,
+    and so does the access log: the store is never asked which it was."""
+    return refused(request, 404, NOT_FOUND, "run-not-found")
+
+
 def base_case_answer(store: Any) -> dict[str, Any] | None:
     """The base case a member's spec names: the registered model of the newest sealed build, its champion alias and the published weather year;
     None when no sealed build names a registry version. The build's version is read here and never leaves the server (ruling of 2026-10-23)."""
@@ -149,7 +161,7 @@ def add_routes(
         sealed build names a registry version or the store cannot be read."""
         organisation = request.scope.get("organisation")
         if not isinstance(organisation, str) or not organisation:
-            return JSONResponse(status_code=403, content=NO_ORGANISATION)
+            return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
         try:
             answer = base_case_answer(store)
         except Exception as e:  # no store, a database that cannot be reached: this route is unavailable, the rest of the API is not
@@ -183,7 +195,7 @@ def add_routes(
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         if not isinstance(organisation, str) or not organisation:
             audit("no-organisation")
-            return JSONResponse(status_code=403, content=NO_ORGANISATION)
+            return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
         try:
             raw = await read_bounded(request, SPEC_JSON_BYTES_MAX)
             if raw is None:
@@ -212,7 +224,7 @@ def add_routes(
             )
         except QuotaSpent:
             audit("quota", digest)
-            return JSONResponse(status_code=429, content=QUOTA)
+            return refused(request, 429, QUOTA, "quota")
         except Exception as e:  # no DSN, a DSN of another role, a database that cannot be reached
             log.warning("the scenario run submit is unavailable: %s", type(e).__name__)
             audit("unavailable", digest)
@@ -250,7 +262,7 @@ def add_routes(
             or not isinstance(subject, str)
             or not subject
         ):
-            return JSONResponse(status_code=403, content=NO_ORGANISATION)
+            return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
         page = runs_page(request.query_params)
         if page is None:
             return JSONResponse(status_code=400, content=api.MEMBER_REFUSED)
@@ -283,14 +295,14 @@ def add_routes(
         no single organisation; the one 404 for another organisation's run, an unknown run and a malformed id; 503 when the store cannot be used."""
         organisation = request.scope.get("organisation")
         if not isinstance(organisation, str) or not organisation:
-            return JSONResponse(status_code=403, content=NO_ORGANISATION)
+            return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
         try:
             row = runs().status(organisation, run_id)
         except Exception as e:  # no DSN, a DSN of another role, a database that cannot be reached: the route is unavailable, the rest of the API is not
             log.warning("the scenario run status is unavailable: %s", type(e).__name__)
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         if row is None:
-            return JSONResponse(status_code=404, content=NOT_FOUND)
+            return run_not_found(request)
         return run_answer(row)
 
     @router.get(
@@ -305,7 +317,7 @@ def add_routes(
         status route's 403, 404 and 503; 400 for any other parameter, a repeat, a limit outside 1 to KPI_LIMIT_MAX or a cursor this route did not give."""
         organisation = request.scope.get("organisation")
         if not isinstance(organisation, str) or not organisation:
-            return JSONResponse(status_code=403, content=NO_ORGANISATION)
+            return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
         page = kpi_page(request.query_params)
         if page is None:
             return JSONResponse(status_code=400, content=api.MEMBER_REFUSED)
@@ -320,7 +332,7 @@ def add_routes(
             log.warning("the scenario run KPIs are unavailable: %s", type(e).__name__)
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         if found is None:
-            return JSONResponse(status_code=404, content=NOT_FOUND)
+            return run_not_found(request)
         row, rows = found
         if (
             row["status"] != "succeeded"
@@ -350,7 +362,7 @@ def add_routes(
         does not hold, 404 `not_served` for a run whose hours were not served (over the serving bound); 400 for any parameter."""
         organisation = request.scope.get("organisation")
         if not isinstance(organisation, str) or not organisation:
-            return JSONResponse(status_code=403, content=NO_ORGANISATION)
+            return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
         if request.query_params:
             return JSONResponse(status_code=400, content=api.MEMBER_REFUSED)
         try:
@@ -359,7 +371,7 @@ def add_routes(
             log.warning("the scenario run hours are unavailable: %s", type(e).__name__)
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         if found is None:
-            return JSONResponse(status_code=404, content=NOT_FOUND)
+            return run_not_found(request)
         row, rows, served = found
         if row["status"] != "succeeded":
             return JSONResponse(status_code=409, content={**NOT_READY, "status": row["status"]})
@@ -394,7 +406,7 @@ def add_routes(
         lang outside csv|geojson and en|ja."""
         organisation, name = request.scope.get("organisation"), request.scope.get("audience_name")
         if not isinstance(organisation, str) or not organisation:
-            return JSONResponse(status_code=403, content=NO_ORGANISATION)
+            return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
         if scenario_export.request_problem(request.query_params):
             return JSONResponse(status_code=400, content=api.MEMBER_REFUSED)
         fmt, lang = (
@@ -407,7 +419,7 @@ def add_routes(
             while True:  # keyset pages of KPI_LIMIT_MAX until a short one
                 found = runs().kpis(organisation, run_id, KPI_LIMIT_MAX, after)
                 if found is None:
-                    return JSONResponse(status_code=404, content=NOT_FOUND)
+                    return run_not_found(request)
                 rows += found[1]
                 if len(found[1]) < KPI_LIMIT_MAX:
                     break
@@ -483,7 +495,7 @@ def add_routes(
         en|ja. The body is held whole until audited; its size is bounded by the serving bound (dbt var lake_target.hourly_stations_max)."""
         organisation, name = request.scope.get("organisation"), request.scope.get("audience_name")
         if not isinstance(organisation, str) or not organisation:
-            return JSONResponse(status_code=403, content=NO_ORGANISATION)
+            return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
         if scenario_export.hourly_request_problem(request.query_params):
             return JSONResponse(status_code=400, content=api.MEMBER_REFUSED)
         lang = request.query_params.get("lang", "en")
@@ -494,7 +506,7 @@ def add_routes(
             log.warning("the scenario run hourly export is unavailable: %s", type(e).__name__)
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         if found is None:
-            return JSONResponse(status_code=404, content=NOT_FOUND)
+            return run_not_found(request)
         row, rows, served = found
         if row["status"] != "succeeded":
             return JSONResponse(status_code=409, content={**NOT_READY, "status": row["status"]})

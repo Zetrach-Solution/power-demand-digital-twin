@@ -38,7 +38,10 @@ def test_extra_fields_are_added_under_their_own_names_and_never_overwrite_a_stan
 def test_configure_writes_json_to_the_stream_once_however_often_it_is_called():
     root = logging.getLogger()
     before = list(root.handlers), root.level
+    earlier = [h for h in before[0] if getattr(h, "_pgdt_json", False)]  # an earlier test's create_app configured it: set aside, then put back
     try:
+        for h in earlier:
+            root.removeHandler(h)
         buf = io.StringIO()
         h1 = logjson.configure({"PGDT_LOG_LEVEL": "warning"}, stream=buf)
         h2 = logjson.configure({}, stream=io.StringIO())
@@ -51,4 +54,6 @@ def test_configure_writes_json_to_the_stream_once_however_often_it_is_called():
         for h in list(root.handlers):
             if h not in before[0]:
                 root.removeHandler(h)
+        for h in earlier:
+            root.addHandler(h)
         root.setLevel(before[1])

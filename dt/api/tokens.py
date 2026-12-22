@@ -2,7 +2,8 @@
 
 The key is looked up by the token's key id from the issuer's JWKS (`jwks_keys`), or injected in tests. Only RS256 is accepted, so a token whose header
 says `none`, or says HS256 and is signed with the public key (the algorithm-confusion attack), is refused before any claim is read. Every failure
-resolves nobody: the middleware answers 401 and the reason is not given to the caller.
+resolves nobody: the middleware answers 401 and the reason is not given to the caller; the resolver puts
+its word in the scope (`auth_refusal`) and the access log records it as `unauthorised:<word>` (ASVS 5.0 V16.3.1).
 
 The claim `audience` is read afterwards by `dt.api.audience.audience_from_claims`, which accepts exactly one of internal, authenticated, partner.
 
@@ -30,6 +31,17 @@ LEEWAY_SECONDS = 30
 ORGANISATION_CLAIM = "organization"  # Keycloak's spelling of the claim; the project writes "organisation" everywhere else
 ORGANISATION_ALIAS_MAX = 255  # the length of Keycloak's alias column
 log = logging.getLogger(__name__)
+# PyJWT's refusal classes and the access log's word for each, the most specific first (InvalidSignatureError is a DecodeError)
+TOKEN_REFUSALS: tuple[tuple[type[Exception], str], ...] = (
+    (jwt.ExpiredSignatureError, "expired"),
+    (jwt.ImmatureSignatureError, "not-yet-valid"),
+    (jwt.InvalidSignatureError, "signature"),
+    (jwt.InvalidAlgorithmError, "algorithm"),
+    (jwt.InvalidIssuerError, "issuer"),
+    (jwt.InvalidAudienceError, "audience"),
+    (jwt.MissingRequiredClaimError, "claims"),
+    (jwt.DecodeError, "malformed"),
+)
 
 
 def organisation_from_claims(claims: dict[str, Any] | None) -> str | None:
@@ -69,6 +81,11 @@ class Verifier:
 
     def claims(self, token: str) -> dict[str, Any] | None:
         """The verified claims, or None for anything wrong with the token (signature, algorithm, issuer, audience, expiry, a missing required claim)."""
+        return self.verify(token)[0]
+
+    def verify(self, token: str) -> tuple[dict[str, Any] | None, str | None]:
+        """The verified claims and None, or None and the reason word (a suffix of `unauthorised:` in dt.api.app.REFUSALS). Only the word and the
+        exception's class are logged, never the token, a claim or the exception's text (a key id comes from the caller's token)."""
         try:
             key = self.key_for(token)
             claims = jwt.decode(
@@ -80,20 +97,19 @@ class Verifier:
                 leeway=self.leeway,
                 options={"require": REQUIRED},
             )
-            if (
-                claims.get("typ") != ACCESS_TYPE
-            ):  # an ID or refresh token carrying aud pgdt-api is not an access token
-                log.info("token refused: not an access token")
-                return None
-            return claims
-        except jwt.InvalidTokenError as e:  # a token that is wrong: expired, another issuer, a bad signature. The caller is told nothing; the log says which
-            log.info("token refused: %s", type(e).__name__)
-            return None
+        except jwt.InvalidTokenError as e:  # a token that is wrong: the caller is told nothing; the access log names the reason
+            reason = next((w for cls, w in TOKEN_REFUSALS if isinstance(e, cls)), "invalid")
+            log.info("token refused: %s (%s)", reason, type(e).__name__)
+            return None, reason
         except Exception as e:  # anything the key lookup raises, or a verifier that cannot work (no cryptography, an unreachable JWKS): never silent
-            log.warning(
-                "token refused, the verifier could not decide: %s", repr(e)[:200]
-            )  # repr and cut: a key id comes from the caller's token and may hold a line break
-            return None
+            log.warning("token refused, the verifier could not decide: %s", type(e).__name__)
+            return None, "verifier-unavailable"
+        if (
+            claims.get("typ") != ACCESS_TYPE
+        ):  # an ID or refresh token carrying aud pgdt-api is not an access token
+            log.info("token refused: not-access")
+            return None, "not-access"
+        return claims, None
 
 
 def jwks_keys(
@@ -125,8 +141,11 @@ def resolver(verifier: Verifier) -> Callable[[Scope], str | None]:
 
     def resolve(scope: Scope) -> str | None:
         token = bearer_token(scope)
-        claims = verifier.claims(token) if token else None
+        claims, reason = verifier.verify(token) if token else (None, "missing")
         name = claim_audience.audience_from_claims(claims)
+        scope["auth_refusal"] = (
+            None if name else (reason or "audience-claim")
+        )  # the access log's reason for a 401 (`unauthorised:<reason>`); the caller is never told
         sub = claims.get("sub") if name and claims else None
         scope["subject"] = (
             sub if isinstance(sub, str) and sub else None

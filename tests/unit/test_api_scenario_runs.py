@@ -261,12 +261,23 @@ def test_the_access_log_records_the_read_with_its_subject():
     get(app, MINE, sub="pseudonym-7")
     get(app, THEIRS, sub="pseudonym-7")
     get(app, MINE, organization=[], sub="pseudonym-8")
+    get(app, UNKNOWN, sub="pseudonym-7")
     rows = [{k: e[k] for k in ("audience", "method", "path", "status", "refusal", "subject")} for e in seen]
     assert rows == [
         {"audience": "partner", "method": "GET", "path": PATH.format(run_id=MINE), "status": 200, "refusal": None, "subject": "pseudonym-7"},
-        {"audience": "partner", "method": "GET", "path": PATH.format(run_id=THEIRS), "status": 404, "refusal": None, "subject": "pseudonym-7"},
-        {"audience": "partner", "method": "GET", "path": PATH.format(run_id=MINE), "status": 403, "refusal": "refused", "subject": "pseudonym-8"},
-    ]
+        {"audience": "partner", "method": "GET", "path": PATH.format(run_id=THEIRS), "status": 404, "refusal": "run-not-found", "subject": "pseudonym-7"},
+        {"audience": "partner", "method": "GET", "path": PATH.format(run_id=MINE), "status": 403, "refusal": "refused:no-organisation",
+         "subject": "pseudonym-8"},
+        {"audience": "partner", "method": "GET", "path": PATH.format(run_id=UNKNOWN), "status": 404, "refusal": "run-not-found", "subject": "pseudonym-7"},
+    ]  # another organisation's run and an unknown one: the same row, as they are the same answer
+
+
+def test_a_station_the_run_does_not_hold_is_a_404_with_no_refusal_word_and_the_run_is_named():
+    seen = []
+    app = make_app(log=seen.append)
+    for run_id in (DONE, THEIRS_DONE):
+        call(app, f"{PATH.format(run_id=run_id)}/stations/Z/9/hourly", headers=bearer(organization=[ORG]))
+    assert [(e["status"], e["refusal"]) for e in seen] == [(404, None), (404, "run-not-found")]
 
 
 # ---- the declaration -----------------------------------------------------------------------------------------------------------------------------
@@ -1243,9 +1254,11 @@ def test_the_api_reads_a_request_body_only_through_the_bounded_reader():
 
 
 def test_over_the_quota_is_429(tmp_path, audit):
-    store = FakeStore(quota=0)
-    assert post(write_app(tmp_path, store), SPEC)["status"] == 429 and store.inserts == 0
+    store, seen = FakeStore(quota=0), []
+    got = post(write_app(tmp_path, store, log=seen.append), SPEC)
+    assert got["status"] == 429 and json.loads(got["body"]) == scenarios.QUOTA and store.inserts == 0
     assert [line["decision"] for line in audit()] == ["quota"]
+    assert [(e["status"], e["refusal"]) for e in seen] == [(429, "quota")]  # the denial is a named event in the access log (ASVS 5.0 V16.3.2)
 
 
 def test_no_audit_location_is_503_and_nothing_is_called(tmp_path, monkeypatch):
