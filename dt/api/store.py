@@ -100,7 +100,7 @@ SCENARIO_KPIS = (
     "SELECT station_id, kpi, value FROM scenario.scenario_result_kpi WHERE run_id = %s AND (station_id, kpi) > (%s, %s) "
     "ORDER BY station_id, kpi LIMIT %s"
 )
-# A succeeded run's hourly delta at one station, hour by hour (migrate_pub_202612222300, #1564), under the same row-level security; and whether the run
+# A succeeded run's hourly delta at one station, hour by hour (migrate_pub_202612222301, #1564), under the same row-level security; and whether the run
 # has any hourly row at all, since a run of more stations than the serving bound (dbt var lake_target.hourly_stations_max) is served none.
 SCENARIO_HOURLY = "SELECT hour, net_flow_kw, demand_kw, pv_kw FROM scenario.scenario_result_hourly WHERE run_id = %s AND station_id = %s ORDER BY hour"
 SCENARIO_HOURLY_SERVED = (

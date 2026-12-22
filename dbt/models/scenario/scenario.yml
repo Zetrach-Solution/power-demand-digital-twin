@@ -44,7 +44,7 @@ models:
       Each station's hourly delta of a scenario run, a screening delta, served to the member whose organisation submitted the run once the run has
       succeeded. One row per run, station and hour of the base case's year; none for a run of more stations than var lake_target.hourly_stations_max.
     config:
-      meta:                    # its catalogue row is pgdt_pub's (metadata.table_catalog, written by migrate_pub_202612222300), not the warehouse's
+      meta:                    # its catalogue row is pgdt_pub's (metadata.table_catalog, written by migrate_pub_202612222301), not the warehouse's
         sensitivity: null
         usage: null
         owner: null

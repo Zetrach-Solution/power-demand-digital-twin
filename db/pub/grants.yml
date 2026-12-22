@@ -58,7 +58,7 @@ added_scenario_result: # the served KPIs of a scenario run in schema scenario (d
   tables: [scenario_result_kpi]
 
 added_scenario_hourly: # the served hours of a scenario run in schema scenario (dbt target lake appends them), created by a later migration
-  version: pub_202612222300
+  version: pub_202612222301
   tables: [scenario_result_hourly]
 
 roles:
@@ -81,13 +81,13 @@ roles:
     usage: [metadata]
     select: [metadata.access_log]
   pub_scenario_w:      # the API's scenario write path: reads and inserts its organisation's runs (row-level security on pddt.organisation), and reads
-    login: true        # the KPIs and hours of its organisation's succeeded runs (migrate_pub_202612211600 and 202612222300), nothing else
+    login: true        # the KPIs and hours of its organisation's succeeded runs (migrate_pub_202612211600 and 202612222301), nothing else
     usage: [scenario]
     select: [scenario.scenario_run, scenario.scenario_result_kpi, scenario.scenario_result_hourly]
     insert: [scenario.scenario_run]
   pub_scenario_runner: # the DAG scenario_run (pddt_scenarios.job, migrate_pub_202612152230): reads every organisation's runs and updates their progress,
     login: true        # reads a published build's base case (pddt_scenarios.pub_source, migrate_pub_202612181611) and its headroom's inputs (migrate_pub_202612211300),
-                       # and appends a running run's KPIs and hours from the lake (dbt target lake, migrate_pub_202612211600 and 202612222300), nothing else
+                       # and appends a running run's KPIs and hours from the lake (dbt target lake, migrate_pub_202612211600 and 202612222301), nothing else
     usage: [scenario, pub, metadata, pub_internal]
     select: [scenario.scenario_run, pub.station, pub.station_series, metadata.build_info, metadata.build_definition,
              {pub_internal.station_internal: [run_id, station_key, load_eligible, layer, series_basis, ineligible_reason, radius_km]},   # column-level SELECT: no validation_tier, no rank_eligible_strict
