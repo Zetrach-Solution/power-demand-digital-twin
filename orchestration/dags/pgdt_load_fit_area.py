@@ -6,6 +6,9 @@ already has a successful batch is skipped.
 The family, its loader and its table are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
 15:00 Tokyo time, `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the
 loader, in the pool pgdt_warehouse_write and only while the database lock is FREE. The loader task declares its table as an asset outlet.
+
+The table is a feed of dbt (pgdt_loaders.DBT_FEEDS), so a green load starts pgdt_dbt, which builds fit_pv_installed_capacity (a new 30 September
+snapshot becomes that fiscal year's capacity rows) with its tests, the reconciliation with the FY2024 seed among them.
 """
 
 import pathlib

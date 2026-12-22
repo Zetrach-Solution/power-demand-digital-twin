@@ -64,8 +64,8 @@ dbt build                                                                  # mod
 ```
 
 The Airflow DAG `pgdt_dbt` runs the same steps with `--target prod`. A manual run builds the whole project. A loader DAG that
-updates a table a dbt source reads (`DBT_FEEDS` of `orchestration/pgdt_loaders.py`: the flow records, the census and the climate
-mesh tables) starts a run, which builds only what reads those sources (`--select source:<name>+` for each, the flow input's
+updates a table a dbt source reads (`DBT_FEEDS` of `orchestration/pgdt_loaders.py`: the flow records, the census and climate
+mesh tables, and the FIT area table `public_data.fit_area_pv`, whose load rebuilds `fit_pv_installed_capacity`) starts a run, which builds only what reads those sources (`--select source:<name>+` for each, the flow input's
 `input_coverage` among them) while the database lock is free. A load run by hand, outside Airflow, starts nothing: trigger a manual
 run after it. `station_features` does not read the loaded sources, so only a manual run refreshes it: trigger one after each persist of the estimate and its projection (RUNBOOK.md, steps 1 and 2). `substation_mesh` reads the register
 alone: trigger one after each write to `lab_data.substation_master`.
