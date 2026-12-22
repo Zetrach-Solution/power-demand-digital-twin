@@ -74,7 +74,7 @@ repos:
         language: pygrep
         args: [--multiline]
         files: ^((dt|pipelines|governance|db|orchestration|\.github)/.*\.(py|ps1|sh|ya?ml|bat|cmd|env|toml|cfg|ini|conf|json)|docker-compose\.yml)$
-        exclude: ^(dt/db/|db/tuning\.py$|docker-compose\.yml$|governance/safe_start_docker\.ps1$|db/rehearsal/lib\.sh$|db/rehearsal/restore_rehearsal\.sh$)
+        exclude: ^(dt/db/|db/tuning\.py$|docker-compose\.yml$|governance/safe_start_docker\.ps1$|db/rehearsal/lib\.sh$)
       # No path of one host and no name of the old pipeline in code or configuration (#880; it replaced contract C16a and
       # governance/host_paths.py). A folder outside the repository is a host setting (dt/paths.py, conf/deploy/host.env.template), never
       # a literal. One alternative per form: a path on the D drive (backslash or slash; not after a word, an escape or a variable), the
@@ -310,7 +310,6 @@ repos:
             artifacts/out/national_verdict_v6\.csv$|
             conf/model/v6_5\.yaml$|
             db/migrate_023_latest_ingestion_view\.sql$|
-            db/rehearsal/window_copy\.sh$|
             docs/decisions/0014-two-new-key-numbers\.md$|
             docs/method_v65/haihen_demand_method_v65\.md$|
             docs/method_v65/haihen_demand_pipeline_v65\.md$|
@@ -374,11 +373,8 @@ repos:
             db/pub/service_area_input\.sql$|
             db/pub/station_primary_kv_input\.sql$|
             db/pub/station_roster_input\.sql$|
-            db/rehearsal/grid_rehearsal\.sh$|
             db/rehearsal/lib\.sh$|
-            db/rehearsal/restore_rehearsal\.sh$|
             db/rehearsal/window2_checksums\.sql$|
-            db/rehearsal/window_copy\.sh$|
             dbt/README\.md$|
             dbt/catalogue_facts\.yml$|
             dbt/grants\.yml$|
@@ -820,10 +816,7 @@ repos:
             conf/deploy/restic/|
             db/pub/make_snapshot\.py$|
             db/pub/restore_check\.py$|
-            db/rehearsal/lib\.sh$|
-            db/rehearsal/grid_rehearsal\.sh$|
-            db/rehearsal/window_copy\.sh$|
-            db/rehearsal/restore_rehearsal\.sh$
+            db/rehearsal/lib\.sh$
           )
       # scheduling: a Windows scheduled task registered or triggered, or a systemd timer's calendar, in code or configuration; and a
       # systemd .timer file anywhere.
