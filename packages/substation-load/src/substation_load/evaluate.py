@@ -25,7 +25,6 @@ import numpy as np
 import pandas as pd
 
 from .config import CALIBRATION_AREA
-from .inputs import HOURS
 from .truth import Truth
 
 EPISODE_HOURS = 5
@@ -72,8 +71,9 @@ def _rate(x, y, period):
             float(np.median(a)) if len(a) else np.nan)
 
 
-def substation_metrics(x: np.ndarray, y: np.ndarray, keep: np.ndarray) -> dict:
-    month = HOURS.strftime("%Y-%m").to_numpy()
+def substation_metrics(x: np.ndarray, y: np.ndarray, keep: np.ndarray,
+                       grid: pd.DatetimeIndex) -> dict:
+    month = grid.strftime("%Y-%m").to_numpy()
     xs, ys = x[keep], y[keep]
     out = {}
     out["hourly_error_rate_pct"], out["hourly_absolute_error_mw"] = _rate(xs, ys, np.arange(len(xs)))
@@ -92,11 +92,12 @@ def substation_metrics(x: np.ndarray, y: np.ndarray, keep: np.ndarray) -> dict:
 
 
 def population(T: Truth, estimate: pd.DataFrame, substations: pd.DataFrame):
-    """The metered substations and their hourly truth and estimate (hours x substations)."""
+    """The metered substations and their hourly truth and estimate (hours of the truth's year x
+    substations)."""
     keys = sorted(substations.substation)
     Y = T.hourly(keys)
     X = estimate.pivot(index="hour", columns="substation", values="net_load_mw").reindex(
-        index=HOURS, columns=keys).to_numpy(float)
+        index=T.hours, columns=keys).to_numpy(float)
     cap = substations.set_index("substation").capacity_mw.reindex(keys).to_numpy(float)
     rows, dropped = [], []
     for j, k in enumerate(keys):
@@ -120,7 +121,7 @@ def evaluate(estimate_dir: pathlib.Path, truth_dir: pathlib.Path) -> dict:
     keep = evaluation_hours(Y)
     klass = subs.set_index("substation").klass.reindex(pop.substation).to_numpy()
     rows = [dict(substation=k, klass=int(klass[j]), metered_mw=pop.metered_mw.iloc[j],
-                 **substation_metrics(X[:, j], Y[:, j], keep[:, j]))
+                 **substation_metrics(X[:, j], Y[:, j], keep[:, j], T.hours))
             for j, k in enumerate(pop.substation)]
     per = pd.DataFrame(rows)
     w = per.metered_mw.to_numpy()

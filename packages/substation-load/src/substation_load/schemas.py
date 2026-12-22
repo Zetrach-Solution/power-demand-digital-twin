@@ -42,7 +42,7 @@ def Hour() -> pa.Column:  # the files store the hour at millisecond resolution
     return pa.Column("datetime64[ms]")
 
 
-# The FY2024 hour grid (inputs.HOURS) at pandas' default resolution for a date range.
+# The hour grid of a fiscal year (inputs.hours) at pandas' default resolution for a date range.
 HOUR_GRID = "datetime64[us]"
 
 
@@ -170,7 +170,7 @@ AREA_FEATURES = pa.DataFrameSchema(
     strict=False,
     coerce=False,
 )
-# Hours x substations: a nodal residual or a reference profile, MW, on the FY2024 hour grid.
+# Hours x substations: a nodal residual or a reference profile, MW, on the inputs' hour grid.
 HOURLY_BY_SUBSTATION = pa.DataFrameSchema(
     {".+": pa.Column(float, regex=True)},
     index=pa.Index(HOUR_GRID, unique=True),
@@ -183,7 +183,7 @@ CALIBRATION_TARGET = pa.SeriesSchema(float, index=pa.Index(str, unique=True), na
 
 # ---- output -------------------------------------------------------------------------------------
 # Hourly net load d_i, gross demand g_i and behind-the-meter PV v_i (MW, 1 kW precision) and the
-# class of every substation of the areas asked for: 8,760 rows per substation.
+# class of every substation of the areas asked for: one row per hour of the fiscal year per substation.
 HOURLY_ESTIMATE = pa.DataFrameSchema(
     {
         "utility": Text(),

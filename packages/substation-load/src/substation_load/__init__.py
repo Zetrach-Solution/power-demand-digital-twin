@@ -1,5 +1,6 @@
 """The substation load engine: hourly net load, gross demand and behind-the-meter PV of every
-distribution substation of Japan's ten service areas, FY2024, from public data only.
+distribution substation of Japan's ten service areas, for the fiscal year of its inputs, from
+public data only.
 
 The estimator of the submitted manuscript, from its clean-room implementation. Modules:
 inputs (the one loader), features (deterministic feature building), estimator (fit and predict),

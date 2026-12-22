@@ -22,7 +22,7 @@ from substation_load.estimator import SubstationLoadEstimator
 REPO = pathlib.Path(__file__).resolve().parents[2]
 PACKAGE = REPO / "packages" / "substation-load"
 ARROW = chr(0x2192)
-HOURS_MS = inputs.HOURS.astype("datetime64[ms]")
+HOURS_MS = inputs.hours(2024).astype("datetime64[ms]")
 AREAS = {"TEPCO": (53, 39, 3), "KANSAI": (52, 35, 12)}     # first-level cell (p, u) and the number of substations
 
 
@@ -34,7 +34,8 @@ def _strings(values):
     return pd.Series(values, dtype="str")
 
 
-def write_world(root, world=AREAS, pv=False):
+def write_world(root, world=AREAS, pv=False, fiscal_year=2024):
+    HOURS_MS = inputs.hours(fiscal_year).astype("datetime64[ms]")   # the world's hours: every hourly file is of one fiscal year
     root.mkdir(parents=True, exist_ok=True)
     (root / "line_flows").mkdir()
     rows, locs, cells = [], [], []
@@ -68,7 +69,7 @@ def write_world(root, world=AREAS, pv=False):
     pd.DataFrame({"utility": areas, "below_10kw_mw": 10.0, "from_10_to_50kw_mw": 10.0, "from_50kw_to_2mw_mw": 20.0,
                   "from_2mw_mw": 10.0}).to_parquet(root / "pv_registry_size_bands.parquet")
     hourly = pd.DataFrame({"utility": _strings(np.repeat(list(AREAS), len(HOURS_MS))), "hour": np.tile(HOURS_MS, len(AREAS))})
-    solar = np.clip(np.sin(np.pi * (inputs.HOURS.hour.to_numpy() - 6) / 12), 0, None) * 100.0
+    solar = np.clip(np.sin(np.pi * (HOURS_MS.hour.to_numpy() - 6) / 12), 0, None) * 100.0
     hourly.assign(pv_potential_mw=np.tile(solar, len(AREAS))).to_parquet(root / "area_pv_potential.parquet")
     hourly.assign(pv_curtail_mw=np.tile(0.1 * solar * pv, len(AREAS))).to_parquet(root / "area_pv_curtailment.parquet")
     pd.DataFrame({"utility": areas, "manufacturing_share": 0.2, "households_per_mw": 300.0}).to_parquet(root / "area_aggregates.parquet")
@@ -245,11 +246,42 @@ def test_the_published_version_recomputes_the_load_factor_and_refuses_a_disagree
 def test_the_selection_is_checked():
     from substation_load.pyfunc import selection
 
-    assert selection(pd.DataFrame({"area": ["KANSAI", "TEPCO", "KANSAI"], "fiscal_year": [2024] * 3})) == ("KANSAI", "TEPCO")
-    with pytest.raises(ValueError, match="fiscal years"):
-        selection(pd.DataFrame({"area": ["KANSAI"], "fiscal_year": [2023]}))
+    assert selection(pd.DataFrame({"area": ["KANSAI", "TEPCO", "KANSAI"], "fiscal_year": [2024] * 3})) == (("KANSAI", "TEPCO"), 2024)
+    assert selection(pd.DataFrame({"area": ["KANSAI"], "fiscal_year": [2027]})) == (("KANSAI",), 2027)   # any year: the folder decides
+    with pytest.raises(ValueError, match="one fiscal year"):
+        selection(pd.DataFrame({"area": ["KANSAI", "TEPCO"], "fiscal_year": [2024, 2025]}))
     with pytest.raises(ValueError, match="unknown areas"):
         selection(pd.DataFrame({"area": ["KANTO"], "fiscal_year": [2024]}))
+
+
+def test_a_folder_holds_one_year_and_refuses_another(world, tmp_path):
+    """The year of a folder is its manifest's, else its PV potential's hours'; a request for another year names both."""
+    assert inputs.load_inputs(world, ("KANSAI",)).fiscal_year == 2024                    # no manifest: derived from the hours
+    with pytest.raises(ValueError, match=r"FY2025 was requested, but the input folder .* holds FY2024"):
+        inputs.load_inputs(world, ("KANSAI",), 2025)
+    stated = tmp_path / "inputs"
+    shutil.copytree(world.inputs, stated)
+    (stated / "MANIFEST.json").write_text(json.dumps({"fiscal_year": 2024}), encoding="utf-8")
+    with pytest.raises(ValueError, match="FY2025 was requested.*holds FY2024"):
+        inputs.load_inputs(inputs.InputLocation(inputs=stated), ("KANSAI",), 2025)
+
+
+def test_a_fy2025_folder_scores_end_to_end_and_records_the_skipped_recompute(scoring, published, tmp_path):
+    """#1510: a synthetic FY2025 folder through the pyfunc, with the calibration area's FY2024 truth: the rows are on FY2025's grid,
+    and the load factor is not recomputed from a truth of another year; the version's value is used and the reason recorded."""
+    pytest.importorskip("mlflow")
+    root = tmp_path / "fy2025"
+    write_world(root, fiscal_year=2025)
+    (root / "MANIFEST.json").write_text(json.dumps({"fiscal_year": 2025}), encoding="utf-8")
+    model = pyfunc_model(inputs.InputLocation(inputs=root, truth=scoring.truth), published, tmp_path)
+    out = model.predict(None, pd.DataFrame({"area": ["KANSAI"], "fiscal_year": [2025]}), {"run_id": "r1", "model_version": "7"})
+    assert len(out) == 12 * 8760 and out.hour.min() == pd.Timestamp("2025-04-01") and out.hour.max() == pd.Timestamp("2026-03-31 23:00")
+    assert set(out["class"]) == {1, 2}
+    r = model.fit_report_["calibration_area_load_factor"]
+    assert r["used"] == published.calibration_area_load_factor and "recomputed" not in r
+    assert r["skipped"].startswith("the ground truth is FY2024 and the inputs FY2025")
+    with pytest.raises(ValueError, match="FY2024 was requested.*holds FY2025"):
+        model.predict(None, REQUEST, {"run_id": "r1", "model_version": "7"})
 
 
 def test_the_pyfunc_predicts_the_signatures_columns_with_lineage(scoring, published, tmp_path):

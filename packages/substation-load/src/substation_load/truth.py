@@ -2,7 +2,8 @@
 
 The evaluation (evaluate.py) reads it; the estimator's `fit` takes the same files as its target
 through features.calibration_target. The files are read by inputs.load_truth, the one loader, from
-their own folder, apart from the estimate's inputs.
+their own folder, apart from the estimate's inputs. The truth keeps its own year: its hour grid is
+that of the one fiscal year its hours fall in (a set that spans several is refused).
 """
 
 from __future__ import annotations
@@ -12,10 +13,8 @@ import pathlib
 import numpy as np
 import pandas as pd
 
-from .inputs import HOURS, load_truth
+from .inputs import fiscal_year_of, hours, load_truth
 from .names import substation_key
-
-_HPOS = {t: i for i, t in enumerate(HOURS)}
 
 
 class Truth:
@@ -23,6 +22,9 @@ class Truth:
         self.root = pathlib.Path(root)
         self._raw = load_truth(self.root)
         self.flows = self._raw.tokyo_transformer_flows
+        self.fiscal_year = fiscal_year_of(self.flows.hour)
+        self.hours = hours(self.fiscal_year)
+        self._hpos = {t: i for i, t in enumerate(self.hours)}
 
     def name_map(self) -> pd.DataFrame:
         return self._raw.tokyo_truth_name_map
@@ -38,13 +40,13 @@ class Truth:
         names = f.station_name.unique()
         pos = dict(zip(names, (kidx.get(substation_key(n), -1) for n in names), strict=True))
         kp = f.station_name.map(pos).to_numpy()
-        tp = f.hour.map(_HPOS).fillna(-1).astype(int).to_numpy()
+        tp = f.hour.map(self._hpos).fillna(-1).astype(int).to_numpy()
         ok = (kp >= 0) & (tp >= 0)
         flat = tp[ok] * len(keys) + kp[ok]
         v = f.flow_mw.to_numpy(float)[ok]
         fin = np.isfinite(v)
-        n = len(HOURS) * len(keys)
-        count = np.bincount(flat, minlength=n).reshape(len(HOURS), len(keys))
-        W = np.bincount(flat[fin], weights=v[fin], minlength=n).reshape(len(HOURS), len(keys))
+        H = len(self.hours)
+        count = np.bincount(flat, minlength=H * len(keys)).reshape(H, len(keys))
+        W = np.bincount(flat[fin], weights=v[fin], minlength=H * len(keys)).reshape(H, len(keys))
         W[count == 0] = np.nan
         return W

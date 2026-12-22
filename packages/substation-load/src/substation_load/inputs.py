@@ -9,10 +9,16 @@ measurement of load, and only `fit` and the evaluation read the truth.
 
 The line flows are the bulk of the data (74 million rows): they are read one area at a time, when
 the feature step asks for that area, and not held.
+
+The folder holds one fiscal year. Its year is the one its MANIFEST.json names (the export's), or,
+for a folder with no manifest, the year of its area PV potential's hours; a request for another
+year is refused, naming both. The hour grid follows the year (`hours`).
 """
 
 from __future__ import annotations
 
+import datetime
+import json
 import pathlib
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -23,7 +29,31 @@ from pydantic import BaseModel, ConfigDict
 from . import schemas
 from .config import AREAS
 
-HOURS = pd.date_range("2024-04-01", periods=8760, freq="h")  # FY2024, Japan time
+MANIFEST = "MANIFEST.json"
+
+
+def hours(fiscal_year: int) -> pd.DatetimeIndex:
+    """The fiscal year's hour grid, Japan time: 1 April 00:00 to 31 March 23:00 (8,784 hours with 29 February)."""
+    days = (datetime.date(fiscal_year + 1, 4, 1) - datetime.date(fiscal_year, 4, 1)).days
+    return pd.date_range(f"{fiscal_year:04d}-04-01", periods=24 * days, freq="h")
+
+
+def fiscal_year_of(stamps) -> int:
+    """The one fiscal year (April to March) the hours fall in; ValueError when they span none or several."""
+    s = pd.DatetimeIndex(stamps)
+    years = sorted(set((s.year - (s.month < 4)).tolist()))
+    if len(years) != 1:
+        raise ValueError(f"the hours fall in fiscal years {years}, not in one")
+    return int(years[0])
+
+
+def manifest_year(folder: pathlib.Path | str) -> int | None:
+    """The fiscal year the folder's MANIFEST.json names (the export's), or None."""
+    path = pathlib.Path(folder) / MANIFEST
+    if not path.is_file():
+        return None
+    year = json.loads(path.read_text(encoding="utf-8")).get("fiscal_year")
+    return None if year is None else int(year)
 
 
 class InputLocation(BaseModel):
@@ -111,6 +141,11 @@ class RawInputs:
     tokyo_circuit_connections: pd.DataFrame
     tokyo_duplicate_line_series: pd.DataFrame
     line_flows: Mapping[str, pd.DataFrame]
+    fiscal_year: int
+
+    @property
+    def hours(self) -> pd.DatetimeIndex:
+        return hours(self.fiscal_year)
 
 
 @dataclass(frozen=True)
@@ -121,13 +156,23 @@ class RawTruth:
     tokyo_truth_name_map: pd.DataFrame
 
 
-def load_inputs(location: InputLocation, areas: tuple[str, ...] = AREAS) -> RawInputs:
-    """Read the public inputs; the line flows of `areas` are read later, one area at a time."""
+def load_inputs(
+    location: InputLocation, areas: tuple[str, ...] = AREAS, fiscal_year: int | None = None
+) -> RawInputs:
+    """Read the public inputs of the folder's fiscal year, refusing a request for another (`fiscal_year`); the line flows of
+    `areas` are read later, one area at a time."""
     root = pathlib.Path(location.inputs)
     if not (root / "capacity_tables.parquet").exists():
         raise FileNotFoundError(f"no inputs under {root}")
     frames = {name: _read(root / file, schema) for name, file, schema in INPUT_FILES}
-    return RawInputs(**frames, line_flows=LineFlows(root / "line_flows", tuple(areas)))
+    held = manifest_year(root)
+    if held is None:
+        held = fiscal_year_of(frames["area_pv_potential"].hour)
+    if fiscal_year is not None and int(fiscal_year) != held:
+        raise ValueError(f"FY{fiscal_year} was requested, but the input folder {root} holds FY{held}")
+    return RawInputs(
+        **frames, line_flows=LineFlows(root / "line_flows", tuple(areas)), fiscal_year=held
+    )
 
 
 def load_truth(location: InputLocation | pathlib.Path | str) -> RawTruth:
@@ -139,6 +184,6 @@ def load_truth(location: InputLocation | pathlib.Path | str) -> RawTruth:
     return RawTruth(**{name: _read(root / file, schema) for name, file, schema in TRUTH_FILES})
 
 
-def hourly(series: pd.Series) -> pd.Series:
-    """Put a series on the FY2024 hour grid; an hour with no value is NaN."""
-    return series[~series.index.duplicated(keep="first")].reindex(HOURS)
+def hourly(series: pd.Series, grid: pd.DatetimeIndex) -> pd.Series:
+    """Put a series on the hour grid; an hour with no value is NaN."""
+    return series[~series.index.duplicated(keep="first")].reindex(grid)
