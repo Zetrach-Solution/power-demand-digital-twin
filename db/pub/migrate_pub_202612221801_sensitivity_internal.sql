@@ -12,6 +12,12 @@
 -- No table, grant or role changes. The contract step, one release later, drops the retired value from this CHECK and the warehouse's, and deletes
 -- the registry row.
 --
+-- Why this is not publication, and needs no GO (CLAUDE.md §8; standing orders, top and SO-7 D). It is a write inside pgdt_pub, not a release out
+-- of it. No reading role is granted metadata.table_catalog (db/pub/grants.yml: pub_api_ro, pub_api_internal, pub_log_w, pub_log_r,
+-- pub_scenario_w, pub_scenario_runner and pub_build_w select other tables). Only pub_owner touches it here, and make_snapshot.py copies it
+-- into the project's own backup. So no row reaches the API, the members' site or anyone outside the project. It deletes no data, overwrites no
+-- estimate value and changes no table's class: every row that was internal stays internal, under the label's new spelling. The reversal below is exact.
+--
 -- Who runs it. Flyway, as pgdt_migrator (db/flyway/migrate.py --target pub), which alters and updates as pub_owner, the table's owner.
 -- The version is the UTC-minute form of db/flyway/migrate.py, above every version on main (outOfOrder = false).
 -- No transaction control in this file: Flyway runs it in one transaction with its history row.
