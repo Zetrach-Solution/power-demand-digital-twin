@@ -1,10 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "./base";
+import { expect, test } from "./base";
 import { createFixtureData } from "../src/data/fixture";
 import { SERVED_COPY } from "../src/data/strings.served";
 import { nf } from "../src/lib/time";
-import type { GridSide, MonthHourGrid } from "../src/regions/whatif/whatIf";
-import { open, show } from "./helpers";
+import { expected, open, show, signInWithOrganisation } from "./helpers";
 
 // The What-if tab's month-by-hour headroom (#1659) on the fixture's scenario routes: a member runs a flat added load and, under the limiting hour, reads a
 // 12 × 24 table of the least headroom with the project, opening on the limiting hour's side, and switches it to the other side. The test computes the same
@@ -17,39 +16,6 @@ async function stationWithLoad(): Promise<string> {
   throw new Error("the fixture has no station with a load headroom value");
 }
 
-/** The grid and its opening side the page should show, from the fixture's own routes; the functions run in the page, through Vite, as whatIfLimitingHour's do. */
-async function expected(page: Page, key: string): Promise<{ grid: MonthHourGrid; side: GridSide }> {
-  const base = await data.getScenarioBaseCase();
-  const { run_id } = await data.submitScenario({
-    base_case: base,
-    modifications: [{ type: "add_load", station_id: key, size_kw: SIZE_KW, profile: "flat", connection: "firm" }],
-  });
-  while ((await data.getScenarioRun(run_id)).status !== "succeeded");
-  const capacityMw = (await data.getHeadroom(key, "load"))!.operatingCapacityMw ?? null;
-  const net = Array.from((await data.getYear(key)).net);
-  const { net_flow_kw, operating_margin } = await data.getScenarioHourly(run_id, key);
-  return page.evaluate(
-    async ([net, delta, margin, capacityMw, baseCase]) => {
-      const path = "/src/regions/whatif/whatIf.ts";
-      const m = (await import(/* @vite-ignore */ path)) as typeof import("../src/regions/whatif/whatIf");
-      const year = m.hourlyWithProject(
-        { net, baseCase, capacityMw },
-        { net_flow_kw: delta, operating_margin: margin, baseCase },
-      )!;
-      return { grid: m.monthHourHeadroom(year)!, side: m.GRID_SIDE[m.limitingHour(year)!.side] };
-    },
-    [net, Array.from(net_flow_kw), operating_margin, capacityMw, base] as const,
-  );
-}
-
-async function signInWithOrganisation(page: Page) {
-  await page.evaluate(async () => {
-    const path = "/src/auth/session.ts";
-    const m = await import(/* @vite-ignore */ path);
-    m.setSignedIn({ account: "Test User", organisation: "fixture-org", signOut: async () => undefined });
-  });
-}
-
 const ROW = { load: "What-if, monthhour, forward", reverse: "What-if, monthhour, reverse" } as const;
 
 for (const lang of ["en", "ja"] as const)
@@ -59,7 +25,7 @@ for (const lang of ["en", "ja"] as const)
     const key = await stationWithLoad();
     await open(page, `/map?layer=headroom&lang=${lang}&st=${encodeURIComponent(key)}`);
     await show(page, "display");
-    const want = await expected(page, key);
+    const want = await expected(page, key, SIZE_KW);
     await signInWithOrganisation(page);
     await page.getByTestId("inspector-tab-whatif").click();
     await page.getByTestId("whatif-size_kw").fill(String(SIZE_KW));
