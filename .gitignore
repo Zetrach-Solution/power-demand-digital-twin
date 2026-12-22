@@ -27,7 +27,7 @@ output/*.html
 # the grid page's build sidecar: internal figures, never tracked or released
 output/grid_platform*_figures.json
 output/tier_notes.json
-# the grid export's per-station hourly files (about 330 MB, internal): served by dt/publish/serve_map.py, never tracked
+# the grid export's per-station hourly files (about 330 MB, internal): never tracked
 output/hourly_fy2024/
 
 # Tracked on purpose (the migration audit of 2026-07-28): the vendored map libraries in output/vendor/ (MapLibre GL JS and deck.gl,
