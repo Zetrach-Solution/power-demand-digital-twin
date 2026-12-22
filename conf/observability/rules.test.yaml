@@ -292,6 +292,56 @@ tests:
             exp_annotations:
               summary: "the metrics store's last configuration reload failed, so its old configuration still runs; journalctl --user -u pgdt-prometheus names the bad line"
 
+  # PgdtAlertDeliveryFailing (#1619): the issue receiver is broken, so a webhook delivery fails every 5 minutes (Alertmanager retries at each
+  # group interval); pending at 5m, it pages at 10m. The instance and any reason label are summed away.
+  - interval: 1m
+    input_series:
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager", instance="127.0.0.1:19093", integration="webhook"}'
+        values: '0+0x4 1+0x4 2+0x4 3+0x4 4+0x4 5+0x4 6+0x4'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: PgdtAlertDeliveryFailing
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: PgdtAlertDeliveryFailing
+        exp_alerts: &delivery_failing
+          - exp_labels: {job: alertmanager, integration: webhook, severity: page, team: data-platform, service: alerting}
+            exp_annotations:
+              summary: "the alert router's webhook deliveries fail, so incidents open no issue and the Watchdog is withheld; journalctl --user -u pgdt-alert-github names the reason, often a refused token in the file PGDT_ALERT_GITHUB_TOKEN_FILE"
+      - eval_time: 30m
+        alertname: PgdtAlertDeliveryFailing
+        exp_alerts: *delivery_failing
+
+  # Its near miss: one failure at 5m that the next attempt, a success, does not repeat. The increase leaves the 15-minute window by 20m, and
+  # the alert keeps firing for keep_firing_for (15m) after that, then resolves.
+  - interval: 1m
+    input_series:
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager", instance="127.0.0.1:19093", integration="webhook"}'
+        values: '0+0x4 1+0x50'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PgdtAlertDeliveryFailing
+        exp_alerts: *delivery_failing
+      - eval_time: 30m
+        alertname: PgdtAlertDeliveryFailing
+        exp_alerts: *delivery_failing
+      - eval_time: 40m
+        alertname: PgdtAlertDeliveryFailing
+        exp_alerts: []
+
+  # And a counter that never rises never fires.
+  - interval: 1m
+    input_series:
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager", instance="127.0.0.1:19093", integration="webhook"}'
+        values: '0+0x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PgdtAlertDeliveryFailing
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: PgdtAlertDeliveryFailing
+        exp_alerts: []
+
   # PgdtAlertRouterReloadFailed: the same, over the router's own metric.
   - interval: 1m
     input_series:
