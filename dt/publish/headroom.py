@@ -383,7 +383,11 @@ def definitions(got):
         raise HeadroomStop(
             "stop: headroom_claim_id and headroom_claim must be text and long_feeder_radius_km positive"
         )
-    return {"threshold": threshold, "flagged": flagged, "claim_id": got["headroom_claim_id"].strip()}
+    return {
+        "threshold": threshold,
+        "flagged": flagged,
+        "claim_id": got["headroom_claim_id"].strip(),
+    }
 
 
 def long_feeder_flags(roster, threshold, flagged):

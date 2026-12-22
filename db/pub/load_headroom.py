@@ -56,8 +56,8 @@ from dt.publish.headroom import (  # noqa: E402,F401  (the plan of the rows is t
     station_facts,
     value_columns,
 )
-from dt.publish.headroom import BASE_RUN as RUN_ID  # noqa: E402
 
+RUN_ID = headroom.BASE_RUN
 TABLES, MAP_NAMES = ("pub.station_headroom", "pub.headroom_load", "pub.headroom_flags"), [headroom.MAP_SCALE_NAME, headroom.GRIDLINES_NAME]
 TYPES = {"operating_capacity_mw": float, "reached90": float, "median": float, "lowest_value": float, "hours_above": int, "lowest_hour": int, "exceeds_capacity": bool, "long_feeder_likely": bool}
 

@@ -140,7 +140,7 @@ The two databases are reached with different roles. The warehouse database (toda
 | `pub_log_w` | inserts into `metadata.access_log`; nothing else |
 | `pub_log_r` | reads `metadata.access_log`; nothing else |
 | `pub_scenario_w` | the API's scenario path: reads and inserts its organisation's rows of `scenario.scenario_run` (row-level security) |
-| `pub_scenario_runner` | the DAG `scenario_run`: reads every organisation's runs and updates their progress columns; reads a published build's base case |
+| `pub_scenario_runner` | the DAG `scenario_run`: reads every organisation's runs and updates their progress columns; reads a published build's base case and its headroom inputs (tier 1: `dt.publish.headroom.base_case_main`) |
 | `pub_owner` | owns the objects; used by migrations |
 
 ## 4. The data layers in the warehouse database (today: `lab_database`)

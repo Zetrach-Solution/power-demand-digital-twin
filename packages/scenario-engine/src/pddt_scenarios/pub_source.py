@@ -121,7 +121,6 @@ class PubBaseCaseSource:
             capacity_kva=float(r["operating_capacity_mw"]) * KW_PER_MW,
         )
 
-
     def headroom_inputs(self, base_run: str, definitions: Sequence[str]) -> dict[str, Any]:
         """What the headroom plan of the published build `base_run` reads: its model version and JST build date (`as_of`), the named
         build `definitions` it records, its roster (pub.station with the station's internal facts) and each station's float16 net series."""
