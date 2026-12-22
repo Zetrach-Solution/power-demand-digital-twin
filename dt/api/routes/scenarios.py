@@ -363,9 +363,7 @@ def add_routes(
         organisation = request.scope.get("organisation")
         if not isinstance(organisation, str) or not organisation:
             return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
-        if request.query_params:
-            return JSONResponse(status_code=400, content=api.MEMBER_REFUSED)
-        try:
+        try:  # the route declares no query parameter: any one is refused before it (the ParameterValidator, app.py)
             found = runs().hourly(organisation, run_id, key)
         except Exception as e:  # as the KPI route
             log.warning("the scenario run hours are unavailable: %s", type(e).__name__)
@@ -569,12 +567,8 @@ def cursor_of(station_id: str, kpi: str) -> str:
 
 
 def kpi_page(query: Any) -> tuple[int, tuple[str, str]] | None:
-    """(limit, keyset) from the query, or None: a parameter but limit and cursor, a repeat, a limit that is not 1 to KPI_LIMIT_MAX in plain digits, or
-    a cursor that is not one `cursor_of` makes."""
-    if set(query.keys()) - {"limit", "cursor"} or any(
-        len(query.getlist(k)) > 1 for k in query.keys()
-    ):
-        return None
+    """(limit, keyset) from the query, or None: a limit that is not 1 to KPI_LIMIT_MAX in plain digits, or a cursor that is not one `cursor_of`
+    makes. Another name and a repeat are refused before the route (the ParameterValidator, app.py)."""
     text = query.get("limit", str(KPI_LIMIT_DEFAULT))
     if (
         not (text.isascii() and text.isdigit() and len(text) <= 4)
@@ -632,12 +626,8 @@ def page_token_of(row: dict[str, Any]) -> str:
 
 
 def runs_page(query: Any) -> tuple[int, tuple[datetime.datetime, uuid.UUID] | None] | None:
-    """(page size, keyset or None for the first page) from the query, or None: a parameter but page_size and page_token, a repeat, a page_size that
-    is not 1 to RUNS_PAGE_MAX in plain digits, or a page_token that is not one `page_token_of` makes."""
-    if set(query.keys()) - {"page_size", "page_token"} or any(
-        len(query.getlist(k)) > 1 for k in query.keys()
-    ):
-        return None
+    """(page size, keyset or None for the first page) from the query, or None: a page_size that is not 1 to RUNS_PAGE_MAX in plain digits, or a
+    page_token that is not one `page_token_of` makes. Another name and a repeat are refused before the route (the ParameterValidator, app.py)."""
     text = query.get("page_size", str(RUNS_PAGE_DEFAULT))
     if (
         not (text.isascii() and text.isdigit() and len(text) <= 3)

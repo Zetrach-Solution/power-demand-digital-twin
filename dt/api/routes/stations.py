@@ -56,12 +56,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
     def station_statistics(
         request: Request, variable: str, stat: str, p: str | None = None, x: str | None = None
     ) -> Any:
-        query = request.query_params
         refused = JSONResponse(status_code=400, content=MEMBER_REFUSED)
-        if set(query.keys()) - {"variable", "stat", "p", "x"} or any(
-            len(query.getlist(k)) > 1 for k in query.keys()
-        ):
-            return refused  # no run_id, no repeat: the latest sealed run only
         if variable not in SERIES_COLUMN or stat not in STATISTICS:
             return refused
         if (stat == "percentile") != (p is not None) or (stat == "hours_above") != (x is not None):
@@ -158,7 +153,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
     def station_duration(
         request: Request, key: str, variable: str, run_id: str | None = None
     ) -> Any:
-        if variable not in SERIES_COLUMN or len(request.query_params.getlist("variable")) != 1:
+        if variable not in SERIES_COLUMN:
             return JSONResponse(
                 status_code=400,
                 content={

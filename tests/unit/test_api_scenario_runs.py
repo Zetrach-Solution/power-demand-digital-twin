@@ -194,8 +194,10 @@ def test_the_organisation_comes_from_the_token_never_from_a_header_or_a_paramete
     runs = FakeRuns()
     app = make_app(runs)
     headers = bearer(organization=[ORG]) | {"x-organisation": OTHER, "organization": OTHER}
-    got = call(app, PATH.format(run_id=THEIRS), headers=headers, query=f"organisation={OTHER}&organization={OTHER}")
+    got = call(app, PATH.format(run_id=THEIRS), headers=headers)
     assert got["status"] == 404 and runs.calls == [(ORG, THEIRS)]
+    named = call(app, PATH.format(run_id=THEIRS), headers=headers, query=f"organisation={OTHER}&organization={OTHER}")
+    assert named["status"] == 400 and runs.calls == [(ORG, THEIRS)]        # a parameter the contract does not declare never reaches the store (#1672)
 
 
 @pytest.mark.parametrize("organization", [..., [], {}, [ORG, OTHER], {ORG: {}, OTHER: {}}])

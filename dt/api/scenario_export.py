@@ -70,7 +70,6 @@ WORKBENCH_ROWS = ("Footer, caveat", "Series export, terms")
 COPY_KEYS = tuple(f"headroom.{r}" for r in HEADROOM_ROWS) + tuple(
     f"workbench.{r}" for r in WORKBENCH_ROWS
 )
-PARAMS = {"format", "lang"}
 _OWN = re.compile(r"^(\d+)\.([a-z_]+)\.(.+)$")
 # The hourly file (#1650): one row per station and hour of the base case's year, the run's delta as stored and, on the served base case, the year
 # without and with the project.
@@ -89,22 +88,16 @@ KW_PER_MW = 1000.0
 
 
 def request_problem(query: Any) -> bool:
-    """True for a query the route refuses: a parameter but format and lang, a repeat, or a value outside csv|geojson and en|ja."""
+    """True for a query the route refuses: a value outside csv|geojson and en|ja. A name the contract does not declare and a repeat are refused
+    before the route (the ParameterValidator, app.py)."""
     return bool(
-        set(query.keys()) - PARAMS
-        or any(len(query.getlist(k)) > 1 for k in query.keys())
-        or query.get("format", "csv") not in sle.FORMATS
-        or query.get("lang", "en") not in sle.LANGS
+        query.get("format", "csv") not in sle.FORMATS or query.get("lang", "en") not in sle.LANGS
     )
 
 
 def hourly_request_problem(query: Any) -> bool:
-    """True for a query the hourly file's route refuses: a parameter but lang, a repeat, or a lang outside en|ja."""
-    return bool(
-        set(query.keys()) - {"lang"}
-        or any(len(query.getlist(k)) > 1 for k in query.keys())
-        or query.get("lang", "en") not in sle.LANGS
-    )
+    """True for a query the hourly file's route refuses: a lang outside en|ja (names and repeats as request_problem)."""
+    return bool(query.get("lang", "en") not in sle.LANGS)
 
 
 def _split(

@@ -139,8 +139,9 @@ def test_the_unversioned_path_is_never_cached_and_redirects_to_the_hashed_addres
     assert call(app, "/v1/service-areas")["status"] == 401
     assert call(geo_app([])[1], "/v1/service-areas", audience="partner")["status"] == 404
     assert call(app, "/v1/service-areas", audience="partner", query="run_id=r%2F1 x")["status"] == 400                 # a member never names a run
-    run = call(app, "/v1/service-areas", audience="internal", query="run_id=r%2F1 x")
-    assert run["headers"][b"location"].decode().endswith("?run_id=r%2F1%20x")                    # a caller-supplied run id is quoted, never reflected raw
+    assert call(app, "/v1/service-areas", audience="internal", query="run_id=r%2F1 x")["status"] == 400    # outside the run id's pattern (#1672)
+    run = call(app, "/v1/service-areas", audience="internal", query="run_id=r1.a-b")
+    assert run["headers"][b"location"].decode().endswith("?run_id=r1.a-b")                       # a caller-supplied run id is quoted, never reflected raw
     assert not [sql for view, sql in db.calls if "pub_internal" in sql]
 
 

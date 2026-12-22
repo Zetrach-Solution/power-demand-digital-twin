@@ -10,7 +10,8 @@ The middleware runs on every request, before and after the handler, so nothing d
   5. the request is written to the access log, refused ones too (a 401 is logged with audience "public", the log's word for a caller with no valid
      audience, with refusal `unauthorised:<reason>`; every refusal word is a key of REFUSALS; the token is never logged); if the write of an answered request fails the request is refused (fail closed).
 HEAD is served as GET with the same disclosure path and an empty body.
-`check_routes` fails at startup if a route has no declared grain and is not on the open list.
+`check_routes` fails at startup if a route has no declared grain and is not on the open list, or if a parameter of its contract has no bound.
+Inside the middleware, each route's ParameterValidator holds its path and query parameters to the contract before the handler runs.
 The routes themselves are feature routers in dt/api/routes/, included by `create_app` in their matching order.
 """
 
@@ -24,10 +25,12 @@ from collections.abc import Callable, Iterable, Mapping
 from collections.abc import Set as AbstractSet
 from http import HTTPStatus
 from typing import Any, Literal
+from urllib.parse import parse_qsl
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
+from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -57,15 +60,19 @@ WRITE_ROUTES = frozenset({("POST", "/v1/scenarios/runs")})
 # GET would send, without reading, hashing or recording a delivery (the dataset files).
 HEAD_KEY = "pgdt.head"
 GRAIN_KEY = "x-grain"
-MEMBER_AGGREGATE_PARAMS = frozenset(
-    {"variable", "areas", "eligibleOnly", "from", "to"}
-)  # no run_id: a member is served the champion run and never names one (see PARAMETER_NOT_ALLOWED)
-SEARCH_PARAMS = frozenset({"q", "limit", "run_id"})
 SEARCH_MAX_LIMIT, SEARCH_DEFAULT_LIMIT, SEARCH_MAX_QUERY = 20, 10, 40
 MEMBER_REFUSED = {
     "code": "bad-request",
     "message": "invalid request",
-}  # the one answer for every refused member aggregate parameter
+}  # the one answer for every refused query parameter
+PARAMETER_REFUSED = json.dumps(MEMBER_REFUSED, separators=(",", ":")).encode("utf-8")
+PARAMETER_INVALID = "parameter-invalid"  # the access log's word for a parameter outside the contract (ParameterValidator)
+SCENARIO_RUN = "run_id"  # the path parameter of the scenario run routes, whose 404 keeps the word run-not-found
+# ASCII digits only (int() also reads other Unicode digits), and a number as a plain decimal, as STATISTIC_X
+INTEGER_TEXT, NUMBER_TEXT = (
+    re.compile(r"-?[0-9]{1,18}"),
+    re.compile(r"-?[0-9]{1,18}(\.[0-9]{1,18})?"),
+)
 PARAMETER_NOT_ALLOWED = json.dumps(
     {"code": "parameter-not-allowed", "message": "parameter not allowed"}, separators=(",", ":")
 ).encode("utf-8")  # a member's run_id, whatever its value
@@ -103,7 +110,6 @@ SUNSET = (
     b"Tue, 29 Dec 2026 00:00:00 GMT",
 )  # the date the deprecated properties' descriptions name
 SCHEMA_REF = "#/components/schemas/"
-COPY_PARAMS = frozenset({"lang"})
 STATISTIC_X = re.compile(
     r"-?[0-9]{1,7}(\.[0-9]{1,6})?"
 )  # a plain decimal: no exponent, no sign other than a minus, no space
@@ -136,6 +142,7 @@ REFUSALS: dict[str, str] = {
     "method-not-allowed": "a method other than GET or HEAD, but the one write route (405)",
     "headroom-kind": "a headroom request without exactly one kind, reverse or load (the fixed 404)",
     "parameter-not-allowed": "a member named a run_id (400)",
+    "parameter-invalid": "a query name the contract does not declare, a repeat or a value outside its schema (400); a path value outside it (the fixed 404)",
     "refused": "a route refused the caller (403)",
     "refused:no-organisation": "a scenario route: the token names no single organisation (403)",
     "quota": "a scenario submit over the organisation's quota of open runs (429)",
@@ -180,10 +187,111 @@ def deprecated_paths(spec: Mapping[str, Any]) -> frozenset[str]:
 
 
 @functools.cache
-def contract_deprecated_paths() -> frozenset[str]:
+def contract() -> dict[str, Any]:
+    """The contract, read once: the one API document (dt/api/openapi.yaml)."""
     import yaml
 
-    return deprecated_paths(yaml.safe_load(SPEC_FILE.read_text(encoding="utf-8")))
+    return yaml.safe_load(SPEC_FILE.read_text(encoding="utf-8"))
+
+
+@functools.cache
+def contract_deprecated_paths() -> frozenset[str]:
+    return deprecated_paths(contract())
+
+
+def resolve_ref(spec: Mapping[str, Any], node: Any) -> Any:
+    """`node` with its own `$ref` into the document followed, as often as it takes."""
+    while isinstance(node, dict) and str(node.get("$ref", "")).startswith("#/"):
+        node = functools.reduce(lambda n, k: n[k], node["$ref"][2:].split("/"), spec)
+    return node
+
+
+def is_bounded(spec: Mapping[str, Any], schema: Any) -> bool:
+    """A parameter schema with a bound (ASVS V2.2.1): an enum or const, a boolean, a number with a minimum and a maximum, a string with a
+    maxLength and a pattern, or an array with a maxItems whose items are bounded."""
+    s = resolve_ref(spec, schema) or {}
+    kind = s.get("type")
+    if "enum" in s or "const" in s or kind == "boolean":
+        return True
+    if kind in ("integer", "number"):
+        return "minimum" in s and "maximum" in s
+    if kind == "string":
+        return "maxLength" in s and "pattern" in s
+    return kind == "array" and "maxItems" in s and is_bounded(spec, s.get("items"))
+
+
+def contract_parameters(
+    spec: Mapping[str, Any], path: str, method: str
+) -> list[dict[str, Any]] | None:
+    """The parameters the contract declares for a served route (`{key:path}` is the contract's `{key}`), each resolved; None when the contract
+    has no such operation (a route a test plants)."""
+    item = (spec.get("paths") or {}).get(re.sub(r"\{(\w+):\w+\}", r"{\1}", path)) or {}
+    op = item.get(method.lower())
+    return None if op is None else [resolve_ref(spec, p) for p in op.get("parameters") or []]
+
+
+def _typed(schema: Mapping[str, Any], text: str) -> Any:
+    """A parameter's text as its schema's type; a text that is not of the type stays text, which the schema then refuses."""
+    kind = schema.get("type")
+    if kind == "integer" and INTEGER_TEXT.fullmatch(text):
+        return int(text)
+    if kind == "number" and NUMBER_TEXT.fullmatch(text):
+        return float(text)
+    if kind == "boolean":
+        return {"true": True, "false": False}.get(text, text)
+    # an array is style form, explode false: one comma-separated value; an empty item is no item, as the routes read it
+    if kind == "array":
+        return [v for v in text.split(",") if v]
+    return text
+
+
+class ParameterValidator:
+    """Contract-first request validation (ASVS 5.0 V2.2.1, V2.2.2): wraps one route's ASGI app, so it runs after DisclosureMiddleware has made its own
+    answers, and refuses before the handler a query name the operation does not declare, a repeated query name, and a value outside its contract
+    schema. A query is the one 400 (MEMBER_REFUSED); a path parameter is the fixed 404, which does not tell a malformed id from an unknown one.
+    Combination rules (V2.2.3) stay in the routes."""
+
+    def __init__(
+        self, app: ASGIApp, spec: Mapping[str, Any], parameters: Iterable[Mapping[str, Any]]
+    ) -> None:
+        from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
+
+        self.app = app
+        self.path: dict[str, tuple[Mapping[str, Any], Any]] = {}
+        self.query: dict[str, tuple[Mapping[str, Any], Any]] = {}
+        for p in parameters:
+            schema = resolve_ref(spec, p["schema"])
+            # the document's components ride along, so a nested $ref resolves as in the contract
+            check = Draft202012Validator({**schema, "components": spec.get("components") or {}})
+            (self.path if p["in"] == "path" else self.query)[p["name"]] = (schema, check)
+
+    @staticmethod
+    def _fits(entry: tuple[Mapping[str, Any], Any], text: str) -> bool:
+        schema, check = entry
+        return bool(check.is_valid(_typed(schema, text)))
+
+    def refusal(self, scope: Scope) -> tuple[int, bytes, str] | None:
+        for name, value in (scope.get("path_params") or {}).items():
+            if name in self.path and not self._fits(self.path[name], str(value)):
+                # a scenario run's id keeps the run's one refusal word: malformed, unknown and another organisation's read alike
+                return (
+                    404,
+                    disclose.FIXED_404,
+                    ("run-not-found" if name == SCENARIO_RUN else PARAMETER_INVALID),
+                )
+        pairs = parse_qsl(scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True)
+        if len({n for n, _ in pairs}) != len(pairs) or any(
+            n not in self.query or not self._fits(self.query[n], v) for n, v in pairs
+        ):
+            return 400, PARAMETER_REFUSED, PARAMETER_INVALID
+        return None
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        refused = self.refusal(scope) if scope["type"] == "http" else None
+        if refused is None:
+            return await self.app(scope, receive, send)
+        status, body, scope["refusal"] = refused
+        await _respond(send, status, body)
 
 
 def deny_all(scope: Scope) -> None:
@@ -557,9 +665,24 @@ def route(
     return {"response_model": None, "openapi_extra": extra}
 
 
-def check_routes(app: FastAPI, open_paths: AbstractSet[str] = OPEN_PATHS) -> None:
-    """Every route has a declared grain or is on the open list, and its declared reads keep to their schemas; raises otherwise (run at startup and in a test)."""
+def check_routes(
+    app: FastAPI, open_paths: AbstractSet[str] = OPEN_PATHS, spec: Mapping[str, Any] | None = None
+) -> None:
+    """Every route has a declared grain or is on the open list, its declared reads keep to their schemas, and every parameter the contract gives it
+    is bounded; raises otherwise (run at startup and in a test)."""
     missing, unsafe, misdeclared = [], [], []
+    spec = contract() if spec is None else spec
+    unbounded = [
+        f"{getattr(route, 'path', '')} {p.get('name')}"
+        for route in app.routes
+        for method in getattr(route, "methods", None) or ()
+        for p in contract_parameters(spec, getattr(route, "path", ""), method) or []
+        if not is_bounded(spec, p.get("schema"))
+    ]
+    if unbounded:
+        raise RuntimeError(
+            f"parameters whose contract schema has no bound (an enum, a range, or a maxLength and a pattern): {unbounded}"
+        )
     for route in app.routes:
         path = getattr(route, "path", "")
         if path in open_paths or not hasattr(route, "methods"):
@@ -768,8 +891,19 @@ def create_app(
 
 def finish_app(app: FastAPI, resolve: Resolver, log: AccessLog | None) -> FastAPI:
     """Routes are all registered: check them, then put the disclosure middleware in front. Byte routes (declared with x-media bytes) are the only
-    ones that may answer a member with a non-JSON body."""
+    ones that may answer a member with a non-JSON body. Each route the contract names is wrapped once in its ParameterValidator."""
     check_routes(app)
+    spec = contract()
+    for r in app.routes:
+        methods = getattr(r, "methods", None) or ()
+        params = contract_parameters(spec, getattr(r, "path", ""), next(iter(methods), ""))
+        if (
+            isinstance(r, APIRoute)
+            and len(methods) == 1
+            and params is not None
+            and r.path not in OPEN_PATHS
+        ):
+            r.app = ParameterValidator(r.app, spec, params)
     byte_routes = [
         r.path_regex  # type: ignore[attr-defined]  # a route that declares openapi_extra is an APIRoute
         for r in app.routes

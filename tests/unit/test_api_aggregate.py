@@ -88,7 +88,7 @@ def test_a_member_aggregate_accepts_only_a_whole_area_scope_any_finer_cut_gets_t
     db, app = make()
     assert get(app, "partner", f"variable=net&areas=A&from=0&to=0&{extra}") == (400, api.MEMBER_REFUSED)
     assert db.calls == []
-    assert get(app, "internal", f"variable=net&areas=A&from=0&to=0&{extra}")[0] == 200            # the guard is for members; internal is not limited
+    assert get(app, "internal", f"variable=net&areas=A&from=0&to=0&{extra}") == (400, api.MEMBER_REFUSED)   # the contract is the allow-list for both views (#1672)
     assert get(app, "partner", "variable=net&areas=A&from=0&to=0")[0] == 200 and get(app, "partner", "variable=net&from=0&to=0")[0] == 200
 
 

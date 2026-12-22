@@ -14,8 +14,6 @@ from dt.api import app as api
 from dt.api import dataset_export, datasets, series_export, station_list_export
 from dt.api.app import GRAIN_KEY, HEAD_KEY, MEDIA_KEY, READS_KEY
 
-DATASET_PARAMS = frozenset({"dataset", "format"})
-
 
 def add_routes(router: APIRouter, store: Any, files: Any = None) -> None:
     @router.get(
@@ -53,12 +51,7 @@ def add_routes(router: APIRouter, store: Any, files: Any = None) -> None:
         def not_on() -> JSONResponse:
             return refuse(503, "not-available", "the dataset downloads are not switched on")
 
-        q = request.query_params
-        if (
-            set(q.keys()) - DATASET_PARAMS
-            or any(len(q.getlist(n)) > 1 for n in q.keys())
-            or format not in dataset_export.FORMATS
-        ):
+        if format not in dataset_export.FORMATS:
             return refuse(
                 400, "bad-request", "dataset names a published dataset and format is parquet or csv"
             )
@@ -178,8 +171,6 @@ def add_routes(router: APIRouter, store: Any, files: Any = None) -> None:
             or not target
             or (scope == "station") == (area is not None)
             or (scope == "area") == (key is not None)
-            or set(request.query_params.keys()) - {"scope", "key", "area", "vars", "lang"}
-            or any(len(request.query_params.getlist(n)) > 1 for n in request.query_params.keys())
         ):
             return refuse(
                 400,
