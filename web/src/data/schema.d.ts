@@ -872,6 +872,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/scenarios/runs/{run_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A succeeded scenario run's result as one CSV or GeoJSON file.
+         * @description The result of the KPI route as a file a member takes away (#1467), a sub-resource of the Async Request-Reply result. The organisation, the 403, the one
+         *     404, the 409 `not_ready` and the 503 are the KPI route's; any parameter but `format` and `lang`, or a repeat, is the one fixed 400. CSV is long
+         *     format, one row per station and KPI: `station_key`, `station_name`, `area`, `kpi`, `kpi_label`, `without_project`, `with_project`, `change`, the
+         *     stations in the register's order and the KPIs in the What-if tab's order, paired as the tab pairs them; a KPI with no base has an empty
+         *     `without_project` and `change`, never zero. The `#` header block holds the data date, the project as entered, the spec hash, the What-if caveat, the
+         *     footer caveat and the terms, every sentence a copy row. GeoJSON is one Feature per station with the station list's geometry, the station's columns
+         *     and each KPI's three values as properties, and the header block in the foreign member `pgdt`. No estimate run id, model version, commit or build id
+         *     is in the file or its name, `pddt_whatif_<station>_<data date>_<spec hash, 8 characters>.csv` or `.geojson`. A screening delta, never a verdict.
+         *     Every file made is recorded by the disclosure audit (organisation, spec hash, row count, SHA-256); 503 without a kept audit location or when the build
+         *     lacks the file's copy rows. Declared grain station_summary.
+         */
+        get: operations["getScenarioRunExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2849,6 +2878,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScenarioRunKpis"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description the run has not succeeded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunNotReady"];
+                };
+            };
+            503: components["responses"]["Error"];
+        };
+    };
+    getScenarioRunExport: {
+        parameters: {
+            query?: {
+                format?: "csv" | "geojson";
+                lang?: "en" | "ja";
+            };
+            header?: never;
+            path: {
+                /** @description The scenario run's id, a UUID. */
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/geo+json": Record<string, never>;
                 };
             };
             400: components["responses"]["Error"];

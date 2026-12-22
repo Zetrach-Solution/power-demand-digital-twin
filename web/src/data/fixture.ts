@@ -1,3 +1,4 @@
+import { compareRows } from "../regions/whatif/compare";
 import { ApiError } from "./api";
 import { fixtureDatasets } from "./fixtureDatasets";
 import { decodeUnits } from "./stationScope";
@@ -493,6 +494,57 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
         limit: 2,
         truncated: more,
         next: more ? String(from + 2) : null,
+      };
+    },
+    // A stand-in for the data side's result file: the title row with the data date, the column row, then each station's compare rows; the name as the route gives it.
+    getScenarioExport: async (id, format, lang) => {
+      const r = runOf(id);
+      if (r.run.status !== "succeeded")
+        throw new ApiError(409, { code: "not_ready", message: "not ready", status: r.run.status });
+      const day = "2024-04-01";
+      const rows = (r.spec.modifications ?? []).flatMap((m) => scenarioKpisOf(m, years[at(m.station_id)]!));
+      const stations = [...new Set(rows.map((k) => k.station_id))].sort((a, b) => at(a) - at(b)); // register order
+      const station = (r.spec.modifications?.[0]?.station_id ?? "none").replace(/[^A-Za-z0-9_-]+/g, "_");
+      const filename = `pddt_whatif_${station}_${day}_${r.run.spec_hash.slice(0, 8)}.${format}`;
+      const copy = SERVED_COPY["headroom"]![lang]!;
+      const title = copy["What-if, file, title"]!.replace("{built}", day);
+      const lines = stations.flatMap((s) =>
+        compareRows(rows, s).map((c) => {
+          const u = units[at(s)]!;
+          const change = c.base === null ? null : c.scenario - c.base;
+          return [s, u.name, u.area, c.kpi, copy[`What-if, kpi, ${c.kpi}`]!, c.base, c.scenario, change];
+        }),
+      );
+      if (format === "geojson")
+        return {
+          filename,
+          text: JSON.stringify({
+            type: "FeatureCollection",
+            pgdt: { builtOn: day, title },
+            features: stations.map((s) => ({
+              type: "Feature",
+              geometry: units[at(s)]!.centre ? { type: "Point", coordinates: units[at(s)]!.centre } : null,
+              properties: {
+                station_key: s,
+                ...Object.fromEntries(
+                  lines
+                    .filter((l) => l[0] === s)
+                    .flatMap((l) => [
+                      [`${l[3]}.without_project`, l[5]],
+                      [`${l[3]}.with_project`, l[6]],
+                      [`${l[3]}.change`, l[7]],
+                    ]),
+                ),
+              },
+            })),
+          }),
+        };
+      const eol = String.fromCharCode(13, 10);
+      const cell = (v: string | number | null) => (v === null ? "" : `"${String(v).replace(/"/g, '""')}"`);
+      const head = "station_key,station_name,area,kpi,kpi_label,without_project,with_project,change";
+      return {
+        filename,
+        text: `# ${title}${eol}${head}${eol}${lines.map((l) => l.map(cell).join(",")).join(eol)}${eol}`,
       };
     },
     // The copy is exactly the approved rows; the fixture holds no copy text of its own, so nothing that is not a copy row can reach a page.

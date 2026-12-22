@@ -503,6 +503,12 @@ first. The rows live here, not in a file of their own, because the tab is part o
 - **The same project twice** answers the organisation's earlier run; the tab says so with "What-if, already run",
   not as an error.
 - **Net flow below zero** names the reverse-flow hours, as the Method tab words it.
+- **The result as a file** ([#1467](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1467)): "What-if,
+  download, csv" and "geojson" fetch GET /v1/scenarios/runs/{run_id}/export. The file's `#` header block is "What-if,
+  file, title" (`{built}`, the data date), "What-if, file, project" once per modification (`{kind}` a "What-if, kind"
+  row, `{station}` and `{size}` as entered, `{unit}` "What-if, unit, power"), "What-if, file, spec" (`{hash}`, the spec
+  hash), "What-if, caveat", workbench's "Footer, caveat" and "Series export, terms"; each KPI's label is its "What-if,
+  kpi" row. No figure is typed.
 
 | Key | EN |
 |---|---|
@@ -550,6 +556,12 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, headroom, added demand | Indicative headroom, added load |
 | What-if, headroom, none | No value on this side |
 | What-if, share | The project's size is {share} of this value. |
+| What-if, download, csv | Download the result (CSV) |
+| What-if, download, geojson | Download the result (GeoJSON) |
+| What-if, file, title | What-if screening result. Data as of {built}. |
+| What-if, file, project | Project as entered: {kind} at {station}, {size} {unit}. |
+| What-if, file, spec | Scenario spec {hash}. |
+| What-if, unit, power | kW |
 
 JA UI copy:
 
@@ -598,6 +610,12 @@ JA UI copy:
 | What-if, headroom, added demand | 接続余地の目安(需要の追加) |
 | What-if, headroom, none | この側の値なし |
 | What-if, share | 事業の規模は、この値の{share}に当たります。 |
+| What-if, download, csv | 結果をダウンロード(CSV) |
+| What-if, download, geojson | 結果をダウンロード(GeoJSON) |
+| What-if, file, title | 事業の試算結果です。{built}時点のデータによります。 |
+| What-if, file, project | 入力した事業:{station}の{kind}、{size} {unit}。 |
+| What-if, file, spec | 試算の条件:{hash}。 |
+| What-if, unit, power | kW |
 ```
 
 ## Open before it ships

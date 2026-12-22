@@ -8,7 +8,9 @@ no Keycloak, no Airflow, no container.
 
 import ast
 import asyncio
+import csv
 import datetime
+import hashlib
 import json
 import pathlib
 import subprocess
@@ -21,6 +23,8 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
 from test_api_disclosure import Z1, FixtureStore, call  # noqa: E402
+from test_api_station_list_export import AREA_ORDER, HIDDEN, STATIONS  # noqa: E402
+from test_api_station_list_export import Fake as ListDb  # noqa: E402
 from test_api_tokens import ISSUER, key_for  # noqa: E402
 from test_api_tokens import make as token  # noqa: E402
 
@@ -28,9 +32,12 @@ from dt import disclosure  # noqa: E402
 from dt.api import app as api  # noqa: E402
 from dt.api import (
     dag_runs,  # noqa: E402
+    scenario_export,  # noqa: E402
     tokens,  # noqa: E402
 )
 from dt.api import store as pubstore  # noqa: E402
+from dt.api.routes import scenarios  # noqa: E402
+from dt.api.routes.scenarios import NOT_READY as NOT_READY_BODY  # noqa: E402
 from pddt_scenarios.limits import MODIFICATIONS_MAX, RUN_COST_MAX  # noqa: E402
 from pddt_scenarios.spec import ScenarioSpec, spec_hash  # noqa: E402
 
@@ -39,6 +46,8 @@ ORG, OTHER = "org-a", "org-b"
 MINE, THEIRS, UNKNOWN, DONE, THEIRS_DONE = (str(uuid.UUID(int=n)) for n in (1, 2, 3, 4, 5))
 KPI_ROWS = [{"station_id": s, "kpi": k, "value": v} for s, k, v in (("A/1", "curtailed_kwh", 3.5), ("A/1", "reverse_flow_hours", 12.0),
                                                                     ("A/2", "curtailed_kwh", 0.0), ("B/1", "peak_kw", 41.25), ("B/1", "x", -1.0))]
+EXPORT_SPEC = {"base_case": {"model_name": "estimate", "alias": "champion", "weather_year": 2024},
+               "modifications": [{"type": "add_load", "station_id": "A/1", "size_kw": 5000.0, "profile": "flat"}]}
 WHEN = datetime.datetime(2026, 12, 15, 1, 2, 3, 4, tzinfo=datetime.UTC)
 LATER = datetime.datetime(2026, 12, 15, 10, 2, 3, tzinfo=datetime.timezone(datetime.timedelta(hours=9)))  # 01:02:03Z, written in JST
 RESOLVE = tokens.resolver(tokens.Verifier(ISSUER, key_for))
@@ -56,6 +65,7 @@ class FakeRuns:
                           "updated_at": WHEN},
         }
         self.kpi_rows = {DONE: KPI_ROWS, THEIRS_DONE: KPI_ROWS[:1]}
+        self.specs = {DONE: EXPORT_SPEC, THEIRS_DONE: EXPORT_SPEC}
         self.calls = []
 
     def status(self, organisation, run_id):
@@ -76,6 +86,11 @@ class FakeRuns:
             return row, []
         rows = sorted(self.kpi_rows.get(str(row["run_id"]), []), key=lambda r: (r["station_id"], r["kpi"]))
         return row, [r for r in rows if (r["station_id"], r["kpi"]) > after][:limit]
+
+    def spec(self, organisation, run_id):
+        """`ScenarioRuns.spec`: the run's spec_json, hidden as the status hides the run."""
+        row = self.status(organisation, run_id)
+        return None if row is None else self.specs.get(str(row["run_id"]))
 
 
 def make_app(runs=None, log=None, factory=None):
@@ -250,7 +265,7 @@ def test_schema_scenario_is_declared_only_in_its_organisation_scoped_form():
         {api.READS_FILES_KEY: ["scenario.runs"]},
         {api.READS_ORGANISATION_KEY: ["pub.station"]},
         {api.READS_ORGANISATION_KEY: ["scenario.scenario_run"], api.CACHE_KEY: "immutable", api.READS_KEY: ["pub.station"]},
-        {api.READS_ORGANISATION_KEY: ["scenario.scenario_run"], api.MEDIA_KEY: "bytes", api.READS_KEY: ["pub.station"]},
+        {api.READS_ORGANISATION_KEY: ["scenario.scenario_run"], api.MEDIA_KEY: "bytes"},      # a byte route still names its member-safe reads
     ],
 )
 def test_check_routes_refuses_schema_scenario_outside_the_organisation_scope(extra):
@@ -335,6 +350,144 @@ def test_the_kpi_route_declares_its_station_grain_and_organisation_scoped_read()
     route = next(r for r in make_app().routes if getattr(r, "path", "") == KPIS)
     assert route.openapi_extra == {api.GRAIN_KEY: "station_summary", api.READS_KEY: [],
                                    api.READS_ORGANISATION_KEY: ["scenario.scenario_result_kpi"]}
+
+
+# ---- the result as a file: GET /v1/scenarios/runs/{run_id}/export (#1467) -----------------------------------------------------------------------
+EXPORT = "/v1/scenarios/runs/{run_id}/export"
+EXPORT_KPIS = [{"station_id": s, "kpi": k, "value": v} for s, k, v in (
+    ("A/1", "overload_hours_base", 2.0), ("A/1", "overload_hours", 5.0), ("A/1", "0.add_load.added_energy_kwh", 100.0),
+    ("B/1", "overload_hours", 1.0), ("B/1", "overload_hours_base", 1.0), ("Z/9", "overload_hours", 3.0))]
+EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {built}.", "What-if, file, project": "Project as entered: {kind} at {station}, {size} {unit}.",
+               "What-if, file, spec": "Scenario spec {hash}.", "What-if, caveat": "A screening result on an estimate.", "What-if, unit, power": "kW",
+               "What-if, kind, demand": "Added load", "What-if, kind, storage": "Storage", "What-if, kind, pv": "Added PV",
+               "Footer, caveat": "Estimates by this project.", "Series export, terms": "For the member's own use.",
+               **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.KPIS}}
+
+
+class ExportDb(ListDb):
+    """The station list's fake publication database, with the scope "keys" and the copy rows of every language."""
+
+    def __call__(self, view, sql, params=()):
+        self.calls.append((view, sql))
+        if "s.station_key = ANY(%s)" in sql:
+            rows = sorted((r for r in STATIONS if r["station_key"] in params[1]), key=lambda r: (AREA_ORDER[r["utility"]], r["station_key"]))
+            return [{k: v for k, v in r.items() if k != "frame_col" and ("g.geometry" in sql or k not in ("geometry", "label_lon", "label_lat"))} for r in rows]
+        if sql.startswith("SELECT key, lang, text FROM pub.product_copy"):
+            stems = {r: "workbench" for r in scenario_export.WORKBENCH_ROWS}
+            return [{"key": f"{stems.get(r, 'headroom')}.{r}", "lang": "en", "text": t} for r, t in EXPORT_COPY.items()
+                    if f"{stems.get(r, 'headroom')}.{r}" in params[1]]
+        return super().__call__(view, sql, params)
+
+
+def export_app(runs):
+    """(the app, its fake publication database) over `runs`, DONE's KPIs being EXPORT_KPIS."""
+    db = ExportDb()
+    runs.kpi_rows[DONE] = EXPORT_KPIS
+    return api.create_app(pubstore.PubStore(db, "0.4.1"), resolve=RESOLVE, scenario_runs=lambda: runs), db
+
+
+@pytest.fixture
+def exported(audit):
+    """GET the export of a run with EXPORT_KPIS: (status, headers, body), with the runs and the database to look at."""
+    runs = FakeRuns()
+    app, db = export_app(runs)
+
+    def go(run_id=DONE, query="", **claims):
+        got = call(app, EXPORT.format(run_id=run_id), headers=bearer(**({"organization": [ORG]} | claims)), query=query)
+        return got["status"], got["headers"], got["body"]
+
+    go.runs, go.db = runs, db
+    return go
+
+
+def test_a_succeeded_run_is_a_csv_of_base_scenario_and_change_per_station_and_kpi_in_register_order(exported, audit):
+    status, headers, body = exported(query="format=csv&lang=en")
+    assert status == 200 and headers[b"content-type"] == b"text/csv; charset=utf-8"
+    assert headers[b"content-disposition"] == b'attachment; filename="pddt_whatif_A_1_2026-10-22_h3.csv"'
+    text = body.decode("utf-8")
+    assert text.startswith(chr(0xFEFF))
+    lines = text[1:].split("\r\n")
+    assert [line for line in lines if line.startswith("# ")] == [
+        "# What-if screening result, data as of 2026-10-22.", "# Project as entered: Added load at A/1, 5000 kW.", "# Scenario spec h3.",
+        "# A screening result on an estimate.", "# Estimates by this project.", "# For the member's own use."]
+    rows = list(csv.reader(line for line in lines if line and not line.startswith("# ")))
+    assert tuple(rows[0]) == scenario_export.COLUMNS
+    assert rows[1:] == [                                                                         # register order (area B, then A), then a key the register lacks
+        ["B/1", "Bee", "B", "overload_hours", "label overload_hours", "1", "1", "0"],
+        ["A/1", "Alpha", "A", "overload_hours", "label overload_hours", "2", "5", "3"],
+        ["A/1", "Alpha", "A", "added_energy_kwh", "label added_energy_kwh", "", "100", ""],      # no base: empty cells, never zero
+        ["Z/9", "", "", "overload_hours", "label overload_hours", "", "3", ""],
+    ]
+    [line] = audit()
+    assert line["grain"] == "station_summary" and line["allowed"] and line["actor"] == "u1"
+    assert line["what"] == f"scenario result export csv: organisation {ORG}, spec h3, 4 rows, sha256 {hashlib.sha256(body).hexdigest()}"
+
+
+def test_a_succeeded_run_is_geojson_one_feature_per_station_with_the_station_lists_geometry(exported, audit):
+    status, headers, body = exported(query="format=geojson")
+    assert status == 200 and headers[b"content-type"] == b"application/geo+json" and headers[b"content-disposition"].endswith(b'_h3.geojson"')
+    doc = json.loads(body)
+    assert [f["properties"]["station_key"] for f in doc["features"]] == ["B/1", "A/1", "Z/9"]
+    a1 = doc["features"][1]
+    assert a1["geometry"] == {"type": "Point", "coordinates": [141.0, 37.0]} and doc["features"][2]["geometry"] is None
+    assert a1["properties"]["overload_hours.without_project"] == 2.0 and a1["properties"]["overload_hours.change"] == 3.0
+    assert a1["properties"]["added_energy_kwh.without_project"] is None and a1["properties"]["added_energy_kwh.with_project"] == 100.0
+    assert doc["pgdt"]["builtOn"] == "2026-10-22" and doc["pgdt"]["title"] == "What-if screening result, data as of 2026-10-22."
+    assert "3 rows" in audit()[0]["what"]
+
+
+def test_no_hidden_name_is_in_either_file_or_its_name(exported):
+    for fmt in ("csv", "geojson"):
+        status, headers, body = exported(query=f"format={fmt}")
+        text = (body + headers[b"content-disposition"]).decode("utf-8").lower()
+        assert status == 200 and DONE not in text and "champion" not in text      # no run id, no model reference
+        for word in HIDDEN:
+            assert word not in text, (fmt, word)
+
+
+@pytest.mark.parametrize("status", ["queued", "running", "failed"])
+def test_a_run_that_has_not_succeeded_is_409_not_ready_and_no_file_is_recorded(exported, audit, status):
+    exported.runs.rows[MINE]["status"] = status
+    got = exported(MINE)
+    assert got[0] == 409 and json.loads(got[2]) == {**NOT_READY_BODY, "status": status} and audit() == []
+
+
+def test_another_organisations_run_is_the_same_bytes_as_an_unknown_one_and_the_status_routes_404(exported, audit):
+    answers = [exported(r)[::2] for r in (THEIRS_DONE, UNKNOWN, "not-a-uuid")]
+    assert {a[0] for a in answers} == {404} and len(set(answers)) == 1
+    assert answers[0][1] == get(make_app(), UNKNOWN)["body"] and audit() == []
+    assert exported(THEIRS_DONE, organization=[OTHER])[0] == 200                       # there, for its own organisation
+
+
+@pytest.mark.parametrize("query", ["x=1", "format=csv&format=csv", "format=xml", "lang=fr", "cursor=abc", "limit=5"])
+def test_any_other_parameter_or_a_repeat_is_the_fixed_400_and_the_store_is_never_asked(exported, query):
+    status, _, body = exported(query=query)
+    assert status == 400 and exported.runs.calls == [] and json.loads(body)["code"] == "bad-request"
+
+
+def test_the_export_needs_one_organisation_and_an_incomplete_build_is_503_with_nothing_recorded(exported, audit):
+    assert exported(organization=[])[0] == 403 and exported.runs.calls == []
+    assert exported(query="lang=ja")[0] == 503 and audit() == []                       # the build holds no ja copy rows here: no file
+    app = api.create_app(FixtureStore(), resolve=RESOLVE, scenario_runs=lambda: pubstore.ScenarioRuns(env={}))
+    assert call(app, EXPORT.format(run_id=DONE), headers=bearer(organization=[ORG]))["status"] == 503
+
+
+def test_without_an_audit_location_no_file_is_made(exported, monkeypatch):
+    monkeypatch.delenv(disclosure.AUDIT_ENV)
+    assert exported()[0] == 503 and not any("pub.station s" in sql for _, sql in exported.db.calls)
+
+
+def test_the_export_route_declares_its_reads_the_station_lists_and_the_organisation_scoped_ones():
+    route = next(r for r in make_app().routes if getattr(r, "path", "") == EXPORT)
+    assert route.openapi_extra == {api.GRAIN_KEY: "station_summary", api.READS_KEY: scenarios.EXPORT_READS, api.MEDIA_KEY: "bytes",
+                                   api.READS_ORGANISATION_KEY: ["scenario.scenario_run", "scenario.scenario_result_kpi"]}
+
+
+def test_the_file_pairs_the_kpis_as_the_tab_does_on_the_shared_cases():
+    cases = json.loads((REPO / "tests" / "fixtures" / "scenario_compare_cases.json").read_text(encoding="utf-8"))["cases"]
+    for case in cases:
+        rows = [{"station_id": s, "kpi": k, "value": v} for s, k, v in case["rows"]]
+        assert scenario_export.compare_rows(rows, case["station"]) == case["want"], case["name"]
 
 
 # ---- the base case: GET /v1/scenarios/base-case -------------------------------------------------------------------------------------------------

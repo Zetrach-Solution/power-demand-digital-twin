@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PGDT publication API
-  version: 0.6.0-draft
+  version: 0.7.0-draft
   summary: Read-only API over the publication database (decision 0033, Phase 1).
   description: |
     DRAFT (Platform, 2026-10-22). The contract the Product Engineer generates types from (openapi-typescript) and mocks against. It moves into the
@@ -703,6 +703,35 @@ paths:
         - {name: cursor, in: query, schema: {type: string}, description: "The `next` of the previous page, as it was given."}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRunKpis"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409":
+          description: the run has not succeeded
+          content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRunNotReady"}}}
+        "503": {$ref: "#/components/responses/Error"}
+  /v1/scenarios/runs/{run_id}/export:
+    get:
+      tags: [scenarios, export]
+      operationId: getScenarioRunExport
+      summary: A succeeded scenario run's result as one CSV or GeoJSON file.
+      description: |
+        The result of the KPI route as a file a member takes away (#1467), a sub-resource of the Async Request-Reply result. The organisation, the 403, the one
+        404, the 409 `not_ready` and the 503 are the KPI route's; any parameter but `format` and `lang`, or a repeat, is the one fixed 400. CSV is long
+        format, one row per station and KPI: `station_key`, `station_name`, `area`, `kpi`, `kpi_label`, `without_project`, `with_project`, `change`, the
+        stations in the register's order and the KPIs in the What-if tab's order, paired as the tab pairs them; a KPI with no base has an empty
+        `without_project` and `change`, never zero. The `#` header block holds the data date, the project as entered, the spec hash, the What-if caveat, the
+        footer caveat and the terms, every sentence a copy row. GeoJSON is one Feature per station with the station list's geometry, the station's columns
+        and each KPI's three values as properties, and the header block in the foreign member `pgdt`. No estimate run id, model version, commit or build id
+        is in the file or its name, `pddt_whatif_<station>_<data date>_<spec hash, 8 characters>.csv` or `.geojson`. A screening delta, never a verdict.
+        Every file made is recorded by the disclosure audit (organisation, spec hash, row count, SHA-256); 503 without a kept audit location or when the build
+        lacks the file's copy rows. Declared grain station_summary.
+      parameters:
+        - {name: run_id, in: path, required: true, schema: {type: string}, description: "The scenario run's id, a UUID."}
+        - {name: format, in: query, required: false, schema: {type: string, enum: [csv, geojson], default: csv}}
+        - {name: lang, in: query, required: false, schema: {type: string, enum: [en, ja], default: en}}
+      responses:
+        "200": {description: the file, content: {text/csv: {schema: {type: string}}, application/geo+json: {schema: {type: object}}}}
         "400": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}

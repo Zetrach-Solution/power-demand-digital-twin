@@ -547,8 +547,8 @@ def check_routes(app: FastAPI, open_paths: AbstractSet[str] = OPEN_PATHS) -> Non
             )
         ):  # schema scenario is read scoped to the caller's organisation, declared in x-reads-organisation, and named nowhere else
             misdeclared.append(path)
-        # an organisation's rows are never bytes past the JSON disclosure, nor kept by a cache
-        if scoped and (extra.get(MEDIA_KEY) == "bytes" or extra.get(CACHE_KEY) == "immutable"):
+        # an organisation's rows are never kept by a cache; as bytes (a member's own scenario result as a file, #1467) they also obey the byte rule below
+        if scoped and extra.get(CACHE_KEY) == "immutable":
             unsafe.append(path)
         if extra.get(MEDIA_KEY) == "bytes" or extra.get(CACHE_KEY) == "immutable":
             # A byte route skips the JSON disclosure; an immutable route is kept by a cache under an address that does not name the audience. Both may read
@@ -563,7 +563,7 @@ def check_routes(app: FastAPI, open_paths: AbstractSet[str] = OPEN_PATHS) -> Non
                 unsafe.append(path)
     if unsafe:
         raise RuntimeError(
-            f"byte routes and immutable routes must declare {READS_KEY} naming only tables the member role may read (schema pub or metadata), and no {READS_INTERNAL_KEY} or {READS_ORGANISATION_KEY}: {unsafe}"
+            f"byte routes and immutable routes must declare {READS_KEY} naming only tables the member role may read (schema pub or metadata), and no {READS_INTERNAL_KEY}; an immutable route no {READS_ORGANISATION_KEY}: {unsafe}"
         )
     if misdeclared:
         raise RuntimeError(

@@ -81,6 +81,7 @@ SCENARIO_SAME_SPEC = (
     "AND status IN ('queued', 'running', 'succeeded') ORDER BY created_at DESC LIMIT 1"
 )
 SCENARIO_READ = "SELECT run_id, status, spec_hash, created_at, updated_at FROM scenario.scenario_run WHERE run_id = %s"
+SCENARIO_SPEC = "SELECT spec_json FROM scenario.scenario_run WHERE run_id = %s"  # the project as entered, for a result's file header
 # A succeeded run's KPIs, one page after the keyset (station_id, kpi); row-level security shows a member its organisation's succeeded runs' rows alone
 # (migrate_pub_202612211600). The first page's keyset is ('', ''): every station id and KPI name is at least one character.
 SCENARIO_KPIS = (
@@ -317,6 +318,17 @@ class ScenarioRuns:
             return cast(Row, found[0]), list(page)
 
         return cast(tuple[Row, list[Row]] | None, self._as_organisation(organisation, work))
+
+    def spec(self, organisation: str, run_id: str) -> Any:
+        """The run's spec as it was submitted (`spec_json`), or None as `status` gives it; read only, in the organisation's transaction."""
+        try:
+            key = uuid.UUID(run_id)
+        except (ValueError, TypeError, AttributeError):
+            return None
+        rows = self._as_organisation(
+            organisation, lambda conn: list(conn.execute(SCENARIO_SPEC, (key,)).fetchall())
+        )
+        return rows[0]["spec_json"] if rows else None
 
 
 def pg_query(
@@ -1564,12 +1576,14 @@ class PubStore:
         build: str | None,
         geometry: bool,
         view: str = disclose.MEMBER,
+        keys: Sequence[str] = (),
     ) -> dict[str, Any] | str | None:
         """The rows of the station-list export for one scope, in the register's fixed order (the area's place in the area list, then the register key), or a word:
         None for an unknown run or a scope that names no station; "stale" for a list whose build hash is not the run's; "bad" for unit indexes the run does not hold.
-        {run, built, rows}: a row is the grid's columns, the member-safe reason inputs and, when `geometry`, the service area. Tables are schema pub only."""
+        {run, built, rows}: a row is the grid's columns, the member-safe reason inputs and, when `geometry`, the service area. Tables are schema pub only.
+        The scope "keys" is the register keys `keys` (a scenario result's stations, dt/api/scenario_export.py); no URL names it."""
         run = self.run(None, view)
-        if run is None or scope not in station_list_export.SCOPES:
+        if run is None or scope not in (*station_list_export.SCOPES, "keys"):
             return None
         if scope == "list" and self.area_hash_of(run, view) != build:
             return "stale"
@@ -1577,6 +1591,7 @@ class PubStore:
             "list": ("g.frame_col = ANY(%s)", [list(units or [])]),
             "area": ("s.utility = %s", [target]),
             "station": ("s.station_key = %s", [target]),
+            "keys": ("s.station_key = ANY(%s)", [list(keys)]),
         }[scope]
         extra = ", g.geometry, g.label_lon, g.label_lat" if geometry else ""
         rows = self.query(

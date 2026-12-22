@@ -3,8 +3,9 @@ import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useHeadroom, useScenarioRun } from "@/data/hooks";
 import { gridData } from "@/data/index";
-import type { HeadroomKind, Lang, ScenarioSpec } from "@/data/types";
+import type { HeadroomKind, Lang, ScenarioSpec, StationExportFormat } from "@/data/types";
 import { button } from "@/lib/controlStyles";
+import { downloadFile } from "@/lib/export";
 import { nf } from "@/lib/time";
 import { withMW } from "@/lib/units";
 import { useGrid } from "@/state/store";
@@ -196,6 +197,7 @@ export function WhatIfTab() {
         )}
       </div>
       {status === "succeeded" && rows.length > 0 && <Compare rows={rows} lang={lang} />}
+      {status === "succeeded" && runId && <Download runId={runId} lang={lang} />}
       {status === "succeeded" && (
         <Headroom station={focus} kinds={HEADROOM_KINDS[submitted?.kind ?? kind]} size={submitted?.size} />
       )}
@@ -234,6 +236,43 @@ function Compare({ rows, lang }: { rows: CompareRow[]; lang: Lang }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+/** The result as a file the data side makes (#1467), saved under the name it gives, as the station export saves its file. */
+function Download({ runId, lang }: { runId: string; lang: Lang }) {
+  const { t } = useTranslation("headroom");
+  const [failed, setFailed] = useState(false);
+  const save = async (format: StationExportFormat) => {
+    setFailed(false);
+    try {
+      const file = await gridData.getScenarioExport(runId, format, lang);
+      downloadFile(file.filename, file.text, format === "csv" ? "text/csv" : "application/geo+json");
+    } catch {
+      setFailed(true);
+    }
+  };
+  return (
+    <div className="space-y-1" data-testid="whatif-download">
+      <div className="flex gap-2">
+        {(["csv", "geojson"] as const).map((format) => (
+          <button
+            key={format}
+            type="button"
+            className={button()}
+            onClick={() => void save(format)}
+            data-testid={`whatif-download-${format}`}
+          >
+            {t(`What-if, download, ${format}`)}
+          </button>
+        ))}
+      </div>
+      {failed && (
+        <p role="alert" data-testid="whatif-download-failed">
+          {t("Export, not created", { ns: "workbench-controls" })}
+        </p>
+      )}
+    </div>
   );
 }
 

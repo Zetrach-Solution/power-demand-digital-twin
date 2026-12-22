@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/data/api";
 import { createFixtureData } from "@/data/fixture";
 import { SERVED_COPY } from "@/data/strings.served";
+import type { ScenarioKpiRow } from "@/data/types";
 import { createI18n } from "@/i18n";
 import {
+  type CompareRow,
   FIELDS,
   HEADROOM_KINDS,
   KINDS,
@@ -89,21 +93,16 @@ describe("a refusal and a repeat", () => {
 });
 
 describe("the compare view's rows", () => {
-  const rows = [
-    { station_id: "A/1", kpi: "overload_hours_base", value: 2 },
-    { station_id: "A/1", kpi: "overload_hours", value: 5 },
-    { station_id: "A/1", kpi: "curtailed_energy_kwh", value: 0 },
-    { station_id: "A/1", kpi: "0.add_load.added_energy_kwh", value: 100 },
-    { station_id: "A/1", kpi: "0.add_load.curtailed_energy_kwh", value: 9 },
-    { station_id: "A/1", kpi: "0.add_storage.energy_capacity_kwh", value: 4 },
-    { station_id: "B/2", kpi: "overload_hours", value: 7 },
-  ];
+  // The case table the result file is held to as well (tests/unit/test_api_scenario_runs.py), so the tab and the file pair the KPIs alike.
+  const { cases } = JSON.parse(
+    readFileSync(join(__dirname, "../../../../tests/fixtures/scenario_compare_cases.json"), "utf8"),
+  ) as { cases: { name: string; station: string; rows: [string, string, number][]; want: CompareRow[] }[] };
   it("pair a KPI with its base, show one without a base alone, read a modification's own KPI by its name, and keep the station's rows only", () => {
-    expect(compareRows(rows, "A/1")).toEqual([
-      { kpi: "overload_hours", base: 2, scenario: 5 },
-      { kpi: "added_energy_kwh", base: null, scenario: 100 },
-      { kpi: "curtailed_energy_kwh", base: null, scenario: 0 },
-    ]);
+    expect(cases.length).toBeGreaterThan(0);
+    for (const c of cases) {
+      const rows: ScenarioKpiRow[] = c.rows.map(([station_id, kpi, value]) => ({ station_id, kpi, value }));
+      expect(compareRows(rows, c.station), c.name).toEqual(c.want);
+    }
   });
   it("label and unit every KPI from a copy row in both languages", () => {
     for (const lang of ["en", "ja"] as const) {
@@ -115,6 +114,9 @@ describe("the compare view's rows", () => {
         "What-if, column, base",
         "What-if, column, scenario",
         "What-if, column, change",
+        "What-if, download, csv",
+        "What-if, download, geojson",
+        "What-if, file, title",
       ])
         expect(i18n.exists(key, { ns: "headroom" }), `${key} ${lang}`).toBe(true);
       expect(i18n.exists("Inspector, tab, whatif", { ns: "workbench" })).toBe(true);

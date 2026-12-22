@@ -1,6 +1,6 @@
 """The scenario runs (decision 0081 points 3, 5.3 and 6), the Async Request-Reply pattern: a member submits a scenario spec (POST /v1/scenarios/runs,
 202 with the status route in `Location`), reads the status of their own organisation's run (GET /v1/scenarios/runs/{run_id}) and, once it has
-succeeded, its KPIs (GET /v1/scenarios/runs/{run_id}/kpis; 409 `not_ready` before).
+succeeded, its KPIs (GET /v1/scenarios/runs/{run_id}/kpis; 409 `not_ready` before) and the same result as a file (GET .../export, CSV or GeoJSON, #1467).
 
 The submit validates the body with `pddt_scenarios.spec.ScenarioSpec` (its bounds and its cost cap; 422 otherwise), then, in one transaction of the
 caller's organisation, reuses that organisation's open or succeeded run of the same spec hash or inserts a queued one, and triggers `scenario_run` in
@@ -21,6 +21,7 @@ one answers 503 until the store can be made and used.
 
 import base64
 import datetime
+import hashlib
 import json
 import logging
 import threading
@@ -28,12 +29,13 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from dt import disclosure
 from dt.api import app as api
+from dt.api import scenario_export
 from dt.api.store import QuotaSpent
 from pddt_scenarios.spec import (
     PUBLISHED_WEATHER_YEAR,
@@ -58,6 +60,17 @@ QUOTA = {"code": "quota", "message": "the organisation has its quota of runs que
 NOT_READY = {"code": "not_ready", "message": "the run has not succeeded; poll its status route"}
 KPI_LIMIT_DEFAULT, KPI_LIMIT_MAX = 1000, 5000  # KPI rows per page
 STATUS_ROUTE = "/api/v1/scenarios/runs/{run_id}"  # as the client sees it: the gateway strips /api
+# what the result file reads beside the organisation's rows: the station list's register rows and geometry (PubStore.station_list), the copy rows and the date
+EXPORT_READS = [
+    "pub.station",
+    "pub.area",
+    "pub.service_area",
+    "pub.headroom_load",
+    "pub.station_headroom",
+    "pub.headroom_flags",
+    "pub.product_copy",
+    "metadata.build_info",
+]
 log = logging.getLogger(__name__)
 
 
@@ -266,6 +279,98 @@ def add_routes(
             "truncated": truncated,
             "next": cursor_of(rows[-1]["station_id"], rows[-1]["kpi"]) if truncated else None,
         }
+
+    export_route = api.route(
+        "station_summary",
+        EXPORT_READS,
+        organisation_reads=["scenario.scenario_run", "scenario.scenario_result_kpi"],
+    )
+    # a file: what it holds is decided in scenario_export, as the station list's is in station_list_export
+    export_route["openapi_extra"][api.MEDIA_KEY] = "bytes"
+
+    @router.get(
+        "/v1/scenarios/runs/{run_id}/export", **export_route
+    )  # per-station KPIs, no hourly value: the KPI route's grain, as a file
+    def scenario_run_export(
+        request: Request, run_id: str, format: str | None = None, lang: str | None = None
+    ) -> Any:
+        """A succeeded run's base, scenario and change per station as one CSV or GeoJSON file (dt/api/scenario_export.py), recorded with
+        dt.disclosure.release once it exists. The KPI route's 403, 404, 409 `not_ready` and 503; 400 for any other parameter, a repeat, or a format or
+        lang outside csv|geojson and en|ja."""
+        organisation, name = request.scope.get("organisation"), request.scope.get("audience_name")
+        if not isinstance(organisation, str) or not organisation:
+            return JSONResponse(status_code=403, content=NO_ORGANISATION)
+        if scenario_export.request_problem(request.query_params):
+            return JSONResponse(status_code=400, content=api.MEMBER_REFUSED)
+        fmt, lang = (
+            request.query_params.get("format", "csv"),
+            request.query_params.get("lang", "en"),
+        )
+        try:
+            rows: list[dict[str, Any]] = []
+            after = ("", "")
+            while True:  # keyset pages of KPI_LIMIT_MAX until a short one
+                found = runs().kpis(organisation, run_id, KPI_LIMIT_MAX, after)
+                if found is None:
+                    return JSONResponse(status_code=404, content=NOT_FOUND)
+                rows += found[1]
+                if len(found[1]) < KPI_LIMIT_MAX:
+                    break
+                after = (found[1][-1]["station_id"], found[1][-1]["kpi"])
+            if found[0]["status"] != "succeeded":
+                return JSONResponse(
+                    status_code=409, content={**NOT_READY, "status": found[0]["status"]}
+                )
+            spec = runs().spec(organisation, run_id)
+        except Exception as e:  # as the KPI route
+            log.warning("the scenario run export is unavailable: %s", type(e).__name__)
+            return JSONResponse(status_code=503, content=UNAVAILABLE)
+        digest, view = found[0]["spec_hash"], request.scope["audience_view"]
+        if disclosure.audit_problem() is not None or not disclosure.evaluate(
+            name, "station_summary", evidence_class="estimated", labelled=True
+        ):  # no delivery that cannot be recorded or that the rules refuse
+            return JSONResponse(status_code=503, content=UNAVAILABLE)
+        try:
+            spec = json.loads(spec) if isinstance(spec, str | bytes) else spec
+            keys = sorted({r["station_id"] for r in rows})
+            register = store.station_list("keys", None, None, None, fmt == "geojson", view, keys)
+            run = register["run"] if isinstance(register, dict) else store.run(None, view)
+            built = register["built"] if isinstance(register, dict) else store.built_on(run, view)
+            if not built:
+                raise RuntimeError("no build date: the file cannot carry its data date")
+            copy = {
+                k.partition(".")[2]: texts[lang]
+                for k, texts in store.copy_rows(run, scenario_export.COPY_KEYS, view).items()
+                if lang in texts
+            }
+            body, count = scenario_export.render(
+                fmt,
+                copy,
+                spec or {},
+                built=built,
+                digest=digest,
+                kpi_rows=rows,
+                register=register["rows"] if isinstance(register, dict) else [],
+            )
+            disclosure.release(
+                name,
+                "station_summary",
+                what=f"scenario result export {fmt}: organisation {organisation}, spec {digest}, {count} rows, "
+                f"sha256 {hashlib.sha256(body).hexdigest()}",
+                actor=request.scope.get("subject") or "api",
+                evidence_class="estimated",
+                labelled=True,
+            )  # recorded only once the file exists
+        except Exception as e:  # an incomplete build (no date, a copy row missing) or an audit that cannot be written: no file
+            log.warning("the scenario run export is unavailable: %s", type(e).__name__)
+            return JSONResponse(status_code=503, content=UNAVAILABLE)
+        return Response(
+            content=body,
+            media_type="text/csv; charset=utf-8" if fmt == "csv" else "application/geo+json",
+            headers={
+                "Content-Disposition": f'attachment; filename="{scenario_export.file_name(spec or {}, built, digest, fmt)}"'
+            },
+        )
 
 
 def cursor_of(station_id: str, kpi: str) -> str:

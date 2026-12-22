@@ -244,6 +244,8 @@ export interface GridData {
   getScenarioRun(runId: string): Promise<ScenarioRun>;
   /** One page of a scenario run's KPIs. A run that has not succeeded throws an `ApiError` 409 whose body has `code` not_ready. */
   getScenarioKpis(runId: string, cursor?: string): Promise<ScenarioKpiPage>;
+  /** A succeeded run's result as one file the data side makes (GET /v1/scenarios/runs/{run_id}/export). The page saves it as it is. A refusal throws an `ApiError`. */
+  getScenarioExport(runId: string, format: StationExportFormat, lang: Lang): Promise<StationExportFile>;
   getCopy(): Promise<Copy>;
   /** The datasets whose files are ready to download, in the page's order. A refusal throws an `ApiError`. */
   getDatasets(): Promise<DatasetCatalogue>;
