@@ -88,11 +88,13 @@ def end_state(g=GRANTS):
     assert g["roles"]["pub_scenario_runner"]["update"] == {"scenario.scenario_run": ["status", "updated_at", "dag_run_id", "error"]}
     assert all("scenario" not in out[r]["usage"] for r in out if r not in ("pub_scenario_w", "pub_scenario_runner"))
     # the publication build (migrate_pub_202612212000): replaces a run's rows of the tables dbt builds, merges a run's station roster (202612222000)
-    # and areas (202612222201), reads the run's record and seal, nothing else; the roster and the areas are never deleted, nor their keys updated
+    # and areas (202612222201), inserts a run's legend scale from its series (202612222300), reads the run's record and seal, nothing else; the roster
+    # and the areas are never deleted, nor their keys updated, and a build definition is never updated or deleted
     assert out["pub_build_w"] == {"usage": ["pub", "metadata", "pub_internal"],
                                   "select": ["pub.key_number", "pub.product_copy", "pub.station", "pub_internal.station_internal", "pub.area", "metadata.build_info",
-                                             "metadata.build_definition"],
-                                  "insert": ["pub.key_number", "pub.product_copy", "pub.station", "pub_internal.station_internal", "pub.area"]}
+                                             "metadata.build_definition", "pub.station_series"],
+                                  "insert": ["pub.key_number", "pub.product_copy", "pub.station", "pub_internal.station_internal", "pub.area",
+                                             "metadata.build_definition"]}
     assert g["roles"]["pub_build_w"]["delete"] == ["pub.key_number", "pub.product_copy"]
     assert g["roles"]["pub_build_w"]["update"] == {
         "pub.station": ["utility", "name", "municipality", "municipality_code", "operating_capacity_mw", "operating_capacity_source", "rank_eligible_member",
@@ -306,7 +308,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
     assert [apply_pub.version_of(p) for p in apply_pub.files()] == ["pub_001", "pub_002", "pub_003", "pub_004", "pub_005", "pub_006", "pub_007", "pub_008", "pub_009", "pub_010", "pub_011", "pub_012", "pub_202612152201",
                                                                       "pub_202612152230", "pub_202612181611", "pub_202612211300", "pub_202612211600",
                                                                       "pub_202612212000", "pub_202612212359", "pub_202612221200", "pub_202612221500", "pub_202612221801", "pub_202612222000",
-                                                                      "pub_202612222201"]
+                                                                      "pub_202612222201", "pub_202612222300"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():
@@ -456,8 +458,8 @@ def test_006_moved_tables_carry_no_column_of_the_validation_tier_and_006_asserts
 def test_every_pub_build_models_grants_are_the_ones_grants_yml_gives_its_table():
     """dbt's pub target builds pgdt_pub's read models (dbt/models/pub_build/, #1439): each model that writes pgdt_pub declares the grants of its table,
     equal to grants.yml's (pub.* to both API roles), and grants.yml stays the one declaration of the database's privileges; the build role writes the
-    tables the models build and no other. A model of pub_internal (pub_target.internal_schema) declares none: the scenario runner reads its table by
-    column (grants.yml), which a model's grants cannot express."""
+    tables the models build and no other, and reads one table more, the series (the legend scale's stage). A model of pub_internal
+    (pub_target.internal_schema) declares none: the scenario runner reads its table by column (grants.yml), which a model's grants cannot express."""
     _, _, out = end_state()
     project = yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["pub_target"]
     built = {}
@@ -469,13 +471,15 @@ def test_every_pub_build_models_grants_are_the_ones_grants_yml_gives_its_table()
                 assert not config.get("grants"), m["name"]                          # a stage of the in-memory catalog reaches no database
                 continue
             alias = re.search(r"alias='([a-z_]+)'", sql)
-            assert alias and "schema=" not in sql and config.get("schema") in (None, project["internal_schema"]), m["name"]
+            assert alias and "schema=" not in sql and config.get("schema") in (None, project["internal_schema"], project["metadata_schema"]), m["name"]
             table = f"{config.get('schema', project['schema'])}.{alias[1]}"
             readers = sorted(r for r, spec in out.items() if table in spec["select"] and r != project["login"])
-            if "schema" in config:
+            if config.get("schema") == project["internal_schema"]:
                 assert "grants" not in config and "pub_scenario_runner" in readers and table in out["pub_scenario_runner"]["columns"], m["name"]
             else:
                 assert {k: sorted(v) for k, v in config["grants"].items()} == {"select": readers}, m["name"]
             built[table] = m["name"]
     written = set(out[project["login"]]["insert"]) | set(GRANTS["roles"][project["login"]].get("update", {}))
-    assert built and set(built) == written == {t for t in out[project["login"]]["select"] if t.split(".")[0] in ("pub", "pub_internal")}
+    assert built and set(built) == written == {t for t in out[project["login"]]["select"] if t.split(".")[0] in ("pub", "pub_internal")} - {"pub.station_series"} | {
+        "metadata.build_definition"}
+    assert built["metadata.build_definition"] == "pub_build_definition" and "pub.station_series" in out[project["login"]]["select"]

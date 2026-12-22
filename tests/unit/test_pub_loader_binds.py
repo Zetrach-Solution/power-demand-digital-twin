@@ -14,7 +14,6 @@ import json
 import pathlib
 import sys
 
-import numpy as np
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -26,7 +25,6 @@ import hash_fill1 as hf  # noqa: E402
 import load_build_record as lbr  # noqa: E402
 import load_lens as llens  # noqa: E402
 import make_snapshot as ms  # noqa: E402
-import record_legend_scale as rls  # noqa: E402
 import restore_drill as rd  # noqa: E402
 
 from dt.core import seal  # noqa: E402
@@ -150,25 +148,6 @@ def test_the_drill_lists_its_tables_with_an_array_and_counts_a_quoted_table(monk
     rd.count("pgdt_pub_drill", "pub.station")
     old = f"SELECT schemaname || '.' || tablename FROM pg_tables WHERE schemaname {in_list(rd.SCHEMAS)} ORDER BY 1"
     assert seen == [old.replace(in_list(rd.SCHEMAS), any_of(rd.SCHEMAS)), f"SELECT count(*) FROM {quoted('pub.station')}"]
-
-
-# ---- db/pub/record_legend_scale.py ---------------------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("run", PUB_RUNS)
-def test_the_legend_scale_statements_are_the_old_text(run, pub, monkeypatch):
-    seen = []
-    line = np.zeros(3, dtype="<f2").tobytes().hex()
-    list(rls.eligible_series("pgdt_pub", run, chunk=2, reader=lambda sql: seen.append(sql) or (line + "\n") * (2 if len(seen) == 1 else 1)))
-    assert seen == [("SELECT encode(q.net, 'hex') FROM pub.station s JOIN pub.station_series q ON q.run_id = s.run_id AND q.station_key = s.station_key "
-                     f"WHERE s.run_id = '{run}' AND s.rank_eligible_member ORDER BY s.station_key COLLATE \"C\" LIMIT 2 OFFSET {offset}") for offset in (0, 2)]
-    from dt.publish import legend_scale
-    assert rls.script(run, "12.3456") == f"BEGIN;\nINSERT INTO metadata.build_definition (run_id, name, value, unit) VALUES ('{run}', '{legend_scale.NAME}', '12.3456', 'MW');\nCOMMIT;\n"
-    monkeypatch.setattr(legend_scale, "legend_scale", lambda series: "12.3456")
-    p = pub("1", "0", "12.3456\tMW")
-    assert rls.main(["--run-id", run, "--apply"]) == 0
-    assert p.sql == [f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'",
-                     f"SELECT count(*) FROM metadata.build_definition WHERE run_id = '{run}' AND name = '{legend_scale.NAME}'",
-                     f"SELECT value || chr(9) || unit FROM metadata.build_definition WHERE run_id = '{run}' AND name = '{legend_scale.NAME}'"]
-    assert p.data == [rls.script(run, "12.3456")]
 
 
 # ---- db/pub/load_lens.py -------------------------------------------------------------------------------------------------------------------------

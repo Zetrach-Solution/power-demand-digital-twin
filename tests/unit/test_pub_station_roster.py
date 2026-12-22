@@ -473,7 +473,7 @@ def test_it_grants_insert_and_the_written_columns_never_delete_and_replaces_the_
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_four_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
     role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
-    later = {("pub.area", "INSERT"), ("pub.area", "UPDATE")}                                           # migrate_pub_202612222201 (#1549)
+    later = {("pub.area", "INSERT"), ("pub.area", "UPDATE")} | {("pub.station_series", "SELECT"), ("metadata.build_definition", "INSERT")}   # 202612222201 (#1549), 202612222300 (#1557)
     held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]} - later
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() if t != "pub.area" for c in cs}
