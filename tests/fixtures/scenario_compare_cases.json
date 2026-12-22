@@ -1,5 +1,5 @@
 {
-  "about": "How a scenario run's KPI rows pair into the What-if compare rows and part rows: read by web/src/regions/whatif/whatIf.test.ts (compareRows, partRows) and tests/unit/test_api_scenario_runs.py (dt/api/scenario_export.compare_rows, part_rows), so the tab and the file cannot drift (#1467, #1493). Each row is [station_id, kpi, value], a KPI row's fields in order: kept as a list so that C16b's sniff (governance/data_files.py) reads no station key object. `parts` is empty for a run of one part. The two-part cases carry the engine's own figures for the hand-built station of tests/unit/test_scenario_engine.py, which test_api_scenario_runs.py checks against pddt_scenarios.engine.run.",
+  "about": "How a scenario run's KPI rows pair into the What-if compare rows and part rows: read by web/src/regions/whatif/whatIf.test.ts (compareRows, partRows) and tests/unit/test_api_scenario_runs.py (dt/api/scenario_export.compare_rows, part_rows), so the tab and the file cannot drift (#1467, #1493). Each row is [station_id, kpi, value], a KPI row's fields in order: kept as a list so that C16b's sniff (governance/data_files.py) reads no station key object. `parts` is empty for a run of one part. `modifications` (the spec's, in the order entered, each at the case's station: the readers add its station_id, for the same sniff) and `connections` are optional, absent meaning []: `connections` is each added load's connection rows, read by whatIf.test.ts (loadConnectionsOf) and test_api_scenario_runs.py (scenario_export.connection_rows) alike (#1694). The two-part cases, the flexible case and the firm-load cases carry the engine's own figures for the hand-built station of tests/unit/test_scenario_engine.py, which test_api_scenario_runs.py checks against pddt_scenarios.engine.run.",
   "cases": [
     {
       "name": "a KPI with its base, one without a base alone, a modification's own KPI by its bare name, and the station's rows only",
@@ -124,14 +124,77 @@
         ["S1", "0.add_load.added_energy_kwh", 525600],
         ["S1", "0.add_load.firm_size_kw", 50],
         ["S1", "0.add_load.load_curtailed_hours", 6935],
-        ["S1", "0.add_load.load_curtailed_energy_kwh", 69350]
+        ["S1", "0.add_load.load_curtailed_energy_kwh", 69350],
+        ["S1", "0.add_load.load_curtailed_share", 0.13194444444444445]
       ],
       "want": [
         { "kpi": "overload_hours", "base": 0, "scenario": 0 },
         { "kpi": "added_energy_kwh", "base": null, "scenario": 525600 },
         { "kpi": "curtailed_energy_kwh", "base": null, "scenario": 0 }
       ],
-      "parts": []
+      "parts": [],
+      "modifications": [{ "type": "add_load", "size_kw": 60, "connection": "flexible" }],
+      "connections": [
+        { "position": 0, "connection": "flexible", "kpi": "firm_size_kw", "scenario": 50 },
+        { "position": 0, "connection": "flexible", "kpi": "load_curtailed_hours", "scenario": 6935 },
+        { "position": 0, "connection": "flexible", "kpi": "load_curtailed_energy_kwh", "scenario": 69350 },
+        { "position": 0, "connection": "flexible", "kpi": "load_curtailed_share", "scenario": 0.13194444444444445 }
+      ]
+    },
+    {
+      "name": "a firm load alone: its firm size is its one connection row, and its overload stays a compare row",
+      "station": "S1",
+      "rows": [
+        ["S1", "overload_hours_base", 0],
+        ["S1", "overload_hours", 6935],
+        ["S1", "curtailed_energy_kwh", 0],
+        ["S1", "0.add_load.added_energy_kwh", 525600],
+        ["S1", "0.add_load.firm_size_kw", 50]
+      ],
+      "want": [
+        { "kpi": "overload_hours", "base": 0, "scenario": 6935 },
+        { "kpi": "added_energy_kwh", "base": null, "scenario": 525600 },
+        { "kpi": "curtailed_energy_kwh", "base": null, "scenario": 0 }
+      ],
+      "parts": [],
+      "modifications": [{ "type": "add_load", "size_kw": 60 }],
+      "connections": [{ "position": 0, "connection": "firm", "kpi": "firm_size_kw", "scenario": 50 }]
+    },
+    {
+      "name": "two loads, firm then flexible: each its own firm size, and the flexible one, last in, alone curtailed",
+      "station": "S1",
+      "rows": [
+        ["S1", "overload_hours_base", 0],
+        ["S1", "overload_hours", 0],
+        ["S1", "curtailed_energy_kwh", 0],
+        ["S1", "load_curtailed_energy_kwh", 69350],
+        ["S1", "0.add_load.added_energy_kwh", 262800],
+        ["S1", "0.add_load.firm_size_kw", 50],
+        ["S1", "1.add_load.added_energy_kwh", 262800],
+        ["S1", "1.add_load.firm_size_kw", 20],
+        ["S1", "1.add_load.load_curtailed_hours", 6935],
+        ["S1", "1.add_load.load_curtailed_energy_kwh", 69350],
+        ["S1", "1.add_load.load_curtailed_share", 0.2638888888888889]
+      ],
+      "want": [
+        { "kpi": "overload_hours", "base": 0, "scenario": 0 },
+        { "kpi": "curtailed_energy_kwh", "base": null, "scenario": 0 }
+      ],
+      "parts": [
+        { "position": 0, "type": "add_load", "kpi": "added_energy_kwh", "scenario": 262800 },
+        { "position": 1, "type": "add_load", "kpi": "added_energy_kwh", "scenario": 262800 }
+      ],
+      "modifications": [
+        { "type": "add_load", "size_kw": 30 },
+        { "type": "add_load", "size_kw": 30, "connection": "flexible" }
+      ],
+      "connections": [
+        { "position": 0, "connection": "firm", "kpi": "firm_size_kw", "scenario": 50 },
+        { "position": 1, "connection": "flexible", "kpi": "firm_size_kw", "scenario": 20 },
+        { "position": 1, "connection": "flexible", "kpi": "load_curtailed_hours", "scenario": 6935 },
+        { "position": 1, "connection": "flexible", "kpi": "load_curtailed_energy_kwh", "scenario": 69350 },
+        { "position": 1, "connection": "flexible", "kpi": "load_curtailed_share", "scenario": 0.2638888888888889 }
+      ]
     },
     {
       "name": "a part with no own KPI has no part row, and the run still pairs as one of two parts",

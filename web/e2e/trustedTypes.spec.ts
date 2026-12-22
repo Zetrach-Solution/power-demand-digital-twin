@@ -15,7 +15,9 @@ const PNG = Buffer.from(
 type Violation = { sourceFile: string; line: number; directive: string; sample: string };
 
 /** The known third-party sinks; anything else fails. MapLibre's Worker constructor is a TrustedScriptURL sink (#1454). */
-const THIRD_PARTY: { file: RegExp; sample: RegExp }[] = [{ file: /\/maplibre-gl[/_.-]/, sample: /^Worker constructor\|/ }];
+const THIRD_PARTY: { file: RegExp; sample: RegExp }[] = [
+  { file: /\/maplibre-gl[/_.-]/, sample: /^Worker constructor\|/ },
+];
 const known = (v: Violation) => THIRD_PARTY.some((t) => t.file.test(v.sourceFile) && t.sample.test(v.sample));
 
 for (const lang of ["en", "ja"])

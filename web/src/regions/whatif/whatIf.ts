@@ -15,12 +15,15 @@ import { builtDate } from "@/lib/caveat";
 import { START, hourParts, longDate, nf } from "@/lib/time";
 import { MW } from "@/lib/units";
 import {
+  CONNECTION_KPI_ROW,
   LOAD_CURTAILED,
   SWEEP_KPIS,
   compareRows,
+  connectionKpis,
   partRows,
   sameBaseCase,
   type CompareRow,
+  type LoadConnection,
   type PartRow,
 } from "./compare";
 
@@ -515,50 +518,6 @@ export const connectionOf = (m: Extract<Modification, { type: "add_load" }>): Co
   (m.connection as Connection | undefined) ?? CONNECTIONS[0];
 
 /**
- * One added load's connection figures in a succeeded run (#1681), as pddt_scenarios.d2_added_load names them: its position in the order entered (from 0),
- * its connection, its firm size in kW, and with a flexible connection the hours, energy in kWh and share of its energy curtailed (null for a firm one).
- */
-export interface LoadConnection {
-  position: number;
-  connection: Connection;
-  firmSizeKw: number;
-  curtailedHours: number | null;
-  curtailedKwh: number | null;
-  curtailedShare: number | null;
-}
-
-/**
- * The added loads' connection figures at the station, in the order entered: each part's own `<position>.add_load.<kpi>` rows, or for a run of one part the
- * bare rows the fixture serves. A part without a firm size (a run from before #1681) has none.
- */
-export function loadConnectionsOf(
-  rows: ScenarioKpiRow[],
-  station: string,
-  modifications: Modification[],
-): LoadConnection[] {
-  const at = new Map(rows.filter((r) => r.station_id === station).map((r) => [r.kpi, r.value]));
-  const one = modifications.length === 1;
-  return modifications.flatMap((m, position) => {
-    if (m.type !== "add_load" || m.station_id !== station) return [];
-    const kpi = (k: string) => at.get(`${position}.add_load.${k}`) ?? (one ? at.get(k) : undefined) ?? null;
-    const firmSizeKw = kpi("firm_size_kw");
-    if (firmSizeKw === null) return [];
-    const connection = connectionOf(m);
-    const flexible = connection === "flexible";
-    return [
-      {
-        position,
-        connection,
-        firmSizeKw,
-        curtailedHours: flexible ? kpi("load_curtailed_hours") : null,
-        curtailedKwh: flexible ? kpi("load_curtailed_energy_kwh") : null,
-        curtailedShare: flexible ? kpi("load_curtailed_share") : null,
-      },
-    ];
-  });
-}
-
-/**
  * A succeeded run's scenario assumptions (#1643), in order: each part as entered (the export header's project line, then its model's fields with their
  * units), the base case's weather year, the data date, the operating margin from the hourly answer (a "not served" row with no number when there is none),
  * the spec hash, one row per register source in the page's language with its files' dates where it has them, and the caveats. It reads no model name,
@@ -655,6 +614,25 @@ export function figuresOf(t: TFunction, lang: Lang) {
   return { figure, change };
 }
 
+/**
+ * An added load's connection figures as the tab prints them, the one formatting any other printed view reuses: {kpi, label, value}, the firm size in
+ * "What-if, unit, power", the hours and energy as `figuresOf` gives them, the share in percent. A figure the run lacks has no row.
+ */
+export function connectionRowsOf(l: LoadConnection, t: TFunction, lang: Lang) {
+  const { figure } = figuresOf(t, lang);
+  const valueOf = (kpi: string, v: number) =>
+    kpi === "firm_size_kw"
+      ? `${nf(v, lang, 0)} ${t("What-if, unit, power")}`
+      : kpi === "load_curtailed_share"
+        ? `${nf(v * 100, lang, 1)}%`
+        : figure(v, kpi);
+  return connectionKpis(l).map(({ kpi, value }) => ({
+    kpi,
+    label: t(CONNECTION_KPI_ROW[kpi]),
+    value: valueOf(kpi, value),
+  }));
+}
+
 /** The claim whose caveat closes the scenario report: what indicative headroom is, and its limits. */
 const REPORT_CLAIM = "headroom-indicative";
 
@@ -732,6 +710,7 @@ export function reportOf(input: ReportInput, t: TFunction, lang: Lang): ReportSe
 }
 
 export {
+  CONNECTION_KPI_ROW,
   KPIS,
   LOAD_CURTAILED,
   PART_KPIS,
@@ -740,10 +719,13 @@ export {
   compareRows,
   compareRunParts,
   compareRuns,
+  connectionKpis,
+  loadConnectionsOf,
   partRows,
   sameBaseCase,
   type CompareRow,
   type CompareRunsPartRow,
   type CompareRunsRow,
+  type LoadConnection,
   type PartRow,
 } from "./compare";

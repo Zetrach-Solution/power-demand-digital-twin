@@ -11,12 +11,15 @@ it and the change, as CSV or GeoJSON. The downloadable screening result of a hos
   * A combined project's part rows follow the station's KPIs, `kpi` `part<n>.<kpi>` (n counted from 1, the order entered) and `kpi_label` the
     "What-if, file, part" row, with `with_project` alone; in GeoJSON they are the properties `part<n>.<kpi>`. A run of one part has none, so its
     file is as it was.
+  * Each added load's connection rows (#1694) come last, as the tab's `loadConnectionsOf` reads them (`connection_rows`): its firm size and, when
+    flexible, the hours, energy and share curtailed, named and labelled as part rows with a "What-if, flexible" row for the KPI's. A run from
+    before #1681 has no firm size, so no connection row. The header names each added load's connection after its project line.
   * The `#` header block (the GeoJSON `pgdt` member) is copy rows only: the data date, the project as entered, the spec hash, the What-if caveat,
     the footer caveat and the own-use terms. No estimate run id, model version, commit or build id is in the file or its name.
 
 The hourly file (#1650, GET .../hourly/export, `render_hourly`) is every served station's year, one row per station and hour: the run's delta as
-stored and, only on the served base case, net flow without and with the project. Its header is the same block with workbench's "Series export,
-sign", and "What-if, hourly, different base case" where the without and with columns are empty.
+stored (an added load's served part, after any curtailment) and, only on the served base case, net flow without and with the project. Its header
+is the same block with workbench's "Series export, sign", and "What-if, hourly, different base case" where the without and with columns are empty.
 
 The CSV and GeoJSON writers, the cell escaping and the geometry are the station-list export's (dt/api/station_list_export.py); nothing is copied.
 """
@@ -56,6 +59,14 @@ KIND_ROW = {
     "add_storage": "What-if, kind, storage",
     "add_pv": "What-if, kind, pv",
 }
+# An added load's connection figures (#1681), in the tab's order, each with its "What-if, flexible" label; a firm load has the first alone.
+CONNECTION_KPIS = {
+    "firm_size_kw": "What-if, flexible, firm size",
+    "load_curtailed_hours": "What-if, flexible, hours",
+    "load_curtailed_energy_kwh": "What-if, flexible, energy",
+    "load_curtailed_share": "What-if, flexible, share",
+}
+CONNECTION_ROW = {"firm": "What-if, connection, firm", "flexible": "What-if, connection, flexible"}
 HEADROOM_ROWS = (
     "What-if, file, title",
     "What-if, file, project",
@@ -65,6 +76,9 @@ HEADROOM_ROWS = (
     "What-if, unit, power",
     *KIND_ROW.values(),
     *(f"What-if, kpi, {k}" for k in KPIS),
+    "What-if, connection",
+    *CONNECTION_ROW.values(),
+    *CONNECTION_KPIS.values(),
 )
 WORKBENCH_ROWS = ("Footer, caveat", "Series export, terms")
 COPY_KEYS = tuple(f"headroom.{r}" for r in HEADROOM_ROWS) + tuple(
@@ -149,6 +163,39 @@ def part_rows(rows: Sequence[Mapping[str, Any]], station: str) -> list[dict[str,
     ]
 
 
+def _connection(m: Mapping[str, Any]) -> str:
+    """An added load's connection; the API leaves the default, firm, unwritten."""
+    return str(m.get("connection") or "firm")
+
+
+def connection_rows(
+    rows: Sequence[Mapping[str, Any]], station: str, modifications: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Each added load's connection rows at the station, as the tab's `loadConnectionsOf` reads them: {position, connection, kpi, scenario} for its
+    `firm_size_kw` and, when flexible, its `load_curtailed_*` KPIs, in the order entered and then CONNECTION_KPIS'. A part's own
+    `<position>.add_load.<kpi>`, or the bare name in a run of one part. A part without a firm size (a run from before #1681) has none."""
+    at = {r["kpi"]: r["value"] for r in rows if r["station_id"] == station}
+    one = len(modifications) == 1
+    out: list[dict[str, Any]] = []
+    for position, m in enumerate(modifications):
+        if m.get("type") != "add_load" or m.get("station_id") != station:
+            continue
+        values = {
+            k: at.get(f"{position}.add_load.{k}", at.get(k) if one else None)
+            for k in CONNECTION_KPIS
+        }
+        if values["firm_size_kw"] is None:
+            continue
+        connection = _connection(m)
+        kept = list(CONNECTION_KPIS) if connection == "flexible" else ["firm_size_kw"]
+        out += [
+            {"position": position, "connection": connection, "kpi": k, "scenario": values[k]}
+            for k in kept
+            if values[k] is not None
+        ]
+    return out
+
+
 def file_name(
     spec: Mapping[str, Any], built: str, digest: str, fmt: str, stem: str = "whatif"
 ) -> str:
@@ -167,21 +214,22 @@ def _entered(v: Any) -> Any:
 def header(
     copy: Mapping[str, str], spec: Mapping[str, Any], built: str, digest: str
 ) -> list[tuple[str, str]]:
-    """The header block, every sentence a copy row: the data date, each modification as entered (kind, station, size and unit), the spec hash, the
-    What-if caveat, the footer caveat and the terms."""
-    projects = [
-        (
-            f"project{i}",
-            sle.fill(
-                copy["What-if, file, project"],
-                kind=copy.get(KIND_ROW.get(m.get("type", ""), ""), m.get("type", "")),
-                station=m.get("station_id", ""),
-                size=_entered(m.get("size_kw", m.get("power_kw", ""))),
-                unit=copy["What-if, unit, power"],
-            ),
+    """The header block, every sentence a copy row: the data date, each modification as entered (kind, station, size and unit) and an added load's
+    connection ("What-if, connection" and its value, joined as the tab's assumptions join a label and its value), the spec hash, the What-if
+    caveat, the footer caveat and the terms."""
+    projects: list[tuple[str, str]] = []
+    for i, m in enumerate(spec.get("modifications") or []):
+        line = sle.fill(
+            copy["What-if, file, project"],
+            kind=copy.get(KIND_ROW.get(m.get("type", ""), ""), m.get("type", "")),
+            station=m.get("station_id", ""),
+            size=_entered(m.get("size_kw", m.get("power_kw", ""))),
+            unit=copy["What-if, unit, power"],
         )
-        for i, m in enumerate(spec.get("modifications") or [])
-    ]
+        projects.append((f"project{i}", line))
+        if m.get("type") == "add_load":
+            label, value = copy["What-if, connection"], copy[CONNECTION_ROW[_connection(m)]]
+            projects.append((f"connection{i}", f"{sle.fill(label)}: {sle.fill(value)}"))
     return [
         ("title", sle.fill(copy["What-if, file, title"], built=built)),
         *projects,
@@ -214,11 +262,12 @@ def stations(
 
 
 def _values(copy: Mapping[str, str], s: Mapping[str, Any], c: Mapping[str, Any]) -> list[Any]:
-    """A CSV row of a compare row, or of a part row (it has a position): `part<n>.<kpi>`, labelled "What-if, file, part", with no base."""
+    """A CSV row of a compare row, or of a part or connection row (it has a position): `part<n>.<kpi>`, labelled "What-if, file, part", with no
+    base. A connection row is an added load's, its KPI labelled by its "What-if, flexible" row."""
     base, scenario = c.get("base"), c["scenario"]
-    label = copy[f"What-if, kpi, {c['kpi']}"]
+    label = copy[CONNECTION_KPIS.get(c["kpi"], f"What-if, kpi, {c['kpi']}")]
     if "position" in c:
-        kind = copy.get(KIND_ROW.get(c["type"], ""), c["type"])
+        kind = copy.get(KIND_ROW.get(c.get("type", "add_load"), ""), c.get("type", "add_load"))
         label = sle.fill(copy["What-if, file, part"], n=c["position"] + 1, kind=kind, kpi=label)
     return [
         s["station_key"],
@@ -243,16 +292,17 @@ def render(
     register: Sequence[Mapping[str, Any]],
 ) -> tuple[bytes, int]:
     """(the file's bytes, its row count). GeoJSON is one Feature per station, its geometry the station list's and its properties the CSV's columns, the
-    KPIs as `<kpi>.without_project`, `<kpi>.with_project` and `<kpi>.change`, and a combined project's part rows as `part<n>.<kpi>`."""
+    KPIs as `<kpi>.without_project`, `<kpi>.with_project` and `<kpi>.change`, and the part and connection rows as `part<n>.<kpi>`."""
     block = header(copy, spec, built, digest)
+    mods = spec.get("modifications") or []
     by_station: dict[str, list[Mapping[str, Any]]] = {}
     for r in kpi_rows:
         by_station.setdefault(r["station_id"], []).append(r)
     found = stations(kpi_rows, register)
     pairs = [
-        (s, compare_rows(rs, s["station_key"]), part_rows(rs, s["station_key"]))
+        (s, compare_rows(rs, key), part_rows(rs, key) + connection_rows(rs, key, mods))
         for s in found
-        for rs in [by_station[s["station_key"]]]
+        for key, rs in [(s["station_key"], by_station[s["station_key"]])]
     ]
     if fmt == "csv":
         rows = [_values(copy, s, c) for s, compared, parts in pairs for c in compared + parts]
@@ -325,5 +375,6 @@ def _part_kpi(p: Mapping[str, Any]) -> str:
 
 
 def _part_order(name: str) -> tuple[int, int]:
+    """A part column's place: by part, then the tab's KPI order with the connection figures after it."""
     part, _, kpi = name.partition(".")
-    return int(part[4:]), KPIS.index(kpi)
+    return int(part[4:]), (*KPIS, *CONNECTION_KPIS).index(kpi)

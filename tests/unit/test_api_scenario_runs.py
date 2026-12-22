@@ -573,7 +573,9 @@ EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {bu
                "What-if, file, spec": "Scenario spec {hash}.", "What-if, caveat": "A screening result on an estimate.", "What-if, unit, power": "kW",
                "What-if, kind, demand": "Added load", "What-if, kind, storage": "Storage", "What-if, kind, pv": "Added PV",
                "Footer, caveat": "Estimates by this project.", "Series export, terms": "For the member's own use.",
-               **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.KPIS}}
+               "What-if, connection": "Connection", "What-if, connection, firm": "Firm", "What-if, connection, flexible": "Flexible",
+               **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.KPIS},
+               **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()}}
 
 
 class ExportDb(ListDb):
@@ -620,10 +622,11 @@ def test_a_succeeded_run_is_a_csv_of_base_scenario_and_change_per_station_and_kp
     assert text.startswith(chr(0xFEFF))
     lines = text[1:].split("\r\n")
     assert [line for line in lines if line.startswith("# ")] == [
-        "# What-if screening result, data as of 2026-10-22.", "# Project as entered: Added load at A/1, 5000 kW.", "# Scenario spec h3.",
-        "# A screening result on an estimate.", "# Estimates by this project.", "# For the member's own use."]
+        "# What-if screening result, data as of 2026-10-22.", "# Project as entered: Added load at A/1, 5000 kW.", "# Connection: Firm",
+        "# Scenario spec h3.", "# A screening result on an estimate.", "# Estimates by this project.", "# For the member's own use."]
     rows = list(csv.reader(line for line in lines if line and not line.startswith("# ")))
     assert tuple(rows[0]) == scenario_export.COLUMNS
+    # A run from before #1681 (no firm size): exactly its rows of #1467, no connection row; only the header names the connection.
     assert rows[1:] == [                                                                         # register order (area B, then A), then a key the register lacks
         ["B/1", "Bee", "B", "overload_hours", "label overload_hours", "1", "1", "0"],
         ["A/1", "Alpha", "A", "overload_hours", "label overload_hours", "2", "5", "3"],
@@ -760,7 +763,8 @@ def test_the_hourly_file_is_every_served_stations_year_in_register_order_with_em
     assert status == 200 and headers[b"content-type"] == b"text/csv; charset=utf-8"
     assert headers[b"content-disposition"] == b'attachment; filename="pddt_whatif_hourly_A_1_2026-10-22_h3.csv"'
     notes, rows = hourly_file(body)
-    assert notes == ["# What-if screening result, data as of 2026-10-22.", "# Project as entered: Added load at A/1, 5000 kW.", "# Scenario spec h3.",
+    assert notes == ["# What-if screening result, data as of 2026-10-22.", "# Project as entered: Added load at A/1, 5000 kW.", "# Connection: Firm",
+                     "# Scenario spec h3.",
                      "# A screening result on an estimate.", "# Net flow is demand less PV.", "# Estimates by this project.", "# For the member's own use."]
     assert tuple(rows[0]) == scenario_export.HOURLY_COLUMNS and len(rows) == 1 + 3 * 8760
     assert [r[0] for r in rows[1::8760]] == ["B/1", "A/1", "Z/9"]                         # register order (area B, then A), then a key it lacks
@@ -864,15 +868,23 @@ def _case(name_start):
     return case, [{"station_id": s, "kpi": k, "value": v} for s, k, v in case["rows"]]
 
 
+def _mods(case):
+    """A case's modifications as a spec holds them: the fixture leaves out their station_id, the case's station, so C16b's sniff reads no
+    station key beside a number."""
+    return [m | {"station_id": case["station"]} for m in case.get("modifications", [])]
+
+
 def test_the_file_pairs_the_kpis_as_the_tab_does_on_the_shared_cases():
     for case in CASES:
         rows = [{"station_id": s, "kpi": k, "value": v} for s, k, v in case["rows"]]
         assert scenario_export.compare_rows(rows, case["station"]) == case["want"], case["name"]
         assert scenario_export.part_rows(rows, case["station"]) == case["parts"], case["name"]
+        assert scenario_export.connection_rows(rows, case["station"], _mods(case)) == case.get("connections", []), case["name"]
 
 
 @pytest.mark.parametrize("name_start, kinds", [("two parts, PV then storage", ("pv", "storage")), ("the same two parts, storage then PV", ("storage", "pv")),
-                                               ("load then PV", ("load", "pv")), ("a flexible load", ("flexible",))])
+                                               ("load then PV", ("load", "pv")), ("a flexible load", ("flexible",)), ("a firm load alone", ("load",)),
+                                               ("two loads, firm then flexible", ("half", "half flexible"))])
 def test_the_combined_cases_are_the_engines_own_figures_on_its_hand_built_station(name_start, kinds):
     from test_scenario_engine import _spec, _station
 
@@ -882,7 +894,8 @@ def test_the_combined_cases_are_the_engines_own_figures_on_its_hand_built_statio
     from pddt_scenarios.engine import run
 
     part = {"pv": AddPV(station_id="S1", size_kw=150), "storage": AddStorage(station_id="S1", power_kw=30, duration_h=2),
-            "load": AddLoad(station_id="S1", size_kw=60), "flexible": AddLoad(station_id="S1", size_kw=60, connection="flexible")}
+            "load": AddLoad(station_id="S1", size_kw=60), "flexible": AddLoad(station_id="S1", size_kw=60, connection="flexible"),
+            "half": AddLoad(station_id="S1", size_kw=30), "half flexible": AddLoad(station_id="S1", size_kw=30, connection="flexible")}
     kpis = run(_station(), _spec(*(part[k] for k in kinds))).kpis
     case, rows = _case(name_start)
     assert {r["kpi"]: r["value"] for r in rows} == pytest.approx({r["kpi"]: kpis[r["kpi"]] for r in rows}), case["name"]
@@ -923,6 +936,56 @@ def test_a_combined_projects_file_adds_its_part_rows_and_a_one_part_file_has_non
     one = scenario_export.render("geojson", copy, EXPORT_SPEC, **(common | {"kpi_rows": EXPORT_KPIS}))[0]
     assert not any(k.startswith("part") for f in json.loads(one)["features"] for k in f["properties"])
     assert b"part1" not in scenario_export.render("csv", copy, EXPORT_SPEC, **(common | {"kpi_rows": EXPORT_KPIS}))[0]
+
+
+def _connection_file(name_start, fmt):
+    """(the `#` lines, the CSV rows past the column row) of a shared case's file in CSV, or its first feature's properties in GeoJSON."""
+    case, rows = _case(name_start)
+    copy = EXPORT_COPY | {"What-if, file, part": "Part {n}, {kind}: {kpi}"}
+    body, count = scenario_export.render(fmt, copy, {"modifications": _mods(case)}, built="2026-12-22", digest="h5", kpi_rows=rows,
+                                         register=[])
+    if fmt == "geojson":
+        return json.loads(body)["features"][0]["properties"]
+    notes, lines = hourly_file(body)
+    assert count == len(lines) - 1
+    return notes, lines[1:]
+
+
+def test_a_flexible_runs_files_carry_its_firm_size_and_curtailment_after_its_kpis_and_name_its_connection():
+    notes, lines = _connection_file("a flexible load", "csv")
+    assert notes[1:3] == ["# Project as entered: Added load at S1, 60 kW.", "# Connection: Flexible"]
+    assert [r[3] for r in lines] == ["overload_hours", "added_energy_kwh", "curtailed_energy_kwh", "part1.firm_size_kw", "part1.load_curtailed_hours",
+                                     "part1.load_curtailed_energy_kwh", "part1.load_curtailed_share"]
+    assert lines[3][4] == "Part 1, Added load: label firm_size_kw" and lines[5][4] == "Part 1, Added load: label load_curtailed_energy_kwh"
+    assert [r[5:] for r in lines[3:]] == [["", "50", ""], ["", "6935", ""], ["", "69350", ""], ["", "0.131944", ""]]   # with_project alone
+    props = _connection_file("a flexible load", "geojson")
+    assert [k for k in props if k.startswith("part")] == ["part1.firm_size_kw", "part1.load_curtailed_hours", "part1.load_curtailed_energy_kwh",
+                                                          "part1.load_curtailed_share"]
+    assert props["part1.load_curtailed_energy_kwh"] == 69350 and props["overload_hours.with_project"] == 0
+
+
+def test_a_firm_runs_files_carry_its_firm_size_alone_and_a_combined_ones_follow_the_part_rows():
+    notes, lines = _connection_file("a firm load alone", "csv")
+    assert "# Connection: Firm" in notes and [r[3] for r in lines][3:] == ["part1.firm_size_kw"]
+    assert [k for k in _connection_file("a firm load alone", "geojson") if k.startswith("part")] == ["part1.firm_size_kw"]
+    notes, lines = _connection_file("two loads, firm then flexible", "csv")
+    assert [n for n in notes if n.startswith("# Connection")] == ["# Connection: Firm", "# Connection: Flexible"]
+    assert [r[3] for r in lines][2:] == ["part1.added_energy_kwh", "part2.added_energy_kwh", "part1.firm_size_kw", "part2.firm_size_kw",
+                                         "part2.load_curtailed_hours", "part2.load_curtailed_energy_kwh", "part2.load_curtailed_share"]
+    props = _connection_file("two loads, firm then flexible", "geojson")
+    assert [k for k in props if k.startswith("part")] == ["part1.added_energy_kwh", "part1.firm_size_kw", "part2.added_energy_kwh", "part2.firm_size_kw",
+                                                          "part2.load_curtailed_hours", "part2.load_curtailed_energy_kwh", "part2.load_curtailed_share"]
+
+
+def test_a_flexible_runs_hourly_file_names_its_connection_and_its_demand_change_is_the_served_load_as_stored():
+    # d2_added_load stores served = added - curtailed as the delta: 5000 kW added, 4000 kW served in the hours curtailed.
+    stored = [{"station_id": "A/1", "hour": h, "net_flow_kw": 4000.0, "demand_kw": 5000.0 if h % 24 < 10 else 4000.0, "pv_kw": 0.0} for h in range(8760)]
+    spec = {"modifications": [{"type": "add_load", "station_id": "A/1", "size_kw": 5000.0, "connection": "flexible"}]}
+    body, _ = scenario_export.render_hourly(HOURLY_COPY, spec, built="2026-12-22", digest="h6", hourly_rows=stored, base=None, register=[])
+    notes, rows = hourly_file(body)
+    assert notes[1:3] == ["# Project as entered: Added load at A/1, 5000 kW.", "# Connection: Flexible"]
+    assert tuple(rows[0]) == scenario_export.HOURLY_COLUMNS                                  # no curtailment column
+    assert [float(r[5]) for r in rows[1:]] == [r["demand_kw"] for r in stored]
 
 
 # ---- the base case: GET /v1/scenarios/base-case -------------------------------------------------------------------------------------------------

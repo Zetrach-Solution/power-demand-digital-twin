@@ -765,8 +765,10 @@ paths:
         404, the 409 `not_ready` and the 503 are the KPI route's; any parameter but `format` and `lang`, or a repeat, is the one fixed 400. CSV is long
         format, one row per station and KPI: `station_key`, `station_name`, `area`, `kpi`, `kpi_label`, `without_project`, `with_project`, `change`, the
         stations in the register's order and the KPIs in the What-if tab's order, paired as the tab pairs them; a KPI with no base has an empty
-        `without_project` and `change`, never zero. The `#` header block holds the data date, the project as entered, the spec hash, the What-if caveat, the
-        footer caveat and the terms, every sentence a copy row. GeoJSON is one Feature per station with the station list's geometry, the station's columns
+        `without_project` and `change`, never zero. A combined project's part rows, then each added load's connection rows (its firm size and, when
+        flexible, the hours, energy and share curtailed), follow the station's KPIs as `part<n>.<kpi>`, `with_project` alone. The `#` header block holds the
+        data date, the project as entered with each added load's connection, the spec hash, the What-if caveat, the footer caveat and the terms, every
+        sentence a copy row. GeoJSON is one Feature per station with the station list's geometry, the station's columns
         and each KPI's three values as properties, and the header block in the foreign member `pgdt`. No estimate run id, model version, commit or build id
         is in the file or its name, `pddt_whatif_<station>_<data date>_<spec hash, 8 characters>.csv` or `.geojson`. A screening delta, never a verdict.
         Every file made is recorded by the disclosure audit (organisation, spec hash, row count, SHA-256); 503 without a kept audit location or when the build

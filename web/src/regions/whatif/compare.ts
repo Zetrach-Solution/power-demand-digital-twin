@@ -29,12 +29,80 @@ export const SWEEP_KPIS = [
 
 /**
  * The scenario-level KPI a flexible load's curtailed energy sums under, and the sweep keeps beside `SWEEP_KPIS` (pddt_scenarios.engine.LOAD_CURTAILED): only
- * a run with a flexible load has it. Never a compare row nor a part row, so the result file pairs the KPIs as before (tests/fixtures/scenario_compare_cases.json).
+ * a run with a flexible load has it. Never a compare row nor a part row: a load's own curtailment is its connection rows (`loadConnectionsOf`).
  */
 export const LOAD_CURTAILED = "load_curtailed_energy_kwh";
 
 type Kpi = (typeof KPIS)[number];
-type Kind = NonNullable<ScenarioSpec["modifications"]>[number]["type"];
+type Modification = NonNullable<ScenarioSpec["modifications"]>[number];
+type Kind = Modification["type"];
+type Connection = Extract<Modification, { type: "add_load" }>["connection"];
+
+/**
+ * One added load's connection figures in a succeeded run (#1681), as pddt_scenarios.d2_added_load names them: its position in the order entered (from 0),
+ * its connection, its firm size in kW, and with a flexible connection the hours, energy in kWh and share of its energy curtailed (null for a firm one).
+ */
+export interface LoadConnection {
+  position: number;
+  connection: Connection;
+  firmSizeKw: number;
+  curtailedHours: number | null;
+  curtailedKwh: number | null;
+  curtailedShare: number | null;
+}
+
+/**
+ * The added loads' connection figures at the station, in the order entered: each part's own `<position>.add_load.<kpi>` rows, or for a run of one part the
+ * bare rows the fixture serves. A part without a firm size (a run from before #1681) has none. dt/api/scenario_export.connection_rows is its twin in the
+ * result file (tests/fixtures/scenario_compare_cases.json).
+ */
+export function loadConnectionsOf(
+  rows: ScenarioKpiRow[],
+  station: string,
+  modifications: Modification[],
+): LoadConnection[] {
+  const at = new Map(rows.filter((r) => r.station_id === station).map((r) => [r.kpi, r.value]));
+  const one = modifications.length === 1;
+  return modifications.flatMap((m, position) => {
+    if (m.type !== "add_load" || m.station_id !== station) return [];
+    const kpi = (k: string) => at.get(`${position}.add_load.${k}`) ?? (one ? at.get(k) : undefined) ?? null;
+    const firmSizeKw = kpi("firm_size_kw");
+    if (firmSizeKw === null) return [];
+    // The API leaves the default connection, firm, unwritten.
+    const connection = (m.connection as Connection | undefined) ?? "firm";
+    const flexible = connection === "flexible";
+    return [
+      {
+        position,
+        connection,
+        firmSizeKw,
+        curtailedHours: flexible ? kpi("load_curtailed_hours") : null,
+        curtailedKwh: flexible ? kpi(LOAD_CURTAILED) : null,
+        curtailedShare: flexible ? kpi("load_curtailed_share") : null,
+      },
+    ];
+  });
+}
+
+/** Each connection figure's "What-if, flexible" copy row, in the order shown. */
+export const CONNECTION_KPI_ROW = {
+  firm_size_kw: "What-if, flexible, firm size",
+  load_curtailed_hours: "What-if, flexible, hours",
+  load_curtailed_energy_kwh: "What-if, flexible, energy",
+  load_curtailed_share: "What-if, flexible, share",
+} as const;
+type ConnectionKpi = keyof typeof CONNECTION_KPI_ROW;
+
+/** A load's connection figures as named rows, `firm_size_kw` then the `load_curtailed_*` it has, as the result file's `part<n>.<kpi>` and the report read them. */
+export function connectionKpis(l: LoadConnection): { kpi: ConnectionKpi; value: number }[] {
+  const all: [ConnectionKpi, number | null][] = [
+    ["firm_size_kw", l.firmSizeKw],
+    ["load_curtailed_hours", l.curtailedHours],
+    [LOAD_CURTAILED, l.curtailedKwh],
+    ["load_curtailed_share", l.curtailedShare],
+  ];
+  return all.flatMap(([kpi, value]) => (value === null ? [] : [{ kpi, value }]));
+}
 
 /** A part's own KPIs a combined project shows: the flow KPIs are the scenario's, one connection's, so a part's own flow KPIs are not drawn. */
 export const PART_KPIS: readonly Kpi[] = KPIS.slice(3);

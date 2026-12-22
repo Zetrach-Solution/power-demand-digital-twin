@@ -29,6 +29,7 @@ import {
   compareRows,
   compareRunParts,
   compareRuns,
+  connectionRowsOf,
   figuresOf,
   focusAfterCompare,
   loadConnectionsOf,
@@ -557,16 +558,7 @@ function PartResults({ rows, mods, lang }: { rows: PartRow[]; mods: Modification
  */
 function LoadConnections({ loads, mods, lang }: { loads: LoadConnection[]; mods: Modification[]; lang: Lang }) {
   const { t } = useTranslation("headroom");
-  const { figure } = figuresOf(t, lang);
   const heading = useId();
-  const kpiRow = (label: string, kpi: string, value: string) => (
-    <tr key={kpi} data-testid="whatif-flexible-kpi" data-kpi={kpi}>
-      <th scope="row" className="font-normal">
-        {label}
-      </th>
-      <td>{value}</td>
-    </tr>
-  );
   return (
     <section className="space-y-1" data-testid="whatif-flexible" aria-labelledby={heading}>
       <h4 id={heading} className="font-semibold">
@@ -582,25 +574,14 @@ function LoadConnections({ loads, mods, lang }: { loads: LoadConnection[]; mods:
         >
           <caption className="text-left font-medium">{partHead(t, lang, l.position, "add_load", mods)}</caption>
           <tbody>
-            {kpiRow(
-              t("What-if, flexible, firm size"),
-              "firm_size_kw",
-              `${nf(l.firmSizeKw, lang, 0)} ${t("What-if, unit, power")}`,
-            )}
-            {l.curtailedHours !== null &&
-              kpiRow(
-                t("What-if, flexible, hours"),
-                "load_curtailed_hours",
-                figure(l.curtailedHours, "load_curtailed_hours"),
-              )}
-            {l.curtailedKwh !== null &&
-              kpiRow(
-                t("What-if, flexible, energy"),
-                "load_curtailed_energy_kwh",
-                figure(l.curtailedKwh, "load_curtailed_energy_kwh"),
-              )}
-            {l.curtailedShare !== null &&
-              kpiRow(t("What-if, flexible, share"), "load_curtailed_share", `${nf(l.curtailedShare * 100, lang, 1)}%`)}
+            {connectionRowsOf(l, t, lang).map((r) => (
+              <tr key={r.kpi} data-testid="whatif-flexible-kpi" data-kpi={r.kpi}>
+                <th scope="row" className="font-normal">
+                  {r.label}
+                </th>
+                <td>{r.value}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       ))}
