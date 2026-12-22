@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  DRAG_SLOP,
   INSPECTOR,
   clampWidth,
   defaultWidth,
   dockWidth,
   inspectorKey,
+  isDrag,
   loadInspector,
   maxWidth,
   saveInspector,
+  widthAfterClick,
   widthAfterKey,
   widthFromPointer,
 } from "./inspectorSize";
@@ -49,6 +52,29 @@ describe("the inspector's width", () => {
     // At a limit the arrow does not pass it.
     expect(widthAfterKey("ArrowLeft", 560, WIDE, WIDE)).toBe(560);
     expect(widthAfterKey("ArrowRight", 280, WIDE, WIDE)).toBe(280);
+  });
+
+  it("steps through the narrowest, the default and the widest on a single click, and wraps from the widest to the narrowest", () => {
+    // At 1440 the default is 288: 288 -> 560 -> 280 -> 288.
+    expect(widthAfterClick(288, WIDE, WIDE)).toBe(560);
+    expect(widthAfterClick(560, WIDE, WIDE)).toBe(280);
+    expect(widthAfterClick(280, WIDE, WIDE)).toBe(288);
+    // A width between presets goes to the next wider one.
+    expect(widthAfterClick(300, WIDE, 1920)).toBe(384);
+    expect(widthAfterClick(400, WIDE, 1920)).toBe(560);
+    // Where the room caps the widest at 420, the cycle stops there; where the presets coincide there are fewer steps.
+    expect(widthAfterClick(392, 900, 2560)).toBe(420);
+    expect(widthAfterClick(420, 900, 2560)).toBe(280);
+    expect(widthAfterClick(280, 700, 1366)).toBe(280);
+  });
+
+  it("tells a click from a drag by the 4 px slop", () => {
+    expect(DRAG_SLOP).toBe(4);
+    expect(isDrag(0)).toBe(false);
+    expect(isDrag(3)).toBe(false);
+    expect(isDrag(-3.9)).toBe(false);
+    expect(isDrag(4)).toBe(true);
+    expect(isDrag(-25)).toBe(true);
   });
 
   it("follows the pointer, from the splitter to the right edge", () => {

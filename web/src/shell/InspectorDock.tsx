@@ -8,6 +8,8 @@ import {
   loadInspector,
   maxWidth,
   saveInspector,
+  isDrag,
+  widthAfterClick,
   widthAfterKey,
   widthFromPointer,
   type InspectorState,
@@ -22,7 +24,7 @@ const storage = () => {
 };
 
 /**
- * The map and the inspector side by side (docs/design/spec-shell-control.md section 8). The inspector is docked at the right, resized by a splitter on its left edge (pointer or keys),
+ * The map and the inspector side by side (docs/design/spec-shell-control.md section 8). The inspector is docked at the right, resized by a splitter on its left edge (a drag, a single click stepping through preset widths, or keys),
  * collapsed to a 28 px strip by its own control or the `]` key, and remembered per browser; the map takes what is left and is never narrower than 480 px.
  * The labels are served copy and have no default: a missing one is a type error.
  *
@@ -70,7 +72,7 @@ export function InspectorDock({
   const [available, setAvailable] = useState(1440);
   const [viewport, setViewport] = useState(() => (typeof window === "undefined" ? 1440 : window.innerWidth));
   const [state, setState] = useState<InspectorState>(() => loadInspector(storage(), page));
-  const dragging = useRef(false);
+  const press = useRef<{ x: number; dragged: boolean } | null>(null);
 
   useEffect(() => {
     const el = root.current;
@@ -114,18 +116,29 @@ export function InspectorDock({
     e.preventDefault();
     change({ ...state, width: next });
   };
+  // A press that moves the pointer the drag slop or more drags the splitter; one released before that is a single click, which steps the width (WCAG 2.2 SC 2.5.7: no dragging needed).
   const onPointerDown = (e: PointerEvent) => {
-    dragging.current = true;
+    if (e.button !== 0) return;
+    press.current = { x: e.clientX, dragged: false };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const onPointerMove = (e: PointerEvent) => {
-    if (!dragging.current || !root.current) return;
+    const p = press.current;
+    if (!p || !root.current) return;
+    if (!p.dragged && !isDrag(e.clientX - p.x)) return;
+    p.dragged = true;
     const right = root.current.getBoundingClientRect().right;
     change({ ...state, width: widthFromPointer(e.clientX, right, available) });
   };
   const onPointerUp = (e: PointerEvent) => {
-    dragging.current = false;
+    const p = press.current;
+    press.current = null;
+    if (!p) return;
     e.currentTarget.releasePointerCapture(e.pointerId);
+    if (!p.dragged) change({ ...state, width: widthAfterClick(width, available, viewport) });
+  };
+  const onPointerCancel = () => {
+    press.current = null;
   };
 
   // A tap on the map closes the drawer, but a tap that picked a station (which opens the drawer, or moves the selection) must not close it again: the selection can re-render the dock
@@ -372,6 +385,7 @@ export function InspectorDock({
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
+            onPointerCancel={onPointerCancel}
             data-testid="dock-splitter"
           >
             {/* A hairline at the middle of the 7 px hit area, and a grip mark in the muted ink (3:1 or better against the panel in both themes) that shows the edge can be dragged. */}
