@@ -33,7 +33,7 @@ def values(lines):
             row = json.loads(line)
             key, text = row["key"], row["pri_kv"]
         except (ValueError, KeyError, TypeError):
-            raise ValueError(f"primary-voltage export, line {number}: not a {{\"key\", \"pri_kv\"}} line") from None
+            raise ValueError(f"primary-voltage export, line {number}: not a " + '{"key", "pri_kv"}' + " line") from None
         if not isinstance(key, str) or not key or any(c in key for c in FORBIDDEN_IN_KEY):
             raise ValueError(f"primary-voltage export, line {number}: key {key!r} is empty or holds a tab, a line break or a backslash")
         if text is not None and not isinstance(text, str):
