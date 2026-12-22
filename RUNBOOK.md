@@ -156,8 +156,10 @@ The dbt test `dbt/tests/demand_equals_the_estimate.sql` compares the two row by 
 a row of `lab_data.estimated_demand_fy2024`'s representative week for the ten champion runs, holds an extra row, or differs in a
 value. So run step 2 every time step 1 has run, and trigger `pgdt_dbt` after it.
 
-**Freshness and elementary in dbt** (#1115). Source freshness is `dbt source freshness`, the `source_freshness` task of `pgdt_dbt`, on every
-source with a `freshness` block (the rule is in `dbt/models/sources_inputs.yml`). What is loaded beside what each utility
+**Freshness and elementary in dbt** (#1115). Source freshness is `dbt source freshness`, the `source_freshness` task of `pgdt_verify`, daily at 05:00 JST and
+read only, on every source with a `freshness` block (the rule is in `dbt/models/sources_inputs.yml`): on a clock, not after a load, so a
+source that stops loading turns red (#1642). The last results are `dbt/sources.json` in the state folder (`PGDT_DAG_STATE_DIR`), overwritten
+each day. A red task means a source is past its error threshold: the fix is a load or a catalogue `update_freq` change, never a threshold edit. What is loaded beside what each utility
 has published is `pgdt_check_results` (`dt/publish/freshness_rows.py`, daily, served on `GET /v1/checks`); a new year on a publisher's page is
 `pgdt_release_check`'s asset event. elementary (`dbt/packages.yml`) is on for the `estimate` target alone (the output tests of
 `estimate_run`, below "A shadow run"), whose DuckDB file holds its history. On the warehouse it is off: its models (in `dbt_dev_elementary` and

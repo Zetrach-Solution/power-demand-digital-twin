@@ -12,7 +12,7 @@ version: 2
 # does not read, declared for C43 and the generated catalogue, with no grant. The flag lives in meta alone, never in a name (#1172, #1489, #1320).
 #
 # Source freshness (#493, slice 3), the one rule. A source table that carries a load time names it as `loaded_at_field` and has a `freshness` block
-# with both thresholds; pgdt_dbt's task source_freshness runs `dbt source freshness` after each build. The load time is the declared coverage
+# with both thresholds; pgdt_verify's task source_freshness runs `dbt source freshness` daily (#1642). The load time is the declared coverage
 # relation's `loaded_at` (public_data_coverage.input_coverage: the newest load of the flow input, max of ingested_at), or a dlt table's own
 # `_dlt_load_id` (the load's start, in epoch seconds) as a timestamp, never a column of public_data that means something else. The thresholds
 # follow the cadence, in metadata.table_catalog.update_freq (migrate_076, or the table's own update_freq here), of the table the loader writes:

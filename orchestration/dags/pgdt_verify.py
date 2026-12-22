@@ -1,15 +1,21 @@
 """pgdt_verify: PGDT's verification chain, read-only, run daily at 05:00 Tokyo time (IWA-120).
 
-Five tasks. Three run in order, and a red task skips the ones after it; dbt_contracts and host_drift run beside them. They run the clone
+Six tasks. Three run in order, and a red task skips the ones after it; dbt_contracts, source_freshness and host_drift run beside them. They run the clone
 at the release tag the deploy put it at (RUNBOOK, "The clone of an ESI account"), whose `orchestration/dags` is Airflow's DAG bundle;
 no task moves the clone.
 
 1. **check_contracts**: `governance/check_contracts.py`, every contract the runner holds.
    **dbt_contracts**, beside it: `dbt test --target prod --select path:tests/contracts`, the contracts that dbt's tests hold (#492), through
    `dbt_task` of orchestration/pgdt_pins.py, the one way a DAG runs dbt, in the warehouse writers' pool. It writes nothing: the session is
-   read only (`default_transaction_read_only`, from PGOPTIONS), and `dbt/macros/guards.sql` admits the prod target here for `dbt test` alone,
-   never storing failures, on a read-only session. It logs in as the prod target's dbt_runner with pgdt_dbt's password file
+   read only (`default_transaction_read_only`, from PGOPTIONS), and `dbt/macros/guards.sql` admits the prod target here for `dbt test`,
+   never storing failures, and `dbt source freshness` alone, on a read-only session. It logs in as the prod target's dbt_runner with pgdt_dbt's password file
    (`PGDT_DBT_PASSWORD_FILE`). A failed test fails the task, and the run.
+   **source_freshness**, beside it the same way: `dbt source freshness --target prod --output $PGDT_DAG_STATE_DIR/dbt/sources.json`, over
+   every source with a `freshness` block (the rule is in dbt/models/sources_inputs.yml), which the guard admits here too, read only. It is
+   on this clock, not after a load, because a source that stops loading starts no load-triggered run (#1642). One file, overwritten each
+   day, holds the last results. A warn leaves the task green; an error (a source past its error threshold) exits 1 and makes it red. The fix
+   is a load, or a change of the catalogue's `update_freq`; never a threshold edit. The issue the alert opens names the task; while
+   freshness stays red, a second red task of this DAG adds no second issue, so read the run's tasks.
 2. **golden_check**: `governance/golden.py --check`, which re-reads the stored state
    and compares it with the frozen golden reference.
 3. **verify**: `governance/verify.py --no-contracts`, the handover check: environment, host,
@@ -135,7 +141,7 @@ HEARTBEAT = "0 5 * * *"
 
 with DAG(
     dag_id="pgdt_verify",
-    description="Contracts (the runner's and dbt's tests), golden --check and verify.py, daily at 05:00 JST (IWA-120)",
+    description="Contracts (the runner's and dbt's tests), source freshness, golden --check and verify.py, daily at 05:00 JST (IWA-120)",
     schedule=HEARTBEAT,
     start_date=pendulum.datetime(2026, 9, 13, tz="Asia/Tokyo"),
     catchup=False,
@@ -153,6 +159,9 @@ with DAG(
     dbt_contracts = BashOperator(
         **dbt_task("dbt_contracts", "test --select path:tests/contracts", 30, read_only=True)
     )
+    # every source's age against its freshness block (#1642), daily, read only; an error is red, a warn green
+    freshness = f'source freshness --output "{STATE_DIR}/dbt/sources.json"'
+    BashOperator(**dbt_task("source_freshness", freshness, 10, read_only=True))
     # the host against the release tag's declared state (#1390), beside the chain; it reads only
     drift = "bash orchestration/host/install_user_env.sh --role svc --check"
     step("host_drift", drift, 15, shell=True)

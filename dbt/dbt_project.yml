@@ -44,7 +44,8 @@ vars:
   # pgdt_dbt's schedule is its assets, so its runs are asset_triggered__; a manual__ run (by hand, an agent job or pgdt_pipeline) and a backfill__ are
   # refused (macros/guards.sql). The project lead's condition on migrate_202612181610's approval (#1247).
   prod_full_refresh_run_kinds: [scheduled, asset_triggered]
-  # The nightly check, which runs the contracts' tests on the prod target: `dbt test` alone, never storing failures, on a read-only session (macros/guards.sql).
+  # The nightly check, which runs the contracts' tests and source freshness on the prod target: `dbt test`, never storing failures, or `dbt source
+  # freshness` alone, on a read-only session (macros/guards.sql).
   prod_test_dag_id: pgdt_verify
   # The ci target (profiles.yml): the gates workflow's database job runs dbt's tests of the contracts with it, on the development copy, as the read-only role
   # (db/migrate_072_ci_ro_role.sql). It builds nothing, so it is not in target_schemas, and its schema is never created. It trades the pins above for what

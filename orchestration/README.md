@@ -30,7 +30,7 @@ pgdt_loaders.py        the loader DAGs' one declaration: each family, its loader
                          that start pgdt_dbt, the pool they share, and the inventory of the writers that are not run, with why; not a DAG file
 freshness_published.yaml the by-hand record of the utilities' pages, read by dbt/catalogue_facts.py (load_published); the year
                          each page lists is in the dbt catalogue, dbt/models/sources.yml. Loaded beside published is
-                         pgdt_check_results on GET /v1/checks; the load's age is pgdt_dbt's source freshness
+                         pgdt_check_results on GET /v1/checks; the load's age is pgdt_verify's daily source freshness
 archive/               finished change notes (the SQLite lock timeout, retired when the metadata moved to PostgreSQL)
 (the heartbeat DAG `pgdt_heartbeat` and the team-health, retention and role-waker tools live in the agents' operating space,
  the private repository pgdt-ops, `$PGDT_OPS/orchestration/`)

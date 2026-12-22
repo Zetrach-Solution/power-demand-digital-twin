@@ -14,7 +14,7 @@ may be published and not loaded, and that is "neutral" here, never an error. EDG
 is published (they are held back in dt/core/disclosure_rules.py until then). There is no age threshold on `checked_on`: the Lead ruled on 2026-10-20 that the page has none.
 
 The statement it runs is one SELECT of public_data.input_coverage, as the default read-only role through dt.db. `rows()` is pure. The age of the load itself is dbt source
-freshness on input_coverage (`pgdt_dbt`, task source_freshness); a new year on a utility's page is the release watcher's (`pgdt_release_check`).
+freshness on input_coverage (`pgdt_verify`, task source_freshness, daily); a new year on a utility's page is the release watcher's (`pgdt_release_check`).
 """
 
 import datetime
