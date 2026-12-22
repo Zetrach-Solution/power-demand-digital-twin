@@ -108,7 +108,7 @@ def model(dbt, session):
     dbt.source("pgdt_pub", "build_info").create_view("stg_pub__lens_build", replace=True)
     dbt.ref("pub_station").create_view("stg_pub__lens_roster", replace=True)
     dbt.source("pgdt_pub", "estimated_net_flow").create_view("stg_pub__lens_series", replace=True)
-    if session.execute("select count(*) from stg_pub__lens_build where run_id = ?", [run_id]).fetchone()[0] != 1:
+    if session.execute("select count(*) from stg_pub__lens_build where run_id = ?", [run_id]).fetchall() != [(1,)]:
         raise ValueError(f"run {run_id} is not in metadata.build_info: load the build record first")
     inputs_bytes = one_file("inputs", [r[0] for r in dbt.source("pub_inputs", "lens_inputs").project("content").fetchall()])
     geometry_bytes = one_file("geometry", [r[0] for r in dbt.source("pub_inputs", "lens_geometry").project("content").fetchall()])
