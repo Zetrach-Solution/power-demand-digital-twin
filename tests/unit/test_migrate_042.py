@@ -1,18 +1,11 @@
 """migrate_042 (public_data.national_holiday): what needs no database. The SQL itself is rehearsed in an Operator window."""
 import pathlib
 import re
-import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 SQL = (REPO / "db" / "migrate_042_national_holiday.sql").read_text(encoding="utf-8")
 CODE = re.sub(r"--[^\n]*", "", SQL)
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction():
-    assert mer.refusals(SQL) == []
 
 
 def test_it_only_creates_and_grants_nothing():

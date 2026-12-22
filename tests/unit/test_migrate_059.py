@@ -7,11 +7,8 @@ and keep the rollback file deleting exactly the rows the migration adds.
 
 import pathlib
 import re
-import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 FILE = REPO / "db" / "migrate_059_substation_mesh_from_dbt.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -30,10 +27,6 @@ def _norm(text):
 def _arrays(text):
     """Every ARRAY[...] of quoted keys in the code, as lists."""
     return [re.findall(r"'([^']+)'", a) for a in re.findall(r"ARRAY\[([^\]]*)\]", _code(text)) if "'" in a]
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one_with_its_ledger_row():
-    assert mer.refusals(SQL) == []
 
 
 def test_the_hash_the_ledger_records_is_the_hash_of_the_committed_lf_blob_on_an_lf_or_a_crlf_checkout():

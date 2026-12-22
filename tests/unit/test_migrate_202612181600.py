@@ -15,9 +15,7 @@ import sys
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
-import migration_engine_reads as mer  # noqa: E402
 from test_migrate_080 import _python_code  # noqa: E402
 
 from dt.db import client  # noqa: E402
@@ -57,7 +55,6 @@ def _values(view):
 
 
 def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
     assert not re.search(r"^\s*(BEGIN|COMMIT|ROLLBACK)\s*;", _code(SQL), re.M | re.I)
 
 

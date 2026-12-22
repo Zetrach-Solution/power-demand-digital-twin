@@ -11,13 +11,10 @@ dbt_prod relation.
 
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 VERSION = "202612181610"
 FILE = REPO / "db" / f"migrate_{VERSION}_dbt_owns_reader_views.sql"
@@ -64,10 +61,6 @@ def _created_views():
 
 def _version(path):
     return re.match(r"migrate_(?:pub_)?(\d+)_", path.name).group(1)
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == [] and mer.refusals(ROLLBACK) == []
 
 
 def test_the_version_is_a_timestamp_after_every_earlier_migration():
@@ -201,8 +194,7 @@ def test_the_closing_assertions_check_owner_reads_grants_and_schemas():
         assert asserted in tail, asserted
 
 
-def test_the_header_names_the_rehearsal_and_the_reversal():
-    assert f"DT_DB_CONTAINER=pgdt-db python governance/migration_engine_reads.py --execute db/migrate_{VERSION}_dbt_owns_reader_views.sql" in SQL
+def test_the_header_names_the_reversal():
     assert f"db/rollback/{VERSION}_dbt_owns_reader_views_before.sql" in SQL
 
 

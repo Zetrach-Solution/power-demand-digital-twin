@@ -22,7 +22,6 @@ sys.path.insert(0, str(REPO / "governance"))
 import check_flow_sources as cfs  # noqa: E402
 import check_role_grants as c  # noqa: E402
 import golden  # noqa: E402
-import migration_engine_reads as mer  # noqa: E402
 import role_probes as rp  # noqa: E402
 
 from dt.db import sql  # noqa: E402
@@ -266,24 +265,3 @@ def test_the_superuser_side_binds_its_coverage_read_and_names_each_validation_ta
     t = "validation.station_key_map"
     assert sent[-1] == f"SET ROLE {EST}; SELECT count(*) FROM (SELECT 1 FROM {t} LIMIT 1) s;".replace(
         f"SET ROLE {EST};", f"SET ROLE {quoted(EST)};").replace(t, '"validation"."station_key_map"')
-
-
-# ── governance/migration_engine_reads.py: the fingerprint (identical text) and the self-test table (an identifier) ──────────────────
-def old_fingerprint(i, phase, body):
-    body = body.strip().rstrip(";")
-    return (f"SELECT '{phase}', {i}, count(*), "
-            f"coalesce(sum(('x' || substr(md5(q::text), 1, 16))::bit(64)::bigint), 0) "
-            f"FROM ({body}) q;")
-
-
-@pytest.mark.parametrize("phase", ["before", "after"])
-def test_the_rehearsals_fingerprint_is_the_same_text(phase):
-    bodies = ["SELECT 1;", mer.PLANTED, "SELECT a, b FROM canonical.demand WHERE utility = 'TEPCO' AND x LIKE 'a%' ;  \n"]
-    for i, body in enumerate(bodies):
-        assert mer.fingerprint_sql(i, phase, body) == old_fingerprint(i, phase, body)
-
-
-def test_the_self_test_table_is_an_identifier():
-    name = mer.UNRELATED.split('"staging"."', 1)[1].split('"', 1)[0]
-    before = f"CREATE TABLE staging.{name} (x int);INSERT INTO staging.{name} VALUES (1)"
-    assert mer.UNRELATED == before.replace(f"staging.{name}", f'"staging"."{name}"')

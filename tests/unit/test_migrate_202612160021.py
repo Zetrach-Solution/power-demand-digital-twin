@@ -12,8 +12,6 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 from dt.grid.jis_mesh import mesh_code  # noqa: E402
 
@@ -25,10 +23,6 @@ RECORD_ID = "7715257019992313899"          # the warehouse of record on ESI
 
 def _code(sql):
     return "\n".join(re.sub(r"--.*$", "", line) for line in sql.splitlines())
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
 
 
 def test_the_version_is_a_timestamp_after_every_earlier_migration():

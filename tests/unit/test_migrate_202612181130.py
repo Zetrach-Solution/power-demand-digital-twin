@@ -14,13 +14,10 @@ These tests therefore hold no step of that plan.
 
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 FILE = REPO / "db" / "migrate_202612181130_fit_month_drop_pv_models.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -61,10 +58,6 @@ def _migration(number):
     return path.read_text(encoding="utf-8")
 
 
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
-
-
 def test_no_other_file_claims_the_version_and_it_sorts_after_every_applied_one():
     # outOfOrder is false (db/flyway/warehouse.toml): the version sorts after 202612162300, the latest on main when it was rebased, and no
     # file may take a version between the two, which Flyway would refuse once this one is applied
@@ -87,7 +80,6 @@ def test_the_header_names_why_the_gap_the_host_sequence_and_the_reversal():
         assert step in header, step
     assert header.index("1. deploy") < header.index("2. trigger") < header.index("3. verify") < header.index("5. governance")
     assert "start no\n-- estimate in it" in header or "start no estimate" in re.sub(r"\n-- ", " ", header)
-    assert "governance/migration_engine_reads.py does not apply" in header
     for stored, number in VIEW_MIGRATION.items():
         assert re.search(rf"--     {re.escape(stored)}\s+over dbt_prod\.\w+\s+\(migrate_{number}", header), stored
 
@@ -154,9 +146,8 @@ def test_the_record_is_written_before_the_drop_with_every_key():
     assert "; record %s'" in built and "jsonb_build_object(" in built
     assert "coalesce(v.relacl, acldefault('r', v.relowner))::text" in built and "coalesce(m.relacl, acldefault('r', m.relowner))::text" in built
     assert "obj_description(to_regclass(stored[i]), 'pg_class')" in built
-    # the fingerprint is governance/migration_engine_reads.py's, over the view as its readers read it
+    # the fingerprint, over the view as its readers read it
     assert "coalesce(sum((''x'' || substr(md5(q::text), 1, 16))::bit(64)::bigint), 0) FROM (SELECT %s FROM %s) q', exact[i], stored[i]" in code
-    assert "sum(('x' || substr(md5(q::text), 1, 16))::bit(64)::bigint), 0)" in mer.fingerprint_sql(0, "x", "SELECT 1")
     # and the assertions read each line back as JSON
     assert "substr(l.action, strpos(l.action, '; record ') + length('; record '))::jsonb" in code
     assert "rec ?& ARRAY[" + ", ".join(f"'{k}'" for k in RECORD_KEYS) + "]" in code

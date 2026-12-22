@@ -1,6 +1,6 @@
 """migrate_068 (ten Chubu 275 kV backbone lines held out of the estimation input, migrate_029's default) and its rollback file: what needs no database.
 
-The database side is not run here: the pull request carries the read-only pre-check of the ids, and governance/migration_engine_reads.py rehearses the file.
+The database side is not run here: the pull request carries the read-only pre-check of the ids.
 These tests keep the refusal and the preconditions first, the identity check of every id before anything is written, exactly the ten columns with their
 pins and migrate_029's decider, a reason on every row, no change to the view or the membership, the closing assertions and the correction_log line, the
 rollback limited to the rows this file wrote; and they hold what the file says of its readers: both residuals read the line flows through the view that
@@ -15,8 +15,6 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 from dt.core.naming import norm2, norm2_blend  # noqa: E402
 
@@ -56,7 +54,7 @@ COLUMNS = [n for n, *_ in LINES]
 
 
 def _code(sql):
-    """The statements without comments; string literals and DO bodies kept (mer.code_only blanks them, which would hide a DO block's writes)."""
+    """The statements without comments; string literals and DO bodies kept (blanking them would hide a DO block's writes)."""
     sql = re.sub(r"/\*.*?\*/", "", sql, flags=re.S)
     return "\n".join(line.split("--")[0] for line in sql.splitlines())
 
@@ -64,10 +62,6 @@ def _code(sql):
 def _rows(sql):
     """(column, pin, station) of the VALUES list of step 2."""
     return [(int(n), pin, st) for n, pin, st in re.findall(r"\(\s*(\d+), '([0-9a-f]{32})', '([^']+)'\)", sql)]
-
-
-def test_it_can_be_rehearsed_and_runs_in_one_transaction_with_its_ledger_row():
-    assert mer.refusals(SQL) == []
 
 
 def test_the_refusal_comes_first_and_pins_the_warehouse():
@@ -176,7 +170,6 @@ def test_the_rollback_removes_only_this_files_rows_and_its_ledger_row():
     assert "AND h.decided_by = 'default: fail closed, pending the project lead'" in ROLLBACK
     assert "another decider than migrate_068''s default" in ROLLBACK      # a ruling recorded on a row stops it
     assert "version = '068'" in ROLLBACK and "'rollback of migrate_068'" in ROLLBACK
-    assert mer.refusals(ROLLBACK) == []
 
 
 def test_no_other_file_claims_the_number_and_the_rollback_is_not_a_migration():

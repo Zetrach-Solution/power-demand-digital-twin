@@ -9,7 +9,6 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 import role_probes as rp  # noqa: E402
 
 
@@ -26,12 +25,6 @@ def test_no_probe_spells_the_bare_shared_name():
     for role in (rp.EST, rp.PLAT):
         for _, _, sql in rp.PROBES[role]:
             assert not re.search(r"\._probe(?![_0-9a-z])", sql), sql
-
-
-def test_the_migration_rehearsals_self_test_uses_no_fixed_table_and_no_fixed_row():
-    assert re.search(r'"staging"\."pgdt_iwa138_selftest_[0-9a-f]{8}"', mer.UNRELATED)      # composed as an identifier (#345)
-    assert "staging.pgdt_iwa138_selftest " not in mer.UNRELATED and "selftest (" not in mer.UNRELATED
-    assert "SKIP LOCKED" in mer.PLANTED and "min(" not in mer.PLANTED
 
 
 def test_every_name_a_test_creates_in_a_shared_schema_carries_a_token():

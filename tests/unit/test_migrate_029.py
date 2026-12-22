@@ -4,11 +4,8 @@ The database side is proved on the full-size throwaway copy of the write-window 
 """
 import pathlib
 import re
-import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 MIG = (REPO / "db" / "migrate_029_flow_input_hold.sql").read_text(encoding="utf-8")
 M28 = (REPO / "db" / "migrate_028_usage_and_truth_membership.sql").read_text(encoding="utf-8")
@@ -18,10 +15,6 @@ RB = (REPO / "db" / "rollback" / "029_view_before.sql").read_text(encoding="utf-
 def _view(sql):
     i = sql.index("CREATE OR REPLACE VIEW public_data.flow_estimation_input")
     return sql[i:sql.index(";", i) + 1]
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction():
-    assert mer.refusals(MIG) == []
 
 
 def test_the_rollback_is_exactly_the_view_migrate_028_defined():

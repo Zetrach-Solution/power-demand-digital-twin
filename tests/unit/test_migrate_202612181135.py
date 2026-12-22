@@ -7,11 +7,8 @@ keep the reversal the exact inverse of the note.
 
 import pathlib
 import re
-import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 VERSION = "202612181135"
 FILE = REPO / "db" / f"migrate_{VERSION}_catalogue_lt_truth_ts_deprecated.sql"
@@ -22,10 +19,6 @@ WHERE = "schema_name = 'validation' AND table_name = 'lt_truth_ts'"
 
 def _code(sql):
     return "\n".join(re.sub(r"--.*$", "", line) for line in sql.splitlines())
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
 
 
 def test_the_version_is_a_timestamp_after_every_earlier_migration():

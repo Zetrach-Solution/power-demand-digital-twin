@@ -1,19 +1,12 @@
 """migrate_046 (the catalogue row for opcap_mva): what needs no database. The SQL itself is rehearsed in an Operator window."""
 import pathlib
 import re
-import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 SQL = (REPO / "db" / "migrate_046_opcap_operating_capacity.sql").read_text(encoding="utf-8")
 CODE = re.sub(r"--[^\n]*", "", SQL)
 INIT = (REPO / "db" / "init" / "06_tables_lab_data.sql").read_text(encoding="utf-8")
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction():
-    assert mer.refusals(SQL) == []
 
 
 def test_it_updates_one_catalogue_row_and_nothing_else():

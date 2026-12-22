@@ -5,18 +5,15 @@ The database side is not run here. These tests keep the refusal, the lock timeou
 the hand-built table (none: the keys both ways, the rows both ways on all six columns by value and as text, the same row count, and the model's keys the
 register allocation's), pin the one view the swap creates to the builder's six columns over dbt_prod, keep the readers' grants and the closing assertions,
 keep the rollback equal to the builder's table, keep the builder, the
-proof and the DAG's proof task retired, and hold what the header says: who reads the name, the engine first, and how the engine's reads are rehearsed.
+proof and the DAG's proof task retired, and hold what the header says of who reads the name, the engine first.
 """
 
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 FILE = REPO / "db" / "migrate_070_substation_pv_from_dbt_prod.sql"
 ROLLBACK_FILE = REPO / "db" / "rollback" / "070_substation_pv_from_dbt_prod_before.sql"
@@ -57,10 +54,6 @@ def test_it_reads_the_schema_of_the_prod_target():
     assert project["vars"]["target_schemas"]["prod"] == "dbt_prod" and f"FROM {MODEL};" in SQL
 
 
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one_with_its_ledger_row():
-    assert mer.refusals(SQL) == [] and mer.refusals(ROLLBACK) == []
-
-
 def test_no_other_file_claims_the_number():
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
     assert numbers.count(70) == 1
@@ -72,17 +65,8 @@ def test_the_hash_the_ledger_records_is_the_hash_of_the_committed_lf_blob_on_an_
     assert re.search(r"^\*\.sql\s+text\s*$", (REPO / ".gitattributes").read_text(encoding="utf-8"), re.M)
 
 
-def test_the_engine_reads_the_name_and_the_header_says_how_its_reads_are_rehearsed():
-    """The engine's covariates() reads canonical.substation_pv once per area. The rehearsal of governance/migration_engine_reads.py therefore applies:
-    the header gives its command on the warehouse and what the Lead expects, SAME for all the engine's queries, the ten on this name among them."""
-    queries = mer.engine_queries()
-    areas = {a for a, _, _ in queries}
-    on_name = [(a, r) for a, r, s in queries if NAME in mer.objects(s)]
-    assert len(on_name) == len(areas) and {r for _, r in on_name} == {"covariates"}             # one query per area, in covariates (ten, fifty in all, today)
-    assert not any(MODEL in s.lower() for _, _, s in queries)                                   # the engine names the view, never the model
-    assert "DT_DB_CONTAINER=pgdt-db python governance/migration_engine_reads.py --execute db/migrate_070_substation_pv_from_dbt_prod.sql" in HEADER
-    assert "expects SAME (exit 0): all fifty results unchanged, the ten covariates queries on canonical.substation_pv among them, in rows and in hash" in HEADER
-    assert "MOVED (exit 1), could not rehearse (2) or ESCAPED (3) stops the apply" in HEADER
+def test_the_engine_reads_the_name_in_an_explicit_order():
+    """The engine's covariates() reads canonical.substation_pv, its PV columns, in an explicit order."""
     engine = (REPO / "dt" / "engine" / "estimate" / "v6_5" / "engine.py").read_text(encoding="utf-8")
     query = engine[engine.index("FROM canonical.substation_pv p") - 300:engine.index("FROM canonical.substation_pv p") + 300]
     assert 'ORDER BY coalesce(m.station_name, m.station_id) COLLATE "C", m.station_id COLLATE "C"' in query   # an explicit order: no reliance on storage

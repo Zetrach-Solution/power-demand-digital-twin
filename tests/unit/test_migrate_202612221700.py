@@ -10,7 +10,6 @@ per table in DuckDB, through the engine's schema check. No row of the real snaps
 
 import pathlib
 import re
-import sys
 
 import duckdb
 import yaml
@@ -19,8 +18,6 @@ from dt.registry import model_inputs as M
 from substation_load import inputs
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 from test_dbt_project import retired_sensitivity  # noqa: E402
 
 ID = "202612221700"
@@ -57,10 +54,6 @@ def _expected(table):
         kind = "double precision" if str(column.dtype) == "float64" else "text"
         cols.append((name, kind, not column.nullable))
     return cols + SNAPSHOT
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
 
 
 def test_its_version_is_unique_and_the_latest():

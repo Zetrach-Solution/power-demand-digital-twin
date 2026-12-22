@@ -5,19 +5,16 @@ The database side is not run here. These tests keep the refusal, the lock timeou
 from the tables migrate_027 and migrate_033 built (the keys both ways, the same row count, the utility areas exactly on both columns, the cell weights exactly
 but for their two floating-point values, which take migrate_063's relative 1e-12), pin the two views the swap creates to those migrations' columns
 and types over dbt_prod, keep the readers' grants and the closing assertions, keep the rollback equal to the two
-migrations' tables, keep the two strangler proofs retired and the near-tie test of the model in place, and hold what the file says of its readers: no engine
-query names the two, and no code queries or writes them.
+migrations' tables, keep the two strangler proofs retired and the near-tie test of the model in place, and hold what the file says of its readers: no code
+queries or writes them.
 """
 
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 FILE = REPO / "db" / "migrate_069_grid_crosswalk_weight_from_dbt_prod.sql"
 ROLLBACK_FILE = REPO / "db" / "rollback" / "069_grid_crosswalk_weight_from_dbt_prod_before.sql"
@@ -79,10 +76,6 @@ def test_it_reads_the_schema_of_the_prod_target():
         assert f"FROM {model};" in SQL
 
 
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one_with_its_ledger_row():
-    assert mer.refusals(SQL) == [] and mer.refusals(ROLLBACK) == []
-
-
 def test_no_other_file_claims_the_number():
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]
     assert numbers.count(69) == 1
@@ -92,16 +85,6 @@ def test_the_hash_the_ledger_records_is_the_hash_of_the_committed_lf_blob_on_an_
     for path in (FILE, ROLLBACK_FILE):
         assert b"\r" not in path.read_bytes().replace(b"\r\n", b"\n"), path.name
     assert re.search(r"^\*\.sql\s+text\s*$", (REPO / ".gitattributes").read_text(encoding="utf-8"), re.M)
-
-
-def test_no_engine_query_names_a_relation_of_the_file():
-    """The engine reads no relation of the grid schema, and no engine query names the two models, so the rehearsal does not apply."""
-    named = {rel for (stored, model, *_) in RELATIONS for rel in (stored, model)}
-    queries = mer.engine_queries()
-    engine_reads = {o for _, _, s in queries for o in mer.objects(s)}
-    assert "canonical.substation_pv" in engine_reads                                           # the recording works: the engine's PV input is there
-    assert not named & engine_reads
-    assert not any(re.search(r"\b(?:grid|dbt_prod)\.", s.lower()) for _, _, s in queries)      # mer.objects() does not look in grid; this does
 
 
 def test_no_code_queries_the_two_and_none_writes_them():

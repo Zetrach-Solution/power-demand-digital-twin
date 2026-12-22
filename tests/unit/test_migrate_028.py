@@ -7,11 +7,8 @@ is the previous definition.
 """
 import pathlib
 import re
-import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 MIG = REPO / "db" / "migrate_028_usage_and_truth_membership.sql"
 ROLLBACK = REPO / "db" / "rollback" / "028_views_before.sql"
@@ -28,10 +25,6 @@ def _catalog_usage():
     for m in re.finditer(r"\('(\w+)',\s*'(\w+)',\s*'(\w+)'\)", upd):
         use[f"{m.group(1)}.{m.group(2)}"] = m.group(3)
     return use
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction():
-    assert mer.refusals(SQL) == []
 
 
 def test_every_usage_is_one_the_check_constraint_allows():

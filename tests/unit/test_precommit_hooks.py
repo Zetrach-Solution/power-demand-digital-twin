@@ -1,6 +1,7 @@
 """The pattern hooks of .pre-commit-config.yaml: the database layer's (#869; they replaced contract C20 and governance/db_layer.py), the
 language, naming and entry-point rules (#878; they replaced governance/lint_ratchet.py and its baseline), the host path rule (#880; it
-replaced contract C16a and governance/host_paths.py), and the migration linters (#814; Squawk and a pygrep line replaced db/migration_txn.py).
+replaced contract C16a and governance/host_paths.py), and the migration linters (#814; Squawk and a pygrep line replaced db/migration_txn.py and, #1709,
+migration_engine_reads.refusals).
 
 Each hook is judged the way pre-commit runs it: `files` and `exclude` searched in the repository-relative path, `types: [python]` as the .py
 suffix, a `fail` hook failing every file its filters let through, and a pygrep entry compiled as bytes and searched in each line of the file's
@@ -618,7 +619,7 @@ def test_actionlint_knows_every_self_hosted_label_the_workflows_ask_for():
     assert asked and asked == known, (asked, known)
 
 
-# ---- the migration linters (#814; they replaced db/migration_txn.py): Squawk, and the planner's statement list as pygrep ------------
+# ---- the migration linters (#814; they replaced db/migration_txn.py and migration_engine_reads.refusals): Squawk, and the planner's statement list as pygrep ------------
 #
 # Flyway runs each migration file in one transaction with its history row (decision 0064). Squawk parses the file under db/squawk.toml; the
 # pygrep line holds the statements PostgreSQL refuses inside a transaction. The planted files run through squawk only where it is on PATH

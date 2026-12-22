@@ -1,21 +1,14 @@
 """migrate_043 (public_data.fit_area_pv): what needs no database. The SQL itself is applied on a throwaway database in an Operator-approved rehearsal."""
 import pathlib
 import re
-import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 SQL = (REPO / "db" / "migrate_043_fit_area_pv.sql").read_text(encoding="utf-8")
 CODE = re.sub(r"--[^\n]*", "", SQL)
 COLUMNS = ("snapshot_end", "table_code", "area_label_ja", "prefecture_ja", "is_total", "measure", "quantity", "size_band", "of_which", "value",
            "source_file", "source_sha256", "load_batch_id")                                    # the loader's COLUMNS_SQL (data-engineer/fit-area-tables at 326725af)
 SIX = ("lt10kw_with_onsite_generation", "ge10kw_lt50kw", "ge50kw_lt500kw", "ge500kw_lt1000kw", "ge1000kw_lt2000kw", "ge2000kw")
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction():
-    assert mer.refusals(SQL) == []
 
 
 def test_it_only_creates_and_grants_nothing():

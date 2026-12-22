@@ -11,13 +11,10 @@ import ast
 import csv
 import pathlib
 import re
-import sys
 
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "governance"))
-import migration_engine_reads as mer  # noqa: E402
 
 ID = "202612222200"
 FILE = REPO / "db" / f"migrate_{ID}_fit_area_pv_dbt_read.sql"
@@ -31,10 +28,6 @@ UTILITIES = ["HOKKAIDO", "TOHOKU", "TEPCO", "CHUBU", "HOKURIKU", "KANSAI", "CHUG
 
 def _code(sql):
     return "\n".join(re.sub(r"--.*$", "", line) for line in sql.splitlines())
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert mer.refusals(SQL) == []
 
 
 def test_its_version_is_unique_and_after_every_migration_of_both_databases():
