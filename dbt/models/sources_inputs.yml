@@ -1822,7 +1822,8 @@ sources:
   # writes it leaves it, read from the migration files; any other row as the development database's metadata.table_catalog held it (read as
   # pgdt_ci_ro, 2026-12-18 and 2026-12-21), in English: a fact the catalogue holds in Japanese is composed in English here, and a count or measured
   # figure in its text is left out. A source of this kind says catalogue_only in its meta: dbt holds no grant on its relations (dbt/grants.yml
-  # lists none of them), and no model, test or macro reads it, which tests/unit/test_dbt_project.py holds.
+  # lists none of them), and no model, test or macro reads it, which tests/unit/test_dbt_project.py holds. The grid schema's three are tables of
+  # the source grid in sources.yml, each with catalogue_only in its own config meta (#1494).
   - name: canonical_catalogued
     schema: canonical
     description: "Catalogued relations of canonical that dbt does not read: declared for the catalogue and contract C43 alone."
@@ -1900,23 +1901,6 @@ sources:
         config:
           meta: {sensitivity: "lab", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_202612162300"}
         description: "The measured devices with the year the views give and the answer-key flag. Read by the label tests of contracts C1, C33 and C34 as pgdt_read alone."
-  - name: grid_catalogued
-    schema: grid
-    description: "Catalogued relations of grid that dbt does not read: the three that carry the owner's fitted pv1 values, which the catalogue marks evaluation_only. Declared for the catalogue alone; C43 leaves an evaluation_only relation out."
-    meta: {catalogue_only: true}
-    tables:
-      - name: pv_station_weight
-        config:
-          meta: {sensitivity: "lab", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_033"}
-        description: "Station shares of the area's PV on the owner's basis (pv1) and the grid basis, with the uniform-shape caveat in every row. Carries the owner's fitted values: not for the estimating side."
-      - name: pv_weight_report
-        config:
-          meta: {sensitivity: "lab", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_033"}
-        description: "The comparison of the two share bases per utility area (matched, one-sided, mass, distance, correlation)."
-      - name: v_pv_generation_station
-        config:
-          meta: {sensitivity: "lab", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_033"}
-        description: "The owner's area-hour PV series times station shares, both bases. Fitted to OCCTO figures: not for the estimating side."
   - name: metadata_catalogued
     schema: metadata
     description: "Catalogued relations of the warehouse's metadata schema that dbt does not read: declared for the catalogue and contract C43 alone."
