@@ -5,7 +5,8 @@ import { ApiError } from "@/data/api";
 import { createFixtureData } from "@/data/fixture";
 import { allKpis } from "@/data/scenario";
 import { SERVED_COPY } from "@/data/strings.served";
-import type { ScenarioKpiRow } from "@/data/types";
+import { HOURS, type ScenarioKpiRow } from "@/data/types";
+import { windowDuration } from "@/lib/derivedViews";
 import { createI18n } from "@/i18n";
 import {
   type CompareRow,
@@ -30,6 +31,8 @@ import {
   refusalRow,
   SWEEP_PERCENT,
   curveOf,
+  hourlyWithProject,
+  monthlyExtremes,
   specOf,
   type Kind,
   type Profile,
@@ -334,6 +337,19 @@ describe("the compare view's rows", () => {
         "What-if, curve, curtailed",
         "What-if, curve, none",
         "What-if, unit, energy, large",
+        "What-if, hourly",
+        "What-if, hourly, intro",
+        "What-if, hourly, no margin",
+        "What-if, hourly, duration",
+        "What-if, hourly, heat map",
+        "What-if, hourly, months",
+        "What-if, hourly, months, with",
+        "What-if, hourly, month",
+        "What-if, hourly, highest",
+        "What-if, hourly, lowest",
+        "What-if, hourly, margin",
+        "What-if, hourly, different base case",
+        "What-if, hourly, not served",
       ])
         expect(i18n.exists(key, { ns: "headroom" }), `${key} ${lang}`).toBe(true);
       expect(i18n.exists("Inspector, tab, whatif", { ns: "workbench" })).toBe(true);
@@ -345,5 +361,61 @@ describe("the compare view's rows", () => {
       .map(([, v]) => v)
       .join(" ");
     expect(text).not.toMatch(/\b(fits|OK|recommended|suitable|passes)\b|hosting capacity/i);
+  });
+});
+
+describe("the hourly result (#1564)", () => {
+  const served = { model_name: "m", alias: "champion" as const, weather_year: 2024 };
+  const net = Float32Array.from({ length: HOURS }, (_, h) => (h % 24) - 12);
+  const delta = (kw: number) => ({
+    net_flow_kw: Array.from({ length: HOURS }, () => kw),
+    operating_margin: 0.9,
+    baseCase: served,
+  });
+
+  it("adds the run's delta in kW to the year in MW, and puts the margin at operating_margin times C", () => {
+    const r = hourlyWithProject({ net, baseCase: served, capacityMw: 20 }, delta(1500))!;
+    expect(r.without[5]).toBe(net[5]);
+    expect(r.with[5]).toBeCloseTo(net[5]! + 1.5, 5);
+    expect(r.marginMw).toBeCloseTo(18, 9);
+  });
+  it("adds nothing to a year of another base case", () => {
+    const other = { ...delta(1500), baseCase: { ...served, weather_year: 2023 } };
+    expect(hourlyWithProject({ net, baseCase: served, capacityMw: 20 }, other)).toBeNull();
+    expect(hourlyWithProject({ net, baseCase: served, capacityMw: 20 }, { ...delta(1), baseCase: null })).toBeNull();
+  });
+  it("has no margin where the station has no operating capacity", () => {
+    expect(hourlyWithProject({ net, baseCase: served, capacityMw: null }, delta(1500))!.marginMw).toBeNull();
+  });
+  it("gives the twelve months, April first, each with its highest and lowest without and with the project", () => {
+    const r = hourlyWithProject({ net, baseCase: served, capacityMw: 20 }, delta(2000))!;
+    const months = monthlyExtremes(r.without, r.with);
+    expect(months).toHaveLength(12);
+    expect(months[0]!.firstHour).toBe(0);
+    expect(months[1]!.firstHour).toBe(30 * 24); // 1 May follows April's 30 days
+    expect(months[11]!.firstHour).toBe(HOURS - 31 * 24); // March's 31 days close the year
+    for (const m of months) {
+      expect([m.maxWithout, m.minWithout]).toEqual([11, -12]);
+      expect([m.maxWith, m.minWith]).toEqual([13, -10]);
+    }
+  });
+  it("draws two equal curves for an empty delta", () => {
+    const r = hourlyWithProject({ net, baseCase: served, capacityMw: 20 }, delta(0))!;
+    expect([...windowDuration(r.with, [0, HOURS - 1])]).toEqual([...windowDuration(r.without, [0, HOURS - 1])]);
+  });
+  it("is served by the fixture for a succeeded run, with its own margin, and refused before it succeeds", async () => {
+    const data = createFixtureData("member");
+    const key = (await data.getBundle()).units[0]!.key;
+    const base = await data.getScenarioBaseCase();
+    const { run_id } = await data.submitScenario({
+      base_case: base,
+      modifications: [{ type: "add_load", station_id: key, size_kw: 1000, profile: "flat" }],
+    });
+    expect(await data.getScenarioHourly(run_id, key).catch((e: unknown) => (e as ApiError).status)).toBe(409);
+    while ((await data.getScenarioRun(run_id)).status !== "succeeded");
+    const h = await data.getScenarioHourly(run_id, key);
+    expect(h.net_flow_kw).toHaveLength(HOURS);
+    expect(new Set(h.net_flow_kw)).toEqual(new Set([1000]));
+    expect(h.operating_margin).toBeGreaterThan(0);
   });
 });

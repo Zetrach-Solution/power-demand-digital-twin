@@ -65,6 +65,16 @@ export const scenarioRunsQuery = (data: GridData) =>
     retry: retryable,
   });
 
+/** A succeeded run's hourly delta at one station (#1564), read once: a 404, a 404 not_served or a 409 is the answer, not a failure to retry. */
+export const scenarioHourlyQuery = (data: GridData, runId: string | null, key: string | null, succeeded: boolean) =>
+  queryOptions({
+    queryKey: ["scenario-hourly", runId, key],
+    queryFn: () => data.getScenarioHourly(runId!, key!),
+    enabled: runId !== null && key !== null && succeeded,
+    retry: retryable,
+    staleTime: Infinity,
+  });
+
 export const scenarioKpisQuery = (data: GridData, runId: string | null, succeeded: boolean) =>
   queryOptions({
     queryKey: ["scenario-kpis", runId],
