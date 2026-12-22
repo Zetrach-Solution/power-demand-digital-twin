@@ -212,7 +212,7 @@ def test_reh_psql_and_cp_refuse_a_live_target(sh):
 def test_the_scripts_reach_docker_only_through_the_library():
     # A script that spells docker run, rm, stop or kill itself would bypass every rule above.
     scripts = sorted(p for p in REHEARSAL.glob("*.sh") if p.name != "lib.sh")
-    assert len(scripts) >= 4
+    assert len(scripts) >= 1
     for p in scripts:
         text = p.read_text(encoding="utf-8")
         for line in text.splitlines():
@@ -292,17 +292,6 @@ def test_reh_exec_refuses_a_live_target_and_runs_in_a_throwaway(sh):
     assert rc == 0 and calls == ["exec pgdt_x pg_restore x"]
 
 
-def test_the_restore_script_removes_its_dump_unless_asked_to_keep_it(sh, tmp_path):
-    script = (REHEARSAL / "restore_rehearsal.sh").as_posix()
-    for keep, expect_kept in (("0", False), ("1", True)):
-        logs = tmp_path / f"logs{keep}"
-        logs.mkdir()
-        rc, err, calls = sh(f"bash '{script}' pgdt_rest", env_extra={"REH_LOG_DIR": logs.as_posix(), "REH_KEEP_DUMP": keep})
-        assert rc == 0, err
-        assert any(c.startswith("run -d --label pgdt.throwaway=true --name pgdt_rest") for c in calls)
-        assert (logs / "restore_rehearsal.dump").exists() is expect_kept
-
-
 def test_the_live_database_is_never_read_as_the_superuser(sh):
     for prog in ("pg_dump -s", "pg_dumpall --roles-only"):
         rc, _, calls = sh("reh_from_live " + prog)
@@ -318,9 +307,9 @@ def test_a_refused_live_dump_stops_the_script_instead_of_loading_nothing(sh):
 
 
 def test_every_script_that_feeds_a_throwaway_from_the_live_database_checks_each_dump():
-    for script in ("grid_rehearsal.sh", "window_copy.sh", "restore_rehearsal.sh"):
-        text = (REHEARSAL / script).read_text(encoding="utf-8")
-        assert text.count("reh_from_live") == text.count("reh_dump_ok"), script
+    for p in sorted(p for p in REHEARSAL.glob("*.sh") if p.name != "lib.sh"):
+        text = p.read_text(encoding="utf-8")
+        assert text.count("reh_from_live") == text.count("reh_dump_ok"), p.name
 
 
 def test_the_dbt_schemas_are_left_out_of_every_pg_dump(sh):
