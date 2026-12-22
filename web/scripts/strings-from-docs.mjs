@@ -18,7 +18,7 @@ const outBuildTime = resolve(here, "../src/data/strings.buildtime.ts");
 // stem -> commits, in order; a later commit's row wins over an earlier one's. Every file is read at one merged main commit, the one that last changed the copy (Zetrach-Solution/power-grid-dt-history#1302): the files are
 // cumulative, so nothing is layered and a row the PM removed is gone. The row "App, copy failed to load" of workbench-controls is also embedded at build time.
 // The last commit on main touching docs/product/copy (`git log -1 --format=%H -- docs/product/copy`): the snapshot the end-to-end specs read holds the copy the page ships.
-const COPY = "e6f0afe291833cc9a4c1554015a0ebac37dfdefc";
+const COPY = "030507d18571e1a9a2458150bad17c9e66728fae";
 const PINS = {
   workbench: [COPY],
   headroom: [COPY],
