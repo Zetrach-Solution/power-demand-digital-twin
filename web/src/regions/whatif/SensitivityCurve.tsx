@@ -15,10 +15,23 @@ function lineOption(points: [number, number][], lang: Lang, colours: ChartColour
   return {
     animation: false,
     grid: { left: 48, right: 16, top: 12, bottom: 24 },
-    xAxis: { type: "value", min: 0, axisLine: { lineStyle: { color: colours.line } }, splitLine: { show: false }, axisLabel: label },
+    xAxis: {
+      type: "value",
+      min: 0,
+      axisLine: { lineStyle: { color: colours.line } },
+      splitLine: { show: false },
+      axisLabel: label,
+    },
     yAxis: { type: "value", min: 0, splitLine: { lineStyle: { color: colours.line } }, axisLabel: label },
     series: [
-      { type: "line", silent: true, data: points, symbolSize: 5, lineStyle: { color: colours.accent, width: 1.5 }, itemStyle: { color: colours.accent } },
+      {
+        type: "line",
+        silent: true,
+        data: points,
+        symbolSize: 5,
+        lineStyle: { color: colours.accent, width: 1.5 },
+        itemStyle: { color: colours.accent },
+      },
     ],
   };
 }

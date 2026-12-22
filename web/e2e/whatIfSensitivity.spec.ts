@@ -24,7 +24,10 @@ async function signInWithOrganisation(page: Page) {
 
 for (const lang of ["en", "ja"] as const)
   test(`a member runs a flat added load and reads its curve over the project's size: ${lang}`, async ({ page }) => {
-    test.skip(test.info().project.name !== "desktop", "one layout carries the curve; the tables are the phone's view of it");
+    test.skip(
+      test.info().project.name !== "desktop",
+      "one layout carries the curve; the tables are the phone's view of it",
+    );
     const rows = SERVED_COPY.headroom![lang]!;
     await open(page, `/map?layer=headroom&lang=${lang}&st=${encodeURIComponent(await stationWithLoad())}`);
     await show(page, "display");
@@ -42,10 +45,15 @@ for (const lang of ["en", "ja"] as const)
     await expect(table.locator("caption")).toHaveText(rows["What-if, curve, overload"]!);
     // 0, the seven sweep sizes and the size entered: 5 MW, marked as entered.
     await expect(table.getByTestId("whatif-curve-point")).toHaveCount(9);
-    await expect(table.locator('[data-percent="100"] th')).toHaveText(rows["What-if, curve, entered"]!.replace("{size}", "5"));
+    await expect(table.locator('[data-percent="100"] th')).toHaveText(
+      rows["What-if, curve, entered"]!.replace("{size}", "5"),
+    );
     await expect(table.locator('[data-percent="400"] th')).toHaveText("20");
     await expect(page.getByTestId("whatif-curve-overload-chart")).toHaveAttribute("data-drawn", "true");
-    await expect(page.getByTestId("whatif-curve-overload-chart")).toHaveAttribute("aria-label", rows["What-if, curve, overload"]!);
+    await expect(page.getByTestId("whatif-curve-overload-chart")).toHaveAttribute(
+      "aria-label",
+      rows["What-if, curve, overload"]!,
+    );
     await expect(page.getByTestId("whatif-curve-curtailed-table")).toHaveCount(0);
 
     const result = await new AxeBuilder({ page })
