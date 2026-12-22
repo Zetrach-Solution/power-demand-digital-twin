@@ -8,9 +8,9 @@ version as one MLflow run, opened before the model's image runs and completed af
 As tasks, `pgdt_pins.task(..., "dt.registry.estimate_job:plan_main", args=...)`, and `record_main`, `fail_main` likewise.
 
 1. plan resolves the alias once (decision 0081 point 4) and refuses a version without its image digest or git sha; resolves the fiscal
-   year once (`--fiscal-year`, else the newest in which every area has line flows); empties the scratch folder, exports that year's
-   inputs into its `inputs/` (`python -m dt model-inputs export --fiscal-year N`) and refuses an incomplete export, since the engine
-   reads every input file; then opens the run through `tracking.estimate_run`, with the year among its params and in its name, the inputs
+   year once (`--fiscal-year`, else the newest in which every requested area has line flows); empties the scratch folder, exports that
+   year's inputs, with the requested areas' line flows only, into its `inputs/` (`python -m dt model-inputs export --fiscal-year N
+   --areas A,B`) and refuses an incomplete export, since the engine reads every input file and each scored area's flows; then opens the run through `tracking.estimate_run`, with the year among its params and in its name, the inputs
    and the truth files as inputs, the code as the version's image and commit, and the eight KPIs of the version's evaluation run; it is
    tagged `estimate_outputs=pending`. Its last line of output is a JSON object: `run_id`, `model_uri`, `model_version`, `image_digest`,
    `areas`, `fiscal_year`.

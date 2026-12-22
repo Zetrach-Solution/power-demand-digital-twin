@@ -196,8 +196,9 @@ def test_an_empty_duplicate_series_list_is_exported_not_refused(tmp_path):
     assert M.ROWS_REQUIRED == {M.LINE_FLOWS, "area_pv_potential.parquet"}
     duplicates = next(m for m in M.models() if m.name == "substation_load_tokyo_duplicate_line_series")
     rows = _rows(duplicates)
-    manifest, _ = _export(tmp_path, override={duplicates.name: rows.iloc[0:0]})
+    manifest, _ = _export(tmp_path, override={duplicates.name: rows[rows.fiscal_year == 2024]}, fiscal_year=2025)
     written = _by_file(manifest, "exported")[duplicates.engine_input]
+    assert manifest["not_exported"] == [] and manifest["failed"] == 0
     assert written["rows"] == 0 and duplicates.engine_input not in _by_file(manifest, "not_exported")
     assert pd.read_parquet(tmp_path / "out" / duplicates.engine_input).empty
 
