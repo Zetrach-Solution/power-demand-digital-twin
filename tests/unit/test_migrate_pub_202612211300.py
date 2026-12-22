@@ -61,8 +61,8 @@ def test_it_grants_the_headroom_plans_inputs_only_as_their_owner_and_grants_yml_
     assert "REVOKE" not in CODE and "POLICY" not in CODE
     _, _, roles = end_state()
     runner = roles["pub_scenario_runner"]
-    # migrate_pub_202612211600 adds the served KPIs after this file's two
-    assert runner["usage"][-1] == "pub_internal" and runner["select"][-3:-1] == ["metadata.build_definition", "pub_internal.station_internal"]
+    # migrate_pub_202612211600 and 202612222300 add the served KPIs and hours after this file's two
+    assert runner["usage"][-1] == "pub_internal" and runner["select"][-4:-2] == ["metadata.build_definition", "pub_internal.station_internal"]
     assert runner["columns"] == {"pub_internal.station_internal": COLUMNS}
 
 
