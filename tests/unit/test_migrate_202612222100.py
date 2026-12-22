@@ -53,6 +53,22 @@ def test_the_committed_files_are_lf():
     assert b"\r" not in FILE.read_bytes() and b"\r" not in ROLLBACK.read_bytes()
 
 
+def test_both_tables_carry_the_columns_it_reads_and_writes():
+    # The catalogue tables are created by db/init/04 and changed since only by migrations; none drops or renames source or updated_at.
+    init = _flat((REPO / "db" / "init" / "04_metadata_catalog.sql").read_text(encoding="utf-8"))
+    for table in TABLES:
+        body = init[init.index(f"CREATE TABLE IF NOT EXISTS {table} (") :]
+        body = body[: body.index(");")]
+        assert "source TEXT," in body and "updated_at TIMESTAMPTZ NOT NULL DEFAULT now()," in body, table
+    for path in (REPO / "db").glob("migrate_*.sql"):
+        for statement in _flat(path.read_text(encoding="utf-8")).split(";"):
+            if re.search(r"ALTER TABLE (IF EXISTS )?(ONLY )?metadata\.(table|column)_catalog\b", statement):
+                assert not re.search(r"\b(DROP|RENAME) (COLUMN )?(IF EXISTS )?(source|updated_at)\b", statement), path.name
+    # The FY2024 measured-flow loader writes column_catalog's source and updated_at on the warehouse.
+    loader = (REPO / "dt" / "ingest" / "ingest_flow_measured_fy2024.py").read_text(encoding="utf-8")
+    assert "INSERT INTO metadata.column_catalog(schema_name,table_name,column_name,description,unit,source,updated_at)" in loader
+
+
 def test_the_refusal_and_the_preconditions_come_before_the_change():
     code = _code(SQL)
     first = code.index("DO $$")

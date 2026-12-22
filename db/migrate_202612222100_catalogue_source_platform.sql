@@ -9,6 +9,9 @@
 --
 -- What it does, on metadata.table_catalog and metadata.column_catalog alone: rewrites every row that holds either retired value to platform. No table,
 -- view, constraint, grant or role changes. The contract step, one release later, deletes the registry row and nothing else.
+-- Both tables carry source and updated_at: db/init/04_metadata_catalog.sql creates them with both columns, no migration drops or renames either, and
+-- the FY2024 measured-flow loader (dt/ingest/ingest_flow_measured_fy2024.py, COLUMN_CATALOG_SQL) writes column_catalog's source and updated_at on
+-- this warehouse.
 --
 -- Needs 028 (metadata.table_catalog as the catalogue) and the handover (pgdt_migrator owns metadata and its tables). It stops at its first statements
 -- unless no row of either table holds platform yet, laboratory is held only by rows of method_catalog, and no row of method_catalog holds lab: these
