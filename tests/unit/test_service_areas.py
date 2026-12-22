@@ -249,14 +249,14 @@ def test_the_redirect_reads_the_recorded_hash_and_does_not_rebuild_the_collectio
     assert not collection_queries(db)                                                            # a stale address builds nothing either
 
 
-def test_a_run_with_geometry_and_no_recorded_hash_fails_loudly_and_a_record_that_disagrees_with_the_data_does_too():
+def test_a_run_with_geometry_and_no_recorded_hash_fails_loudly_and_a_record_that_disagrees_with_the_data_does_too(caplog):
     _, none = geo_app(recorded=None)
-    with pytest.raises(RuntimeError, match="records no service_area_content_hash"):
-        call(none, "/v1/service-areas", audience="partner")
+    got = call(none, "/v1/service-areas", audience="partner")
+    assert got["status"] == 500 and "records no service_area_content_hash" in caplog.text      # the generic 500; the reason is in the log only
     _, wrong = geo_app(recorded="0123456789ab")
     assert call(wrong, "/v1/service-areas", audience="partner")["status"] == 307                # the redirect trusts the record ...
-    with pytest.raises(RuntimeError, match="geometry hashes to"):                                # ... the body never goes out under an address that does not name it
-        call(wrong, "/v1/service-areas/0123456789ab", audience="partner")
+    got = call(wrong, "/v1/service-areas/0123456789ab", audience="partner")                     # ... the body never goes out under an address that does not name it
+    assert got["status"] == 500 and "geometry hashes to" in caplog.text
     assert call(geo_app([], recorded=None)[1], "/v1/service-areas", audience="partner")["status"] == 404      # no geometry: not found, not an error
 
 
