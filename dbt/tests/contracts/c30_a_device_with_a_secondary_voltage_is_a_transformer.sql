@@ -5,7 +5,7 @@
 -- view v_flow_secondary_voltage (migrate_085: the rows of public_data.flow_measured whose voltage_kv_sec is not null, without the voltage), so a row
 -- with no secondary voltage never reaches this test; that filter is pinned by the migration and tests/unit/test_migrate_085.py. This test is C30's
 -- only form (#492).
--- The same grouping judges inline VALUES rows first, as strangler_tolerance_selftest.sql does, so a predicate that stops biting fails the test: a line
+-- The same grouping judges inline VALUES rows first, so a predicate that stops biting fails the test: a line
 -- and a NULL type are each one violation (`<> 'transformer'` is NULL on a NULL type, so a naive test misses it), a transformer none, and three rows
 -- that differ by year or utility three.
 -- Returns one row per failed self-test case, one per device with a secondary voltage whose type is not 'transformer', and one when fewer than 100

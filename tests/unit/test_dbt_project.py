@@ -177,7 +177,8 @@ def test_no_strangler_proof_is_left_and_the_build_runs_every_test():
     assert tagged == []
     assert not list((DBT / "tests").glob("strangler_*_identical.sql")) and not (DBT / "tests" / "strangler_known_differences_report.sql").exists()
     assert "strangler_known_differences" not in _text("dbt_project.yml")
-    assert [m for m in re.findall(r"\{%-?\s*macro\s+(\w+)", _text("macros/strangler.sql"))] == ["strangler_compare"]   # what the tolerance self-test renders
+    assert not (DBT / "macros" / "strangler.sql").exists() and not (DBT / "tests" / "strangler_tolerance_selftest.sql").exists()   # dbt_utils' equality compares
+    assert not [f for d in ("macros", "models", "tests") for f in (DBT / d).rglob("*") if f.is_file() and b"strangler_compare" in f.read_bytes()]   # bytes: a compiled .pyc may sit there
     dag = _load_dag()
     assert "strangler_proof" not in dag
     cmd = dag["dbt_build"].kw["bash_command"]
@@ -1225,21 +1226,6 @@ def test_the_pub_target_refuses_anything_but_one_unsealed_runs_build(kw, refusal
         _render_pub(**kw)
 
 
-# --- the strangler comparison's renderer (the tolerance self-test) ----------------------------------------------
-
-def _render_strangler(test_file):
-    """Render a test that calls the strangler macro, with jinja2 and a stand-in dbt context."""
-    import jinja2
-
-    template = jinja2.Environment().from_string(
-        _text("macros/strangler.sql") + _text("tests/" + test_file))
-    return template.render(
-        config=lambda **kw: "",
-        ref=lambda name: f"dbt_dev.{name}",
-        source=lambda src, name: f"{src}.{name}",
-    )
-
-
 def test_every_column_the_model_selects_is_declared_in_schema_yml_so_the_docs_describe_all_of_them():
     """The catalogue showed 6 columns for substation_pv while schema.yml declared 5 (Validator, 10-15): n_com_mesh was missing."""
     sql = re.sub(r"--[^\n]*", "", _text("models/substation_pv.sql"))
@@ -1871,16 +1857,6 @@ def test_the_gate_and_the_check_refuse_without_their_host_setting_and_never_run_
         assert r.returncode == 1 and "interop" in r.stderr, name
 
 
-# --- the relative tolerance for floating-point aggregates (the Lead, 2026-11-19) ---------------------------------
-
-def test_the_tolerance_is_one_literal_1e_12_and_applies_only_to_the_columns_named_as_approximate():
-    # No strangler proof is left (the last was retired with migrate_070), so the self-test's own call of the comparison is the one rendered here: `a` is
-    # named as approximate, `e` is not.
-    sw = _render_strangler("strangler_tolerance_selftest.sql")
-    assert "a.e is distinct from b.e" in sw and "a.e::double" not in sw                # a column not named as approximate is exact
-    assert sw.count("> 1e-12 *") == 1 * 2                                              # a, both directions
-
-
 def test_the_peak_hour_and_the_bridged_key_are_chosen_by_a_rule_in_the_model():
     # The earliest hour among those that share the maximum, and the smaller of two engine keys that bridge to one station: two builds of the same rows agree.
     # The model is the one writer of the rows (migrate_063 made canonical.station_features a view over it), so the rule lives here alone.
@@ -1888,12 +1864,6 @@ def test_the_peak_hour_and_the_bridged_key_are_chosen_by_a_rule_in_the_model():
     assert "    order by product, utility, station_id, demand_net_mw desc, ts\n" in model
     assert "row_number() over (partition by m.utility || ':' || m.station_id, a.product order by a.station_id) as rn" in model and "where rn = 1" in model
     assert not (REPO / "dt" / "foundation" / "build_station_features.py").exists()      # the second writer is retired
-
-
-def test_the_tolerance_has_a_self_test_that_a_1e_9_change_fails():
-    t = _text("tests/strangler_tolerance_selftest.sql")
-    assert "1e-9" in t and "1e-13" in t and "strangler_compare" in t
-    assert "tag" not in t.split("\n", 1)[0]                                            # not a strangler-tagged test: it runs with the plain build, reads no table
 
 
 def test_the_dags_state_directory_is_the_one_the_other_dags_pin():

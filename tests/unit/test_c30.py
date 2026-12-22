@@ -1,7 +1,6 @@
 """C30 (a measured device with a secondary voltage is a transformer): the dbt test that is the contract's only form holds its shape.
 
-The predicate itself is proved against the database by the test's own self-test (inline VALUES rows, judged by the same grouping as the live rows, as
-dbt/tests/strangler_tolerance_selftest.sql does); these tests keep the source from losing the properties that make it bite. The null-voltage case is the
+The predicate itself is proved against the database by the test's own self-test (inline VALUES rows, judged by the same grouping as the live rows); these tests keep the source from losing the properties that make it bite. The null-voltage case is the
 filter of the view the test reads (migrate_085), which tests/unit/test_migrate_085.py pins.
 """
 import pathlib
