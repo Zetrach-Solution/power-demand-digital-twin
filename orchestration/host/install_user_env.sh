@@ -582,37 +582,36 @@ lineage_secret() { # the role svc: Marquez's db.password, made once while its da
 
 install_units() {
   local -a py=()
-  local unit text reload=no pyyaml file enabled units="$REPO/conf/deploy/systemd"
-  if [ -n "${PGDT_PYTHON:-}" ]; then
-    py=("$PGDT_PYTHON")
-  elif [ -x "$REPO/.venv/bin/python" ]; then
-    py=("$REPO/.venv/bin/python")
+  local unit text reload=no pyyaml file enabled reloadable="" reloaded="" units="$REPO/conf/deploy/systemd"
+  if [ -n "${PGDT_PYTHON:-}" ]; then py=("$PGDT_PYTHON")
+  elif [ -x "$REPO/.venv/bin/python" ]; then py=("$REPO/.venv/bin/python")
   elif [ -n "$uv_bin" ] && [ -x "$uv_bin" ]; then
     pyyaml="$(sed -n 's/^pyyaml==\([0-9.]*\).*/\1/p' "$REPO/requirements_lock.txt")"
     py=("$uv_bin" run --no-project --quiet --python 3.12 --with "pyyaml==$pyyaml" -- python)
-  else
-    failed+=("the timers: no Python to read conf/deploy/host_tasks.yaml with yet (uv is installed by a run without --check)")
-    return 0
+  else failed+=("the timers: no Python to read conf/deploy/host_tasks.yaml with yet (uv is installed by a run without --check)"); return 0
   fi
   for unit in ${ROLE_UNITS[$role]}; do
     text="$("${py[@]}" -I "$REPO/governance/host_tasks.py" render "$unit" | tr -d '\r')" || { echo "cannot render $unit from conf/deploy/host_tasks.yaml" >&2; exit 1; }
-    put_file "$UNIT_DIR/$unit" 644 "$text"
-    if [ "$changed" = yes ]; then reload=yes; fi
+    put_file "$UNIT_DIR/$unit" 644 "$text"; [ "$changed" = no ] || reload=yes
+    case "$text" in *$'\n'ExecReload=*) reloadable="$reloadable $unit" ;; esac   # the rendered text says which units reread their configuration
   done
   for file in "$units"/{common,$role}/pgdt-*; do       # decision 0079: then the unit files, each written as it is
-    if [ -f "$file" ]; then put_file "$UNIT_DIR/${file##*/}" 644 "$(< "$file")"; fi
-    if [ "$changed" = yes ]; then reload=yes; fi
+    if [ -f "$file" ]; then put_file "$UNIT_DIR/${file##*/}" 644 "$(< "$file")"; [ "$changed" = no ] || reload=yes; fi
   done
   if [ "$reload" = yes ]; then run systemctl --user daemon-reload; fi
   enabled="$("${py[@]}" -I "$REPO/governance/host_tasks.py" render --enabled "$role" | tr -d '\r')" || { echo "cannot read the enabled services" >&2; exit 1; }
   # each timer file with an [Install] section, then each service declared `enabled: true`; any other unit is written and left alone
   for unit in $(grep -lx '\[Install\]' "$units"/{common,$role}/*.timer 2> /dev/null | sed 's|.*/||') $enabled; do
-    if systemctl --user is-enabled --quiet "$unit" 2> /dev/null && systemctl --user is-active --quiet "$unit" 2> /dev/null; then
-      echo "ok: $unit is enabled and active"
-    else
-      run systemctl --user enable --now "$unit" || failed+=("$unit did not start: journalctl --user -u $unit says why")
+    if systemctl --user is-enabled --quiet "$unit" 2> /dev/null && systemctl --user is-active --quiet "$unit" 2> /dev/null; then echo "ok: $unit is enabled and active"
+    else run systemctl --user enable --now "$unit" || failed+=("$unit did not start: journalctl --user -u $unit says why"); fi
+  done
+  # each active unit with ExecReload= rereads the configuration the deploy moved the clone to; an inactive one stays down; --check reloads and counts none
+  for unit in $reloadable; do
+    if [ "$mode" != check ] && systemctl --user is-active --quiet "$unit" 2> /dev/null; then
+      if run systemctl --user reload "$unit"; then reloaded="$reloaded $unit"; else failed+=("$unit did not reload and keeps its old configuration: journalctl --user -u $unit says why"); fi
     fi
   done
+  summary+=("reloads:  ${reloaded:+${reloaded# } reloaded; }an active unit with ExecReload= rereads its configuration from the clone on every run but --check")
   summary+=("timers:   pgdt-docker-hygiene.timer (unused images after 24 h, build cache 20 GB), pgdt-disk-budget.timer (${PGDT_DISK_BUDGET_GB:-$BUDGET_GB} GB by default)")
   summary+=("services: ${enabled:+${enabled//$'\n'/ } enabled and started (enabled: true in conf/deploy/host_tasks.yaml); }the role's other services written, each enabled by hand as its RUNBOOK section says")
   if [ "$role" = svc ]; then summary+=("timers:   pgdt-warehouse-backup (02:00), pgdt-airflow-db-backup (03:15) and pgdt-offsite-backup (04:00) enabled; the four pgdt-warehouse-pitr timers and pgdt-restore-drill written, disabled until the Lead enables them (RUNBOOK, Point-in-time recovery of the warehouse); pgdt-airflow-db-restic (03:45), pgdt-lineage-restic (04:15), pgdt-restic-check (Sunday 05:00) and pgdt-airflow-restic-drill (the first Saturday 06:00) written, disabled until the Lead's first run by hand (RUNBOOK, restic for the small stores); pgdt-offsite-check (the second Saturday 06:00) written, disabled until the Lead's first run by hand (RUNBOOK, The off-site copy check of pgdt-svc)"); fi
