@@ -122,11 +122,30 @@ const mapFileData: GridData = playedMapFile
     }
   : exportData;
 
+// A development build can play a station's headroom call failing or held: ?stationHeadroom=500 (every call fails), 500-once (the tab's first page load fails, the query's retry with it,
+// and a reload is answered: the tab's sessionStorage remembers the load that failed) or slow (each call waits 1.5 s).
+const playedHeadroom = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("stationHeadroom") : null;
+const ONCE_KEY = "pgdt-played-stationHeadroom-once";
+const headroomFailsHere =
+  playedHeadroom === "500" ||
+  (playedHeadroom === "500-once" && window.sessionStorage.getItem(ONCE_KEY) === null);
+if (playedHeadroom === "500-once") window.sessionStorage.setItem(ONCE_KEY, "played");
+const headroomData: GridData = playedHeadroom
+  ? {
+      ...mapFileData,
+      getHeadroom: async (unitKey, kind) => {
+        if (playedHeadroom === "slow") await new Promise((done) => setTimeout(done, 1500));
+        if (headroomFailsHere) throw new ApiError(500, { code: "error", message: "x" });
+        return mapFileData.getHeadroom(unitKey, kind);
+      },
+    }
+  : mapFileData;
+
 // A development build can play a caller the register-sources route gives no rows (?registerSources=none), to see that no tab, chip or pointer is drawn for it.
 const registerData: GridData =
   import.meta.env.DEV && new URLSearchParams(window.location.search).get("registerSources") === "none"
-    ? { ...mapFileData, getRegisterSources: async () => [] }
-    : mapFileData;
+    ? { ...headroomData, getRegisterSources: async () => [] }
+    : headroomData;
 
 // A development build can play the screen's values being absent, to see that the tag says so in place of a count and the map is left as it is: ?screenValues=refused (the station
 // statistics route refuses), none (it answers with no value for any station) or no-frame (the run serves no PV or total-demand frame).
