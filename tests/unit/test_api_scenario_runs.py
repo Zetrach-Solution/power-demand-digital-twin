@@ -18,6 +18,7 @@ import subprocess
 import sys
 import uuid
 
+import numpy as np
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -40,7 +41,7 @@ from dt.api import store as pubstore  # noqa: E402
 from dt.api.routes import scenarios  # noqa: E402
 from dt.api.routes.scenarios import NOT_READY as NOT_READY_BODY  # noqa: E402
 from pddt_scenarios.limits import MODIFICATIONS_MAX, RUN_COST_MAX, SPEC_JSON_BYTES_MAX  # noqa: E402
-from pddt_scenarios.spec import ScenarioSpec, spec_hash  # noqa: E402
+from pddt_scenarios.spec import PUBLISHED_WEATHER_YEAR, ScenarioSpec, model_name_of, spec_hash  # noqa: E402
 
 PATH = "/v1/scenarios/runs/{run_id}"
 ORG, OTHER = "org-a", "org-b"
@@ -93,7 +94,8 @@ class FakeRuns:
         return row, [r for r in rows if (r["station_id"], r["kpi"]) > after][:limit]
 
     def hourly(self, organisation, run_id, station_id):
-        """`ScenarioRuns.hourly`: the status row, a succeeded run's hours at the station, and whether the run has any hour served."""
+        """`ScenarioRuns.hourly`: the status row, a succeeded run's hours at the station (None: every station's, by station and hour), and whether the
+        run has any hour served."""
         self.calls.append((organisation, run_id, station_id))
         row = self.status(organisation, run_id)
         if row is None:
@@ -101,6 +103,8 @@ class FakeRuns:
         if row["status"] != "succeeded":
             return row, [], False
         held = self.hourly_rows.get(str(row["run_id"]), {})
+        if station_id is None:
+            return row, [{"station_id": s, **r} for s in sorted(held) for r in held[s]], bool(held)
         return row, held.get(station_id, []), bool(held)
 
     def spec(self, organisation, run_id):
@@ -676,6 +680,161 @@ def test_the_export_route_declares_its_reads_the_station_lists_and_the_organisat
     route = next(r for r in make_app().routes if getattr(r, "path", "") == EXPORT)
     assert route.openapi_extra == {api.GRAIN_KEY: "station_summary", api.READS_KEY: scenarios.EXPORT_READS, api.MEDIA_KEY: "bytes",
                                    api.READS_ORGANISATION_KEY: ["scenario.scenario_run", "scenario.scenario_result_kpi"]}
+
+
+# ---- the hours as a file: GET /v1/scenarios/runs/{run_id}/hourly/export (#1650) ---------------------------------------------------------------
+HOURLY_EXPORT = "/v1/scenarios/runs/{run_id}/hourly/export"
+SEALED_VERSION = "pgdt-estimate.7"
+SERVED_BASE = {"model_name": model_name_of(SEALED_VERSION), "alias": "champion", "weather_year": PUBLISHED_WEATHER_YEAR}
+HOURLY_COPY = EXPORT_COPY | {"Series export, sign": "Net flow is demand less PV.",
+                             scenario_export.DIFFERENT_BASE_CASE: "Screened on an earlier estimate: no year without or with the project."}
+SERVED_NET_MW = np.full(8760, 1.5, dtype="<f2")
+SERVED_NET_MW[5] = np.nan                                                            # an hour the served year holds no value for
+
+
+class HourlyDb(ExportDb):
+    """ExportDb with the newest sealed build's version, the served year's net flow at A/1 only, and the hourly file's copy rows."""
+
+    def __call__(self, view, sql, params=()):
+        if sql == pubstore.VERSION:
+            self.calls.append((view, sql))
+            return [{"run_id": "r1", "main_sha": "c0ffee", "estimate_version": SEALED_VERSION, "tier_notes_sha256": "x",
+                     "built_at": datetime.datetime(2026, 10, 22, tzinfo=datetime.UTC)}]
+        if "FROM pub.station_series" in sql:
+            self.calls.append((view, sql))
+            return [{"station_key": "A/1", "net": SERVED_NET_MW.tobytes()}] if "A/1" in params[1] else []
+        if sql.startswith("SELECT key, lang, text FROM pub.product_copy"):
+            self.calls.append((view, sql))
+            stems = {r: "workbench" for r in (*scenario_export.WORKBENCH_ROWS, "Series export, sign")}
+            return [{"key": f"{stems.get(r, 'headroom')}.{r}", "lang": "en", "text": t} for r, t in HOURLY_COPY.items()
+                    if f"{stems.get(r, 'headroom')}.{r}" in params[1]]
+        return super().__call__(view, sql, params)
+
+
+@pytest.fixture
+def hourly_exported(audit):
+    """GET the hourly file of a run: (status, headers, body). DONE holds A/1's full year, B/1 without hour 3, and Z/9, a key the register lacks."""
+    runs = FakeRuns()
+    runs.specs[DONE] = EXPORT_SPEC | {"base_case": SERVED_BASE}
+    runs.hourly_rows[DONE] = {"A/1": HOURLY_ROWS, "B/1": [r for r in HOURLY_ROWS if r["hour"] != 3], "Z/9": HOURLY_ROWS[:1]}
+    db = HourlyDb()
+    app = api.create_app(pubstore.PubStore(db, "0.4.1"), resolve=RESOLVE, scenario_runs=lambda: runs)
+
+    def go(run_id=DONE, query="", **claims):
+        got = call(app, HOURLY_EXPORT.format(run_id=run_id), headers=bearer(**({"organization": [ORG]} | claims)), query=query)
+        return got["status"], got["headers"], got["body"]
+
+    go.runs, go.db = runs, db
+    return go
+
+
+def hourly_file(body):
+    """(the `#` lines, the CSV rows) of an hourly file."""
+    text = body.decode("utf-8")
+    assert text.startswith(chr(0xFEFF))
+    lines = text[1:].split("\r\n")
+    return [line for line in lines if line.startswith("# ")], list(csv.reader(line for line in lines if line and not line.startswith("# ")))
+
+
+def test_the_hourly_file_is_every_served_stations_year_in_register_order_with_empty_cells_never_zero(hourly_exported, audit):
+    status, headers, body = hourly_exported(query="lang=en")
+    assert status == 200 and headers[b"content-type"] == b"text/csv; charset=utf-8"
+    assert headers[b"content-disposition"] == b'attachment; filename="pddt_whatif_hourly_A_1_2026-10-22_h3.csv"'
+    notes, rows = hourly_file(body)
+    assert notes == ["# What-if screening result, data as of 2026-10-22.", "# Project as entered: Added load at A/1, 5000 kW.", "# Scenario spec h3.",
+                     "# A screening result on an estimate.", "# Net flow is demand less PV.", "# Estimates by this project.", "# For the member's own use."]
+    assert tuple(rows[0]) == scenario_export.HOURLY_COLUMNS and len(rows) == 1 + 3 * 8760
+    assert [r[0] for r in rows[1::8760]] == ["B/1", "A/1", "Z/9"]                         # register order (area B, then A), then a key it lacks
+    b1, a1, z9 = rows[1:8761], rows[8761:17521], rows[17521:]
+    assert a1[0] == ["A/1", "2024-04-01T00:00:00+09:00", "1500", "6500", "5000", "5000", "-0"]
+    assert a1[5] == ["A/1", "2024-04-01T05:00:00+09:00", "", "", "5005", "5000", "-2.5"]   # the served year has no value: empty, the change stays
+    assert b1[3] == ["B/1", "2024-04-01T03:00:00+09:00", "", "", "", "", ""]              # a missing hour: every value empty, never zero
+    assert b1[0][2:4] == ["", ""] and b1[0][4] == "5000"                                  # no served year at the station: no without, no with
+    assert z9[1][2:] == [""] * 5 and z9[-1][1] == "2025-03-31T23:00:00+09:00"
+    [line] = audit()
+    assert line["grain"] == "station_hourly" and line["allowed"] and line["actor"] == "u1"
+    assert line["what"] == f"scenario hourly export csv: organisation {ORG}, spec h3, {3 * 8760} rows, sha256 {hashlib.sha256(body).hexdigest()}"
+
+
+def test_a_run_on_another_base_case_has_its_change_alone_and_the_header_says_so(hourly_exported, audit):
+    hourly_exported.runs.specs[DONE] = EXPORT_SPEC | {"base_case": SERVED_BASE | {"weather_year": PUBLISHED_WEATHER_YEAR - 1}}
+    status, _, body = hourly_exported()
+    notes, rows = hourly_file(body)
+    assert status == 200 and "# Screened on an earlier estimate: no year without or with the project." in notes
+    assert all(r[2] == r[3] == "" for r in rows[1:]) and rows[8761][4] == "5000"
+    assert not any("pub.station_series" in sql for _, sql in hourly_exported.db.calls)    # the served year is not read
+    assert len(audit()) == 1
+
+
+@pytest.mark.parametrize("a, b, same", [
+    (SERVED_BASE, SERVED_BASE, True), ({k: v for k, v in SERVED_BASE.items() if k != "alias"}, SERVED_BASE, True),
+    (SERVED_BASE | {"alias": None}, SERVED_BASE, True), (SERVED_BASE | {"alias": "challenger"}, SERVED_BASE, False),
+    (SERVED_BASE | {"model_name": "other"}, SERVED_BASE, False), (None, SERVED_BASE, False), (SERVED_BASE, None, False)])
+def test_the_base_case_match_is_the_webs_same_base_case(a, b, same):
+    assert scenarios.same_base_case(a, b) is same
+
+
+def test_no_hidden_name_is_in_the_hourly_file_or_its_name(hourly_exported):
+    status, headers, body = hourly_exported()
+    text = (body + headers[b"content-disposition"]).decode("utf-8").lower()
+    assert status == 200 and DONE not in text and "champion" not in text and SEALED_VERSION not in text and "c0ffee" not in text
+    for word in HIDDEN:
+        assert word not in text, word
+
+
+def test_another_organisations_run_is_the_unknown_runs_bytes_and_none_is_recorded(hourly_exported, audit):
+    answers = [hourly_exported(r)[::2] for r in (THEIRS_DONE, UNKNOWN, "not-a-uuid")]
+    assert {a[0] for a in answers} == {404} and len(set(answers)) == 1 and json.loads(answers[0][1]) == scenarios.NOT_FOUND and audit() == []
+    assert hourly_exported(THEIRS_DONE, organization=[OTHER])[0] == 200                # there, for its own organisation
+    assert len(audit()) == 1
+
+
+@pytest.mark.parametrize("status", ["queued", "running", "failed"])
+def test_the_hourly_file_of_a_run_that_has_not_succeeded_is_409_not_ready_and_nothing_is_recorded(hourly_exported, audit, status):
+    hourly_exported.runs.rows[MINE]["status"] = status
+    got = hourly_exported(MINE)
+    assert got[0] == 409 and json.loads(got[2]) == {**NOT_READY_BODY, "status": status} and audit() == []
+
+
+def test_a_run_whose_hours_were_not_served_is_404_not_served_and_nothing_is_recorded(hourly_exported, audit):
+    hourly_exported.runs.hourly_rows[DONE] = {}
+    got = hourly_exported()
+    assert got[0] == 404 and json.loads(got[2]) == scenarios.NOT_SERVED and audit() == []
+
+
+@pytest.mark.parametrize("query", ["x=1", "lang=en&lang=en", "lang=fr", "format=csv", "format=geojson", "limit=5"])
+def test_any_parameter_but_lang_or_a_repeat_is_the_fixed_400_and_the_store_is_never_asked(hourly_exported, audit, query):
+    status, _, body = hourly_exported(query=query)
+    assert status == 400 and hourly_exported.runs.calls == [] and json.loads(body)["code"] == "bad-request" and audit() == []
+
+
+def test_the_hourly_file_needs_one_organisation_and_an_incomplete_build_is_503_with_nothing_recorded(hourly_exported, audit):
+    assert hourly_exported(organization=[])[0] == 403 and hourly_exported.runs.calls == []
+    assert hourly_exported(query="lang=ja")[0] == 503 and audit() == []                # the build holds no ja copy rows here: no file
+    app = api.create_app(FixtureStore(), resolve=RESOLVE, scenario_runs=lambda: pubstore.ScenarioRuns(env={}))
+    assert call(app, HOURLY_EXPORT.format(run_id=DONE), headers=bearer(organization=[ORG]))["status"] == 503
+
+
+def test_without_an_audit_location_no_hourly_file_is_made(hourly_exported, monkeypatch):
+    monkeypatch.delenv(disclosure.AUDIT_ENV)
+    assert hourly_exported()[0] == 503 and not any("pub.station" in sql for _, sql in hourly_exported.db.calls)
+
+
+def test_an_audit_line_that_cannot_be_written_is_503_and_no_file(hourly_exported, monkeypatch):
+    def refused(*args, **kwargs):
+        raise OSError("the audit location is full")
+
+    monkeypatch.setattr(disclosure, "release", refused)
+    status, headers, body = hourly_exported()
+    assert status == 503 and json.loads(body) == scenarios.UNAVAILABLE and b"content-disposition" not in headers
+
+
+def test_the_hourly_export_route_declares_the_series_grain_its_reads_and_the_organisation_scoped_ones():
+    route = next(r for r in make_app().routes if getattr(r, "path", "") == HOURLY_EXPORT)
+    assert route.openapi_extra == {api.GRAIN_KEY: "station_hourly", api.READS_KEY: scenarios.HOURLY_EXPORT_READS, api.MEDIA_KEY: "bytes",
+                                   api.READS_ORGANISATION_KEY: ["scenario.scenario_run", "scenario.scenario_result_hourly"]}
+    sql = pubstore.SCENARIO_HOURLY_ALL
+    assert "organisation" not in sql and "%s" in sql and "'" not in sql                 # row-level security is the only organisation filter
 
 
 CASES = json.loads((REPO / "tests" / "fixtures" / "scenario_compare_cases.json").read_text(encoding="utf-8"))["cases"]

@@ -1,7 +1,8 @@
 """The scenario runs (decision 0081 points 3, 5.3 and 6), the Async Request-Reply pattern: a member submits a scenario spec (POST /v1/scenarios/runs,
 202 with the status route in `Location`), reads the status of their own organisation's run (GET /v1/scenarios/runs/{run_id}) and, once it has
 succeeded, its KPIs (GET /v1/scenarios/runs/{run_id}/kpis; 409 `not_ready` before) and the same result as a file (GET .../export, CSV or GeoJSON, #1467),
-and one station's hourly delta (GET .../stations/{key}/hourly, #1564, from scenario.scenario_result_hourly).
+and one station's hourly delta (GET .../stations/{key}/hourly, #1564, from scenario.scenario_result_hourly), and every served station's hours as one
+CSV file (GET .../hourly/export, #1650).
 A member finds their own runs again in GET /v1/scenarios/runs (#1478): the token's subject's runs, newest first, in pages with an opaque page token.
 
 The submit validates the body with `pddt_scenarios.spec.ScenarioSpec` (its bounds and its cost cap; 422 otherwise), then, in one transaction of the
@@ -86,6 +87,8 @@ EXPORT_READS = [
     "pub.product_copy",
     "metadata.build_info",
 ]
+# the hourly file reads, beyond them, the served year's net flow and the newest sealed build's base case (the base-case route's seal)
+HOURLY_EXPORT_READS = [*EXPORT_READS, "pub.station_series", "metadata.build_definition"]
 log = logging.getLogger(__name__)
 
 
@@ -464,6 +467,89 @@ def add_routes(
             },
         )
 
+    hourly_export_route = api.route(
+        "station_hourly",
+        HOURLY_EXPORT_READS,
+        organisation_reads=["scenario.scenario_run", "scenario.scenario_result_hourly"],
+    )
+    hourly_export_route["openapi_extra"][api.MEDIA_KEY] = "bytes"
+
+    @router.get(
+        "/v1/scenarios/runs/{run_id}/hourly/export", **hourly_export_route
+    )  # every served station's hours: the hourly route's grain, as a file
+    def scenario_run_hourly_export(request: Request, run_id: str, lang: str | None = None) -> Any:
+        """A succeeded run's hours at every served station as one CSV file (`scenario_export.render_hourly`), recorded with dt.disclosure.release once
+        it exists. The hourly route's 403, 404, 409 `not_ready`, 404 `not_served` and 503; 400 for any parameter but lang, a repeat, or a lang outside
+        en|ja. The body is held whole until audited; its size is bounded by the serving bound (dbt var lake_target.hourly_stations_max)."""
+        organisation, name = request.scope.get("organisation"), request.scope.get("audience_name")
+        if not isinstance(organisation, str) or not organisation:
+            return JSONResponse(status_code=403, content=NO_ORGANISATION)
+        if scenario_export.hourly_request_problem(request.query_params):
+            return JSONResponse(status_code=400, content=api.MEMBER_REFUSED)
+        lang = request.query_params.get("lang", "en")
+        try:
+            found = runs().hourly(organisation, run_id, None)
+            spec = runs().spec(organisation, run_id) if found is not None else None
+        except Exception as e:  # as the hourly route
+            log.warning("the scenario run hourly export is unavailable: %s", type(e).__name__)
+            return JSONResponse(status_code=503, content=UNAVAILABLE)
+        if found is None:
+            return JSONResponse(status_code=404, content=NOT_FOUND)
+        row, rows, served = found
+        if row["status"] != "succeeded":
+            return JSONResponse(status_code=409, content={**NOT_READY, "status": row["status"]})
+        if not served:
+            return JSONResponse(status_code=404, content=NOT_SERVED)
+        digest, view = row["spec_hash"], request.scope["audience_view"]
+        if disclosure.audit_problem() is not None or not disclosure.evaluate(
+            name, "station_hourly", evidence_class="estimated", labelled=True
+        ):  # no delivery that cannot be recorded or that the rules refuse
+            return JSONResponse(status_code=503, content=UNAVAILABLE)
+        try:
+            spec = json.loads(spec) if isinstance(spec, str | bytes) else (spec or {})
+            keys = sorted({r["station_id"] for r in rows})
+            register = store.station_list("keys", None, None, None, False, view, keys)
+            run = register["run"] if isinstance(register, dict) else store.run(None, view)
+            built = register["built"] if isinstance(register, dict) else store.built_on(run, view)
+            if not built:
+                raise RuntimeError("no build date: the file cannot carry its data date")
+            copy = {
+                k.partition(".")[2]: texts[lang]
+                for k, texts in store.copy_rows(run, scenario_export.HOURLY_COPY_KEYS, view).items()
+                if lang in texts
+            }
+            base = None  # a delta on another base case is never added to the served year (#1488)
+            if same_base_case(base_case_of(spec), base_case_answer(store)):
+                arrays = store.series_export_arrays(run, keys, view, stored=("net",))
+                base = {k: v["net"] for k, v in arrays.items()}
+            body, count = scenario_export.render_hourly(
+                copy,
+                spec,
+                built=built,
+                digest=digest,
+                hourly_rows=rows,
+                base=base,
+                register=register["rows"] if isinstance(register, dict) else [],
+            )
+            disclosure.release(
+                name,
+                "station_hourly",
+                what=f"scenario hourly export csv: organisation {organisation}, spec {digest}, {count} rows, "
+                f"sha256 {hashlib.sha256(body).hexdigest()}",
+                actor=request.scope.get("subject") or "api",
+                evidence_class="estimated",
+                labelled=True,
+            )  # recorded only once the file exists
+        except Exception as e:  # an incomplete build (no date, a copy row missing) or an audit that cannot be written: no file
+            log.warning("the scenario run hourly export is unavailable: %s", type(e).__name__)
+            return JSONResponse(status_code=503, content=UNAVAILABLE)
+        file = scenario_export.file_name(spec, built, digest, "csv", stem="whatif_hourly")
+        return Response(
+            content=body,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{file}"'},
+        )
+
 
 def cursor_of(station_id: str, kpi: str) -> str:
     """The opaque cursor naming the last row of a page: base64url of the JSON pair, unpadded."""
@@ -512,6 +598,19 @@ def base_case_of(row: dict[str, Any]) -> dict[str, Any] | None:
     found = row.get("base_case")
     found = json.loads(found) if isinstance(found, str | bytes) else found
     return found if isinstance(found, dict) else None
+
+
+def same_base_case(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
+    """The web's `sameBaseCase` (web/src/regions/whatif/compare.ts): one model, alias (champion when none is written) and weather year; a missing one
+    is not the same."""
+    if not a or not b:
+        return False
+
+    def key(c: dict[str, Any]) -> tuple[Any, ...]:
+        alias = c.get("alias")
+        return (c.get("model_name"), "champion" if alias is None else alias, c.get("weather_year"))
+
+    return key(a) == key(b)
 
 
 def page_token_of(row: dict[str, Any]) -> str:
