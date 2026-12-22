@@ -1150,7 +1150,9 @@ concerns:
     owns: "the national station map: the web application in web/ (MapView and the modules over /api/v1), built to web/dist and served by the gateway; a page builder that draws its own map beside it is a second mechanism"
     check: auto
     enforced_by: [concern-map-front-end, concern-map-front-end-files]
-    allow: []
+    allow:
+      - path: output/vendor/
+        why: "MapLibre GL JS 3.6.2 and deck.gl 8.9.35, read by nothing since #1677; they leave with the Lead's change that drops their exclude from concern-map-front-end-files, whose whole exclude would otherwise match no file, and NOTICE carries their licences until then"
     elsewhere: []
   telemetry:
     description: how the running services report their request rate, errors and latency over time, and where a person reads it for diagnosis

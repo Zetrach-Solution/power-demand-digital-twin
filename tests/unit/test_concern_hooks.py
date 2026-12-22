@@ -166,7 +166,7 @@ CASES = {
     "concern-map-front-end-files": [
         ("tools/vendor/maplibre-gl.css", "x\n", True),
         ("tools/leaflet.min.js", "x\n", True),
-        ("web/node_modules/maplibre-gl/dist/maplibre-gl.js", "x\n", False),
+        ("output/vendor/maplibre-gl.js", "x\n", False),
         ("docs/slides/deck.js", "x\n", False),
     ],
 }
