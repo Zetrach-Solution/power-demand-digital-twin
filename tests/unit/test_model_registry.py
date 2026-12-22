@@ -11,6 +11,7 @@ from mlflow import MlflowClient  # noqa: E402
 from mlflow.models import infer_signature  # noqa: E402
 
 from dt.registry import model_registry as R  # noqa: E402
+from substation_load.config import AREAS  # noqa: E402
 
 DIGEST = "sha256:" + "ab" * 32
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -200,14 +201,40 @@ def candidate(tmp_path, exp, client):
     ), info
 
 
-def gate_run(
-    client, exp, version, *, champion=None, passed=True, baseline="baseline-run", tag_version=True
-):
-    """The runs `challenger.compare` leaves: the challenger's evaluation run of `version`, the champion's run (an evaluation run of
-    `champion`, toy's version, or the baseline run while it is None), and a finished gate run, its verdict tagged on `version`."""
-    scored = client.create_run(
-        exp, tags={R.MODEL_NAME_TAG: "toy-candidates", R.MODEL_VERSION_TAG: str(version.version)}
+def shadow_run(client, exp, version, *, outputs=R.COMPLETE, areas=AREAS):
+    """The shadow run `estimate_job` leaves of toy-candidates `version`: its areas param and, once `record` ran, its outputs tag."""
+    run = client.create_run(
+        exp,
+        tags={
+            R.MODEL_NAME_TAG: "toy-candidates",
+            R.MODEL_VERSION_TAG: str(version),
+            R.OUTPUTS_TAG: outputs,
+        },
     )
+    client.log_param(run.info.run_id, R.AREAS_PARAM, ",".join(areas))
+    return run.info.run_id
+
+
+def gate_run(
+    client,
+    exp,
+    version,
+    *,
+    champion=None,
+    passed=True,
+    baseline="baseline-run",
+    tag_version=True,
+    shadow=True,
+):
+    """The runs `challenger.compare --estimate-run` leaves: the challenger's evaluation run of `version`'s complete shadow run (none
+    with `shadow` False, or the shadow run id given), the champion's run (an evaluation run of `champion`, toy's version, or the
+    baseline run while it is None), and a finished gate run, its verdict tagged on `version`."""
+    tags = {R.MODEL_NAME_TAG: "toy-candidates", R.MODEL_VERSION_TAG: str(version.version)}
+    if shadow:
+        tags[R.ESTIMATE_RUN_TAG] = (
+            shadow if isinstance(shadow, str) else shadow_run(client, exp, version.version)
+        )
+    scored = client.create_run(exp, tags=tags)
     held = client.create_run(
         exp,
         tags={}
@@ -335,6 +362,38 @@ def test_promote_refuses_a_gate_against_another_champion(store):
         gate_run(client, exp, second, champion=int(one.version) + 1)[0],
         "champion now in place",
     )
+
+
+def test_promote_refuses_a_challenger_without_a_complete_shadow_run(store):
+    """A gate whose challenger was predicted in the evaluation run, or whose shadow run did not pass the output tests, is of
+    another version or skipped an area, promotes nothing (decision 0080 points 4 and 5)."""
+    tmp_path, exp, client = store
+    v, _ = candidate(tmp_path, exp, client)
+    _refused(client, gate_run(client, exp, v, shadow=False)[0], R.ESTIMATE_RUN_TAG)
+    _refused(client, gate_run(client, exp, v, shadow="0" * 32)[0], "shadow run .* does not exist")
+    for outputs in ("pending", "failed"):
+        shadow = shadow_run(client, exp, v.version, outputs=outputs)
+        _refused(client, gate_run(client, exp, v, shadow=shadow)[0], f"'{outputs}', not complete")
+    shadow = shadow_run(client, exp, int(v.version) + 1)
+    _refused(client, gate_run(client, exp, v, shadow=shadow)[0], "not toy-candidates/")
+    shadow = shadow_run(client, exp, v.version, areas=AREAS[:-1])
+    _refused(client, gate_run(client, exp, v, shadow=shadow)[0], f"did not estimate {AREAS[-1]}")
+
+
+def test_main_refuses_a_gate_predicted_in_the_evaluation_run(store, capsys):
+    tmp_path, exp, client = store
+    v, _ = candidate(tmp_path, exp, client)
+    assert R.main(["promote", "toy", "--gate-run", gate_run(client, exp, v, shadow=False)[0]]) == 2
+    assert R.ESTIMATE_RUN_TAG in capsys.readouterr().out
+    assert R._by_alias(client, "toy", "champion") is None
+
+
+def test_the_shadow_run_tags_are_estimate_jobs_and_the_gates():
+    from dt.registry import estimate_job
+    from dt.validate import promotion_gate
+
+    assert (R.OUTPUTS_TAG, R.COMPLETE) == (estimate_job.OUTPUTS_TAG, estimate_job.COMPLETE)
+    assert R.ESTIMATE_RUN_TAG == promotion_gate.ESTIMATE_RUN_TAG
 
 
 def test_rollback_points_champion_back_at_an_earlier_promoted_version(store):
