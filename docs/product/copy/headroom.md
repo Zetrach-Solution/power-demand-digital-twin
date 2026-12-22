@@ -548,6 +548,9 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, profile | Shape over the year |
 | What-if, profile, flat | The same in every hour, as a data centre |
 | What-if, profile, demand | Shaped like this substation's demand |
+| What-if, dispatch | How the storage runs |
+| What-if, dispatch, reverse flow | Charges from reverse flow, discharges into load |
+| What-if, dispatch, peak shave | Peak shaving: discharges above the operating margin, charges from the grid below it |
 | What-if, power | Power (kW) |
 | What-if, duration | Hours at full power (h) |
 | What-if, efficiency | Round-trip efficiency |
@@ -631,7 +634,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, storage hint, beyond | This size is beyond what a run takes as added storage. |
 | What-if, storage hint, short | No store meets the rule: over the year, the hours under the margin cannot recharge {short} {unit} of the energy above it. |
 | What-if, storage hint, none | This run has no storage sizing hint: it was run before the hint was added. |
-| What-if, storage hint, caveat | The rule charges from the grid in hours under the margin. Added storage in a run charges only from reverse flow, so a run with this store does not reproduce the hint. It is not a connection study. |
+| What-if, storage hint, caveat | A run with added storage at this size, in peak-shaving dispatch and listed after the other parts, reproduces the hint within rounding. It is not a connection study. |
 
 JA UI copy:
 
@@ -647,6 +650,9 @@ JA UI copy:
 | What-if, profile | 1年間の形 |
 | What-if, profile, flat | 毎時同じ(データセンターなど) |
 | What-if, profile, demand | この配変の需要と同じ形 |
+| What-if, dispatch | 蓄電池の運転方法 |
+| What-if, dispatch, reverse flow | 逆潮流で充電し、需要に向けて放電する |
+| What-if, dispatch, peak shave | ピークカット運転:運用マージンを超える分を放電し、下回る時間に系統から充電する |
 | What-if, power | 出力(kW) |
 | What-if, duration | 最大出力で続く時間(時間) |
 | What-if, efficiency | 往復効率 |
@@ -730,7 +736,7 @@ JA UI copy:
 | What-if, storage hint, beyond | この規模は、試算で蓄電池として入力できる範囲を超えています。 |
 | What-if, storage hint, short | この規則を満たす蓄電池はありません。1年間を通じて、運用マージンを下回る時間の充電では、運用マージンを超える電力量のうち{short} {unit}を補えません。 |
 | What-if, storage hint, none | この試算には蓄電池の規模の目安がありません。この機能より前の試算です。 |
-| What-if, storage hint, caveat | この規則では、運用マージンを下回る時間に系統から充電します。試算で追加する蓄電池は逆潮流からのみ充電するため、この規模の蓄電池を試算しても同じ結果にはなりません。接続検討ではありません。 |
+| What-if, storage hint, caveat | この規模の蓄電池をピークカット運転とし、ほかの事業の後に並べて試算すると、端数の誤差の範囲でこの目安が再現されます。接続検討ではありません。 |
 ```
 
 ## Open before it ships
