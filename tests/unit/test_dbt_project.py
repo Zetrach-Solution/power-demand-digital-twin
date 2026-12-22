@@ -511,6 +511,7 @@ def test_a_catalogue_only_relation_is_a_catalogue_row_dbt_neither_holds_a_grant_
     assert ("public_data", "jepx_spot") in by_table                          # and in the catalogue file, sources.yml (#1500)
     assert ("public_data_audit", "flow_measured") in by_table                # and under the internal source of the flow audit (#1500)
     assert ("grid", "pv_station_weight") in by_table                         # and grid's three, in sources.yml (#1502)
+    assert ("canonical", "audit_scorecard") in by_table                      # and canonical's eighteen, in sources.yml (#1320)
     for src, t in only:
         rel = f"{src['schema']}.{t['name']}"
         assert not re.search(rf"""source\(\s*['"]{src['name']}['"]\s*,\s*['"]{t['name']}['"]""", code), rel

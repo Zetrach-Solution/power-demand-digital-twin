@@ -7,8 +7,9 @@ version: 2
 #
 # Every check that reads sources.yml reads this file too (C43, the grants test, the catalogue tests' scan): a check that read only one
 # of the two files would be blind to the other. A relation named here is bound by the same grants (dbt/grants.yml), but for the sources at the
-# end whose meta says catalogue_only, and the tables whose config meta says it (of estimates and public_data_audit here, of public_data in
-# sources.yml): catalogued relations dbt does not read, declared for C43 and the generated catalogue, with no grant (#1172, #1489, #1500).
+# end whose meta says catalogue_only, and the tables whose config meta says it (of estimates, canonical_flow and public_data_audit here, of public_data, grid and
+# canonical in sources.yml): catalogued relations dbt does not read, declared for C43 and the generated catalogue, with no grant (#1172, #1489,
+# #1500, #1502, #1320).
 #
 # Source freshness (#493, slice 3), the one rule. A source table that carries a load time names it as `loaded_at_field` and has a `freshness` block
 # with both thresholds; pgdt_dbt's task source_freshness runs `dbt source freshness` after each build. The load time is the declared coverage
@@ -673,7 +674,7 @@ sources:
             description: "What it may be used for (decision 0020, migrate_028): estimation_input, evaluation_only, source, reference or retired; null when unset."
   - name: canonical_flow
     schema: canonical
-    description: "Read only. dbt never writes this schema. The measured devices that carry a secondary voltage, which only the contract test of tests/contracts reads (C30): a view a migration made so that dbt_runner reads four columns of the rows of public_data.flow_measured with a secondary voltage and nothing more of it."
+    description: "Read only. dbt never writes this schema. The measured devices that carry a secondary voltage, which only the contract test of tests/contracts reads (C30): a view a migration made so that dbt_runner reads four columns of the rows of public_data.flow_measured with a secondary voltage and nothing more of it. The table after it, the measured devices with their answer-key flag, is declared for the catalogue and contract C43 alone, with catalogue_only in its own config meta: dbt holds no grant on it and reads it nowhere."
     meta: {grant_migration: "085"}
     tables:
       - name: v_flow_secondary_voltage
@@ -694,6 +695,10 @@ sources:
             description: "The equipment's identifier within the utility's published files."
           - name: equipment_type
             description: "The kind of equipment the flow was measured on, as the loader types it; only a transformer has a secondary side."
+      - name: v_flow_measured_device
+        config:
+          meta: {sensitivity: "internal", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_202612162300", catalogue_only: true}
+        description: "The measured devices with the year the views give and the answer-key flag. Read by the label tests of contracts C1, C33 and C34 as pgdt_read alone."
   - name: canonical_provenance
     schema: canonical
     description: "Read only. dbt never writes this schema. The published runs and the commit each was made at, which only the contract test of tests/contracts reads (C21): a view a migration made so that dbt_runner reads two columns of the published rows of the run register and nothing more of it."
@@ -1902,85 +1907,8 @@ sources:
   # figure in its text is left out. A source of this kind says catalogue_only in its meta: dbt holds no grant on its relations (dbt/grants.yml
   # lists none of them), and no model, test or macro reads it, which tests/unit/test_dbt_project.py holds. public_data's catalogued relations are no
   # source of their own: they are tables of public_data in sources.yml and, the two the served catalogue never names, of public_data_audit above,
-  # each with catalogue_only in its config meta (#1500); so are grid's three, tables of grid in sources.yml (#1502).
-  # canonical_catalogued stays here until its own fold into canonical of sources.yml (#1320).
-  - name: canonical_catalogued
-    schema: canonical
-    description: "Catalogued relations of canonical that dbt does not read: declared for the catalogue and contract C43 alone."
-    meta: {catalogue_only: true}
-    tables:
-      - name: admin_city_simplified
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "publication surface: served to sponsors via canonical"
-      - name: admin_pref_simplified
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "publication surface: served to sponsors via canonical"
-      - name: audit_scorecard
-        config:
-          meta: {sensitivity: "internal", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "internal self-assessment, graded per dimension with violation text. Never leaves the machine."
-      - name: channel_map
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "publication surface: served to sponsors via canonical"
-      - name: correction_log
-        config:
-          meta: {sensitivity: "internal", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "append-only internal correction history (actor = script, reason = engineering note). Not product."
-      - name: demand
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "publication surface: served to sponsors via canonical"
-      - name: edge
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "publication surface: served to sponsors via canonical"
-      - name: flow
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "publication surface: served to sponsors via canonical"
-      - name: mesh_msm
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "publication surface: served to sponsors via canonical"
-      - name: mesh_substation_allocation_v1_bak
-        config:
-          meta: {sensitivity: "internal", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "previous version of the allocation matrix, kept for comparison. Not product."
-      - name: metric_catalog
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "publication surface: served to sponsors via canonical"
-      - name: node
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "publication surface: served to sponsors via canonical"
-      - name: pdf_edge
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "publication surface: served to sponsors via canonical"
-      - name: release
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "publication surface: served to sponsors via canonical"
-      - name: substation_voronoi
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "publication surface: served to sponsors via canonical"
-      - name: topology
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "publication surface: served to sponsors via canonical"
-      - name: uncertainty_band
-        config:
-          meta: {sensitivity: "public", usage: null, owner: "pgdt", update_freq: null, source: "migrate_017"}
-        description: "publication surface: served to sponsors via canonical"
-      - name: v_flow_measured_device
-        config:
-          meta: {sensitivity: "internal", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_202612162300"}
-        description: "The measured devices with the year the views give and the answer-key flag. Read by the label tests of contracts C1, C33 and C34 as pgdt_read alone."
+  # each with catalogue_only in its config meta (#1500); so are grid's three, tables of grid in sources.yml (#1502), and canonical's: seventeen
+  # tables of canonical in sources.yml and, the one the served catalogue never names, of canonical_flow above (#1320).
   - name: metadata_catalogued
     schema: metadata
     description: "Catalogued relations of the warehouse's metadata schema that dbt does not read: declared for the catalogue and contract C43 alone."
