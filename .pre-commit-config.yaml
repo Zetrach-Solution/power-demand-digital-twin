@@ -595,7 +595,6 @@ repos:
             db/pub/load_lens\.py$|
             db/pub/load_service_areas\.py$|
             db/pub/load_station_rank\.py$|
-            db/pub/load_station_roster\.py$|
             db/pub/load_station_series\.py$|
             db/pub/load_station_typical\.py$|
             db/pub/make_snapshot\.py$|
@@ -706,7 +705,6 @@ repos:
             db/pub/load_lens\.py$|
             db/pub/load_service_areas\.py$|
             db/pub/load_station_rank\.py$|
-            db/pub/load_station_roster\.py$|
             db/pub/load_station_series\.py$|
             db/pub/load_station_typical\.py$|
             db/pub/make_snapshot\.py$|
