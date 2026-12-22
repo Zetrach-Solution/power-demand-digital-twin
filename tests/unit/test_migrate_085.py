@@ -197,7 +197,12 @@ def test_the_source_rides_085_and_the_contract_test_reads_it():
     inputs = yaml.safe_load((REPO / "dbt" / "models" / "sources_inputs.yml").read_text(encoding="utf-8"))["sources"]
     (owning,) = [s for s in inputs if s["name"] == "canonical_flow"]
     assert owning["schema"] == "canonical" and owning["meta"] == {"grant_migration": "085"}
-    assert {t["name"]: [c["name"] for c in t.get("columns") or []] for t in owning["tables"]} == {"v_flow_secondary_voltage": COLUMNS}
+    def catalogue_only(t):
+        return ((t.get("config") or {}).get("meta") or {}).get("catalogue_only") is True
+    granted = {t["name"]: [c["name"] for c in t.get("columns") or []] for t in owning["tables"] if not catalogue_only(t)}
+    assert granted == {"v_flow_secondary_voltage": COLUMNS}
+    # the measured devices ride the source for the catalogue alone (#1320): catalogue_only, no column, no grant of 085
+    assert [t["name"] for t in owning["tables"] if catalogue_only(t)] == ["v_flow_measured_device"]
     text = (REPO / "dbt" / "tests" / "contracts" / CONTRACT_TEST).read_text(encoding="utf-8")
     assert "source('canonical_flow', 'v_flow_secondary_voltage')" in text
     assert "flow_measured" not in re.sub(r"--[^\n]*", "", text)                                # the table only through the view
