@@ -413,9 +413,10 @@ def test_the_model_merges_on_the_variable_after_the_series_and_never_creates_its
         compiled(MODEL, REFS, incremental=False)
     with pytest.raises(CompilerError, match="not a publication run id"):
         compiled(MODEL, REFS, run="r1'; drop")
-    for test in (STOPS, SERVED, HASH):
+    for test in (STOPS, SERVED):
         assert "config(tags=['pub_after_series'])" in test.read_text(encoding="utf-8"), test.name
-    assert "config(tags=['pub_after_headroom'])" in DEFINITIONS_SERVED.read_text(encoding="utf-8")       # with pub_build_definition, step 6 (#1671)
+    for test in (HASH, DEFINITIONS_SERVED):                                                     # they read pub_build_definition: step 6 (#1671)
+        assert "config(tags=['pub_after_headroom'])" in test.read_text(encoding="utf-8"), test.name
 
 
 def test_the_runbook_builds_the_frames_in_step_5_and_names_the_migration():

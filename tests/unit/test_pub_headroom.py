@@ -485,6 +485,16 @@ def test_the_models_merge_on_their_keys_in_step_6_and_never_create_their_tables(
         assert "config(tags=['pub_after_headroom'])" in test.read_text(encoding="utf-8"), test.name
 
 
+def test_every_reader_of_the_build_definitions_runs_in_step_6_with_them():
+    # pub_build_definition writes in step 6, so a dbt test that read it in step 5 would find a fresh run's definitions missing and stop the build;
+    # no model refs it (the finding stage reads the build record's own definitions through the source)
+    texts = {p: p.read_text(encoding="utf-8") for p in (*TESTS.glob("*.sql"), *(DBT / "models").rglob("*.sql"), *(DBT / "models").rglob("*.py"))}
+    readers = {p.name: text for p, text in texts.items() if re.search(r"""ref\(\s*['"]pub_build_definition['"]\s*\)""", text)}
+    assert set(readers) == {"pub_build_definition_is_the_stage.sql", "pub_frames_hash_is_recorded.sql"}
+    for name, text in readers.items():
+        assert "config(tags=['pub_after_headroom'])" in text, name
+
+
 def test_the_runbook_builds_the_headroom_in_step_6_and_the_build_records_rollback_removes_it():
     text = (REPO / "RUNBOOK.md").read_text(encoding="utf-8")
     section = text[text.index("## Building pub.key_number"):text.index("## Warehouse of record on ESI")]

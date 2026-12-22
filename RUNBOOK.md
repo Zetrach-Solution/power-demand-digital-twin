@@ -2987,7 +2987,8 @@ variable (net, pv, demand), deleting none, and its definitions, `stg_pub__frames
 build on units that are not 0 to n-1, not the register's count or not the run's `pub.station`, on a series of no unit, and when pv or demand is not
 the net frame's twin; `stg_pub__frames_stops` checks the three variables, their column order and length, `pub_frames_is_the_stage` the served md5
 and column order, and `pub_frames_hash_is_recorded` each frame's sha256 against the run's `frames_sha256` and `frames_<variable>_sha256`, which a
-rebuilt frame under a stale hash fails. All of it is step 5. The service areas' stage, `stg_pub__service_area`, is a Python model over `dt/publish/service_areas.py`
+rebuilt frame under a stale hash fails. All of it is step 5 but the hash test, which reads the definitions `pub_build_definition` records and so
+runs with it in step 6 (tag `pub_after_headroom`). The service areas' stage, `stg_pub__service_area`, is a Python model over `dt/publish/service_areas.py`
 (`parse_input`, `build`) applied to the export of `db/pub/service_area_input.sql` (`PGDT_PUB_SERVICE_AREA_INPUT`) in its line order; `pub_service_area`
 merges one row per register station, a unit with no geometry as the JSON value null, deleting none. `stg_pub__service_area_stops` stops the build when
 the stage's stations are not the run's `pub.station`, when `frame_col` is not 0 to n-1, and on a station of the run's `pub.service_area` the stage
@@ -3059,7 +3060,8 @@ cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> PG
   --exclude tag:pub_after_headroom
 # 6. each run, after step 5, after `scenario_run` with base_run has written the run's headroom to the lake ("The headroom of a build"), and before
 #    the seal: the run's headroom (stg_pub__headroom, pub_station_headroom, pub_headroom_load, pub_headroom_flags) from the lake, and the build
-#    definitions (pub_build_definition), whose in-memory stages step 6 builds again from the same files
+#    definitions (pub_build_definition), whose in-memory stages step 6 builds again from the same files, with every test that reads them
+#    (pub_build_definition_is_the_stage, pub_frames_hash_is_recorded against step 5's served frames)
 cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> PGDT_PUB_SERVICE_AREA_INPUT=<the run's service_area_input.jsonl> \
   PGDT_PUB_LENS_INPUTS=<the run's lens_inputs.json> PGDT_PUB_LENS_GEOMETRY=<the run's lens_geometry.json> \
   PYICEBERG_CATALOG__DEFAULT__URI=<the lake's catalog> PYICEBERG_CATALOG__DEFAULT__CREDENTIAL=<the lake's client id:secret> \
