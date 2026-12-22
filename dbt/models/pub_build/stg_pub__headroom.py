@@ -41,7 +41,7 @@ def rule(headroom_file):
 
 
 def plan(lake_rows, run_id, model_version, roster):
-    """{key: {'pub': row, 'load': row or None, 'flags': [two rows]}}, in byte order of the key, from the lake's rows of the run as dicts. Raises on a stop."""
+    """key -> {'pub': row, 'load': row or None, 'flags': [two rows]}, in byte order of the key, from the lake's rows of the run as dicts. Raises on a stop."""
     if not lake_rows:
         raise ValueError(f"stop: scenario.base_case_headroom holds no rows of run {run_id}: trigger scenario_run with base_run (RUNBOOK.md, "
                          "\"The headroom of a build\"), then build again")
@@ -60,7 +60,7 @@ def plan(lake_rows, run_id, model_version, roster):
         rows = {r["kind"]: r for r in by_key[key]}
         if sorted(r["kind"] for r in by_key[key]) != list(KINDS):
             raise ValueError(f"stop: {key} has the rows {sorted(str(r['kind']) for r in by_key[key])} in scenario.base_case_headroom, not one per kind")
-        values = {kind: {"station_key": key, **{LAKE_NAME.get(c, c): rows[kind][c] for c in VALUES}} for kind in KINDS}
+        values = {kind: dict(station_key=key, **{LAKE_NAME.get(c, c): rows[kind][c] for c in VALUES}) for kind in KINDS}
         load = values["load"] if values["load"]["reached90"] is not None else None
         out[key] = {"pub": {**values["reverse"], "kind": "reverse"},
                     "load": None if load is None else {k: v for k, v in load.items() if k != "member_reason"},

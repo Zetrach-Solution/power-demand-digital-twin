@@ -219,7 +219,8 @@ def database(case=FIXTURE, coverage=None):
     con.execute("insert into pgdt_pub.metadata.build_definition values ('r0', 'frames_sha256', sha256(from_hex('00ff00ff')), 'sha256')")
     con.execute("create table key_number_stage (key varchar, value varchar)")
     con.execute("insert into key_number_stage values ('stations.headline', ?), ('stations.estimated', '1')", [str(coverage or len(case["units"]))])
-    for name in ("stg_pub__legend_scale", "stg_pub__service_area_definition", "stg_pub__lens_definition"):     # the other definitions: empty here, held by their own tests
+    for name in ("stg_pub__legend_scale", "stg_pub__service_area_definition", "stg_pub__lens_definition",     # the other definitions: empty here, held by
+                 "stg_pub__headroom_definition"):                                                             # their own tests (#1671 the headroom's)
         con.execute(f"create table {name} (name varchar, value varchar, unit varchar)")
     return con
 
@@ -339,7 +340,7 @@ def test_the_python_model_its_config_and_its_columns():
 REFS = {"stg_pub__frames": "stg_pub__frames", "stg_pub__frames_definition": "stg_pub__frames_definition", "pub_frames": "pgdt_pub.pub.frames",
         "pub_service_area": "pgdt_pub.pub.service_area", "pub_build_definition": "pgdt_pub.metadata.build_definition",
         "stg_pub__legend_scale": "stg_pub__legend_scale", "stg_pub__service_area_definition": "stg_pub__service_area_definition",
-        "stg_pub__lens_definition": "stg_pub__lens_definition"}
+        "stg_pub__lens_definition": "stg_pub__lens_definition", "stg_pub__headroom_definition": "stg_pub__headroom_definition"}
 
 
 def model_config(path=MODEL, name="pub_frames"):
@@ -412,8 +413,9 @@ def test_the_model_merges_on_the_variable_after_the_series_and_never_creates_its
         compiled(MODEL, REFS, incremental=False)
     with pytest.raises(CompilerError, match="not a publication run id"):
         compiled(MODEL, REFS, run="r1'; drop")
-    for test in (STOPS, SERVED, HASH, DEFINITIONS_SERVED):
+    for test in (STOPS, SERVED, HASH):
         assert "config(tags=['pub_after_series'])" in test.read_text(encoding="utf-8"), test.name
+    assert "config(tags=['pub_after_headroom'])" in DEFINITIONS_SERVED.read_text(encoding="utf-8")       # with pub_build_definition, step 6 (#1671)
 
 
 def test_the_runbook_builds_the_frames_in_step_5_and_names_the_migration():

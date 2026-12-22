@@ -311,7 +311,7 @@ models:
       - {name: hours_above, description: "The hours in which the flow exceeds the capacity."}
       - {name: lowest_hour, description: "The first hour of the lowest headroom, from 0."}
       - {name: lowest_value, description: "The headroom in that hour, MW, floored at zero, as a 4-byte real."}
-      - {name: duration_curve, description: "The hourly headroom sorted from highest to lowest, floored at zero, as 8,760 little-endian float16 values."}
+      - {name: duration_curve, description: "The hourly headroom sorted from highest to lowest, floored at zero, as little-endian float16 values, one per hour of the year."}
       - {name: member_reason, description: "noOwnSeries or negativeDemand where a reverse row has no value; null otherwise."}
       - {name: as_of, description: "The Japan date the build was made."}
       - {name: claim_id, description: "The identifier of the statement the value is published under."}

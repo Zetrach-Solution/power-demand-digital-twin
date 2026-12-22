@@ -162,7 +162,8 @@ def database(cases=None):
                 con.execute("insert into pgdt_pub.pub.station_series values (?, ?, ?, '', '')", [run, key, net.tobytes()])
     con.execute("insert into pgdt_pub.metadata.build_definition values ('r0', 'legend_scale_mw', '20.0000', 'MW'), ('r0', 'run_sealed', 'r0', null),"
                 " ('r0', 'frames_sha256', 'ab', null), ('r1', 'frames_sha256', 'cd', null), ('r1', 'service_area_tolerance_deg', '0.0001', 'deg')")
-    for name in ("stg_pub__service_area_definition", "stg_pub__frames_definition", "stg_pub__lens_definition"):    # held by their own tests (#1580, #1591, #1609)
+    for name in ("stg_pub__service_area_definition", "stg_pub__frames_definition", "stg_pub__lens_definition",     # held by their own tests
+                 "stg_pub__headroom_definition"):                                                              # (#1580, #1591, #1609, #1671)
         con.execute(f"create table {name} (name varchar, value varchar, unit varchar)")
     return con
 
@@ -246,7 +247,8 @@ def test_the_python_model_returns_one_row_from_the_file_and_run_its_config_names
 DEF_REFS = REFS | {"stg_pub__legend_scale": "stg_pub__legend_scale", "pub_build_definition": "pgdt_pub.metadata.build_definition",
                    "stg_pub__service_area_definition": "stg_pub__service_area_definition",   # the service areas', the frames' and the lenses'
                    "stg_pub__frames_definition": "stg_pub__frames_definition",               # definitions: empty here (#1580, #1591, #1609)
-                   "stg_pub__lens_definition": "stg_pub__lens_definition"}
+                   "stg_pub__lens_definition": "stg_pub__lens_definition",                   # and the headroom's (#1671)
+                   "stg_pub__headroom_definition": "stg_pub__headroom_definition"}
 
 
 def model_config():
@@ -303,13 +305,14 @@ def test_a_recorded_other_value_is_left_in_place_and_caught_by_the_test():
 def test_the_model_merges_on_the_run_and_the_name_in_metadata_after_the_series_and_never_creates_its_table():
     config = model_config()
     assert (config["materialized"], config["incremental_strategy"], config["unique_key"], config["alias"]) == ("incremental", "merge", ["run_id", "name"], "build_definition")
-    assert config["full_refresh"] is False and config["schema"] == PUB["metadata_schema"] == "metadata" and config["tags"] == ["pub_after_series"]
+    # step 6, after the run's headroom is in the lake (#1671): the merge only inserts, so the move leaves a definition the run holds as it is
+    assert config["full_refresh"] is False and config["schema"] == PUB["metadata_schema"] == "metadata" and config["tags"] == ["pub_after_headroom"]
     assert config["grants"] == {"select": ["pub_api_internal", "pub_api_ro", "pub_scenario_runner"]}
     with pytest.raises(CompilerError, match="never creates the table"):
         compiled(MODEL, DEF_REFS, incremental=False)
     with pytest.raises(CompilerError, match="not a publication run id"):
         compiled(MODEL, DEF_REFS, run="r1'; drop")
-    assert "config(tags=['pub_after_series'])" in SERVED.read_text(encoding="utf-8")
+    assert "config(tags=['pub_after_headroom'])" in SERVED.read_text(encoding="utf-8")
     for target in ("pub", "dev", "prod", "ci", "lake", "estimate"):                 # the folder's schema on every target's parse, and nowhere else
         assert _schema_for(target, custom="metadata", fqn=("pgdt", "pub_build", "pub_build_definition")) == "metadata", target
 

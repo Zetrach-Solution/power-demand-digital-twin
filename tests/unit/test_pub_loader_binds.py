@@ -186,7 +186,9 @@ def test_the_build_record_load_is_the_old_text(run, pub):
     assert p.sql[1:3] == [f"SELECT concat_ws(chr(9), run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256) FROM metadata.build_info WHERE run_id = '{run}'",
                           f"SELECT concat_ws(chr(9), name, value, coalesce(unit, '{chr(92)}N')) FROM metadata.build_definition WHERE run_id = '{run}' ORDER BY name COLLATE \"C\""]
     assert p.sql[4] == f"SELECT count(*) FROM {quoted('pub.station')} WHERE run_id = '{run}'"
-    assert p.data == [f"BEGIN;\nDELETE FROM pub.station_rank WHERE run_id = '{run}';\nDELETE FROM pub_internal.station_rank_strict WHERE run_id = '{run}';\n"   # the
+    assert p.data == [f"BEGIN;\nDELETE FROM pub.station_headroom WHERE run_id = '{run}';\nDELETE FROM pub.headroom_load WHERE run_id = '{run}';\n"  # the retired
+                      f"DELETE FROM pub.headroom_flags WHERE run_id = '{run}';\n"                                                           # headroom loader's (#1671)
+                      f"DELETE FROM pub.station_rank WHERE run_id = '{run}';\nDELETE FROM pub_internal.station_rank_strict WHERE run_id = '{run}';\n"   # the
                       f"DELETE FROM pub.station_typical WHERE run_id = '{run}';\nDELETE FROM pub.station_mean WHERE run_id = '{run}';\n"   # retired series loader's
                       f"DELETE FROM pub.station_series WHERE run_id = '{run}';\n"                                                         # rollback (#1613)
                       f"DELETE FROM pub.lens_frame WHERE run_id = '{run}';\nDELETE FROM pub.lens_unit WHERE run_id = '{run}';\n"   # dbt's (#1609)
