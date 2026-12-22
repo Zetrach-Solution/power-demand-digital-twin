@@ -9,36 +9,47 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from pddt_scenarios.base_case import BaseCase, apply_delta
-from pddt_scenarios.d3_added_storage import AddStorage, apply, dispatch
+from pddt_scenarios.d3_added_storage import AddStorage, apply, dispatch, peak_shave
 from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
 
 _power = st.floats(min_value=0, max_value=50_000, allow_nan=False, allow_infinity=False)
 _duration = st.floats(min_value=0.25, max_value=24, allow_nan=False, allow_infinity=False)
 _efficiency = st.floats(min_value=0.05, max_value=1, allow_nan=False, allow_infinity=False)
+_dispatch = st.sampled_from(["reverse_flow", "peak_shave"])
 _storages = st.builds(
     AddStorage,
     station_id=st.just("S1"),
     power_kw=_power,
     duration_h=_duration,
     round_trip_efficiency=_efficiency,
+    dispatch=_dispatch,
 )
+
+
+def _flow(base: BaseCase, spec: AddStorage):
+    return (peak_shave if spec.dispatch == "peak_shave" else dispatch)(base, spec)
 
 
 @given(base_cases(), _storages)
 def test_the_store_stays_within_its_power_and_energy_limits_in_every_hour(
     base: BaseCase, spec: AddStorage
 ):
-    flow, soc = dispatch(base, spec)
+    flow, soc = _flow(base, spec)
     capacity = spec.energy_capacity_kwh
     tol = 1e-9 * max(1.0, capacity)
     charge, discharge = np.maximum(flow, 0.0), np.maximum(-flow, 0.0)
     assert np.all(np.abs(flow) <= spec.power_kw)
     assert np.all(soc >= 0) and np.all(soc <= capacity)
-    before = np.concatenate(([0.0], soc[:-1]))
+    # Reverse-flow dispatch starts the year empty; peak-shaving dispatch starts its kept year where the year before it left the store.
+    start = soc[0] - spec.round_trip_efficiency * charge[0] + discharge[0]
+    if spec.dispatch == "reverse_flow":
+        start = 0.0
+    assert -tol <= start <= capacity + tol
+    before = np.concatenate(([start], soc[:-1]))
     expected = before + spec.round_trip_efficiency * charge - discharge
     np.testing.assert_allclose(soc, expected, rtol=0, atol=tol)
     year = spec.round_trip_efficiency * charge.sum() - discharge.sum()
-    assert year == pytest.approx(soc[-1], rel=1e-9, abs=tol * len(soc))
+    assert year == pytest.approx(soc[-1] - start, rel=1e-9, abs=tol * len(soc))
     kpis = apply(base, spec).kpis
     assert kpis["charged_energy_kwh"] == pytest.approx(charge.sum())
     assert kpis["discharged_energy_kwh"] == pytest.approx(discharge.sum())
@@ -56,6 +67,27 @@ def test_the_store_charges_only_from_export_and_discharges_only_into_load_withou
     scenario = net + flow
     assert np.all(scenario[flow > 0] <= 0)
     assert np.all(scenario[flow < 0] >= 0)
+
+
+@given(base_cases(), _storages)
+def test_a_peak_shaving_store_discharges_only_above_the_margin_and_charges_only_up_to_it(
+    base: BaseCase, spec: AddStorage
+):
+    flow, _ = peak_shave(base, spec)
+    limit, net = base.limit_kw, base.net_flow_kw
+    assert np.all(net[flow < 0] > limit)
+    assert np.all(net[flow > 0] <= limit)
+    scenario = net + flow
+    assert np.all(scenario[flow < 0] >= limit * (1 - 1e-12))
+    assert np.all(scenario[flow > 0] <= limit * (1 + 1e-12))
+
+
+@given(base_cases(), _storages, _duration, _duration)
+def test_a_longer_duration_at_the_same_power_never_raises_overload_energy(
+    base: BaseCase, spec: AddStorage, a: float, b: float
+):
+    short, long = (apply(base, spec.model_copy(update={"duration_h": d})) for d in sorted((a, b)))
+    assert long.kpis["overload_energy_kwh"] <= short.kpis["overload_energy_kwh"]
 
 
 @given(base_cases(), _storages)

@@ -205,6 +205,20 @@ class ScenarioSpec(BaseModel):
             )
         return self
 
+    @model_validator(mode="after")
+    def _no_pv_after_a_peak_shaving_store(self) -> Self:
+        # A peak-shaving store recharges from the grid in any hour under the margin, so a PV listed after it could find less export to
+        # take and be curtailed more by a larger store; listed before it, the PV's curtailment is set first (`engine`'s composition rule).
+        shaving = None
+        for position, m in enumerate(self.modifications):
+            if getattr(m, "dispatch", None) == "peak_shave" and shaving is None:
+                shaving = position
+            elif shaving is not None and getattr(m, "type", None) == "add_pv":
+                raise ValueError(
+                    f"modification {position} adds PV after the peak-shaving store at {shaving}: list every add_pv before it"
+                )
+        return self
+
 
 def _stations(spec: ScenarioSpec) -> int:
     return len({getattr(m, "station_id", None) for m in spec.modifications})

@@ -53,11 +53,15 @@ export function outOfRange(text: string, b: Bound): { row: string; min: number; 
 
 export type Values = Record<Field, string>;
 export type Profile = "flat" | "demand";
-/** One part of the project as the form holds it: its kind, its fields as typed and, for added load, its shape over the year. */
+/** Added storage's dispatch modes, as the API names them; the first is its default. */
+export type Dispatch = Extract<Modification, { type: "add_storage" }>["dispatch"];
+export const DISPATCHES: [Dispatch, ...Dispatch[]] = ["reverse_flow", "peak_shave"];
+/** One part of the project as the form holds it: its kind, its fields as typed, for added load its shape over the year, for storage its dispatch. */
 export interface Part {
   kind: Kind;
   values: Values;
   profile: Profile;
+  dispatch: Dispatch;
 }
 
 /**
@@ -77,6 +81,7 @@ export const NEW_PART: Part = {
     round_trip_efficiency: efficiency === undefined ? "" : String(efficiency),
   },
   profile: "flat",
+  dispatch: DISPATCHES[0],
 };
 
 /** A listed run's modification back as the form's part, so a re-opened run shows the parts it ran. */
@@ -91,25 +96,32 @@ export function partOf(m: Modification): Part {
         duration_h: String(m.duration_h),
         round_trip_efficiency: String(m.round_trip_efficiency),
       },
+      // A run listed by the API carries no dispatch when it is the default.
+      dispatch: (m.dispatch as Dispatch | undefined) ?? NEW_PART.dispatch,
     };
   return {
+    ...NEW_PART,
     kind: m.type,
     values: { ...NEW_PART.values, size_kw: String(m.size_kw) },
     profile: m.type === "add_load" ? m.profile : "flat",
   };
 }
 
-/** A part as the modification the spec carries, at the station. */
-function modificationOf(station_id: string, { kind, values: v, profile }: Part): Modification {
+/**
+ * A part as the modification the spec carries, at the station. A store's default dispatch is left out, as the API's canonical form and its list of runs leave
+ * it out, so a store's body is the one it was before the mode existed; the generated type marks the field required only because it has a default.
+ */
+function modificationOf(station_id: string, { kind, values: v, profile, dispatch }: Part): Modification {
   if (kind === "add_load") return { type: kind, station_id, size_kw: Number(v.size_kw), profile };
   if (kind === "add_pv") return { type: kind, station_id, size_kw: Number(v.size_kw) };
-  return {
+  const store = {
     type: kind,
     station_id,
     power_kw: Number(v.power_kw),
     duration_h: Number(v.duration_h),
     round_trip_efficiency: Number(v.round_trip_efficiency),
   };
+  return (dispatch === NEW_PART.dispatch ? store : { ...store, dispatch }) as Modification;
 }
 
 /**

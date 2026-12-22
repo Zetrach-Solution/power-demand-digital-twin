@@ -1,5 +1,5 @@
-"""The storage sizing hint (`pddt_scenarios.sizing`): its rule checked by a reference dispatch written here, its smallest energy, its
-monotonicity under a larger flat added load (D2), and examples computed by hand. Synthetic series only."""
+"""The storage sizing hint (`pddt_scenarios.sizing`): its rule checked by D3's own peak-shaving dispatch, which reproduces it in a run, its
+smallest energy, its monotonicity under a larger flat added load (D2), and examples computed by hand. Synthetic series only."""
 
 from __future__ import annotations
 
@@ -9,8 +9,11 @@ from hypothesis import strategies as st
 
 from pddt_scenarios.base_case import BaseCase, Delta, apply_delta
 from pddt_scenarios.d2_added_load import AddLoad, apply
-from pddt_scenarios.d3_added_storage import AddStorage
-from pddt_scenarios.sizing import EFFICIENCY, storage_hint
+from pddt_scenarios.d3_added_storage import AddStorage, peak_shave
+from pddt_scenarios.engine import run
+from pddt_scenarios.limits import SIZE_KW_MAX
+from pddt_scenarios.sizing import EFFICIENCY, ROUNDING, storage_hint
+from pddt_scenarios.spec import BaseCaseRef, ScenarioSpec
 from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
 
 POWER, ENERGY, SHORT = (
@@ -38,49 +41,59 @@ def _exceeding(draw: st.DrawFn) -> BaseCase:
     return _with_load(base, max(0.0, base.limit_kw - float(np.quantile(base.net_flow_kw, share))))
 
 
-def _year(
-    frame: BaseCase, power: float, energy: float, efficiency: float, state: float
-) -> tuple[float, float]:
-    """The rule's store over one year from `state` kWh, hour by hour: the state the year leaves, and the most energy in one hour it
-    could not discharge (how far the flow stayed above the margin)."""
-    limit, short = frame.limit_kw, 0.0
-    for net in frame.net_flow_kw:
-        excess, room = max(0.0, net - limit), max(0.0, limit - net)
-        if excess > 0:
-            short = max(short, excess - state)
-            state = max(0.0, state - excess)
-        else:
-            state = min(energy, state + efficiency * min(power, room))
-    return state, short
+def _store(power: float, energy: float, efficiency: float) -> AddStorage:
+    """Added storage (D3) in peak-shaving dispatch at `power` kW and `energy` kWh; a size the model refuses is not drawn."""
+    assume(0 < power <= SIZE_KW_MAX and energy / power <= 24)
+    return AddStorage(
+        station_id="S1",
+        power_kw=power,
+        duration_h=energy / power,
+        round_trip_efficiency=efficiency,
+        dispatch="peak_shave",
+    )
 
 
-def _left(frame: BaseCase, power: float, energy: float, efficiency: float) -> float:
-    """The state the year leaves: one year from full, which a store that never runs short repeats."""
-    return _year(frame, power, energy, efficiency, energy)[0]
-
-
-@given(_exceeding(), _efficiency)
-def test_the_rule_keeps_every_hour_at_or_under_the_margin_and_its_power_is_the_largest_excess(
-    frame: BaseCase, efficiency: float
+@given(base_cases(), st.floats(min_value=0.67, max_value=0.99), _efficiency)
+def test_a_run_with_the_hinted_store_listed_last_reproduces_the_hint_within_rounding(
+    base: BaseCase, share: float, efficiency: float
 ):
+    load = AddLoad(
+        station_id="S1",
+        size_kw=max(0.0, base.limit_kw - float(np.quantile(base.net_flow_kw, share))),
+    )
+    frame = apply_delta(base, apply(base, load))
     hint = storage_hint(frame, efficiency)
-    excess = np.maximum(0.0, frame.net_flow_kw - frame.limit_kw)
     assume(SHORT not in hint)
     power, energy = hint[POWER], hint[ENERGY]
+    excess = np.maximum(0.0, frame.net_flow_kw - frame.limit_kw)
     assert power == excess.max()
-    _, short = _year(frame, power, energy, efficiency, _left(frame, power, energy, efficiency))
-    assert short <= 1e-9 * max(1.0, energy)
+    store = _store(power, energy * (1 + ROUNDING), efficiency)
+    spec = ScenarioSpec(
+        base_case=BaseCaseRef(model_name="m", weather_year=2024), modifications=[load, store]
+    )
+    delta = run(base, spec)
+    scenario = apply_delta(base, delta)
+    assert np.all(scenario.net_flow_kw <= frame.limit_kw * (1 + ROUNDING))
+    assert delta.kpis["overload_energy_kwh"] <= ROUNDING * excess.sum()
+    own = storage_hint(scenario, efficiency)
+    if SHORT in own:
+        assert own[SHORT] <= ROUNDING * excess.sum()
+    else:
+        assert own[POWER] <= ROUNDING * power and own[ENERGY] <= ROUNDING * energy
 
 
 @given(_exceeding(), _efficiency)
-def test_a_smaller_energy_leaves_an_hour_above_the_margin(frame: BaseCase, efficiency: float):
+def test_a_smaller_energy_leaves_an_hour_above_the_margin_or_drains_the_store(
+    frame: BaseCase, efficiency: float
+):
+    # Peak-shaving dispatch keeps the second year from full. A store smaller than the hint's that kept it at or under the margin and
+    # ended it where it started would repeat it: a periodic store that never runs short, smaller than the smallest one.
     hint = storage_hint(frame, efficiency)
     assume(SHORT not in hint and hint[ENERGY] > 0)
-    power, energy = hint[POWER], hint[ENERGY] * (1 - 1e-6)
-    state = _left(frame, power, energy, efficiency)
-    state, first = _year(frame, power, energy, efficiency, state)
-    _, second = _year(frame, power, energy, efficiency, state)
-    assert max(first, second) > 0
+    flow, soc = peak_shave(frame, _store(hint[POWER], hint[ENERGY] * (1 - 1e-6), efficiency))
+    above = frame.net_flow_kw + flow - frame.limit_kw
+    start = soc[0] - efficiency * max(0.0, flow[0]) + max(0.0, -flow[0])
+    assert above.max() > 0 or soc[-1] < start
 
 
 @given(base_cases(), _load, _load, _efficiency)
