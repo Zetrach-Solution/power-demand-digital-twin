@@ -1,9 +1,10 @@
 -- handover_warehouse: the warehouse's application schemas pass from the superuser to pgdt_migrator, the role Flyway runs as (decision 0064, point 1;
 -- issue #550, slice 3 of #478)
 --
--- Run once, by the operator, before Flyway's baseline (db/flyway/migrate.py --target warehouse baseline), through the logged superuser route of dt/db
--- (DT_DB_SUPERUSER=1, logged to logs/db_superuser.jsonl), as ONE transaction: psql -1 -v ON_ERROR_STOP=1 -f db/flyway/handover_warehouse.sql.
--- A failed assertion then changes nothing. The file refuses to run outside a transaction block, as a role that is not a superuser, and on any server
+-- Run by the operator before Flyway's baseline (db/flyway/migrate.py --target warehouse baseline), and re-run, by the same route, whenever a schema
+-- joins the list below or a superuser-owned object turns up in one (#1608): a re-run moves only what a superuser still owns and grants reads only for
+-- the views it moves. The route is dt/db's logged superuser one (DT_DB_SUPERUSER=1, logged to logs/db_superuser.jsonl), as ONE transaction:
+-- psql -1 -v ON_ERROR_STOP=1 -f db/flyway/handover_warehouse.sql (RUNBOOK.md, "Re-apply the handover"). A failed assertion then changes nothing. The file refuses to run outside a transaction block, as a role that is not a superuser, and on any server
 -- but the warehouse of record (system_identifier 7715257019992313899). It is not a migration: Flyway never reads db/flyway/.
 --
 -- The schemas it hands over: every schema a migration from 060 on creates objects in, read from the files.
@@ -17,9 +18,12 @@
 --   metadata     077 (the view metadata.schema_migrations, its trigger function, the renamed table); 076 writes metadata.table_catalog
 --   public_data  062 (input_coverage), 066 (pv_mesh_1km), 074 (the partitions of flow_measured)
 --   staging      066 (fit_pv_city_solar)
+--   digital_twin  the contract steps of #1320 drop db/init/08_tables_digital_twin.sql's views v_latest_demand and v_station_summary by Flyway (#1608);
+--                the file stops if the schema holds anything else. Decision 0064 listed no such schema: not applied to the record before the Lead's
+--                recorded approval of the extension (RUNBOOK.md, "Re-apply the handover")
 -- Never: proprietary (the paid NDA data, C12 and C13: an owner reads its tables, so the migration role owns none of them), dbt_dev and dbt_prod
 -- (dbt's own, owned by dbt_runner, migrate_030 and 061), exp_estimation (the estimation scientist's, migrate_018). No migration from 060 on creates
--- objects in validation, raw_data, release, archive or digital_twin, so they stay as they are.
+-- objects in validation, raw_data, release or archive, so they stay as they are.
 --
 -- What it does, in this order:
 --   1. creates pgdt_migrator LOGIN NOSUPERUSER CREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS, with no password: the operator sets one in an
@@ -29,7 +33,8 @@
 --      its base relations, and those views are what every reader of public_data.input_coverage, canonical.station_features and the rest reads.
 --      From the files: dbt_prod.input_coverage, station_features, substation_mesh, mesh_city_map, fit_pv_city_solar, pv_mesh_1km, pv_capacity_cell,
 --      substation_pv_area_weighted, pv_rollup_report, pv_rollup_movement, crosswalk_utility_area, pv_cell_weight, substation_pv, source_catalog. The
---      grant is computed from the catalogue: every relation outside the schemas handed over that a view in them reads, so a view added since is
+--      grant is computed from the catalogue: every relation outside the schemas handed over that a view a superuser still owns in them reads (the
+--      views about to move: a re-run grants nothing for a view already moved or owned by dbt_runner), so a view added since is
 --      covered too, and so are the older views that read validation (public_data.flow_estimation_input of 028, 029 and 041 reads
 --      validation.flow_truth_membership and flow_truth_year; canonical.v_station_key_master of 047 reads validation.station_key_map): today they
 --      read it with the superuser's rights, so SELECT on exactly those relations is narrower, not wider. The dbt_prod models are materialized views
@@ -55,7 +60,7 @@
 --   REVOKE dbt_runner, pgdt_ci_ro FROM pgdt_migrator;  DROP ROLE pgdt_migrator;
 -- (DROP OWNED BY also removes its grants on dbt_prod, on pg_control_system() and on the database, and its default privileges.)
 
-SELECT set_config('pgdt.handover_schemas', 'canonical,grid,metadata,public_data,staging', true);
+SELECT set_config('pgdt.handover_schemas', 'canonical,grid,metadata,public_data,staging,digital_twin', true);
 -- the estimates schema joins the list by its role, not its name: the schema of the run register, which carries migrate_072's policy
 SELECT set_config('pgdt.handover_schemas', current_setting('pgdt.handover_schemas') || coalesce(',' || (
          SELECT DISTINCT n.nspname FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -90,11 +95,21 @@ BEGIN
   IF missing IS NOT NULL THEN
     RAISE EXCEPTION 'handover_warehouse: these schemas do not exist: %', missing;
   END IF;
-  IF cardinality(string_to_array(current_setting('pgdt.handover_schemas'), ',')) <> 6 THEN
+  IF cardinality(string_to_array(current_setting('pgdt.handover_schemas'), ',')) <> 7 THEN
     RAISE EXCEPTION 'handover_warehouse: the estimates schema was not found (no estimation_run carries migrate_072''s policy p_run_pgdt_ci_ro_read)';
   END IF;
   IF string_to_array(current_setting('pgdt.handover_schemas'), ',') && ARRAY['proprietary', 'dbt_dev', 'dbt_prod', 'exp_estimation'] THEN
     RAISE EXCEPTION 'handover_warehouse: a schema that is never handed over is on the list';
+  END IF;
+  -- digital_twin is handed over for db/init's two views alone: anything else there (a table, a routine, a type) stops the file, and a person decides
+  SELECT string_agg(o, ', ') INTO missing FROM (
+    SELECT c.relname::text AS o FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'digital_twin' AND NOT (c.relkind = 'v' AND c.relname IN ('v_latest_demand', 'v_station_summary')) AND c.relkind <> 'i'
+    UNION ALL SELECT p.proname::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'digital_twin'
+    UNION ALL SELECT t.typname::text FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+     WHERE n.nspname = 'digital_twin' AND t.typrelid = 0 AND t.typelem = 0) x;
+  IF missing IS NOT NULL THEN
+    RAISE EXCEPTION 'handover_warehouse: digital_twin holds more than v_latest_demand and v_station_summary: %', missing;
   END IF;
   SELECT string_agg(r, ', ') INTO missing FROM unnest(ARRAY['dbt_runner', 'pgdt_ci_ro']) r WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r);
   IF missing IS NOT NULL THEN
@@ -111,7 +126,7 @@ BEGIN
 END $$;
 ALTER ROLE pgdt_migrator LOGIN NOSUPERUSER CREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS;
 COMMENT ON ROLE pgdt_migrator IS
-  'The migration role: Flyway applies the merged migrations as it (decision 0064). Owns canonical, grid, the estimates schema, metadata, public_data and staging; never proprietary, dbt_dev, dbt_prod or exp_estimation. No password in the repository. db/flyway/handover_warehouse.sql.';
+  'The migration role: Flyway applies the merged migrations as it (decision 0064). Owns canonical, grid, the estimates schema, metadata, public_data, staging and digital_twin; never proprietary, dbt_dev, dbt_prod or exp_estimation. No password in the repository. db/flyway/handover_warehouse.sql.';
 
 -- 3. a SECURITY DEFINER function would change the rights it runs with: a person decides, so the handover stops
 DO $$
@@ -167,10 +182,11 @@ BEGIN
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'handover_warehouse: these views read proprietary and cannot pass to pgdt_migrator: %', bad;
   END IF;
-  -- SELECT on exactly the relations outside the schemas handed over that the views read (dbt_prod; validation for 028/029/041 and 047)
+  -- SELECT on exactly the relations outside the schemas handed over that the views about to move read (dbt_prod; validation for 028/029/041 and 047)
   FOR r IN SELECT DISTINCT d.refobjid::regclass
              FROM pg_rewrite w
              JOIN pg_class v ON v.oid = w.ev_class
+             JOIN pg_roles vo ON vo.oid = v.relowner AND vo.rolsuper
              JOIN pg_namespace vn ON vn.oid = v.relnamespace
              JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = w.oid AND d.refclassid = 'pg_class'::regclass
              JOIN pg_class t ON t.oid = d.refobjid
@@ -187,6 +203,7 @@ BEGIN
   SELECT string_agg(DISTINCT tn.nspname || '.' || t.relname || ' (read by ' || vn.nspname || '.' || v.relname || ')', ', ') INTO bad
     FROM pg_rewrite w
     JOIN pg_class v ON v.oid = w.ev_class
+    JOIN pg_roles vo ON vo.oid = v.relowner AND vo.rolsuper
     JOIN pg_namespace vn ON vn.oid = v.relnamespace
     JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = w.oid AND d.refclassid = 'pg_class'::regclass
     JOIN pg_class t ON t.oid = d.refobjid
@@ -308,8 +325,12 @@ BEGIN
                  AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option) THEN
     RAISE EXCEPTION 'handover_warehouse: pgdt_migrator does not hold ADMIN on pgdt_ci_ro, or holds more than ADMIN';
   END IF;
+  -- but the ADMIN-only row PostgreSQL 16 gives a CREATEROLE role, granted by the bootstrap superuser (oid 10), on each role it creates: only on the
+  -- roles the migrations above the baseline create as pgdt_migrator (078, 079, 080, 081, 202612181600, 202612181620), never on any other role
   SELECT string_agg(m.roleid::regrole::text, ', ') INTO bad FROM pg_auth_members m
-   WHERE m.member = 'pgdt_migrator'::regrole AND m.roleid NOT IN ('dbt_runner'::regrole, 'pgdt_ci_ro'::regrole);
+   WHERE m.member = 'pgdt_migrator'::regrole AND m.roleid NOT IN ('dbt_runner'::regrole, 'pgdt_ci_ro'::regrole)
+     AND NOT (pg_get_userbyid(m.roleid) IN ('pgdt_ingest', 'pgdt_read', 'pgdt_transform', 'pgdt_engine', 'dbt_dev_runner', 'pgdt_projection', 'pgdt_ops_ro')
+              AND m.grantor = 10 AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option);
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'handover_warehouse: pgdt_migrator is a member of other roles: %', bad;
   END IF;

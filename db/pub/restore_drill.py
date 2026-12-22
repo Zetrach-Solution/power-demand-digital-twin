@@ -21,8 +21,8 @@ rootless daemon). The publication database:
      fewer rows here is information only: the live database may have been loaded since the archive was taken.
   With --rehearse-handover (#832; by hand, never by the timer), and only when the copy came back whole, pgdt_pub's Flyway handover is then rehearsed on
   the copy as the warehouse's is (steps 6 to 10 below), with db/flyway/handover_pub.sql run as the administrative role, db/flyway/pub.toml and the files
-  above its baseline, the same release flags, and the same checks (on a copy already handed over, the release's Flyway step alone, as the
-  warehouse's); the ledger's versions are pub_NNN. The copy is a fresh server of the archive's image,
+  above its baseline, the same release flags, and the same checks (on a copy already handed over, the release's Flyway step alone: handover_pub.sql
+  is not re-applied); the ledger's versions are pub_NNN. The copy is a fresh server of the archive's image,
   listening on its own loopback, so it has no pg_hba.conf step.
 Keycloak's database (--keycloak STACK, a stack whose store is PostgreSQL; the identity's compose file names the database, its user and its image):
   1. open only keycloak.dump and manifest.json of the newest <STACK>-<stamp>.7z with the key (the JSON files of the export, which hold names and e-mail addresses,
@@ -48,9 +48,9 @@ The warehouse of record (--pgbackrest STANZA --container NAME [--devdb-dump], de
      back whole: the development database's dump of the copy into that folder, db/dev_database.py's handoff (its docstring), its seconds apart from the RTO.
 With --rehearse-handover (decision 0064, #552's rehearsal; by hand, never by the timer), and only when the copy came back whole, the Flyway handover is then
 rehearsed on the copy, which keeps the warehouse of record's system_identifier, so handover_warehouse.sql and the migrations' pins accept it. On a copy
-that already holds metadata.flyway_schema_history (the record was handed over before its backup was taken, as it was on 2026-12-10), the release's
-Flyway step alone is rehearsed: step 6 and the baseline are not run, the history must start with the one baseline row at the toml's baseline, and
-migrate must apply exactly the files above it that the history does not hold yet (the pending ones). Otherwise:
+that already holds metadata.flyway_schema_history (the record was handed over before its backup was taken, as it was on 2026-12-10), the baseline is
+not run (the history must start with its one row), handover_warehouse.sql is applied twice, one transaction each, the second moving nothing (#1608),
+then the release's Flyway step, whose migrate must apply exactly the files above the baseline the history does not hold yet. Otherwise:
   6. run db/flyway/handover_warehouse.sql as the copy's superuser in one transaction, and count what pgdt_migrator owns per schema afterwards;
   7. admit pgdt_migrator, pgdt_engine and dbt_dev_runner over TCP in the copy's pg_hba.conf, the record's (record_hba.sh), with production's own step:
      db/dev_database.py's admit_tcp_roles, which `archive_warehouse.py record admit-tcp-roles` runs on pgdt-db (the lines before the reject,
@@ -938,9 +938,9 @@ def ledger(target="warehouse"):
 
 def rehearse_handover(step, target="warehouse"):
     """Rehearse the target's Flyway handover on its drill copy (the docstring's steps 6 to 10; #552 for the warehouse, #832 for pgdt_pub). On a copy
-    that already holds Flyway's history (a record handed over before its backup was taken) there is no handover left to rehearse: the release's
-    Flyway step alone is, on the files above the baseline that the history does not hold yet. Every failure stops the drill naming its step; the
-    caller removes the copy. The versions Flyway applied in this run, as the ledger writes them."""
+    that already holds Flyway's history (handed over before its backup was taken) no baseline is run: the warehouse's file is applied twice, the second
+    moving nothing (#1608), then the release's Flyway step on the files above the baseline the history lacks. Every failure stops the drill naming its
+    step; the caller removes the copy. The versions Flyway applied in this run, as the ledger writes them."""
     r = rehearsal(target)
     copy, handover, version = r["container"], r["handover"], r["version"].format
     handed_over = wh_pairs(copy_sql(target, HAS_HISTORY_SQL)).get("history") == "true"
@@ -951,23 +951,24 @@ def rehearse_handover(step, target="warehouse"):
     if handed_over:
         start = history(target)
         if not start or start[0] != ("BASELINE", base) or [k for k, _ in start[1:] if k == "BASELINE"]:
-            sys.exit(f"Flyway's history on {copy} does not start with the one baseline row {version(base)}: it holds {start[:3]}"
-                     f"{' ...' if len(start) > 3 else ''}")
+            sys.exit(f"Flyway's history on {copy} does not start with the one baseline row {version(base)}: it holds {start[:3]}{' ...' if len(start) > 3 else ''}")
         done = [v for k, v in start if k == "SQL"]
         expected = [v for v in above if v not in done]
         print(f"rehearsal of the release's Flyway step on {copy}: history at {version(start[-1][1])}, pending "
               f"{', '.join(version(v) for v in expected) or 'nothing'}; Flyway {FLYWAY_IMAGE}", flush=True)
-        before = ledger(target)
-        t = step(f"Flyway's history on {copy}: the baseline {version(base)}, then {len(done)} applied" +
-                 (f", up to {version(done[-1])}" if done else "") + "; the handover is not run again", t)
+        t = step(f"Flyway's history on {copy}: the baseline {version(base)}, then {len(done)} applied" + (f", up to {version(done[-1])}" if done else ""), t)
     else:
         start, expected = [], above
         print(f"rehearsal of the Flyway handover on {copy}: baseline {version(base)}, then {', '.join(version(v) for v in expected) or 'nothing'}; "
               f"Flyway {FLYWAY_IMAGE}", flush=True)
-        before = ledger(target)
+    before = ledger(target)
+    for n in ("first", "second")[: 1 + handed_over] if target == "warehouse" or not handed_over else ():   # #1608: the second apply moves nothing
+        owned = wh_pairs(copy_sql(target, OWNED_SQL)) if handed_over else {}         # before the handover, pgdt_migrator does not exist
         wh_write(handover.read_text(encoding="utf-8"), f"the handover ({handover.name})", target=target)
-        owned = wh_pairs(copy_sql(target, OWNED_SQL))
-        t = step(f"{handover.name} as {r['user']}, one transaction: pgdt_migrator owns " + (", ".join(f"{s} {n}" for s, n in sorted(owned.items())) or "nothing"), t)
+        moved = {s: int(k) - int(owned.get(s, 0)) for s, k in wh_pairs(copy_sql(target, OWNED_SQL)).items() if k != owned.get(s)}
+        t = step(f"{handover.name} as {r['user']} ({n} apply), one transaction: moved to pgdt_migrator " + (", ".join(f"{s} {k}" for s, k in sorted(moved.items())) or "nothing"), t)
+    if handed_over and target == "warehouse" and moved:
+        sys.exit(f"the second apply of {handover.name} moved {moved}: the handover does not converge")
     if r["admit_tcp"]:
         admit_tcp_roles()
         t = step(f"pg_hba.conf admits {flyway_migrate.MIGRATOR_ROLE}, pgdt_engine and {dd.DBT_DEV_ROLE} over TCP (dev_database.admit_tcp_roles, "
@@ -1076,7 +1077,6 @@ def pub_drill(a, step):
             print("   note: " + n)
         for f in failures:
             print("   FAIL: " + f)
-        total = time.monotonic() - t0
         what = "restore drill"
         if a.rehearse_handover:
             what += " and handover rehearsal"
@@ -1084,7 +1084,7 @@ def pub_drill(a, step):
                 print("   handover rehearsal: not run, the restore did not come back whole")
             else:
                 print(f"handover rehearsal: {', '.join(rehearse_handover(step, 'pub')) or 'nothing'} applied by Flyway on {DRILL}")
-            total = time.monotonic() - t0
+        total = time.monotonic() - t0
         print(f"{what} {'FAILED' if failures else 'clean'}: {sum(restored.values()):,} rows in {len(restored)} tables; the whole run took {total:.0f} s "
               f"({total / 60:.1f} min); the archive was {age:.1f} h old")
         result = 1 if failures else 0
@@ -1108,7 +1108,7 @@ def main(argv=None):
     p.add_argument("--rehearse-handover", action="store_true", help="--pgbackrest, or the publication database's drill: after the restore, rehearse "
                                                                      "the Flyway handover (handover_warehouse.sql or handover_pub.sql, baseline, the "
                                                                      "release's validate, migrate and info) on a drill copy that predates it; on a "
-                                                                     "copy already handed over, the release's Flyway step alone (the pending files)")
+                                                                     "copy already handed over, the warehouse's handover twice, then the release's step")
     p.add_argument("--devdb-dump", action="store_true", help="--pgbackrest: when the copy came back whole, dump it for the development database (step 6)")
     p.add_argument("--upgrade-to", type=int, choices=(18,), default=None, help="--pgbackrest: after the restore, rehearse pg_upgrade --link of the copy to this major")
     p.add_argument("--upgrade-image", default=None, help="--upgrade-to: the image with both majors' binaries (db/Dockerfile's upgrade target)")
