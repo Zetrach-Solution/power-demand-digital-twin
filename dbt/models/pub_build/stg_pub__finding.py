@@ -117,7 +117,7 @@ def stations(flags, nets):
 
 
 def bodies(findings_rule, group, area_order, d, register_count, run_id):
-    """{audience: {key: body}}, the rule's bodies on each audience's set. Raises on every stop of the rule (FindingStop, raised again)."""
+    """audience -> key -> body, the rule's bodies on each audience's set. Raises on every stop of the rule (FindingStop, raised again)."""
     out = dict()
     try:
         for audience in AUDIENCES:
