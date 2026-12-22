@@ -30,7 +30,7 @@ COLUMNS = ["utility", "station_id", "pv_res_kw", "pv_com_kw", "pv_total_kw", "n_
 TYPED = "utility text, station_id text, pv_res_kw numeric, pv_com_kw numeric, pv_total_kw numeric, n_com_mesh bigint"   # the builder's CREATE TABLE AS
 # The code that queries the name (FROM or JOIN), read only, each named in the header. The retired input fingerprint read it through a list, not a query;
 # the list moved to pipelines/persist_stage2_fy2024.py (ENGINE_TABLES) when the fingerprint retired (#1241).
-READERS = ["dt/engine/estimate/v6_5/engine.py", "dt/publish/grid_platform.py",
+READERS = ["dt/engine/estimate/v6_5/engine.py",                                   # the header also names dt/publish/grid_platform.py, deleted in #1677
            "dt/validate/stage2_monthly_blend.py", "governance/empty_keys.py"]     # C35, which the header names in the runner, reads it as dbt tests (SQL)
 HEADER = re.sub(r"\n--\s*", " ", SQL.split("\n\n", 1)[0])
 

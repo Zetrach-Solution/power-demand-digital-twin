@@ -1151,11 +1151,8 @@ concerns:
     check: auto
     enforced_by: [concern-map-front-end, concern-map-front-end-files]
     allow:
-      - path: dt/publish/grid_platform.template.html
-        second: untracked
-        why: "the grid-0.1.0 static grid page; served nowhere, kept because dt/publish/grid_platform.py, which fills it, is still imported for fit_vintage"
       - path: output/vendor/
-        why: "MapLibre GL JS and deck.gl, which dt/publish/grid_platform.py embeds in the grid page; contract C16b keeps them tracked while that builder needs them, and NOTICE carries their licences"
+        why: "MapLibre GL JS 3.6.2 and deck.gl 8.9.35, read by nothing since #1677; they leave with the Lead's change that drops their exclude from concern-map-front-end-files, whose whole exclude would otherwise match no file, and NOTICE carries their licences until then"
     elsewhere: []
   telemetry:
     description: how the running services report their request rate, errors and latency over time, and where a person reads it for diagnosis
@@ -1494,8 +1491,6 @@ names:
     - {name: "the User-Agent strings naming the laboratory (dt/ingest)", kind: outbound identity, ratchet: false,
        target: "PGDT-data-engineer/1.0 with a contact address", stage: 2,
        note: "stage 2: the three fetchers send USER_AGENT of dt/ingest/polite_http.py, which names the project and its repository"}
-    - {name: "lab_database in VENDOR_REFUSE (dt/publish/grid_platform.py)", kind: deny-list, target: "keep, and add the new names",
-       stage: 2, note: "a deny-list, not a name: the old names stay in it, beside pgdt-db and pgdt_db; the names a host gives the warehouse join it at run time (vendor_refuse)"}
     - {name: "the warehouse container's name in the Healthchecks description of watchdog-databases (infra/terraform/healthchecks)", kind: text,
        target: "the warehouse database", stage: 2, ratchet: false, note: "the description is synced to Healthchecks: it now names pgdt-db"}
     - {name: '"Signed-in members and the lab"', kind: member-facing copy, target: open, stage: 1,

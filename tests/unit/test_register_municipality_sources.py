@@ -1,14 +1,11 @@
-"""The register's municipality column and sources table: the largest-overlap rule, the file reader's stops, the sources parser, and the page."""
+"""The register's municipality column and sources table: the largest-overlap rule, the file reader's stops and the sources parser."""
 import json
 import pathlib
 import re
-import tempfile
 
 import pytest
-import test_register_page as trp  # noqa: E402  (same folder; pytest puts it on the path)
 
 from dt.publish import register_municipality as rm
-from dt.publish import register_page as rp
 from dt.publish import register_sources as rs
 
 # ---- the rule -------------------------------------------------------------------------------------------------------------------------
@@ -133,46 +130,13 @@ def test_a_swapped_or_reordered_row_stops_the_build_instead_of_pairing_the_wrong
 
 def test_every_row_key_has_a_marker_and_the_real_copy_file_pairs_each_key_with_its_own_row():
     assert set(rs.MARKERS) == set(rs.UTILITY_KEYS) | set(rs.OTHER_KEYS)
-    text = (pathlib.Path(rp.__file__).parents[2] / rp.SOURCES_FILE).read_text(encoding="utf-8")
+    text = (pathlib.Path(rs.__file__).parents[2] / rs.SOURCES_FILE).read_text(encoding="utf-8")
     assert len(rs.load_sources(text)) == len(rs.UTILITY_KEYS) + len(rs.OTHER_KEYS)
 
 
 def test_the_real_sources_copy_file_has_the_rows_the_page_expects_in_english():
-    text = (pathlib.Path(rp.__file__).parents[2] / rp.SOURCES_FILE).read_text(encoding="utf-8")
+    text = (pathlib.Path(rs.__file__).parents[2] / rs.SOURCES_FILE).read_text(encoding="utf-8")
     tables = rs._tables(text)
     assert [len(t) for t in tables] == [len(rs.UTILITY_KEYS), len(rs.OTHER_KEYS)]
     assert all(len(r) == 5 for t in tables for r in t)
 
-
-# ---- the page -------------------------------------------------------------------------------------------------------------------------
-
-def _page(muni=None, sources=None):
-    export, files = trp._export(pathlib.Path(tempfile.mkdtemp()))
-    table = rp.rows(trp.NOTES, export, files, muni)
-    return table, rp.build_html(table, 3, i18n=trp.fx(), sources=sources if sources is not None else rs.load_sources(_sources_text()))
-
-
-def test_the_row_carries_the_municipality_name_only_and_an_unplaced_station_carries_none():
-    table, html = _page({"TEPCO/t1": "Chiyoda Ward"})
-    assert {r[0]: r[6] for r in table} == {"KANSAI/k1": None, "KANSAI/k2": None, "TEPCO/t1": "Chiyoda Ward"}
-    assert "Chiyoda Ward" in html
-    data = json.loads(re.search(r"const DATA=(\{.*?\}), I18N=", html, re.S).group(1))
-    assert all(len(r) == 7 for r in data["rows"])
-    assert "13101" not in html                                                  # the code is for the tie-break only; it is not served
-
-
-def test_the_page_names_the_rule_the_empty_reason_and_the_sources_and_types_no_station_count():
-    table, html = _page({"TEPCO/t1": "Chiyoda Ward"})
-    i18n = trp.fx()
-    for key in ("muni", "munimpty", "munirule", "srch", "srcnote"):
-        assert i18n["en"][key] and i18n["ja"][key]
-    assert "Pub TEPCO" in html and "https://u/TEPCO/t" in html and "公表元TEPCO" in html  # cjk-ok: ja-ui
-    template = (pathlib.Path(rp.__file__).parent / "register_page.template.html").read_text(encoding="utf-8")
-    assert 'rel="noopener noreferrer"' in template and "srcbody" in template
-    # the only digits the template or the module add are in code, never a count of stations with or without a municipality
-    assert not re.search(r"\b(6,?[0-3]\d\d|5,?9\d\d)\b", template)
-
-
-def test_the_main_build_stops_without_a_municipality_file(tmp_path):
-    with pytest.raises(SystemExit):
-        rp.main(["--tier-notes", "x", "--export", "x", "--key-numbers", "x", "--out", str(tmp_path / "o.html"), "--copy", "x"])

@@ -2,7 +2,7 @@
 """The register's sources as one JSON file the API serves behind the token: dt/api/register_sources.json, from the product manager's copy file.
 
 Reads docs/product/copy/register-sources.md with register_sources.load_sources (the one reader of that file: it stops on a missing row, a swapped row or a missing Japanese cell)
-and the FIT data vintage with grid_platform.fit_vintage (the one reader of that section). Nothing is typed, composed, translated or counted here; the rows are placed as given.
+and the FIT data vintage with register_sources.fit_vintage (the one reader of that section). Nothing is typed, composed, translated or counted here; the rows are placed as given.
 Nothing is read from dbt/catalogue_facts.yml, whose consent field must not reach any page, and no other file is read.
 
     python dt/publish/register_sources_json.py            # writes dt/api/register_sources.json
@@ -26,7 +26,6 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-from dt.publish import grid_platform as _gp  # noqa: E402
 from dt.publish import register_sources as rs  # noqa: E402
 
 SOURCE_FILE = "docs/product/copy/register-sources.md"
@@ -62,7 +61,7 @@ def build(text):
     """The file's content as a dict, from the copy file's text. Stops (SystemExit) on anything the two readers refuse, and on a row whose last link is not a terms link."""
     sources = rs.load_sources(text)
     keys = rs.UTILITY_KEYS + rs.OTHER_KEYS
-    vintage = _gp.fit_vintage(text)
+    vintage = rs.fit_vintage(text)
     rows = []
     for key, row in zip(keys, sources, strict=False):
         for lang in ("en", "ja"):

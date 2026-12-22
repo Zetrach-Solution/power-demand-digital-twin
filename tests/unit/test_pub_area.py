@@ -29,7 +29,7 @@ from pub_build_role import before_series  # noqa: E402
 from test_pub_station_roster import REFS, CompilerError, compiled, merge_sql  # noqa: E402
 
 import dt.publish  # noqa: E402
-from dt.publish import area_lines, build_record, register_page  # noqa: E402
+from dt.publish import area_lines, build_record  # noqa: E402
 
 DBT = REPO / "dbt"
 STAGE = DBT / "models" / "pub_build" / "stg_pub__area.py"
@@ -67,7 +67,7 @@ def base_areas(tmp_path_factory):
     old = {n: _load(f"{n}_at_base", files[n]) for n in ("area_lines", "register_page")}
     with pytest.MonkeyPatch.context() as mp:                    # build_record imports `from dt.publish import area_lines, register_page`: BASE's two
         for name, module in old.items():
-            mp.setattr(dt.publish, name, module)
+            mp.setattr(dt.publish, name, module, raising=False)      # register_page left main in #1677: BASE's copy stands in
             mp.setitem(sys.modules, f"dt.publish.{name}", module)
         rows = _load("build_record_at_base", files["build_record"]).areas()
     return [tuple(r[c] for c in COLUMNS) for r in rows]
@@ -112,8 +112,8 @@ def test_the_stage_is_the_retired_writes_rows_by_difference_count_and_fingerprin
     assert [tuple(r[c] for c in COLUMNS) for r in area_lines.area_rows()] == base_areas
 
 
-def test_the_register_page_names_the_areas_with_the_one_table():
-    assert register_page.AREA_NAMES is area_lines.AREA_NAMES and tuple(area_lines.AREA_NAMES) == area_lines.AREAS
+def test_the_areas_have_one_rule():
+    assert tuple(area_lines.AREA_NAMES) == area_lines.AREAS
     assert not hasattr(build_record, "areas")                                       # the one rule is area_lines.area_rows
 
 
