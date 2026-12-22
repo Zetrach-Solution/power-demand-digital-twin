@@ -27,13 +27,13 @@ an ESI account"); `orchestration/host/install_user_env.sh --role <role>` writes 
 | `pgdt-svc` (`--role svc`) | the data platform (RUNBOOK, "The data platform on ESI") | `svc_host_services`: `pgdt-db` (the warehouse of record), `pgdt-airflow-db` and `pgdt-airflow` (Airflow 3), `pgdt-mlflow-db`, `pgdt-mlflow` and `pgdt-mlflow-proxy` (MLflow 3, the model registry), `pgdt-lake-db`, `pgdt-lake-s3` and `pgdt-polaris` (the lake of decision 0060: the catalog's PostgreSQL, SeaweedFS and Apache Polaris, storage in `~/pgdt/lake`), `pgdt-prometheus`, `pgdt-otelcol`, `pgdt-grafana`, `pgdt-alertmanager`, `pgdt-alert-github`, `pgdt-blackbox` (the probe of the members' site every minute, #1117) and `pgdt-statsd-exporter` (Airflow's metrics, #1349) (observability, decisions 0058, 0076 and 0077, configured from `conf/observability/`), `pgdt-marquez-db`, `pgdt-marquez` and `pgdt-marquez-web` (Marquez, the lineage store, on the network `pgdt-lineage`), `pgdt-svc-runner` (the deploy runner) | the warehouse 127.0.0.1:15432; Marquez's API 127.0.0.1:15000 (health 15001) and UI 127.0.0.1:13000; Airflow's metadata database 127.0.0.1 at `PGDT_AIRFLOW_DB_PORT` (55434 when unset); Airflow 127.0.0.1 at `PGDT_AIRFLOW_API_PORT` (18080 there); MLflow 127.0.0.1:15501 for service accounts and 127.0.0.1:15500 (oauth2-proxy, Keycloak sign-in) for people; the lake's S3 127.0.0.1:18333 and Polaris 127.0.0.1:18181 (health 18182); Prometheus 127.0.0.1:19090, Grafana 127.0.0.1:19030, Alertmanager 127.0.0.1:19093, the gateway collector's own telemetry 127.0.0.1:18888, the statsd exporter 127.0.0.1:19102 and its StatsD 127.0.0.1:19125/udp |
 | the `--role user` units and the development account (not drawn) | development and CI | `user_host_services`: `pgdt-runner-scaler` (the runner pool) and `pgdt-dev-db` (the development database on ESI); the lake services of decision 0060 on the development account (`conf/lake/compose.yaml`) | the lake on 127.0.0.1 (RUNBOOK, "Lake services on ESI development"); the development database on its Docker network only |
 
-The MLflow, lake, lineage and observability units are written by the installer and enabled by hand (RUNBOOK, "MLflow on ESI", "The lake
-on ESI", "Lineage on ESI (Marquez)" and "Observability on ESI"). Marquez is the one loopback service with no login of its own (decision 0082
-point 3: it stays internal on loopback): it holds lineage metadata, no data rows.
+The MLflow, lake and observability units are written by the installer and enabled by hand (RUNBOOK, "MLflow on ESI", "The lake on ESI"
+and "Observability on ESI"); the lineage units are declared `enabled: true`, so the deploy's installer enables and starts them (RUNBOOK,
+"Lineage on ESI (Marquez)"). Marquez is the one loopback service with no login of its own (decision 0082 point 3: it stays internal on
+loopback): it holds lineage metadata, no data rows.
 The API of production and of staging sends its request metrics to its account's agent collector, which forwards them over a Unix socket to
-the gateway collector of `pgdt-svc` (decision 0058 point 4). The lineage units are not yet started, and Airflow runs with
-`PGDT_LINEAGE=off`, so no OpenLineage event leaves it; the Lead's host steps start Marquez and turn `PGDT_LINEAGE` on, and then the
-lineage-enabled DAGs send their events to Marquez on the same account's loopback (RUNBOOK, "Lineage on ESI (Marquez)").
+the gateway collector of `pgdt-svc` (decision 0058 point 4). Airflow's unit sets `PGDT_LINEAGE=on`, so the lineage-enabled DAGs send their
+events to Marquez on the same account's loopback.
 
 ### Timers
 

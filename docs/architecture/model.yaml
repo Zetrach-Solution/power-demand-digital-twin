@@ -477,7 +477,7 @@ relations:
   member_web: {from: member, to: web, verb: Views maps and series, protocol: HTTPS}
   stakeholders_web: {from: stakeholders, to: web, verb: Reads results, protocol: HTTPS}
   dbt_builds: {from: dbt, to: warehouse_db, verb: Builds models, protocol: SQL}
-  # parked: the Airflow of pgdt-svc runs with PGDT_LINEAGE=off until the Lead's host steps start Marquez's units there (RUNBOOK, "Lineage on ESI (Marquez)").
+  # parked until the acceptance read after the first deploy that starts Marquez's units on pgdt-svc (#1543: declared enabled, Airflow's unit sets PGDT_LINEAGE=on; RUNBOOK, "Lineage on ESI (Marquez)").
   airflow_lineage: {from: airflow, to: marquez, verb: Sends run events, protocol: OpenLineage, status: parked,
                     to_be: {status: running}}
   checks_warehouse: {from: checks, to: warehouse_db, verb: "Checks contracts, goldens", protocol: "SQL, read-only"}
@@ -688,7 +688,7 @@ deployment:
       containers: [marquez]
       technology: Marquez
       binds: ["127.0.0.1:13000", "127.0.0.1:15000", "127.0.0.1:15001"]
-      note: no sign-in; enabled by hand
+      note: no sign-in; started by the deploy
       defined_by: {outside: "the units pgdt-marquez-db, pgdt-marquez and pgdt-marquez-web of conf/deploy/host_tasks.yaml svc_host_services"}
     observability_svc:
       name: Observability

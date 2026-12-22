@@ -40,6 +40,8 @@ SVC_SERVICES = {unit for entry in DECLARED[ht.SVC_HOST_SERVICES].values() for un
 SVC_TIMERS = {unit for unit in SVC_FILES if unit.endswith(".timer")}
 PRD_FILES = {p.name: p.read_text(encoding="utf-8") for p in sorted((REPO / "conf" / "deploy" / "systemd" / "prd").iterdir())}
 PRD_UNITS = {**COMMON_FILES, **{unit: text for unit, (_, text) in ht.user_host_units(DECLARED, "prd").items()}, **PRD_FILES}
+# the services each role's installer enables and starts (`enabled: true`, #1543); every other service is written only
+ENABLED = {role: [u for s in sections for e in DECLARED[s].values() if e.get("enabled") for u in e["units"]] for role, sections in ht.HOST_ROLES.items()}
 needs_bash = pytest.mark.skipif(BASH is None, reason="no POSIX bash on this host")
 
 
@@ -378,7 +380,7 @@ def test_the_script_installs_exactly_the_declared_units_and_each_parses():
             timer = dict(parsed["Timer"])
             assert timer["Persistent"] == "true" and re.fullmatch(r"\*-\*-\* \d\d:\d\d:00 Asia/Tokyo|hourly", timer["OnCalendar"]), unit
             assert parsed["Install"] == [("WantedBy", "timers.target")], unit
-        elif unit in SERVICE_UNITS | STG_SERVICES:                                    # a long-running service: restarted on failure, enabled by hand
+        elif unit in SERVICE_UNITS | STG_SERVICES:                                    # a long-running service: restarted on failure
             service = parsed["Service"]
             assert ("Type", "simple") in service and ("Restart", "on-failure") in service, unit
             assert len([v for k, v in service if k == "ExecStart"]) == 1, unit
@@ -879,7 +881,8 @@ def test_every_svc_unit_reaches_the_accounts_rootless_docker_and_names_no_placeh
             assert "docker" not in text.lower() and not ht.unit_environment(text), unit
         elif unit.endswith(".service") and unit not in HOST_UNITS:
             assert ("Environment", "DOCKER_HOST=unix://%t/docker.sock") in _sections(text)["Service"], unit
-            assert set(ht.unit_environment(text)) <= {"DOCKER_HOST", "PGDT_HOME"}, unit          # a host setting comes from the host env file
+            lineage = {"PGDT_LINEAGE"} if unit == "pgdt-airflow.service" else set()          # #1543: lineage on, whatever host.env says
+            assert set(ht.unit_environment(text)) <= {"DOCKER_HOST", "PGDT_HOME", *lineage}, unit   # a host setting comes from the host env file
 
 
 def test_the_svc_backups_run_archive_warehouse_from_the_clone_with_the_log_in_the_logs_folder():
@@ -1148,13 +1151,16 @@ LINEAGE_IMAGES = {   # the pins the project lead approved on 2026-11-06, which t
 
 def test_the_lineage_units_pin_their_images_publish_on_the_loopback_alone_and_hold_no_secret():
     """Marquez on pgdt-svc (RUNBOOK, "Lineage on ESI (Marquez)"; #1319): three containers after the lake's on the network pgdt-lineage. Marquez
-    has no sign-in, so the API and the UI publish on the loopback alone and the database publishes nothing; every image is name:tag@digest and
-    never pulled by a start; the one secret, db.password of PGDT_LINEAGE_SECRETS_DIR, is a password file or read into docker's environment."""
+    has no sign-in, so the API and the UI publish on the loopback alone and the database publishes nothing; every image is name:tag@digest, and
+    (#1543) the units the deploy starts fetch exactly that image when it is missing (`--pull missing`, the one exception to `--pull never`,
+    with a start timeout that covers a cold pull) and make their volume; the one secret, db.password of PGDT_LINEAGE_SECRETS_DIR, else
+    ~/.config/pgdt/lineage, is a password file or read into docker's environment."""
     svc = list(SVC_UNITS)
     assert svc[svc.index("pgdt-polaris.service") + 1:][:3] == list(LINEAGE_UNITS)
     for unit in LINEAGE_UNITS:
         text, run = SVC_UNITS[unit], _svc_exec(unit)
-        assert text.count("docker run ") == text.count("docker run --pull never --rm --name ") == 1, unit
+        assert text.count("docker run ") == text.count("docker run --pull missing --rm --name ") == 1, unit   # the exception: enabled by the deploy
+        assert "--pull never" not in text and int(dict(_sections(text)["Service"])["TimeoutStartSec"]) >= 240, unit
         assert "--network pgdt-lineage " in run and re.findall(r"--publish (\S+)", run) == LINEAGE_PUBLISH[unit], unit
         assert PINNED.findall(run) == [LINEAGE_IMAGES[unit]], unit
         # the one assignment is the shell's, from the file; no value, and no `--env NAME=value` of a password, is in the unit's text
@@ -1164,9 +1170,13 @@ def test_the_lineage_units_pin_their_images_publish_on_the_loopback_alone_and_ho
     for unit in LINEAGE_UNITS[:2]:
         run = _svc_exec(unit)
         assert run.startswith("/bin/bash -c '. conf/deploy/host_env.sh; ") and 'dir="$$(pgdt_setting PGDT_LINEAGE_SECRETS_DIR)"' in run, unit
+        assert 'dir="$${dir:-%h/.config/pgdt/lineage}"' in run, unit                     # the installer's default folder (lineage_secret)
         assert "for f in db.password; do" in run and f"{unit.removesuffix('.service')}: no $$f in the folder" in run, unit
     db, api, web = (_svc_exec(u) for u in LINEAGE_UNITS)
-    assert "ExecStartPre=%h/bin/docker volume inspect pgdt_marquez_data\n" in SVC_UNITS["pgdt-marquez-db.service"]
+    assert "ExecStartPre=%h/bin/docker volume create pgdt_marquez_data\n" in SVC_UNITS["pgdt-marquez-db.service"]   # idempotent
+    assert "volume inspect" not in SVC_UNITS["pgdt-marquez-db.service"]
+    pulled = {u for u, t in {**SVC_UNITS, **HOST_UNITS, **STG_UNITS, **PRD_UNITS}.items() if "--pull missing" in t}
+    assert pulled == set(LINEAGE_UNITS) == set(ENABLED["svc"])                         # no other unit pulls at a start
     assert '--volume "$$dir/db.password":/run/secrets/marquez_db_password:ro' in db and "--env POSTGRES_PASSWORD_FILE=/run/secrets/marquez_db_password " in db
     assert "--network-alias marquez-db " in db and '--health-cmd "pg_isready -U marquez -d marquez"' in db
     assert 'MARQUEZ_DB_PASSWORD="$$(head -n 1 "$$dir/db.password")"' in api and " --env MARQUEZ_DB_PASSWORD " in api
@@ -1299,8 +1309,11 @@ def test_check_with_role_svc_reports_its_units_and_tools_and_enables_no_svc_time
     for unit in set(HOST_UNITS) - set(SVC_UNITS):
         assert unit not in out, unit                                   # the user account's units are not the data platform account's
     enabled = re.findall(r"^\+ systemctl --user enable --now (\S+)$", out, re.M)
-    assert sorted(enabled) == ["pgdt-airflow-db-backup.timer", "pgdt-disk-budget.timer", "pgdt-docker-hygiene.timer", "pgdt-offsite-backup.timer",
-                               "pgdt-warehouse-backup.timer", "systemd-tmpfiles-clean.timer"]
+    assert sorted(enabled) == sorted(["pgdt-airflow-db-backup.timer", "pgdt-disk-budget.timer", "pgdt-docker-hygiene.timer", "pgdt-offsite-backup.timer",
+                                      "pgdt-warehouse-backup.timer", "systemd-tmpfiles-clean.timer", *ENABLED["svc"]])
+    assert ENABLED["svc"] == ["pgdt-marquez-db.service", "pgdt-marquez.service", "pgdt-marquez-web.service"]   # declared enabled: started
+    assert not set(enabled) & (SVC_SERVICES - set(ENABLED["svc"]))     # every other service, pgdt-airflow among them, is only written
+    assert re.search(r"^\+ sh -c .*openssl rand -hex 24 > \"\$1/db\.password\" lineage_secret \S+/home/\.config/pgdt/lineage$", out, re.M)
     assert "pgdt-restore-drill.timer" not in enabled and not [t for t in enabled if "pitr" in t]
     assert "pgdt-dev-db-refresh.timer" not in enabled                  # the refresh is the development account's
     assert "summary (check, role svc):" in out and "pgdt-restore-drill written, disabled until the Lead enables them" in out
@@ -1323,8 +1336,8 @@ def test_step_5_writes_the_roles_unit_files_byte_for_byte_enables_those_with_ins
                                                                                                                       timers):
     """Decision 0079, slices 1 to 3: install_units, sourced with the role, in a temporary HOME; systemctl, a function, remembers what it
     enabled. Each file of conf/deploy/systemd/common and <role> lands in ~/.config/systemd/user as it is; the timers enabled are those whose
-    file has [Install], the housekeeping two among them; a second run prints `ok:` for every file and changes nothing (the --check of the
-    host steps)."""
+    file has [Install], the housekeeping two among them, and then the services declared `enabled: true` (#1543), each with --now; any other
+    service is only written; a second run prints `ok:` for every file and changes nothing (the --check of the host steps)."""
     home = tmp_path / "home"
     script = (f'source "{SCRIPT_PATH.as_posix()}"\nmode=install\nrole={role}\nstamp=T\n'
               'systemctl() { case "$2" in is-enabled|is-active) [ -e "$HOME/enabled-$4" ] ;; enable) : > "$HOME/enabled-$4" ;; esac; }\n'
@@ -1335,13 +1348,45 @@ def test_step_5_writes_the_roles_unit_files_byte_for_byte_enables_those_with_ins
     folder = home / ".config" / "systemd" / "user"
     for unit, text in {**COMMON_FILES, **files}.items():
         assert (folder / unit).read_bytes() == text.encode("ascii"), unit
-    assert sorted(re.findall(r"^\+ systemctl --user enable --now (\S+)$", first.stdout, re.M)) == sorted(
-        ["pgdt-disk-budget.timer", "pgdt-docker-hygiene.timer", *timers])
+    enabled = re.findall(r"^\+ systemctl --user enable --now (\S+)$", first.stdout, re.M)
+    assert sorted(enabled) == sorted(["pgdt-disk-budget.timer", "pgdt-docker-hygiene.timer", *timers, *ENABLED[role]])
+    assert enabled[-len(ENABLED[role]) or len(enabled):] == ENABLED[role]           # after the timers, in the file's order
     assert "+ systemctl --user daemon-reload" in first.stdout
     second = subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=env, timeout=600)
     assert second.returncode == 0 and "+ " not in second.stdout, second.stdout + second.stderr
     for unit in units:
         assert re.search(rf"^ok: \S+/home/\.config/systemd/user/{re.escape(unit)}$", second.stdout, re.M), unit   # the home as bash names it
+
+
+@needs_bash
+def test_the_marquez_password_is_made_once_while_its_volume_is_absent_and_never_over_an_existing_volume(tmp_path):
+    """#1543: lineage_secret, sourced with the role svc in a temporary HOME, with no PGDT_LINEAGE_SECRETS_DIR, so ~/.config/pgdt/lineage (the
+    units' default too). With no volume pgdt_marquez_data it writes db.password once (folder 0700, file 0600, never printed); a second run
+    leaves it byte-identical; a volume without the file is `not done` and nothing is written, since a new password would lock Marquez out."""
+    home, volume = tmp_path / "home", tmp_path / "volume"
+    _stub(home / "bin", "docker", f'case "$1 $2" in "volume inspect") [ -e "{volume.as_posix()}" ] ;; *) exit 99 ;; esac\n')
+    script = (f'source "{SCRIPT_PATH.as_posix()}"\nmode=install\nrole=svc\nstamp=T\nlineage_secret\n'
+              'printf "failed: %s\\n" "${failed[@]}"\n')
+    env = {k: v for k, v in os.environ.items() if k != "PGDT_LINEAGE_SECRETS_DIR"}
+    env.update(HOME=home.as_posix(), PGDT_HOST_ENV=(tmp_path / "missing.env").as_posix())
+
+    def run():
+        r = subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=env, timeout=60)
+        assert r.returncode == 0, r.stdout + r.stderr
+        return r.stdout
+
+    folder = home / ".config" / "pgdt" / "lineage"
+    first = run()
+    secret = (folder / "db.password").read_bytes()
+    assert re.fullmatch(rb"[0-9a-f]{48}\n", secret) and secret.strip().decode() not in first      # openssl rand -hex 24, never printed
+    assert (folder.stat().st_mode & 0o777, (folder / "db.password").stat().st_mode & 0o777) == (0o700, 0o600)
+    volume.touch()                                                       # the database's first start has made its volume
+    second = run()
+    assert (folder / "db.password").read_bytes() == secret and "ok: " in second and "+ " not in second
+    (folder / "db.password").unlink()
+    third = run()
+    assert not (folder / "db.password").exists() and "+ " not in third
+    assert "failed: lineage: the volume pgdt_marquez_data exists and " in third
 
 
 def _layout(home, role, mode="install"):
@@ -1402,7 +1447,7 @@ def _handoff(tmp_path, mode="install", reader=None, stubs=None, folder=None):
 def test_the_handoff_folders_default_is_the_development_databases_and_outside_every_home():
     code = (REPO / "db" / "dev_database.py").read_text(encoding="utf-8")
     assert f'HANDOFF_DIR = "{_setting("HANDOFF_DIR")}"' in code and _setting("HANDOFF_DIR") == "/srv/pgdt-devdb-handoff"
-    assert 'if [ "$role" = svc ]; then devdb_handoff; fi' in SCRIPT                  # the role svc's alone: the reader's account needs no step
+    assert 'if [ "$role" = svc ]; then devdb_handoff; lineage_secret; fi' in SCRIPT                 # the role svc's alone: the reader's account needs no step
     assert '"$HOME" "user:' not in SCRIPT                                            # no ACL entry is ever given on the account's home
 
 
