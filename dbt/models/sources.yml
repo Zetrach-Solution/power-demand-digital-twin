@@ -329,7 +329,14 @@ sources:
             description: "How the mesh value was made, as text."
       - name: area_demand_by_voltage
         config:
-          meta: {sensitivity: "public", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_028", catalogue_only: true}
+          # A person fetches the monthly workbooks from the EGC's page and pins them, so no page is read: a fiscal year is released when its
+          # twelve workbooks are all held (`held`, from the loader's own workbooks()). A year announced again is safe: the loader replaces one
+          # year in one transaction.
+          meta: {sensitivity: "public", usage: "evaluation_only", owner: "platform", update_freq: "monthly", source: "migrate_028", inventory: "egc",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.egc.meti.go.jp/info/business/report/results.html",
+                                     release: {held: "dt.ingest.ingest_egc_voltage:held_years"}},
+                 ingested_by: "pgdt_load_egc: dt.ingest.ingest_egc_voltage", held: "FY2024 (the twelve workbooks data/MANIFEST.yaml pins)",
+                 no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
         description: "EGC area demand by voltage (examiner statistics)."
       - name: chugoku_syscapa
         config:

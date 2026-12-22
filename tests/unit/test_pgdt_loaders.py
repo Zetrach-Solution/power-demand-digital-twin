@@ -23,7 +23,7 @@ DAGS = ORCH / "dags"
 CADENCE_MIGRATIONS = ("migrate_076_loader_cadence.sql", "migrate_202612161200_ksj_railway.sql",
                       "migrate_202612161600_estat_econ_census_2021.sql", "migrate_202612161800_ksj_zoning.sql",
                       "migrate_202612162000_estat_municipal_stats.sql", "migrate_202612162100_plateau_buildings.sql",
-                      "migrate_202612162200_estat_pop_census_2020.sql")
+                      "migrate_202612162200_estat_pop_census_2020.sql", "migrate_202612231100_egc_sales_cadence.sql")
 MIGRATION = "\n".join((REPO / "db" / name).read_text(encoding="utf-8") for name in CADENCE_MIGRATIONS)
 
 
@@ -102,8 +102,10 @@ def loaders(monkeypatch):
 
 
 def _cadences():
-    """{table: cadence} from migrate_076's VALUES list."""
-    return {f"{s}.{t}": c for s, t, c in re.findall(r"\('(\w+)', '(\w+)',\s*'([^']+)',", MIGRATION)}
+    """{table: cadence} from migrate_076's VALUES list and the later migrations' rows, inserted or updated (the EGC's, #1629)."""
+    out = {f"{s}.{t}": c for s, t, c in re.findall(r"\('(\w+)', '(\w+)',\s*'([^']+)',", MIGRATION)}
+    updated = r"UPDATE metadata\.table_catalog SET update_freq = '([^']+)'[^;]*? WHERE schema_name = '(\w+)' AND table_name = '(\w+)';"
+    return out | {f"{s}.{t}": c for c, s, t in re.findall(updated, MIGRATION)}
 
 
 def test_there_is_one_dag_file_per_family_and_one_family_per_loader_dag_file(loaders):
@@ -272,7 +274,7 @@ def _fake_repo(tmp_path, lock, stub_loaders=False):
         "#!/bin/bash\n"
         'echo "$*" >> "$SEEN"\n'
         f'case "$*" in *dt.db.lock*) exit {lock} ;; esac\n'
-        + ('case "$*" in *dt.ingest.ingest_flow_measured*|*dt.ingest.ingest_meti_fy2024*|*dt.ingest.etl_msm_gpv*) exit 0 ;; esac\n'
+        + ('case "$*" in *dt.ingest.ingest_flow_measured*|*dt.ingest.ingest_meti_fy2024*|*dt.ingest.ingest_egc_voltage*|*dt.ingest.etl_msm_gpv*) exit 0 ;; esac\n'
            if stub_loaders else "")
         +
         f'exec "{sys.executable}" "$@"\n', encoding="utf-8")
@@ -356,10 +358,13 @@ def test_a_year_a_person_names_is_passed_to_every_year_loader(monkeypatch, tmp_p
         assert "PGDT_RELEASE_UTILITY" not in tasks[task_id].kw["env"]
         assert _run(tasks[task_id], tmp_path, param).returncode == 0
         assert f"-m dt.ingest.{module} --fiscal-year 2024\n" in _seen(tmp_path)
+    tasks = _load(monkeypatch, DAGS / "pgdt_load_egc.py", repo=tmp_path)[1]                    # gated: --load, with ALLOW_DB_WRITE=1 on its command
+    assert "ALLOW_DB_WRITE=1 " in tasks["egc_sales"].kw["bash_command"] and _run(tasks["egc_sales"], tmp_path, param).returncode == 0
+    assert "-m dt.ingest.ingest_egc_voltage --load --fiscal-year 2024\n" in _seen(tmp_path)
 
 
 def test_a_run_that_names_no_year_skips_every_year_loader_before_it_starts(monkeypatch, tmp_path):
-    for family in ("flow", "meti", "msm"):
+    for family in ("flow", "meti", "egc", "msm"):
         tasks = _year_tasks(monkeypatch, tmp_path / family, family)
         for task_id, task in tasks.items():
             if task_id in ("due", "audit", "publish"):                     # audit and publish drain what is staged (test_a_run_whose_...)
@@ -386,7 +391,7 @@ def test_the_templates_read_the_event_extra_and_the_params(loaders):
     assert "params.fiscal_year" in env["PGDT_FISCAL_YEAR"] and "params.utilities" in env["PGDT_UTILITIES"]
     meti = loaders.loader_task(loaders.FAMILIES["meti"].loaders[0])["env"]
     assert meti["PGDT_RELEASE_FISCAL_YEAR"] == "" and "params.fiscal_year" in meti["PGDT_FISCAL_YEAR"]    # not on_release: a Param only
-    for key in ("meti", "msm"):                                                                         # on_release by `held` (#1581)
+    for key in ("meti", "egc", "msm"):                                                                  # on_release by `held` (#1581)
         family = loaders.FAMILIES[key]
         assert family.on_release and loaders.loader_task(family.loaders[0], family.on_release)["env"]["PGDT_RELEASE_FISCAL_YEAR"] == loaders.RELEASE_YEAR
 

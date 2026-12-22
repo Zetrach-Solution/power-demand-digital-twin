@@ -22,6 +22,7 @@ from dt.db import lock  # noqa: E402
 WRITERS = {
     "ingest_official_syscapa": ("dt/ingest/ingest_official_syscapa.py", "_db.psql([\"-v\", \"ON_ERROR_STOP=1\", \"-q\"]"),
     "e13_freeze": ("db/e13_freeze.py", "client.text(composed("),
+    "ingest_egc_voltage": ("dt/ingest/ingest_egc_voltage.py", "out = _db.psql("),
     "ingest_flow_measured_fy2024": ("dt/ingest/ingest_flow_measured_fy2024.py", "_exists = psql("),
     "ingest_flow_measured_rest": ("dt/ingest/ingest_flow_measured_rest.py", "for util,(pat,tag,prov,url) in REGIONS.items():"),
     "ingest_flow_measured_tepco": ("dt/ingest/ingest_flow_measured_tepco.py", "files=sorted(glob.glob("),

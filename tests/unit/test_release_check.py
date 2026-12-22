@@ -84,7 +84,8 @@ def test_the_rules_are_the_dbt_sources_own():
     rows = rc.rules()
     assert rows and all(r["problem"] is None for r in rows) and any("pattern" in r["release"] for r in rows)
     held = {r["family"]: r["release"]["held"] for r in rows if "held" in r["release"]}
-    assert held == {"meti": "dt.ingest.ingest_meti_fy2024:held_years", "msm": "dt.ingest.etl_msm_gpv:held_years"}
+    assert held == {"meti": "dt.ingest.ingest_meti_fy2024:held_years", "msm": "dt.ingest.etl_msm_gpv:held_years",
+                    "egc": "dt.ingest.ingest_egc_voltage:held_years"}
 
 
 # ---- a `held` rule (#1581): the loader's own folder, listed; no request -------------------------------------------------------------------
@@ -128,6 +129,17 @@ def test_an_msm_row_is_read_from_its_folder_with_no_request(tmp_path):
     [got] = rc.check([_held_row("dt.ingest.etl_msm_gpv:held_years", "msm")], get=_never, today=TODAY,
                      listing=lambda folder: list(tmp_path.iterdir()))
     assert got["status"] == rc.FOUND and got["fiscal_year"] == 2025 and got["page"] == "data/msm/grib"
+
+
+def test_an_egc_year_needs_its_twelve_monthly_workbooks_and_the_row_names_the_folder(tmp_path):
+    from dt.ingest import ingest_egc_voltage as egc
+
+    rule = "dt.ingest.ingest_egc_voltage:held_years"
+    names = [n for _, n in egc.workbooks(2025)]
+    [got] = rc.check([_held_row(rule, "egc")], get=_never, today=TODAY, listing=_files(tmp_path, *names[:11]))
+    assert got["status"] == rc.NO_MATCH and got["fiscal_year"] is None and got["page"] == "data/electricity_survey/egc"   # March 2026 missing
+    [got] = rc.check([_held_row(rule, "egc")], get=_never, today=TODAY, listing=_files(tmp_path, names[11]))
+    assert got["status"] == rc.FOUND and got["fiscal_year"] == 2025
 
 
 def test_a_meti_year_announced_again_replaces_that_year_in_one_transaction():

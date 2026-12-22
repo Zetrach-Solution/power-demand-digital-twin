@@ -334,7 +334,7 @@ def test_the_migration_is_the_newest_of_both_databases_and_runs_only_in_pgdt_pub
     assert apply_pub.version_of(MIGRATION) == "pub_202612222300" == [v for v in (apply_pub.version_of(p) for p in apply_pub.files()) if v < "pub_202612230100"][-1]
     above = [p.name for p in migrate.files_above_baseline("pub")]
     assert above.index(MIGRATION.name) == above.index("migrate_pub_202612230100_station_typical_build.sql") - 1 and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
-    assert max(int(re.match(r"migrate_(\d+)_", p.name)[1]) for p in (REPO / "db").glob("migrate_*.sql")) < 202612222300
+    assert max(n for p in (REPO / "db").glob("migrate_*.sql") if (n := int(re.match(r"migrate_(\d+)_", p.name)[1])) < 202612231100) < 202612222300  # migrate_202612231100 (#1629) came after it
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first:first + 300]
     assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE) and not re.search(r"(?i)WITH +PASSWORD|ENCRYPTED +PASSWORD|PASSWORD +'", CODE)

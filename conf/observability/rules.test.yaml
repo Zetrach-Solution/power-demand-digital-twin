@@ -549,7 +549,7 @@ tests:
         eval_time: 1m
         exp_samples:
           - labels: '{}'
-            value: 19
+            value: 20
       - expr: 'pgdt:airflow_dag_success_window:seconds{dag_id=~"pgdt_verify|pgdt_check_results"}'
         eval_time: 1m
         exp_samples:
@@ -572,6 +572,9 @@ tests:
       - eval_time: 1500m
         alertname: PgdtAirflowDagStale
         exp_alerts:
+          - exp_labels: {dag_id: pgdt_load_egc, severity: ticket, team: data-platform, service: pgdt_load_egc}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_load_egc has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
           - exp_labels: {dag_id: pgdt_load_fit_area, severity: ticket, team: data-platform, service: pgdt_load_fit_area}
             exp_annotations:
               summary: "the Airflow DAG pgdt_load_fit_area has no successful run recorded within its expected interval: it is paused, failing or not scheduled"

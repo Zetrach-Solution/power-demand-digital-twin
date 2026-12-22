@@ -235,15 +235,96 @@ def test_the_capacity_and_area_statements_bind_to_the_old_text():
         ('ingest_chugoku_capacity.py','haihen_capacity(CHUGOKU)','reload {n} rows','Chugoku-layout KML reloaded (matched by name)')"""
 
 
-@pytest.mark.parametrize("ym", ("2023-08-01", "2024-04-01"))
-def test_the_egc_statements_bind_to_the_old_text(ym):
-    assert db.bind(egc.DELETE_MONTH_SQL, [ym]) == f"DELETE FROM public_data.area_demand_by_voltage WHERE year_month='{ym}';"
-    H = 24 * 31 if ym == "2023-08-01" else 24 * 30
-    for area_code, u in enumerate(UTILITIES, start=1):
-        assert db.bind(egc.SALES_MW_SQL, [H, u, ym]) == (
-            f"SELECT coalesce(sum(demand_gwh),0)*1000/{H} FROM public_data.area_demand_by_voltage WHERE utility='{u}' AND year_month='{ym}'")
-        assert db.bind(egc.OCCTO_MW_SQL, [area_code, ym, ym[:8] + "01"]) == (
-            f"SELECT coalesce(round(avg(demand_mw)),0) FROM public_data.occto_supply_demand WHERE area_code={area_code} AND ts>='{ym}' AND ts<'{ym[:8]}01'::date+interval '1 month'")
+def egc_workbook(path, ym, title=None, skip=(), value=1234.5678, duplicate=None):
+    """A synthetic EGC workbook at `path`: the sales sheet, a title row that states the month `ym` (or `title`), the ten areas by their published
+    names with the three classes at columns 15 to 17 (MWh), none in `skip`, every value `value`; `duplicate` names an area written twice."""
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = egc.SHEET
+    ws.append([title if title is not None else f"{int(ym[:4])}\u5e74{int(ym[5:7])}\u6708"])
+    ws.append([])
+    for i, name in enumerate(egc.AREA):
+        if egc.AREA[name] in skip:
+            continue
+        for _ in range(2 if egc.AREA[name] == duplicate else 1):
+            ws.append([name, *[None] * 14, *(value if isinstance(value, str) else value + i + k for k in range(3))])
+    wb.save(path)
+    return path
+
+
+def egc_year(folder, fy, **by_month):
+    """The fiscal year's twelve workbooks in `folder`; `by_month` gives a month's own egc_workbook arguments, keyed YYYY_MM."""
+    for ym, name in egc.workbooks(fy):
+        egc_workbook(folder / name, ym, **by_month.get(ym[:7].replace("-", "_"), {}))
+    return folder
+
+
+def test_the_egc_fy2025_script_deletes_and_copies_its_own_year_only():
+    assert egc.months(2025)[0] == "2025-04-01" and egc.months(2025)[-1] == "2026-03-01" and len(egc.months(2025)) == 12
+    assert egc.delete_sql(2025) == "DELETE FROM public_data.area_demand_by_voltage WHERE year_month>='2025-04-01' AND year_month<='2026-03-01';"
+    assert egc.COPY_SQL == ("COPY public_data.area_demand_by_voltage(utility,year_month,voltage_class,demand_gwh,source) "
+                            "FROM STDIN WITH (FORMAT text)")
+    script = egc.load_script(2025, [("TEPCO", "2025-04-01", "high", 1.235)])
+    assert script.startswith("BEGIN;\n" + egc.delete_sql(2025) + "\n" + egc.COPY_SQL + ";\n") and script.endswith("\\.\nCOMMIT;\n")
+    assert f"TEPCO\t2025-04-01\thigh\t1.235\t{egc.SOURCE}\n" in script and "2024" not in script and "2026-04" not in script
+
+
+def test_an_egc_fy2025_year_parses_to_360_rows_in_gwh(tmp_path):
+    rows, stated = egc.read_year(2025, egc_year(tmp_path, 2025))
+    assert len(rows) == 360 and {r[1] for r in rows} == set(egc.months(2025)) and stated == {ym: ym for ym in egc.months(2025)}
+    assert {r[0] for r in rows} == set(UTILITIES) and {r[2] for r in rows} == set(egc.COLS)
+    assert ("HOKKAIDO", "2025-04-01", "extra_high", 1.235) in rows and ("OKINAWA", "2026-03-01", "low", round((1234.5678 + 11) / 1000, 3)) in rows
+    assert egc.differing_months(rows, [(u, ym, c, str(g)) for u, ym, c, g in rows]) == []
+    assert egc.differing_months(rows, [r for r in rows if r[1] != "2025-08-01"]) == ["2025-08-01"]
+
+
+def test_an_egc_month_stated_in_reiwa_or_not_at_all_is_read_through_the_era_rule(tmp_path):
+    reiwa = egc_workbook(tmp_path / "a.xlsx", "2025-04-01", title="\u4ee4\u548c7\u5e744\u6708 (published \u4ee4\u548c7\u5e746\u670816\u65e5)")
+    assert egc.parse(reiwa, "2025-04-01")[1] == "2025-04-01"
+    assert egc.parse(egc_workbook(tmp_path / "b.xlsx", "2025-04-01", title="sales"), "2025-04-01")[1] is None
+    with pytest.raises(egc.Refused, match=r"a\.xlsx: its first rows state 2025-04, its name 2025-05"):
+        egc.parse(reiwa, "2025-05-01")
+
+
+@pytest.mark.parametrize("month, refusal", [
+    ({"skip": ("KYUSHU",)}, r"egc_fy2025_2025-06\.xlsx: holds 9 of the ten areas; missing KYUSHU"),
+    ({"value": -1.0}, r"egc_fy2025_2025-06\.xlsx: HOKKAIDO extra_high is -1\.0"),
+    ({"value": "inf"}, r"egc_fy2025_2025-06\.xlsx: HOKKAIDO extra_high is inf"),
+    ({"value": "n/a"}, r"egc_fy2025_2025-06\.xlsx: HOKKAIDO extra_high is not a number \('n/a'\)"),
+    ({"duplicate": "TEPCO"}, r"egc_fy2025_2025-06\.xlsx: TEPCO appears twice"),
+    ({"title": "sales of 2025\u5e745\u6708"}, r"egc_fy2025_2025-06\.xlsx: its first rows state 2025-05, its name 2025-06"),
+])
+def test_an_egc_workbook_that_is_not_ten_areas_of_three_finite_classes_for_its_month_is_refused_by_name(tmp_path, month, refusal):
+    with pytest.raises(egc.Refused, match=refusal):
+        egc.read_year(2025, egc_year(tmp_path, 2025, **{"2025_06": month}))
+
+
+def test_two_egc_workbooks_of_the_year_with_the_same_bytes_are_refused_naming_both(tmp_path):
+    egc_year(tmp_path, 2025)
+    (tmp_path / "egc_fy2025_2025-09.xlsx").write_bytes((tmp_path / "egc_fy2025_2025-08.xlsx").read_bytes())
+    with pytest.raises(egc.Refused, match=r"egc_fy2025_2025-08\.xlsx and egc_fy2025_2025-09\.xlsx have the same bytes"):
+        egc.read_year(2025, tmp_path)
+
+
+def test_egc_takes_a_required_fiscal_year_and_load_needs_allow_db_write_before_reading(monkeypatch):
+    with pytest.raises(SystemExit):
+        egc.main([])                                                                # no default year
+    with pytest.raises(SystemExit):
+        egc.main(["--load"])
+    monkeypatch.delenv("ALLOW_DB_WRITE", raising=False)
+    monkeypatch.setattr(egc, "read_year", lambda *a, **k: pytest.fail("read before the write was allowed"))
+    with pytest.raises(SystemExit, match="ALLOW_DB_WRITE=1"):
+        egc.main(["--fiscal-year", "2025", "--load"])
+
+
+def test_egc_held_years_needs_all_twelve_workbooks():
+    names = [n for _, n in egc.workbooks(2025)]
+    listing = lambda names: (lambda folder: [egc.FOLDER / n for n in names])  # noqa: E731
+    assert egc.held_years(listing=listing(names[:11] + ["notes.txt"])) == []
+    assert egc.held_years(listing=listing(names)) == [2025]
+    assert egc.held_years(listing=listing(names + [n for _, n in egc.workbooks(2026)][1:])) == [2025]
 
 
 def test_the_msm_rows_bind_to_the_old_text():
