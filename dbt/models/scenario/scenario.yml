@@ -1,15 +1,18 @@
 version: 2
 
-# The scenario results the lake target serves (#1400, decision 0081 point 2). The source is the Iceberg table pddt_scenarios.lake writes, in the catalog
-# the lake target attaches as `lakehouse` (profiles.yml); it exists on that target alone, as the models of this folder do.
+# The scenario results the lake target serves (#1400, decision 0081 point 2). The source is the Iceberg tables pddt_scenarios.lake writes, in the catalog
+# the lake and pub targets attach as `lakehouse` (profiles.yml); it exists on those two targets alone. The models of this folder are the lake target's;
+# the pub target reads base_case_headroom (models/pub_build/stg_pub__headroom.py, #1671).
 sources:
   - name: scenario_lake
-    description: "The scenario platform's Iceberg tables (pddt_scenarios.lake), in the REST catalog the lake target attaches read-only."
+    description: "The scenario platform's Iceberg tables (pddt_scenarios.lake), in the REST catalog the lake and pub targets attach read-only."
     database: lakehouse
     schema: scenario
     config:
-      enabled: "{{ (target.name == 'lake') | as_bool }}"
+      enabled: "{{ (target.name in ['lake', 'pub']) | as_bool }}"
     tables:
+      - name: base_case_headroom
+        description: "The base case's headroom of each published build: a reverse and a load row per station, as the DAG scenario_run with base_run wrote them."
       - name: scenario_result_kpi
         description: "Each station's KPIs by scenario version and run, as the run's job appended them."
       - name: scenario_result_hourly

@@ -266,12 +266,12 @@ models:
   - name: pub_build_definition
     description: >-
       A run's build definitions that dbt derives, in metadata.build_definition: the rows of stg_pub__legend_scale, stg_pub__service_area_definition,
-      stg_pub__frames_definition and stg_pub__lens_definition, merged on (run_id, name). A
+      stg_pub__frames_definition, stg_pub__lens_definition and stg_pub__headroom_definition, merged on (run_id, name). A
       definition the run does not hold is inserted; one it holds is never overwritten, and no row is deleted. Built by dbt (target pub), after the
-      run's series are loaded (tag pub_after_series); the table's other writers are the build record's and the seal's.
+      run's headroom is in the lake (tag pub_after_headroom, step 6); the table's other writers are the build record's and the seal's.
     config:
       schema: metadata
-      tags: [pub_after_series]
+      tags: [pub_after_headroom]
       # dbt-duckdb's merge: nothing when matched (the recorded definition stays), an insert by name of a definition the run does not hold yet
       merge_clauses:
         when_matched:
@@ -284,6 +284,122 @@ models:
     columns:
       - {name: run_id, description: "The run the definition was recorded for."}
       - {name: name, description: "The definition's name."}
+
+  - name: stg_pub__headroom
+    description: >-
+      The run's served headroom: the rows of pub.station_headroom, pub.headroom_load and pub.headroom_flags, read from the base case's Iceberg table
+      scenario.base_case_headroom (source scenario_lake) and laid out as the three tables, and the map's scale and gridlines from dt/publish/headroom.py,
+      loaded by file path. A Python model: the run not in metadata.build_info, no lake rows for the run, a model_version other than the build's, stations
+      other than the run's pub.station, a station without one row per kind, and a map scale the rule refuses fail the build here. It reads the lake, so it
+      runs in step 6, after the DAG scenario_run with base_run (tag pub_after_headroom). A table of the pub target's in-memory catalog: nothing of it
+      reaches pgdt_pub.
+    config:
+      tags: [pub_after_headroom]
+      run_id: "{{ env_var(var('pub_target').run_id_var, '') }}"
+      headroom_file: "{{ var('pub_target').headroom_file }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: tbl, description: "The table the row belongs to: station_headroom, headroom_load or headroom_flags."}
+      - {name: station_key, description: "The station's register key."}
+      - {name: kind, description: "reverse or load; null on a headroom_load row, whose table has no kind."}
+      - {name: operating_capacity_mw, description: "The operating capacity the headroom rests on, MW, as a 4-byte real."}
+      - {name: operating_capacity_source, description: "The register field the capacity was read from."}
+      - {name: reached90, description: "The headroom reached in at least 90 percent of the hours, MW, floored at zero, as a 4-byte real."}
+      - {name: exceeds_capacity, description: "Whether that 90-percent value is below zero before the floor."}
+      - {name: long_feeder_likely, description: "Whether the station's radius is at or above the build's long_feeder_radius_km."}
+      - {name: median, description: "The median hourly headroom, MW, floored at zero, as a 4-byte real."}
+      - {name: hours_above, description: "The hours in which the flow exceeds the capacity."}
+      - {name: lowest_hour, description: "The first hour of the lowest headroom, from 0."}
+      - {name: lowest_value, description: "The headroom in that hour, MW, floored at zero, as a 4-byte real."}
+      - {name: duration_curve, description: "The hourly headroom sorted from highest to lowest, floored at zero, as 8,760 little-endian float16 values."}
+      - {name: member_reason, description: "noOwnSeries or negativeDemand where a reverse row has no value; null otherwise."}
+      - {name: as_of, description: "The Japan date the build was made."}
+      - {name: claim_id, description: "The identifier of the statement the value is published under."}
+      - {name: basis, description: "A flag row's basis marker."}
+      - {name: reason, description: "A flag row's full reason, or null."}
+
+  - name: stg_pub__headroom_definition
+    description: >-
+      The run's headroom map definitions, headroom_map_scale_mw and headroom_gridlines_mw, as stg_pub__headroom derives them with the rule; served to
+      pub_build_definition. A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub.
+    config:
+      tags: [pub_after_headroom]
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: name, description: "The definition's name."}
+      - {name: value, description: "The definition's value, as text: the scale, or the gridlines joined by commas."}
+      - {name: unit, description: "The definition's unit: MW."}
+
+  - name: pub_station_headroom
+    description: >-
+      A run's reverse-flow headroom in pub.station_headroom: stg_pub__headroom's station_headroom rows, merged on (run_id, station_key, kind). A matched
+      row takes the stage's values, a new one is inserted, and no row is deleted. Built by dbt (target pub) in step 6 (tag pub_after_headroom).
+    config:
+      tags: [pub_after_headroom]
+      merge_clauses:
+        when_matched:
+          - action: update
+            mode: explicit
+            update: {operating_capacity_mw: DBT_INTERNAL_SOURCE.operating_capacity_mw, operating_capacity_source: DBT_INTERNAL_SOURCE.operating_capacity_source,
+                     reached90: DBT_INTERNAL_SOURCE.reached90, exceeds_capacity: DBT_INTERNAL_SOURCE.exceeds_capacity,
+                     long_feeder_likely: DBT_INTERNAL_SOURCE.long_feeder_likely, median: DBT_INTERNAL_SOURCE.median, hours_above: DBT_INTERNAL_SOURCE.hours_above,
+                     lowest_hour: DBT_INTERNAL_SOURCE.lowest_hour, lowest_value: DBT_INTERNAL_SOURCE.lowest_value, duration_curve: DBT_INTERNAL_SOURCE.duration_curve,
+                     member_reason: DBT_INTERNAL_SOURCE.member_reason, as_of: DBT_INTERNAL_SOURCE.as_of, claim_id: DBT_INTERNAL_SOURCE.claim_id}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      # every reader grants.yml gives pub.station_headroom: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the headroom was built for."}
+      - {name: station_key, description: "The station's register key."}
+      - {name: kind, description: "reverse."}
+
+  - name: pub_headroom_load
+    description: >-
+      A run's load headroom in pub.headroom_load: stg_pub__headroom's headroom_load rows, one per station with a load value, merged on (run_id,
+      station_key). A matched row takes the stage's values, a new one is inserted, and no row is deleted. Built by dbt (target pub) in step 6.
+    config:
+      tags: [pub_after_headroom]
+      merge_clauses:
+        when_matched:
+          - action: update
+            mode: explicit
+            update: {operating_capacity_mw: DBT_INTERNAL_SOURCE.operating_capacity_mw, operating_capacity_source: DBT_INTERNAL_SOURCE.operating_capacity_source,
+                     reached90: DBT_INTERNAL_SOURCE.reached90, exceeds_capacity: DBT_INTERNAL_SOURCE.exceeds_capacity,
+                     long_feeder_likely: DBT_INTERNAL_SOURCE.long_feeder_likely, median: DBT_INTERNAL_SOURCE.median, hours_above: DBT_INTERNAL_SOURCE.hours_above,
+                     lowest_hour: DBT_INTERNAL_SOURCE.lowest_hour, lowest_value: DBT_INTERNAL_SOURCE.lowest_value, duration_curve: DBT_INTERNAL_SOURCE.duration_curve,
+                     as_of: DBT_INTERNAL_SOURCE.as_of, claim_id: DBT_INTERNAL_SOURCE.claim_id}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      # every reader grants.yml gives pub.headroom_load: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the headroom was built for."}
+      - {name: station_key, description: "The station's register key."}
+
+  - name: pub_headroom_flags
+    description: >-
+      A run's basis markers and full reasons in pub.headroom_flags: stg_pub__headroom's headroom_flags rows, two per station, merged on (run_id,
+      station_key, kind). A matched row takes the stage's basis and reason, a new one is inserted, and no row is deleted. Built by dbt (target pub) in
+      step 6.
+    config:
+      tags: [pub_after_headroom]
+      merge_clauses:
+        when_matched:
+          - action: update
+            mode: explicit
+            update: {basis: DBT_INTERNAL_SOURCE.basis, reason: DBT_INTERNAL_SOURCE.reason}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      # every reader grants.yml gives pub.headroom_flags: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the flags were built for."}
+      - {name: station_key, description: "The station's register key."}
+      - {name: kind, description: "reverse or load."}
 
   - name: stg_pub__station_typical
     description: >-

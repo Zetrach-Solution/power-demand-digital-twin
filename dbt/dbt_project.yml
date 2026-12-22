@@ -74,7 +74,8 @@ vars:
   # typical days, #1569) to stg_pub__station_typical, service_areas_file (the service areas, #1580) to stg_pub__service_area, and hourly_export_file,
   # disclosure_rules_file and station_frames_file (the member frames, #1591) to stg_pub__frames, station_rank_file (the hourly ranks, #1598) to
   # stg_pub__station_rank, findings_file and disclose_file (the findings, #1605) to stg_pub__finding, and hourly_export_file, service_areas_file,
-  # lens_geometry_file and lens_file (the municipality and prefecture lenses, #1609) to stg_pub__lens, as config values.
+  # lens_geometry_file and lens_file (the municipality and prefecture lenses, #1609) to stg_pub__lens, and headroom_file (the served headroom's map
+  # definitions, #1671) to stg_pub__headroom, as config values.
   # `internal_schema` and `metadata_schema` are the other schemas of pgdt_pub a model of models/pub_build/ may write (pub_station_internal, #1524; pub_build_definition, #1557).
   pub_target: {database: pgdt_pub, schema: pub, internal_schema: pub_internal, login: pub_build_w, command: build, tag: pub_build,
                run_id_var: PGDT_PUB_RUN_ID, run_id_pattern: "^[A-Za-z0-9_.-]{1,64}$", seal_name: run_sealed, key_number_file: ../docs/key_numbers.json,
@@ -86,7 +87,8 @@ vars:
                disclosure_rules_file: ../dt/core/disclosure_rules.py, station_rank_file: ../dt/publish/station_rank.py,
                findings_file: ../dt/publish/findings.py, disclose_file: ../dt/api/disclose.py, lens_file: ../dt/publish/lens.py,
                lens_geometry_file: ../dt/publish/lens_geometry.py, product_text_file: ../dt/publish/product_text.py,
-               station_card_file: ../dt/publish/station_card.py, station_series_file: ../dt/publish/station_series.py}
+               station_card_file: ../dt/publish/station_card.py, station_series_file: ../dt/publish/station_series.py,
+               headroom_file: ../dt/publish/headroom.py}
   # docs/key_numbers.json as the member role may read it: dt/core/disclosure_rules.py's KEY_NUMBERS_PUBLISHED and KEY_NUMBERS_HELD_BACK, which
   # tests/unit/test_pub_key_number.py holds equal to these. A key belongs to a list when it equals an entry or lies under one (entry and a dot).
   key_number_disclosure:
