@@ -136,9 +136,8 @@ def parse(path, seq):
     if head is None:
         raise Refused(f"{path.name}: no facility-ID header")
     rows = []
-    for row in table[
-        head + 2 :
-    ]:  # one sub-header row (representative address / other parcels) follows the header
+    # one sub-header row (representative address / other parcels) follows the header
+    for row in table[head + 2 :]:
         sid, kind, addr = cell(row, 1), cell(row, 6), cell(row, 8)
         if not sid or kind != SOLAR or not addr or not str(addr).strip():
             continue
@@ -173,10 +172,9 @@ def read_edition(where):
         seen[sha] = name
         for r in parse(path, seq):
             if r[0] in by_id:
+                # the facility's own values are compared; the first workbook's pref_seq is kept
                 first = by_id[r[0]][0]
-                if (
-                    first[:1] + first[2:] != r[:1] + r[2:]
-                ):  # the facility's own values; the first workbook's pref_seq is kept
+                if first[:1] + first[2:] != r[:1] + r[2:]:
                     raise Refused(f"facility {r[0]} differs between {by_id[r[0]][1]} and {name}")
                 repeats += 1
                 continue
