@@ -85,15 +85,28 @@ def dag(monkeypatch):
 
 
 def _scripts(tasks):
-    """The tasks that run a project script; dbt_contracts runs dbt's own environment."""
-    return {k: t for k, t in tasks.items() if k != "dbt_contracts"}
+    """The tasks that run a project script; dbt_contracts runs dbt's own environment, host_drift the installer's shell."""
+    return {k: t for k, t in tasks.items() if k not in ("dbt_contracts", "host_drift")}
 
 
-def test_four_tasks_and_dbt_s_contract_tests_beside_the_runner(dag):
+def test_five_tasks_with_dbt_s_contract_tests_and_the_host_drift_check_beside_the_runner(dag):
     _, tasks = dag
-    assert list(tasks) == ["check_contracts", "golden_check", "verify", "dbt_contracts"]
-    assert _Task.edges == [("check_contracts", "golden_check"), ("golden_check", "verify")]   # dbt_contracts beside them; no task moves the clone (#1057)
+    assert list(tasks) == ["check_contracts", "golden_check", "verify", "dbt_contracts", "host_drift"]
+    assert _Task.edges == [("check_contracts", "golden_check"), ("golden_check", "verify")]   # dbt_contracts, host_drift beside them; no task moves the clone (#1057)
     assert not any("liveness_ping" in t.kw["bash_command"] for t in tasks.values())          # the run's state is the signal (decision 0086)
+
+
+def test_host_drift_runs_the_installers_check_for_the_role_svc_judged_by_its_exit_code(dag):
+    """#1390: the installer's --check, which changes nothing and exits 1 on any difference, daily; a red run opens an issue through the
+    Airflow rule PgdtAirflowDagRunFailed (decision 0086), nothing of its own."""
+    module, tasks = dag
+    t = tasks["host_drift"]
+    cmd = t.kw["bash_command"]
+    assert cmd.startswith(f'cd "{module.REPO}" && ') and 'echo "checking $(git rev-parse' in cmd
+    assert cmd.endswith(" && bash orchestration/host/install_user_env.sh --role svc --check")
+    assert t.kw["execution_timeout"].total_seconds() == 15 * 60 and t.kw["skip_on_exit_code"] is None
+    assert not any(t.task_id in edge for edge in _Task.edges)                                # no upstream, no downstream
+    assert "DT_DB_ROLE=" not in cmd and "inlets" not in t.kw
 
 
 def test_it_is_the_daily_heartbeat_at_0500_tokyo_time(monkeypatch):
