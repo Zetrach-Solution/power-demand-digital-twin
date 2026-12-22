@@ -60,7 +60,7 @@ def test_tier_one_is_one_task_that_writes_the_base_case_headroom_and_declares_it
     tasks, pins = _load(monkeypatch)
     t = tasks["base_case_headroom"]
     cmd, env = t.kw["bash_command"], t.kw["env"]
-    assert "from dt.publish.headroom import base_case_main; sys.exit(base_case_main())" in cmd and cmd.endswith('--base-run "$PGDT_SCENARIO_BASE_RUN"')
+    assert "from dt.publish.base_case_headroom import main; sys.exit(main())" in cmd and cmd.endswith('--base-run "$PGDT_SCENARIO_BASE_RUN"')
     assert "{{" not in cmd and env["PGDT_SCENARIO_BASE_RUN"] == "{{ params.base_run }}" and "PGDT_SCENARIO_BASE_RUN" in env["WSLENV"].split(":")
     assert env["PGDT_PUB_DSN_RUNNER_FILE"] == "/srv/secrets/pub_runner.dsn" and _gaps(t, pins) == ()
     assert [(a.name, a.uri) for a in t.kw["outlets"]] == [("scenario.base_case_headroom", "iceberg://scenario/base_case_headroom")]

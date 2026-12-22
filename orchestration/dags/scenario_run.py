@@ -3,7 +3,7 @@ or the base case's headroom of one published build (tier 1, decision 0081 point 
 
 **Which tier.** Exactly one of the params `run_id` and `base_run` is given; the first task, **tier** (a branch), refuses any other trigger and
 picks the path. With `run_id` the steps below run. With `base_run` one task runs, **base_case_headroom**
-(`dt.publish.headroom:base_case_main`): it reads the build's headroom inputs from the publication database as `pub_scenario_runner`, plans
+(`dt.publish.base_case_headroom:main`): it reads the build's headroom inputs from the publication database as `pub_scenario_runner`, plans
 them with `dt.publish.headroom`'s rule and writes them to the Iceberg table `scenario.base_case_headroom`, its outlet. A build already
 written is refused, and the task fails. It is triggered by hand once a build is recorded (RUNBOOK.md, "The headroom of a build"); the
 served headroom tables are still filled by db/pub/load_headroom.py until a parity check on real rows retires it (#1305).
@@ -92,7 +92,7 @@ RUN_ID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 BASE_RUN_PATTERN = (
     "^[A-Za-z0-9_.-]{1,64}$"  # dt.publish.headroom.BASE_RUN, a published build's run id
 )
-HEADROOM = "dt.publish.headroom:base_case_main"
+HEADROOM = "dt.publish.base_case_headroom:main"
 
 # The run id, the base run, the area and the DSN file's path, each a variable of the task's environment: pinned (the area empty but in
 # run_area), and listed in WSLENV, so an inherited value is never used.

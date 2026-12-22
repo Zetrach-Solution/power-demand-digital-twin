@@ -5,7 +5,7 @@ The parity test is the parallel run before the cut-over: the rows read back from
 the COPY text db/pub/load_headroom.py sends to pub.station_headroom, pub.headroom_load and pub.headroom_flags, byte for byte. The mutant
 it catches: any value of the read-back off by one ulp, a null where the plan has a value, a load row where the plan has none.
 
-The step of tier 1, `dt.publish.headroom.base_case_main`, is tested below on a stand-in for the build's inputs: it writes the plan once per
+The step of tier 1, `dt.publish.base_case_headroom.main`, is tested below on a stand-in for the build's inputs: it writes the plan once per
 build, and refuses what the loader refuses before anything is written.
 """
 
@@ -23,7 +23,7 @@ pytest.importorskip("sqlalchemy")
 
 from pyiceberg.catalog.sql import SqlCatalog  # noqa: E402
 
-from dt.publish import headroom  # noqa: E402
+from dt.publish import base_case_headroom, headroom  # noqa: E402
 from pddt_scenarios import lake  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "db" / "pub"))
@@ -137,7 +137,7 @@ def test_a_build_already_written_is_refused_and_nothing_is_written(catalog: SqlC
             lake.write_headroom(catalog, run, version, rows)
 
 
-# ---- the step of the DAG scenario_run with base_run (tier 1): dt.publish.headroom.base_case_main, its inputs a stand-in for
+# ---- the step of the DAG scenario_run with base_run (tier 1): dt.publish.base_case_headroom.main, its inputs a stand-in for
 # pddt_scenarios.pub_source.PubBaseCaseSource.headroom_inputs ----------------------------------------------------------------------------------
 BASE_RUN = "fill1_2026-10-23"
 DEFS = {"long_feeder_radius_km": "4", "long_feeder_flagged": "2", "headroom_claim_id": "headroom-indicative",
@@ -177,7 +177,7 @@ def rows_of(catalog):
 
 def test_a_run_with_base_run_writes_the_builds_plan_and_a_second_run_refuses_and_writes_nothing(catalog, capsys):
     source = Source(inputs())
-    assert headroom.base_case_main(["--base-run", BASE_RUN], source=source, catalog=catalog) == 0
+    assert base_case_headroom.main(["--base-run", BASE_RUN], source=source, catalog=catalog) == 0
     assert source.asked == [(BASE_RUN, headroom.DEFINITIONS)]
     assert rows_of(catalog) == 6                                  # a reverse and a load row per station
     plan, _ = headroom.plan_base_case(inputs())
@@ -185,7 +185,7 @@ def test_a_run_with_base_run_writes_the_builds_plan_and_a_second_run_refuses_and
     assert [k for k, e in plan.items() if e["pub"]["long_feeder_likely"]] == ["KANSAI/k1", "TEPCO/t1"]
     assert "3 stations, 6 rows written to scenario.base_case_headroom" in capsys.readouterr().err
 
-    assert headroom.base_case_main(["--base-run", BASE_RUN], source=Source(inputs()), catalog=catalog) == 1
+    assert base_case_headroom.main(["--base-run", BASE_RUN], source=Source(inputs()), catalog=catalog) == 1
     assert "refused: base run 'fill1_2026-10-23' is already written" in capsys.readouterr().err
     assert rows_of(catalog) == 6
 
@@ -202,14 +202,14 @@ def test_a_run_with_base_run_writes_the_builds_plan_and_a_second_run_refuses_and
 ])
 def test_a_build_the_rule_refuses_stops_before_anything_is_written(catalog, edit, message):
     with pytest.raises(headroom.HeadroomStop, match=message):
-        headroom.base_case_main(["--base-run", BASE_RUN], source=Source(inputs(**edit)), catalog=catalog)
+        base_case_headroom.main(["--base-run", BASE_RUN], source=Source(inputs(**edit)), catalog=catalog)
     assert rows_of(catalog) == 0
 
 
 def test_a_load_value_above_the_reverse_scale_stops_before_anything_is_written(catalog):
     # t1's load side (200 - net, net near -100) sits far above its reverse side (200 + net): the map's scale would not cover it
     with pytest.raises(headroom.HeadroomStop, match="above the map's scale"):
-        headroom.base_case_main(["--base-run", BASE_RUN], source=Source(inputs(nets={**inputs()["nets"], "TEPCO/t1": net(-110, -100, 4)})),
+        base_case_headroom.main(["--base-run", BASE_RUN], source=Source(inputs(nets={**inputs()["nets"], "TEPCO/t1": net(-110, -100, 4)})),
                                 catalog=catalog)
     assert rows_of(catalog) == 0
 
@@ -218,5 +218,5 @@ def test_a_load_value_above_the_reverse_scale_stops_before_anything_is_written(c
 def test_a_base_run_that_is_not_a_run_id_is_refused_before_any_read(catalog, bad):
     source = Source(inputs())
     with pytest.raises(SystemExit) as stop:
-        headroom.base_case_main(["--base-run", bad], source=source, catalog=catalog)
+        base_case_headroom.main(["--base-run", bad], source=source, catalog=catalog)
     assert stop.value.code == 2 and source.asked == []

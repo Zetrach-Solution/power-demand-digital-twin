@@ -4603,7 +4603,7 @@ be set for Airflow ("MLflow on ESI"): a step refuses to start without it. A mode
 ### The headroom of a build (tier 1 of scenario_run, decision 0081 point 7)
 
 Once a build's record, roster and series are in pgdt_pub, trigger `scenario_run` by hand with the build's run id as `base_run` and no `run_id`:
-`airflow dags trigger scenario_run --conf '{"base_run": "<run id>"}'`. Its one task, `base_case_headroom` (`dt.publish.headroom.base_case_main`),
+`airflow dags trigger scenario_run --conf '{"base_run": "<run id>"}'`. Its one task, `base_case_headroom` (`dt.publish.base_case_headroom.main`),
 reads the build's headroom inputs as `pub_scenario_runner` (migrate_pub_202612211300), plans them with the rule of `dt/publish/headroom.py`, and
 appends them to the Iceberg table `scenario.base_case_headroom`, once per build: a second trigger of the same build fails and writes nothing. It
 refuses what `db/pub/load_headroom.py` refuses, before it writes. This is the parallel run: the served tables (`pub.station_headroom`,

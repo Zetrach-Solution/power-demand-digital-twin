@@ -10,7 +10,7 @@ about three significant digits, enough for a screening delta.
 
 It logs in as `pub_scenario_runner` over the run store's DSN file (`job.runner_dsn`) and refuses any other role
 (migrate_pub_202612181611 grants that role its reads). Every value is bound. `headroom_inputs` reads what the base case's headroom plan of a
-published build needs (migrate_pub_202612211300), for the tier-1 step `dt.publish.headroom.base_case_main`.
+published build needs (migrate_pub_202612211300), for the tier-1 step `dt.publish.base_case_headroom.main`.
 """
 
 from __future__ import annotations
