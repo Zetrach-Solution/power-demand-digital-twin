@@ -538,6 +538,11 @@ def test_a_release_rule_that_is_not_one_is_named():
     for bad in (None, {"none": " "}, {"pattern": r"\d{4}", "era": "western"}, {"pattern": r"(\d)(\d)", "era": "reiwa"},
                 {"pattern": "(", "era": "western"}, {"pattern": r"(\d{4})", "era": "showa"}, {"pattern": r"(\d{4})"}):
         assert cf._release_problem(bad), bad
+    assert cf._release_problem({"held": "dt.ingest.etl_msm_gpv:held_years"}) is None                  # #1581: the loader's own test
+    for bad in ({"held": "os:listdir"}, {"held": "dt.publish.freshness_rows:published_through"}, {"held": "dt.ingest.etl_msm_gpv"},
+                {"held": "dt.ingest.etl_msm_gpv:no_such_function"}, {"held": "dt.ingest.no_such_module:held_years"}, {"held": 3},
+                {"held": "dt.ingest.etl_msm_gpv:held_years", "era": "western"}):
+        assert cf._release_problem(bad), bad
     assert cf.held_year("FY2024 (as its notes record)") == 2024 and cf.held_year("not recorded") is None
 
 

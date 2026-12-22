@@ -264,22 +264,18 @@ def _listing(folder: Path):
 
 def held_years(folder: Path = GRIB_DIR, listing=None) -> list[int]:
     """The fiscal years N, ascending, for which every initial time of April N to March N+1 (INIT_HOURS_JST, every day) has a held
-    file in `folder` (_fname, _held): the release watcher's `held` rule for MSM (dt/ingest/release_check.py). `listing(folder)` lists
-    the folder's files (the tests pass their own); nothing is fetched (ARCH_REFUSED)."""
-    names = {Path(f).name for f in (listing or _listing)(folder)}
+    file in `folder` (_fname, _held): the release watcher's `held` rule for MSM (dt/ingest/release_check.py). `listing(folder)` returns
+    the paths of the folder's files (the check passes its own); nothing is fetched (ARCH_REFUSED)."""
+    held = {f.name for f in map(Path, (listing or _listing)(Path(folder))) if _held(f)}
     years = set()
-    for name in names:
+    for name in held:
         if name.startswith("Z__C_RJTD_") and name[10:20].isdigit():
             jst = datetime.strptime(name[10:20], "%Y%m%d%H") + timedelta(hours=9)
             years.add(jst.year - (jst.month < 4))
     return [
         fy
         for fy in sorted(years)
-        if all(
-            _fname(utc) in names and _held(folder / _fname(utc))
-            for y, m in fiscal_months(fy)
-            for _, utc in _iter_inits(y, m)
-        )
+        if all(_fname(utc) in held for y, m in fiscal_months(fy) for _, utc in _iter_inits(y, m))
     ]
 
 
