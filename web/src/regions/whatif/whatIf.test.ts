@@ -32,6 +32,7 @@ import {
   SWEEP_PERCENT,
   curveOf,
   hourlyWithProject,
+  limitingHour,
   monthlyExtremes,
   specOf,
   storageHintOf,
@@ -516,5 +517,47 @@ describe("the hourly result (#1564)", () => {
     expect(h.net_flow_kw).toHaveLength(HOURS);
     expect(new Set(h.net_flow_kw)).toEqual(new Set([1000]));
     expect(h.operating_margin).toBeGreaterThan(0);
+  });
+});
+
+describe("the limiting hour (#1625)", () => {
+  const year = (w: number[], marginMw: number | null = 10) => ({
+    without: Float32Array.from(w, (v) => v - 1),
+    with: Float32Array.from(w),
+    marginMw,
+  });
+
+  it("names the forward side, the hour of least slack and the first hour past the margin", () => {
+    const r = limitingHour(year([2, 11, -3, 12, 4]))!;
+    expect(r).toEqual({
+      side: "forward",
+      hour: 3,
+      withMw: 12,
+      withoutMw: 11,
+      marginMw: 10,
+      slackMw: -2,
+      firstPastHour: 1,
+    });
+  });
+  it("names the reverse side when the year goes nearest the margin below zero", () => {
+    const r = limitingHour(year([2, 5, -9, -4, 3]))!;
+    expect([r.side, r.hour, r.slackMw, r.firstPastHour]).toEqual(["reverse", 2, 1, null]);
+  });
+  it("gives a tie to the earlier hour", () => {
+    const r = limitingHour(year([1, 8, -8, 8]))!;
+    expect([r.side, r.hour]).toEqual(["forward", 1]);
+  });
+  it("skips the hours that are not finite", () => {
+    const r = limitingHour(year([Number.NaN, 3, Number.POSITIVE_INFINITY, 15, Number.NaN]))!;
+    expect([r.side, r.hour, r.slackMw, r.firstPastHour]).toEqual(["forward", 3, -5, 3]);
+    expect(limitingHour(year([Number.NaN, Number.NaN]))).toBeNull();
+  });
+  it("is null with no margin", () => {
+    expect(limitingHour(year([1, 2, 3], null))).toBeNull();
+  });
+  it("has no first hour past a margin the year never passes", () => {
+    const r = limitingHour(year([1, 9.5, 2]))!;
+    expect([r.side, r.hour, r.firstPastHour]).toEqual(["forward", 1, null]);
+    expect(r.slackMw).toBeCloseTo(0.5, 6);
   });
 });

@@ -9,11 +9,11 @@ import { HOURS, type Lang, type ScenarioBaseCase, type ScenarioRunListed } from 
 import type { ChartColours } from "@/lib/chartTheme";
 import { sampleCurve } from "@/lib/curveOption";
 import { windowDuration } from "@/lib/derivedViews";
-import { START, nf } from "@/lib/time";
+import { START, hourParts, nf } from "@/lib/time";
 import { MW } from "@/lib/units";
 import { useMapScale } from "@/regions/MapRegion";
 import { useGrid } from "@/state/store";
-import { hourlyWithProject, monthlyExtremes, type MonthExtremes } from "./whatIf";
+import { hourlyWithProject, limitingHour, monthlyExtremes, type LimitingHour, type MonthExtremes } from "./whatIf";
 
 const YEAR = [0, HOURS - 1] as const;
 const CURVE_POINTS = 241;
@@ -133,6 +133,51 @@ function MonthTable({
   );
 }
 
+/** The side as the headroom rows name it: the forward side is added load's, the reverse side added generation's. */
+const SIDE_ROW = { forward: "Headroom, side, load", reverse: "Headroom, side, reverse flow" } as const;
+
+/**
+ * The limiting hour (#1625) as a short list: the side of the margin, the date and hour, the flows there, the margin on that side, the distance to it left
+ * or past, and the first hour past it or a line that says none is. Never called headroom: one thermal limit, screened.
+ */
+function LimitingHourList({ limit, lang }: { limit: LimitingHour; lang: Lang }) {
+  const { t } = useTranslation("headroom");
+  const mw = (v: number) => `${nf(v, lang, 2)} ${MW}`;
+  const at = (hour: number) => t("What-if, limiting, at", hourParts(hour, lang));
+  const signed = limit.side === "forward" ? limit.marginMw : -limit.marginMw;
+  const rows: [string, string][] = [
+    [t("What-if, limiting, side"), t(SIDE_ROW[limit.side])],
+    [t("What-if, limiting, hour"), at(limit.hour)],
+    [t("What-if, limiting, without"), mw(limit.withoutMw)],
+    [t("What-if, limiting, with"), mw(limit.withMw)],
+    [t("What-if, hourly, margin"), mw(signed)],
+    [
+      t("What-if, limiting, distance"),
+      t(limit.slackMw < 0 ? "What-if, limiting, past" : "What-if, limiting, left", {
+        value: mw(Math.abs(limit.slackMw)),
+      }),
+    ],
+    [
+      t("What-if, limiting, first past"),
+      limit.firstPastHour === null ? t("What-if, limiting, never past") : at(limit.firstPastHour),
+    ],
+  ];
+  return (
+    <div className="space-y-1 text-xs">
+      <h5 className="font-medium">{t("What-if, limiting")}</h5>
+      <p className="text-mute">{t("What-if, limiting, intro")}</p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3" data-testid="whatif-limiting" data-side={limit.side}>
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-mute">{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 /** True for the hourly route's 404 `not_served`: the run holds more stations than its hours are served for. */
 const notServed = (e: unknown) =>
   e instanceof ApiError && e.status === 404 && (e.body as { code?: unknown } | undefined)?.code === "not_served";
@@ -174,6 +219,7 @@ export function ScenarioHourly({
     [hourly.data, year.data, served, run, capacityMw],
   );
   const months = useMemo(() => (result ? monthlyExtremes(result.without, result.with) : []), [result]);
+  const limit = useMemo(() => (result ? limitingHour(result) : null), [result]);
 
   const body = (() => {
     if (notServed(hourly.error))
@@ -189,6 +235,7 @@ export function ScenarioHourly({
           {t("What-if, hourly, intro", { margin: `${nf(hourly.data!.operating_margin * 100, lang, 0)}%` })}
         </p>
         {result.marginMw === null && <p data-testid="whatif-hourly-no-margin">{t("What-if, hourly, no margin")}</p>}
+        {limit && <LimitingHourList limit={limit} lang={lang} />}
         <MonthTable
           months={months}
           caption={t("What-if, hourly, months")}
