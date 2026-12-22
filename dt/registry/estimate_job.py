@@ -8,7 +8,7 @@ version as one MLflow run, opened before the model's image runs and completed af
 As tasks, `pgdt_pins.task(..., "dt.registry.estimate_job:plan_main", args=...)`, and `record_main`, `fail_main` likewise.
 
 1. plan resolves the alias once (decision 0081 point 4) and refuses a version without its image digest or git sha; resolves the fiscal
-   year once (`--fiscal-year`, else the newest in which every requested area has line flows); empties the scratch folder, exports that
+   year once (`--fiscal-year`, else the newest in which every rows-required input covers every requested area); empties the scratch folder, exports that
    year's inputs, with the requested areas' line flows only, into its `inputs/` (`python -m dt model-inputs export --fiscal-year N
    --areas A,B`) and refuses an incomplete export, since the engine reads every input file and each scored area's flows; then opens the run through `tracking.estimate_run`, with the year among its params and in its name, the inputs
    and the truth files as inputs, the code as the version's image and commit, and the eight KPIs of the version's evaluation run; it is
@@ -111,19 +111,38 @@ def _kpi_run(client: Any, name: str, held: str, version: str) -> str:
 
 
 def newest_year(areas: list[str]) -> int:
-    """The newest fiscal year in which every area of `areas` has line flows in the export's model: one bound query through dt/db."""
+    """The newest fiscal year in which every rows-required input (`model_inputs.ROWS_REQUIRED`, the export's own rule) covers every
+    area of `areas`: a model with the area column in each requested area, one without it by any row. One bound query through dt/db,
+    each model's years joined with INTERSECT."""
     from dt import db
     from dt.db import sql
 
-    flows = next(m for m in model_inputs.models() if m.engine_input == model_inputs.LINE_FLOWS)
+    required = [m for m in model_inputs.models() if m.engine_input in model_inputs.ROWS_REQUIRED]
+    unyeared = [m.name for m in required if not m.by_year]
+    if unyeared:
+        raise Refused(
+            f"the rows-required input {', '.join(unyeared)} has no column {model_inputs.YEAR_COLUMN}"
+        )
     area, year = sql.Identifier(model_inputs.AREA_COLUMN), sql.Identifier(model_inputs.YEAR_COLUMN)
-    statement = sql.SQL(
-        "SELECT max({year}) FROM (SELECT {year} FROM {relation} WHERE {area} = ANY(%s) GROUP BY {year} "
-        "HAVING count(DISTINCT {area}) = %s) AS complete"
-    ).format(year=year, area=area, relation=sql.Identifier(model_inputs.prod_schema(), flows.name))
-    found = db.text(statement, params=[sorted(set(areas)), len(set(areas))])
+    schema = model_inputs.prod_schema()
+    per_area = sql.SQL(
+        "SELECT {year} FROM {relation} WHERE {area} = ANY(%(areas)s) GROUP BY {year} HAVING count(DISTINCT {area}) = %(count)s"
+    )
+    years = [
+        (
+            per_area
+            if model_inputs.AREA_COLUMN in m.names
+            else sql.SQL("SELECT DISTINCT {year} FROM {relation}")
+        ).format(year=year, area=area, relation=sql.Identifier(schema, m.name))
+        for m in required
+    ]
+    statement = sql.SQL("SELECT max({year}) FROM ({years}) AS complete").format(
+        year=year, years=sql.SQL(" INTERSECT ").join(years)
+    )
+    found = db.text(statement, params={"areas": sorted(set(areas)), "count": len(set(areas))})
     if not found:
-        raise Refused(f"no fiscal year has line flows in every area of {', '.join(areas)}")
+        names = ", ".join(m.name for m in required)
+        raise Refused(f"no fiscal year has rows of {names} in every area of {', '.join(areas)}")
     return int(found)
 
 
@@ -155,7 +174,7 @@ def plan(
     fiscal_year: int | None = None,
 ) -> dict[str, Any]:
     """Resolve, export and open the run; return what the image's task needs. The year is `fiscal_year`, else the newest in which
-    every area has line flows, resolved once here."""
+    every rows-required input covers every requested area, resolved once here."""
     from dt import paths
     from dt.validate import challenger
     from substation_load.inputs import InputLocation
@@ -305,7 +324,7 @@ def plan_main(argv: list[str] | None = None) -> int:
         "--fiscal-year",
         type=int,
         default=None,
-        help="the year to score (default: the newest in which every area has line flows)",
+        help="the year to score (default: the newest in which every rows-required input covers every requested area)",
     )
     a = ap.parse_args(argv)
     areas = [x.strip() for x in a.areas.split(",") if x.strip()]

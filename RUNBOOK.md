@@ -4078,7 +4078,8 @@ area's `hourly_<AREA>.parquet` and `derived_<AREA>.json` under the run's `hourly
 reads it, no table is written and the DAG has no outlets.
 
 **The year a shadow run scores** (#1510): the Param `fiscal_year` names it; left empty, plan asks the warehouse once for the newest fiscal
-year in which every requested area has line flows in `substation_load_line_flows`, and refuses when there is none. Either way plan exports
+year in which every rows-required input covers every requested area (`model_inputs.ROWS_REQUIRED`, the export's own rule: the line flows
+in each requested area, and the area PV potential), and refuses when there is none, naming the models and the areas. Either way plan exports
 that year and the requested areas' line flows only (`python -m dt model-inputs export --out DIR --fiscal-year N --areas A,B`, which
 writes `fiscal_year`, the areas and each one's line-flow rows into `MANIFEST.json`, and lists the other areas' files under
 `not_requested`), names the run `<model>-<alias>-fy<N>` with `fiscal_year` among its params, and gives every area's container
