@@ -934,7 +934,8 @@ def test_the_handover_rehearsal_runs_its_steps_in_order_and_reports_the_versions
     assert "listen_addresses=127.0.0.1" in pg_ctl[pg_ctl.index("-o") + 1]
     versions = ", ".join(f"{v:03d}" for v in NEW)
     assert f"handover rehearsal: {versions} applied by Flyway on pgdt_wh_drill" in out and f"Flyway migrate: applied {versions}" in out
-    assert "pgdt_migrator owns canonical 40, metadata 9" in out and "Flyway migrate a second time: nothing applied" in out
+    assert "(first apply), one transaction: moved to pgdt_migrator canonical 40, metadata 9" in out and "second apply" not in out
+    assert "Flyway migrate a second time: nothing applied" in out
     assert out.splitlines()[-1].startswith("warehouse restore drill and handover rehearsal of pgdt-warehouse clean")
     assert re.search(r"\d+\. Flyway baseline at 072: \d+ s", out)
 
@@ -1067,9 +1068,9 @@ def test_on_a_copy_already_handed_over_the_handover_is_applied_twice_then_the_re
     out = capsys.readouterr().out
     assert returned == [["081"]]
     assert docker.order == ["handover", "handover", "hba", "reload", "password", "info", "validate", "migrate", "info", "migrate"], "no baseline"
-    assert "baseline" not in docker.order and "pgdt_migrator owns" not in out
-    assert "handover_warehouse.sql re-applied (first apply), one transaction: moved digital_twin 3" in out
-    assert "handover_warehouse.sql re-applied (second apply), one transaction: moved nothing" in out
+    assert "baseline" not in docker.order
+    assert "handover_warehouse.sql as postgres (first apply), one transaction: moved to pgdt_migrator digital_twin 3" in out
+    assert "handover_warehouse.sql as postgres (second apply), one transaction: moved to pgdt_migrator nothing" in out
     assert docker.history == [*HANDED_OVER, ("SQL", 81)], "the second migrate applied nothing"
     assert f"rehearsal of the release's Flyway step on {d.WH_DRILL}: history at 080, pending 081; Flyway {d.FLYWAY_IMAGE}" in out
     assert "Flyway migrate: applied 081" in out and "Flyway migrate a second time: nothing applied" in out
