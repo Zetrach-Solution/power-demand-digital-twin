@@ -24,12 +24,14 @@ Japanese pair are in `docs/GLOSSARY.md` first.
 |---|---|
 | Header, signed in | Signed in as {account} |
 | Header, sign out | Sign out |
+| Header, sign in again | Sign in again |
 
 JA UI copy:
 
 ```text
 | Header, signed in | {account}でログイン中 |
 | Header, sign out | ログアウト |
+| Header, sign in again | もう一度ログイン |
 ```
 
 ## Failure and expiry
