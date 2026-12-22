@@ -3,6 +3,11 @@ version: 2
 seeds:
   - name: utility_area_of_place
     description: "The utility area of each place in FIT's Table B: one default row per prefecture (municipality_ja empty) and one row per municipality of a prefecture split between two areas, the power geography dt/foundation/build_fit_regional.py maps by (PREF2U and EXC, copied from it): the Shizuoka municipalities east of the Fuji River are TEPCO's, Gifu's Shirakawa village is HOKURIKU's and five municipalities of Mie's Kumano-nada coast are KANSAI's. Names are in Japanese, as Table B writes them, without spaces. Read by the model fit_pv_installed_capacity (#1548)."
+    # The Japanese names are data values and source identifiers (the join keys Table B writes), which the language rule allows
+    # (docs/GLOSSARY.md, "The language rule", "Where Japanese is allowed"), as dbt/seeds/source_catalog.csv already does. They stay
+    # raw because the model matches them against Table B's labels; a romanised key would need a second mapping of its own. Code is
+    # another matter: the model's SQL and the unit-test fixtures are deliverables under the english-only hook, so they write the one
+    # Japanese character they need as a Unicode escape.
     # Loaded by dbt build, which loads every seed (the Airflow DAG pgdt_dbt's manual run). The 47 prefectures and 26 exceptions are a rule of power
     # geography, not data of a year: a change is a change of this file, reviewed, never a value typed into the model.
     config:
