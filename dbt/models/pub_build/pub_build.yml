@@ -36,3 +36,32 @@ models:
       - {name: value, data_type: varchar, description: "The figure, as text."}
       - {name: unit, data_type: varchar, description: "The figure's unit, where it has one."}
       - {name: file_sha256, data_type: varchar, description: "The SHA-256 hash of docs/key_numbers.json at build time."}
+
+  - name: stg_pub__product_text
+    description: >-
+      The rows of docs/product/copy/*.md that dt/core/disclosure_rules.py lets out, read by the one reader (dt/publish/product_text.py published_rows),
+      and the four reserved rows of the copy order and its commit (meta_rows of copy_order). A Python model: a stop of the reader fails the build here.
+      A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub.
+    config:
+      copy_dir: "{{ var('pub_target').copy_dir }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: key, description: "The row's key: the copy file's stem and the row's name, joined by a dot (_copy.order and _copy.commit for the reserved rows)."}
+      - {name: lang, description: "The language of the text: en or ja."}
+      - {name: text, description: "The text exactly as the copy file has it, placeholders unresolved."}
+
+  - name: pub_product_text
+    description: >-
+      The product's interface text of a run, in English and Japanese: the rows of stg_pub__product_text, stored for the run. Built by dbt (target pub);
+      nothing is computed there.
+    config:
+      materialized: incremental
+      contract: {enforced: true}
+      on_schema_change: fail
+      grants: {select: [pub_api_ro, pub_api_internal]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, data_type: varchar, description: "The run the text was built for."}
+      - {name: key, data_type: varchar, description: "The row's key: the copy file's stem and the row's name, joined by a dot."}
+      - {name: lang, data_type: varchar, description: "The language of the text: en or ja."}
+      - {name: text, data_type: varchar, description: "The text exactly as the copy file has it."}

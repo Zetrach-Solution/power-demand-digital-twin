@@ -86,7 +86,8 @@ def end_state(g=GRANTS):
     assert g["roles"]["pub_scenario_runner"]["update"] == {"scenario.scenario_run": ["status", "updated_at", "dag_run_id", "error"]}
     assert all("scenario" not in out[r]["usage"] for r in out if r not in ("pub_scenario_w", "pub_scenario_runner"))
     # the publication build (migrate_pub_202612212000): replaces a run's rows of the tables dbt builds, reads the run's record and seal, nothing else
-    assert out["pub_build_w"] == {"usage": ["pub", "metadata"], "select": ["pub.key_number", "metadata.build_info", "metadata.build_definition"], "insert": ["pub.key_number"]}
+    assert out["pub_build_w"] == {"usage": ["pub", "metadata"], "select": ["pub.key_number", "pub.product_copy", "metadata.build_info", "metadata.build_definition"],
+                                  "insert": ["pub.key_number", "pub.product_copy"]}
     assert g["roles"]["pub_build_w"]["delete"] == out["pub_build_w"]["insert"]
     return tables, internal, out
 
@@ -294,7 +295,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
     assert apply_pub.container() == "pgdt_pub_rehearsal"
     assert [apply_pub.version_of(p) for p in apply_pub.files()] == ["pub_001", "pub_002", "pub_003", "pub_004", "pub_005", "pub_006", "pub_007", "pub_008", "pub_009", "pub_010", "pub_011", "pub_012", "pub_202612152201",
                                                                       "pub_202612152230", "pub_202612181611", "pub_202612211300", "pub_202612211600",
-                                                                      "pub_202612212000", "pub_202612212359"]
+                                                                      "pub_202612212000", "pub_202612212359", "pub_202612221200"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():
@@ -450,7 +451,7 @@ def test_every_pub_build_models_grants_are_the_ones_grants_yml_gives_its_table()
     built = {}
     for path in sorted((REPO / "dbt" / "models" / "pub_build").glob("*.yml")):
         for m in yaml.safe_load(path.read_text(encoding="utf-8"))["models"]:
-            sql = (path.parent / f"{m['name']}.sql").read_text(encoding="utf-8")
+            sql = next(p for p in (path.parent / f"{m['name']}.sql", path.parent / f"{m['name']}.py") if p.exists()).read_text(encoding="utf-8")
             if "database='memory'" in sql:
                 assert not (m.get("config") or {}).get("grants"), m["name"]          # a stage of the in-memory catalog reaches no database
                 continue
