@@ -528,6 +528,12 @@ first. The rows live here, not in a file of their own, because the tab is part o
   "What-if, share" is shown per part on the sides its kind bears on. In the file a part's KPI is labelled "What-if,
   file, part" (`{n}`, `{kind}` a "What-if, kind" row, `{kpi}` a "What-if, kpi" row). A part's KPI a run lacks is
   empty, never zero. No figure is typed and no part is ranked.
+- **Sensitivity curve** ([#1544](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1544)): under a
+  succeeded run, "What-if, curve" heads the same project at other sizes, every part scaled alike, computed with the run.
+  "What-if, curve, intro" says how; "What-if, curve, size" is the size column, in MW, and "What-if, curve, entered"
+  (`{size}`) marks the size entered. "What-if, curve, overload" and "What-if, curve, curtailed" caption a table and
+  head its chart; the curtailed one shows only when some point is above zero, in "What-if, unit, energy, large".
+  "What-if, curve, none" is a run without a curve. No row gives a verdict on any size.
 
 | Key | EN |
 |---|---|
@@ -595,6 +601,14 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, remove part | Remove part {n} |
 | What-if, order | The parts run in the order shown: each is screened on the year the parts above it leave, and an added PV listed later is curtailed first. |
 | What-if, file, part | Part {n}, {kind}: {kpi} |
+| What-if, curve | The same project at other sizes |
+| What-if, curve, intro | Screened with this run at smaller and larger sizes, every part scaled alike; a store keeps its hours at full power. The first row is the year without the project. |
+| What-if, curve, size | Project size (MW) |
+| What-if, curve, entered | {size} (as entered) |
+| What-if, curve, overload | Overload hours by project size |
+| What-if, curve, curtailed | Curtailed energy by project size |
+| What-if, curve, none | This run has no curve: it was run before curves were added, or a part has no size to scale. |
+| What-if, unit, energy, large | MWh |
 
 JA UI copy:
 
@@ -663,6 +677,14 @@ JA UI copy:
 | What-if, remove part | 要素{n}を除く |
 | What-if, order | 要素は表示の順に試算します。各要素は、上の要素を加えた後の1年間に対して試算し、後に並ぶ太陽光発電の追加から先に出力を抑制します。 |
 | What-if, file, part | 要素{n}({kind}):{kpi} |
+| What-if, curve | 規模を変えた同じ事業 |
+| What-if, curve, intro | この試算とあわせて、規模を小さくした場合と大きくした場合を試算しました。各要素の規模を同じ割合で変え、蓄電池は最大出力で続く時間を変えません。最初の行は事業がない場合の1年間です。 |
+| What-if, curve, size | 事業の規模(MW) |
+| What-if, curve, entered | {size}(入力した規模) |
+| What-if, curve, overload | 事業の規模ごとの過負荷の時間 |
+| What-if, curve, curtailed | 事業の規模ごとの出力抑制の電力量 |
+| What-if, curve, none | この試算には規模ごとの結果がありません。この機能より前の試算か、規模を変えられない要素を含む試算です。 |
+| What-if, unit, energy, large | MWh |
 ```
 
 ## Open before it ships
