@@ -28,6 +28,17 @@ export function audienceOfToken(accessToken: string): TokenAudience | null {
   return typeof a === "string" && AUDIENCES.includes(a) ? (a as TokenAudience) : null;
 }
 
+/**
+ * The one organisation the token's `organization` claim names (Keycloak's spelling), as the API reads it (dt/api/tokens.py, `organisation_from_claims`): a list of
+ * aliases or a map keyed by alias, with exactly one alias. Null otherwise. It only decides whether the What-if tab is drawn; the API decides what a run may read.
+ */
+export function organisationOf(accessToken: string): string | null {
+  const v = claimsOf(accessToken)["organization"];
+  const aliases = Array.isArray(v) ? v : v && typeof v === "object" ? Object.keys(v) : [];
+  const [alias] = aliases;
+  return aliases.length === 1 && typeof alias === "string" && alias !== "" && alias.trim() === alias ? alias : null;
+}
+
 export interface AuthEnv {
   VITE_OIDC_AUTHORITY?: string;
   VITE_OIDC_CLIENT_ID?: string;
@@ -56,6 +67,8 @@ export function authSettings(
 
 export interface SignedIn {
   account: string | null;
+  /** The token's one organisation (`organisationOf`); absent or null for an account with none, which runs no scenario. */
+  organisation?: string | null;
   signOut: () => Promise<void>;
 }
 /** Who is signed in, once the login has finished; null on fixtures. The header reads it (useSyncExternalStore) to show a signed-in line and a sign-out control. */
@@ -152,7 +165,11 @@ export function createSession(settings: UserManagerSettings): Session {
         // {account} is the name the identity provider returns, or its email when there is no name.
         const email = (user.profile["email"] as string | undefined) ?? null;
         const account = (user.profile["name"] as string | undefined) ?? email;
-        setSignedIn({ account, signOut: () => session.signOut() });
+        setSignedIn({
+          account,
+          organisation: organisationOf(user.access_token),
+          signOut: () => session.signOut(),
+        });
         return { audience: audienceOfToken(user.access_token), email };
       }
       await manager.signinRedirect(signinArgs(returnTo, window.location.search));

@@ -124,9 +124,13 @@ export interface Actions {
 }
 
 export type Technology = "data-centre" | "battery-charging" | "battery-discharging" | "pv";
-/** The headroom page's inspector tabs, in their order (docs/design/spec-inspector-structure.md); the first is where the page opens. */
-export const INSPECTOR_TABS = ["headroom", "data", "method"] as const;
+/**
+ * The headroom page's inspector tabs, in their order (docs/design/spec-inspector-structure.md); the first is where the page opens. `whatif` is drawn only for an account whose
+ * token names one organisation (`NO_ORGANISATION_TABS` otherwise).
+ */
+export const INSPECTOR_TABS = ["headroom", "data", "method", "whatif"] as const;
 export type InspectorTab = (typeof INSPECTOR_TABS)[number];
+export const NO_ORGANISATION_TABS: readonly InspectorTab[] = INSPECTOR_TABS.filter((t) => t !== "whatif");
 
 export const TECHNOLOGIES: Technology[] = ["data-centre", "battery-charging", "battery-discharging", "pv"];
 export const DIRECTION_OF: Record<Technology, HeadroomKind> = {
