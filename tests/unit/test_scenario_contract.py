@@ -35,6 +35,17 @@ def test_the_types_are_found_through_the_entry_point_group():
     assert isinstance(mt, ModificationType) and mt.model is AddPV and mt.name == "add_pv"
 
 
+def test_each_types_size_field_is_a_field_of_its_model_and_storage_scales_its_power():
+    types = modification_types()
+    assert {n: t.size_field for n, t in types.items()} == {
+        "add_load": "size_kw",
+        "add_pv": "size_kw",
+        "add_storage": "power_kw",
+    }
+    assert all(t.size_field in t.model.model_fields for t in types.values())
+    assert ModificationType(model=AddPV, apply=lambda b, m: Delta.empty(b)).size_field is None
+
+
 @given(base_cases())
 def test_the_empty_delta_reproduces_the_base_case_exactly(base: BaseCase):
     assert apply_delta(base, Delta.empty(base)).equals(base)

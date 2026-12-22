@@ -14,6 +14,18 @@ export const KPIS = [
   "discharged_energy_kwh",
 ] as const;
 
+/**
+ * The sensitivity curve's sizes in percent of the size entered, and the scenario KPIs kept at each, as pddt_scenarios.engine.sweep names them:
+ * `sweep.<percent>.<kpi>`. Neither the compare rows nor the part rows read them (tests/fixtures/scenario_compare_cases.json).
+ */
+export const SWEEP_PERCENT = [25, 50, 75, 150, 200, 300, 400] as const;
+export const SWEEP_KPIS = [
+  "reverse_flow_hours",
+  "overload_hours",
+  "overload_energy_kwh",
+  "curtailed_energy_kwh",
+] as const;
+
 type Kpi = (typeof KPIS)[number];
 type Kind = NonNullable<ScenarioSpec["modifications"]>[number]["type"];
 

@@ -41,6 +41,7 @@ import {
   type PartRow,
   type Profile,
 } from "./whatIf";
+import { SensitivityCurve } from "./SensitivityCurve";
 
 const FIELD_ROW: Record<Field, string> = {
   size_kw: "What-if, size",
@@ -259,6 +260,14 @@ export function WhatIfTab() {
       )}
       {!comparing && status === "succeeded" && rows.length > 0 && <Compare rows={rows} lang={lang} />}
       {!comparing && status === "succeeded" && own.length > 0 && <PartResults rows={own} mods={shown} lang={lang} />}
+      {!comparing && status === "succeeded" && kpis.data && (
+        <SensitivityCurve
+          rows={kpis.data}
+          station={focus}
+          sizeKw={shown.reduce((s, m) => s + projectOf(m).size, 0)}
+          lang={lang}
+        />
+      )}
       {!comparing && status === "succeeded" && runId && <Download runId={runId} lang={lang} />}
       {!comparing && status === "succeeded" && (
         <Headroom

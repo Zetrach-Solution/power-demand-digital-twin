@@ -9,13 +9,14 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 from pydantic import BaseModel
 
+from pddt_scenarios import d2_added_load, engine
 from pddt_scenarios.base_case import BaseCase, apply_delta
-from pddt_scenarios.contract import apply_modification
+from pddt_scenarios.contract import ModificationType, apply_modification
 from pddt_scenarios.d1_added_pv import AddPV
 from pddt_scenarios.d2_added_load import AddLoad
 from pddt_scenarios.d3_added_storage import AddStorage
-from pddt_scenarios.engine import run
-from pddt_scenarios.spec import BaseCaseRef, ScenarioSpec
+from pddt_scenarios.engine import SWEEP_KPIS, SWEEP_PERCENT, run, sweep
+from pddt_scenarios.spec import SIZE_KW_MAX, BaseCaseRef, ScenarioSpec
 from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
 from tests.unit.test_scenario_contract import EMPTY
 
@@ -217,6 +218,47 @@ def test_the_order_of_a_storage_and_a_pv_matters_by_hand():
     assert apply_delta(base, pv_first).net_flow_kw[10:17] == pytest.approx(
         [0, -55, -70, -85, -10, 10, 10]
     )
+
+
+@given(base_cases(), _size)
+def test_the_sweep_of_a_lone_flat_load_never_lowers_overload_hours_as_the_size_rises(
+    base: BaseCase, size: float
+):
+    spec = _spec(AddLoad(station_id="S1", size_kw=size))
+    kpis, curve = run(base, spec).kpis, sweep(base, spec)
+    assert set(curve) == {f"sweep.{p}.{k}" for p in SWEEP_PERCENT for k in SWEEP_KPIS}
+    points = {0: kpis["overload_hours_base"], 100: kpis["overload_hours"]} | {
+        p: curve[f"sweep.{p}.overload_hours"] for p in SWEEP_PERCENT
+    }
+    hours = [points[p] for p in sorted(points)]
+    assert hours == sorted(hours)
+
+
+def test_the_sweep_scales_every_part_and_matches_a_run_at_that_size():
+    base = _station()
+    spec = _spec(AddLoad(station_id="S1", size_kw=60), AddPV(station_id="S1", size_kw=150))
+    scaled = _spec(AddLoad(station_id="S1", size_kw=120), AddPV(station_id="S1", size_kw=300))
+    at_200 = run(base, scaled).kpis
+    curve = sweep(base, spec)
+    assert {k: curve[f"sweep.200.{k}"] for k in SWEEP_KPIS} == {k: at_200[k] for k in SWEEP_KPIS}
+    storage = sweep(base, _spec(AddStorage(station_id="S1", power_kw=30, duration_h=2)))
+    power_60 = run(base, _spec(AddStorage(station_id="S1", power_kw=60, duration_h=2))).kpis
+    assert storage["sweep.200.reverse_flow_hours"] == power_60["reverse_flow_hours"]
+
+
+def test_a_sweep_step_over_the_size_bound_is_left_out_not_clipped():
+    curve = sweep(_station(), _spec(AddLoad(station_id="S1", size_kw=SIZE_KW_MAX / 2)))
+    assert {k.split(".")[1] for k in curve} == {"25", "50", "75", "150", "200"}
+
+
+def test_a_spec_with_a_type_without_a_size_field_or_with_no_part_has_no_curve(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    base = _station()
+    assert sweep(base, _spec()) == {}
+    sizeless = ModificationType(model=AddLoad, apply=d2_added_load.apply)
+    monkeypatch.setattr(engine, "modification_types", lambda: {"add_load": sizeless})
+    assert sweep(base, _spec(AddLoad(station_id="S1", size_kw=60))) == {}
 
 
 def test_a_modification_for_another_station_is_refused():

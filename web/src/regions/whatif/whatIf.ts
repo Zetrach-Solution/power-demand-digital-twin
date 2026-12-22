@@ -1,6 +1,7 @@
 import { ApiError } from "@/data/api";
 import BOUNDS from "@/data/scenarioBounds.json";
-import type { HeadroomKind, ScenarioBaseCase, ScenarioRunAccepted, ScenarioSpec } from "@/data/types";
+import type { HeadroomKind, ScenarioBaseCase, ScenarioKpiRow, ScenarioRunAccepted, ScenarioSpec } from "@/data/types";
+import { SWEEP_KPIS, compareRows } from "./compare";
 
 // The What-if tab's rules, apart from its drawing: the form's bounds, the spec it submits, the copy row of each refusal, and the rows of the compare view.
 // The bounds are the API's own (src/data/scenarioBounds.json, made by `gen:api` from dt/api/openapi.yaml); the API's 422 stays the authority.
@@ -150,9 +151,46 @@ export function refusalRow(e: unknown): string {
 export const projectsAt = (r: { modifications?: Modification[] | null }, station: string | null) =>
   (r.modifications ?? []).filter((m) => m.station_id === station);
 
+/** One point of the sensitivity curve: the share of the size entered in percent, that size in kW, and the KPIs there (null where the run serves none). */
+export interface CurvePoint {
+  percent: number;
+  sizeKw: number;
+  overloadHours: number | null;
+  curtailedKwh: number | null;
+}
+
+/**
+ * The station's sensitivity curve from a run's KPI rows: 0 (the year without the project, the `_base` KPIs), the sweep's percents and 100 (the run's own),
+ * ordered by size, times `sizeKw`, the size entered (a store's power, summed over the parts). Null when the run has no `sweep.` row there: an older run, or a
+ * part of a type with no size to scale. A sweep step over the size bound is absent, so it is no point.
+ */
+export function curveOf(rows: ScenarioKpiRow[], station: string, sizeKw: number): CurvePoint[] | null {
+  const at = new Map<number, Map<string, number>>();
+  for (const r of rows) {
+    const m = r.station_id === station ? /^sweep\.(\d+)\.(.+)$/.exec(r.kpi) : null;
+    if (m) at.set(Number(m[1]), (at.get(Number(m[1])) ?? new Map()).set(m[2]!, r.value));
+  }
+  if (at.size === 0) return null;
+  const own = new Map(compareRows(rows, station).map((c) => [c.kpi, c]));
+  at.set(100, new Map(SWEEP_KPIS.flatMap((k) => (own.has(k) ? [[k, own.get(k)!.scenario]] : []))));
+  const point = (percent: number, kpis: Map<string, number>): CurvePoint => ({
+    percent,
+    sizeKw: (sizeKw * percent) / 100,
+    overloadHours: kpis.get("overload_hours") ?? null,
+    curtailedKwh: kpis.get("curtailed_energy_kwh") ?? null,
+  });
+  const base = own.get("overload_hours")?.base ?? null;
+  return [
+    { percent: 0, sizeKw: 0, overloadHours: base, curtailedKwh: own.has("curtailed_energy_kwh") ? 0 : null },
+    ...[...at].sort(([a], [b]) => a - b).map(([p, kpis]) => point(p, kpis)),
+  ];
+}
+
 export {
   KPIS,
   PART_KPIS,
+  SWEEP_KPIS,
+  SWEEP_PERCENT,
   compareRows,
   compareRunParts,
   compareRuns,

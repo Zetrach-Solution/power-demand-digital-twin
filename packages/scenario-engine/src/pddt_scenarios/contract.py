@@ -23,10 +23,14 @@ DISCRIMINATOR = "type"
 
 @dataclass(frozen=True)
 class ModificationType[M: BaseModel]:
-    """One kind of change a scenario may list: its pydantic model, and the function that turns a base case and one modification into a delta."""
+    """One kind of change a scenario may list: its pydantic model, and the function that turns a base case and one modification into a delta.
+
+    `size_field` names the model's field that is the project's size in kW, the one `engine.sweep` scales for the sensitivity curve; None
+    for a type with no such size, which gives no curve."""
 
     model: type[M]
     apply: Callable[[BaseCase, M], Delta]
+    size_field: str | None = None
 
     @property
     def name(self) -> str:

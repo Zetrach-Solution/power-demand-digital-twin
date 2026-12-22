@@ -25,8 +25,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from pydantic import ValidationError
+
 from pddt_scenarios.base_case import BaseCase, Delta, apply_delta, flow_kpis
-from pddt_scenarios.contract import DISCRIMINATOR, apply_modification
+from pddt_scenarios.contract import DISCRIMINATOR, apply_modification, modification_types
 from pddt_scenarios.spec import ScenarioSpec
 
 CURTAILED = "curtailed_energy_kwh"
@@ -67,3 +69,38 @@ def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
     before, after = flow_kpis(base_case), flow_kpis(frame)
     scenario = {f"{k}_base": v for k, v in before.items()} | after | {CURTAILED: curtailed}
     return replace(total, kpis=scenario | kpis)
+
+
+SWEEP_PERCENT = (25, 50, 75, 150, 200, 300, 400)
+"""The sizes of the sensitivity curve, in percent of the size entered. The 100 point is the run's own scenario KPIs and the 0 point their
+`_base` KPIs, so neither is run again."""
+
+SWEEP_KPIS = ("reverse_flow_hours", "overload_hours", "overload_energy_kwh", CURTAILED)
+"""The scenario-level KPIs the sensitivity curve keeps at each size."""
+
+
+def sweep(base_case: BaseCase, spec: ScenarioSpec) -> dict[str, float]:
+    """The sensitivity curve of `spec` at the base case's station (decision 0081 point 5, tier 1): for each percent of `SWEEP_PERCENT`, the
+    spec with every modification's size field (`ModificationType.size_field`) scaled by it, the parts in their order, run again by `run`;
+    of each, the scenario-level `SWEEP_KPIS`, named `sweep.<percent>.<kpi>`.
+
+    A percent whose scaled size any modification's model refuses (its bound, `limits.SIZE_KW_MAX`) is left out, never clipped. A spec with
+    no modification, or with one of a type that has no size field, has no curve: the empty dict.
+    """
+    types = modification_types()
+    fields = [types[getattr(m, DISCRIMINATOR)].size_field for m in spec.modifications]
+    if not fields or any(f is None for f in fields):
+        return {}
+    curve: dict[str, float] = {}
+    for percent in SWEEP_PERCENT:
+        try:
+            scaled = [
+                type(m).model_validate(m.model_dump() | {f: getattr(m, f) * percent / 100})
+                for m, f in zip(spec.modifications, fields, strict=True)
+                if f is not None
+            ]
+        except ValidationError:
+            continue
+        kpis = run(base_case, spec.model_copy(update={"modifications": scaled})).kpis
+        curve |= {f"sweep.{percent}.{k}": kpis[k] for k in SWEEP_KPIS if k in kpis}
+    return curve

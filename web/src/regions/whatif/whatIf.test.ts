@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/data/api";
 import { createFixtureData } from "@/data/fixture";
+import { allKpis } from "@/data/scenario";
 import { SERVED_COPY } from "@/data/strings.served";
 import type { ScenarioKpiRow } from "@/data/types";
 import { createI18n } from "@/i18n";
@@ -27,6 +28,8 @@ import {
   projectOf,
   projectsAt,
   refusalRow,
+  SWEEP_PERCENT,
+  curveOf,
   specOf,
   type Kind,
   type Profile,
@@ -146,6 +149,42 @@ describe("a refusal and a repeat", () => {
     const second = await data.submitScenario(spec);
     expect(second.run_id).toBe(first.run_id);
     expect(alreadyRun(second)).toBe(true);
+  });
+});
+
+describe("the sensitivity curve (#1544)", () => {
+  const row = (kpi: string, value: number, station_id = "A/1"): ScenarioKpiRow => ({ station_id, kpi, value });
+  it("orders 0, the sweep and the size entered by size, the base at 0 and the run's own at 100, at the station only", () => {
+    const rows = [
+      row("overload_hours_base", 2),
+      row("overload_hours", 50),
+      row("curtailed_energy_kwh", 10),
+      row("sweep.400.overload_hours", 300),
+      row("sweep.400.curtailed_energy_kwh", 90),
+      row("sweep.25.overload_hours", 5),
+      row("sweep.25.curtailed_energy_kwh", 0),
+      row("sweep.50.overload_hours", 9, "B/2"),
+    ];
+    expect(curveOf(rows, "A/1", 2000)).toEqual([
+      { percent: 0, sizeKw: 0, overloadHours: 2, curtailedKwh: 0 },
+      { percent: 25, sizeKw: 500, overloadHours: 5, curtailedKwh: 0 },
+      { percent: 100, sizeKw: 2000, overloadHours: 50, curtailedKwh: 10 },
+      { percent: 400, sizeKw: 8000, overloadHours: 300, curtailedKwh: 90 },
+    ]);
+  });
+  it("is null for a run without sweep rows at the station: an older run, or a part with no size to scale", () => {
+    expect(curveOf([row("overload_hours", 1), row("sweep.25.overload_hours", 1, "B/2")], "A/1", 100)).toBeNull();
+  });
+  it("comes from the fixture's run of a flat added load at every percent, never lowering the overload hours as the size rises", async () => {
+    const data = createFixtureData("member");
+    const spec = specOf(await data.getScenarioBaseCase(), "AREA_A/S01", [part("add_load")]);
+    const { run_id } = await data.submitScenario(spec);
+    for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
+    const rows = (await allKpis(data, run_id))!;
+    const points = curveOf(rows, "AREA_A/S01", 5000)!;
+    expect(points.map((p) => p.percent)).toEqual([0, 25, 50, 75, 100, ...SWEEP_PERCENT.slice(3)]);
+    const hours = points.map((p) => p.overloadHours!);
+    expect(hours).toEqual([...hours].sort((a, b) => a - b));
   });
 });
 
@@ -287,6 +326,14 @@ describe("the compare view's rows", () => {
         "What-if, remove part",
         "What-if, order",
         "What-if, file, part",
+        "What-if, curve",
+        "What-if, curve, intro",
+        "What-if, curve, size",
+        "What-if, curve, entered",
+        "What-if, curve, overload",
+        "What-if, curve, curtailed",
+        "What-if, curve, none",
+        "What-if, unit, energy, large",
       ])
         expect(i18n.exists(key, { ns: "headroom" }), `${key} ${lang}`).toBe(true);
       expect(i18n.exists("Inspector, tab, whatif", { ns: "workbench" })).toBe(true);
