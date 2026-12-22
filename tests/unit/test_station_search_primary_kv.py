@@ -1,4 +1,4 @@
-"""The rule the loader of station search follows for the roster's text primary voltage (Validator, Zetrach-Solution/power-grid-dt-history#821)."""
+"""The rule the publication build of station search follows for the roster's text primary voltage (Validator, Zetrach-Solution/power-grid-dt-history#821)."""
 import pathlib
 import sys
 

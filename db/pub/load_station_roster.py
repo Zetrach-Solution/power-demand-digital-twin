@@ -14,7 +14,7 @@ served) and the municipality file (dt/publish/register_municipality.py: the name
 Before it writes, and stopping on any of it: the run exists in metadata.build_info; pub.area holds every area the stations are in (load pub.area first); the register
 coverage in docs/key_numbers.json equals the number of stations; every station has a tier-file entry and the tier file holds no other; the run's pub.station holds no
 station that is not in the facts. The dry run does the whole load inside a transaction that it ROLLBACKs and reads both tables back there; --apply does the same and
-COMMITs, then reads the committed tables back once more. primary_kv, filled by load_station_primary_kv.py, is never touched by a re-run of this loader.
+COMMITs, then reads the committed tables back once more. primary_kv, set by dbt from source pub_inputs.station_primary_kv, is never touched by a re-run of this loader.
 Values reach the database as COPY blocks (text format, escaped), never as SQL text; the run id must match a strict pattern; it refuses any container not named pgdt_pub*.
 """
 import argparse

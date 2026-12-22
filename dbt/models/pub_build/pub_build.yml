@@ -65,3 +65,52 @@ models:
       - {name: key, data_type: varchar, description: "The row's key: the copy file's stem and the row's name, joined by a dot."}
       - {name: lang, data_type: varchar, description: "The language of the text: en or ja."}
       - {name: text, data_type: varchar, description: "The text exactly as the copy file has it."}
+
+  - name: stg_pub__station_primary_kv
+    description: >-
+      Each register station's primary voltage: the roster's text from the export (source pub_inputs.station_primary_kv) and the number
+      dt/publish/station_search.py parse_primary_kv makes of it. A Python model: a malformed, repeated or empty export fails the build here. A table of
+      the pub target's in-memory catalog: nothing of it reaches pgdt_pub.
+    config:
+      station_search_file: "{{ var('pub_target').station_search_file }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: station_key, description: "The station's register key: its utility area and its register identifier, joined by a slash."}
+      - {name: pri_kv, description: "The roster's primary-voltage text as the export has it, or null."}
+      - {name: primary_kv, description: "The primary voltage in kV: a single whole NNkV of the roster's text, else null (parse_primary_kv)."}
+
+  - name: pub_station_primary_kv
+    description: >-
+      The primary voltage of a run's stations in pub.station, merged from stg_pub__station_primary_kv on (run_id, station_key). Only primary_kv is set;
+      the roster loader writes every other column, and a station the run does not hold is an error, so nothing is inserted. Built by dbt (target pub).
+    config:
+      # dbt-duckdb's merge: one explicit clause for a matched row, which sets primary_kv alone, and an error for a row the run does not hold.
+      merge_clauses:
+        when_matched:
+          - {action: update, mode: explicit, update: {primary_kv: DBT_INTERNAL_SOURCE.primary_kv}}
+        when_not_matched:
+          - {action: error, error_message: "pub_station_primary_kv: the export holds a station the run's pub.station does not"}
+      # every reader grants.yml gives pub.station, the scenario runner's base-case read among them: a grant left out here would be revoked
+      grants: {select: [pub_api_ro, pub_api_internal, pub_scenario_runner]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the primary voltage was set for."}
+      - {name: station_key, description: "The station's register key."}
+      - {name: primary_kv, description: "The primary voltage in kV, or null where the roster names no single whole one."}
+
+sources:
+  - name: pub_inputs
+    description: "The Operator's exports the pub target reads, each a file named in the environment. The pub target alone: off on every other target."
+    config:
+      enabled: "{{ (target.name == 'pub') | as_bool }}"
+    tables:
+      - name: station_primary_kv
+        description: >-
+          The output of db/pub/station_primary_kv_input.sql, run read-only by the Operator's read slot as pgdt_ops_ro: one JSON object per line and
+          register station, {"key", "pri_kv"}, the roster's primary-voltage text unparsed. The file is PGDT_PUB_PRIMARY_KV_INPUT. Each line is read as
+          its JSON text, so the stage sees a value of the wrong type rather than a cast one.
+        config:
+          meta:
+            external_location: "read_ndjson_objects('{{ env_var('PGDT_PUB_PRIMARY_KV_INPUT', '') }}')"
+        columns:
+          - {name: json, description: "One line of the export, as JSON text."}
