@@ -215,6 +215,78 @@ def nested_all(copy_dir):
     return {stem: c.nested() for stem, c in all_copy(copy_dir).items()}
 
 
+INTERNAL_PREVIEW = re.compile(
+    "internal preview|"
+    + "".join(chr(c) for c in (0x5185, 0x90E8, 0x30D7, 0x30EC, 0x30D3, 0x30E5, 0x30FC)),
+    re.I,
+)  # a published text may not tell a member the site is an internal preview (the name-only risk check misses it)
+
+
+def published_rows(copy_dir, rules):
+    """([{key, lang, text}] in byte order of key then language, the number of rows held back): the rows of pub.product_copy that the copy files give.
+
+    `rules` is dt/core/disclosure_rules.py, passed in (this module stays stdlib only: dbt's stage loads it by path). Only the rows the lists let out
+    (COPY_PUBLISHED_STEMS, COPY_HELD_BACK_STEMS, COPY_HELD_BACK_KEYS, ruled by the Validator) are returned. It stops on: a copy file whose stem is in neither
+    list; a held-back or confirmed row name that no file has (a renamed row must not publish itself under its new name); a published row whose name holds
+    a risk word and is not confirmed as member-safe; a published text that calls the site an internal preview; an empty text; a tab or a line break."""
+    nested = nested_all(copy_dir)
+    for stem in nested:
+        if rules.copy_class(stem, "") is None:
+            raise CopyError(
+                f"stop: the copy file {stem}.md is in neither COPY_PUBLISHED_STEMS nor COPY_HELD_BACK_STEMS (dt/core/disclosure_rules.py): rule on it first"
+            )
+    for full in rules.COPY_HELD_BACK_KEYS + rules.COPY_CONFIRMED_KEYS:
+        stem, key = full.split(".", 1)
+        if stem not in nested or not any(key in nested[stem][lang] for lang in ("en", "ja")):
+            raise CopyError(
+                f"stop: {full!r} is listed in dt/core/disclosure_rules.py but no copy file has that row (renamed or removed?); a renamed row would publish itself under its new name"
+            )
+    rows, held = [], 0
+    for stem in sorted(nested, key=lambda s: s.encode("utf-8")):
+        for lang in ("en", "ja"):
+            for key, text in nested[stem][lang].items():
+                if rules.copy_class(stem, key) == "held":
+                    held += 1
+                    continue
+                if rules.copy_unconfirmed_risk(stem, key):
+                    raise CopyError(
+                        f"stop: {stem}.md row {key!r} holds a risk word and is not confirmed as member-safe: hold it back or confirm it in dt/core/disclosure_rules.py"
+                    )
+                if INTERNAL_PREVIEW.search(text):
+                    raise CopyError(
+                        f"stop: {stem}.md row {key!r} ({lang}) calls the site an internal preview, which is false for a member: hold it back in dt/core/disclosure_rules.py"
+                    )
+                if not text.strip():
+                    raise CopyError(f"stop: {stem}.md has an empty {lang} text for {key!r}")
+                if any(c in key + text for c in ("\t", "\n", "\r")):
+                    raise CopyError(
+                        f"stop: {stem}.md row {key!r} holds a tab or a line break, which the read-back lines cannot carry"
+                    )
+                rows.append({"key": f"{stem}.{key}", "lang": lang, "text": text})
+    rows.sort(key=lambda r: (r["key"].encode("utf-8"), r["lang"]))
+    if not rows:
+        raise CopyError("stop: the copy files give no row to publish")
+    return rows, held
+
+
+def meta_rows(order, commit, rules):
+    """The four reserved rows (two keys, two languages) that record which copy commit a run holds. The order must be a positive integer and the commit
+    40 hex; both come from copy_order, which reads git. Nothing here is typed."""
+    if not (
+        isinstance(order, int) and not isinstance(order, bool) and order >= 1
+    ) or not re.fullmatch("[0-9a-f]{40}", str(commit)):
+        raise CopyError(
+            f"stop: the copy order {order!r} and commit {commit!r} are not a positive integer and 40 hex characters"
+        )
+    texts = {"order": str(order), "commit": commit}
+    assert set(texts) == set(rules.COPY_META_ROWS)
+    return [
+        {"key": f"{rules.COPY_META_STEM}.{row}", "lang": lang, "text": texts[row]}
+        for row in rules.COPY_META_ROWS
+        for lang in ("en", "ja")
+    ]
+
+
 COPY_REL = "docs/product/copy"
 
 

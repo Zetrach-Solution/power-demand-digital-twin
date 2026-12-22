@@ -26,8 +26,9 @@ RENAMES = [(t, old, f"operating_{old}") for t in TABLES for old in ("capacity_mw
 
 
 def test_the_version_is_the_newest_and_flyway_takes_it():
-    assert apply_pub.version_of(FILE) == "pub_202612212359" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
-    assert [p.name for p in migrate.files_above_baseline("pub")][-1] == FILE.name and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
+    # a later migration's pull request bounds this to the versions below its own: pub_202612221200 (#1483) came after it
+    assert apply_pub.version_of(FILE) == "pub_202612212359" == [v for v in map(apply_pub.version_of, apply_pub.files()) if v < "pub_202612221200"][-1]
+    assert [p.name for p in migrate.files_above_baseline("pub")][-2] == FILE.name and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
 
 
 def test_it_runs_only_in_pgdt_pub_on_the_old_columns_with_nothing_depending_on_them_and_without_transaction_control():
