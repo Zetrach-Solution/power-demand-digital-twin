@@ -17,8 +17,8 @@ import {
   type ReportSection,
 } from "./whatIf";
 
-/** The page: A4, and the type never under 8 pt. */
-const PAGE_CSS = "@media print { @page { size: A4; } }";
+/** The page: A4 with narrower margins than the Method PDF's (this rule follows `pageFooterCss`, so it wins), and the type never under 8 pt. */
+const PAGE_CSS = "@media print { @page { size: A4; margin: 12mm 10mm 16mm; } }";
 const TABLE = "w-full border-collapse text-left";
 const CAPTION = "pb-0.5 text-left text-[9pt] font-semibold";
 
@@ -41,6 +41,33 @@ function RowsTable({ caption, rows, testId }: { caption: string; rows: [string, 
   );
 }
 
+/** Label and value rows turned on their side: the labels head the columns, the values are one row under them. */
+function ColumnsTable({ caption, rows, testId }: { caption: string; rows: [string, string][]; testId: string }) {
+  return (
+    <table className={TABLE} data-testid={testId}>
+      <caption className={CAPTION}>{caption}</caption>
+      <thead>
+        <tr>
+          {rows.map(([k], i) => (
+            <th key={i} scope="col" className="pr-2 font-normal">
+              {k}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        <tr className="align-top">
+          {rows.map(([, v], i) => (
+            <td key={i} className="pr-2">
+              {v}
+            </td>
+          ))}
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
 const assumed = (rows: Assumption[]): [string, string][] =>
   rows.map((r) => [r.label, `${r.unit ? `${r.value} ${r.unit}` : r.value}${r.source ? ` (${r.source})` : ""}`]);
 
@@ -51,7 +78,7 @@ function Section({ s, lang }: { s: ReportSection; lang: Lang }) {
     case "header":
       return (
         <div className="col-span-2">
-          <RowsTable caption={t("What-if, report")} rows={s.rows} testId="whatif-report-header" />
+          <ColumnsTable caption={t("What-if, report")} rows={s.rows} testId="whatif-report-header" />
         </div>
       );
     case "parts":
@@ -126,17 +153,19 @@ function Section({ s, lang }: { s: ReportSection; lang: Lang }) {
           />
         );
       return (
-        <RowsTable
-          caption={t("What-if, report, storage")}
-          rows={[
-            [t("What-if, storage hint, power"), nf(h.powerMw, lang, 2)],
-            [t("What-if, storage hint, energy"), nf(h.energyMwh, lang, 2)],
-            [t("What-if, storage hint, duration"), nf(h.durationH, lang, 1)],
-            [t("What-if, storage hint, efficiency"), `${nf(h.efficiency * 100, lang, 0)}%`],
-            ...(h.beyondBounds ? [["", t("What-if, storage hint, beyond")] as [string, string]] : []),
-          ]}
-          testId="whatif-report-storage"
-        />
+        <div>
+          <ColumnsTable
+            caption={t("What-if, report, storage")}
+            rows={[
+              [t("What-if, storage hint, power"), nf(h.powerMw, lang, 2)],
+              [t("What-if, storage hint, energy"), nf(h.energyMwh, lang, 2)],
+              [t("What-if, storage hint, duration"), nf(h.durationH, lang, 1)],
+              [t("What-if, storage hint, efficiency"), `${nf(h.efficiency * 100, lang, 0)}%`],
+            ]}
+            testId="whatif-report-storage"
+          />
+          {h.beyondBounds && <p>{t("What-if, storage hint, beyond")}</p>}
+        </div>
       );
     }
     case "monthhour": {
@@ -150,7 +179,7 @@ function Section({ s, lang }: { s: ReportSection; lang: Lang }) {
                 {t("What-if, hourly, month")}
               </th>
               {Array.from({ length: 24 }, (_, h) => (
-                <th key={h} scope="col" className="px-0.5 font-normal">
+                <th key={h} scope="col" className="px-px font-normal even:bg-black/5">
                   {String(h).padStart(2, "0")}
                 </th>
               ))}
@@ -165,11 +194,13 @@ function Section({ s, lang }: { s: ReportSection; lang: Lang }) {
                 {row.map((v, h) => {
                   const days = s.grid.pastDays[s.side][m]![h]!;
                   return (
-                    <td key={h} className="whitespace-nowrap px-0.5" data-past={days > 0 ? days : undefined}>
-                      {Number.isFinite(v) ? nf(v, lang, 1) : ""}
+                    <td key={h} className="px-px even:bg-black/5" data-past={days > 0 ? days : undefined}>
+                      <span className="whitespace-nowrap">{Number.isFinite(v) ? nf(v, lang, 1) : ""}</span>
+                      {/* The mark follows its value on one line, and wraps under it only where the page has no room. */}
                       {days > 0 && (
                         <>
-                          <span className="block font-semibold" aria-hidden="true">
+                          {" "}
+                          <span className="inline-block whitespace-nowrap font-semibold" aria-hidden="true">
                             {t("What-if, monthhour, past", { days: nf(days, lang, 0) })}
                           </span>
                           <span className="sr-only">
@@ -306,12 +337,12 @@ export function ScenarioReport({
       </button>
       {createPortal(
         <div
-          className="hidden bg-white text-[8pt] leading-snug text-black print:grid print:grid-cols-2 print:gap-x-4 print:gap-y-1.5"
+          className="hidden bg-white text-[8pt] leading-snug text-black [print-color-adjust:exact] print:grid print:grid-cols-2 print:items-start print:gap-x-4 print:gap-y-1.5"
           lang={lang}
           data-testid="whatif-report"
         >
-          <style>{PAGE_CSS}</style>
           {footer && <style>{pageFooterCss(footer)}</style>}
+          <style>{PAGE_CSS}</style>
           {sections.map((s) => (
             <Section key={s.kind} s={s} lang={lang} />
           ))}

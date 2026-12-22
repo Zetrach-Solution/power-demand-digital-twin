@@ -784,6 +784,7 @@ describe("the scenario report (#1667)", () => {
     power_kw: 1000,
     duration_h: 2,
     round_trip_efficiency: 0.9,
+    dispatch: "reverse_flow",
   };
   const load: Modification = { type: "add_load", station_id: "A/1", size_kw: 2000, profile: "flat" };
   const kpi = (k: string, value: number): ScenarioKpiRow => ({ station_id: "A/1", kpi: k, value });
