@@ -555,9 +555,15 @@ def retired_sensitivity():
 
 
 def _sensitivity_check():
-    """The values the sensitivity CHECK of db/init/04_metadata_catalog.sql allows: until the contract step of #1320, the retired value beside its
-    target. A declaration may name only the others."""
-    check = re.search(r"CHECK \(sensitivity IN \(([^)]*)\)\)", (REPO / "db" / "init" / "04_metadata_catalog.sql").read_text(encoding="utf-8"))
+    """The values the sensitivity CHECK of metadata.table_catalog allows on the warehouse of record: db/init/04_metadata_catalog.sql's, as the
+    newest migration that replaces it leaves it (migrate_202612221800, #1502). Until the contract step of #1320 that is the retired value beside its
+    target; a declaration may name only the others. init, which builds only an empty volume, keeps the three values it had."""
+    pattern = r"CHECK \(sensitivity IN \(([^)]*)\)\)"
+    init = re.search(pattern, (REPO / "db" / "init" / "04_metadata_catalog.sql").read_text(encoding="utf-8"))
+    assert set(re.findall(r"'([^']*)'", init[1])) == {"public", retired_sensitivity(), "proprietary"}
+    check = init
+    for path in sorted((REPO / "db").glob("migrate_*.sql")):
+        check = re.search(r"ADD CONSTRAINT table_catalog_sensitivity_check " + pattern, path.read_text(encoding="utf-8")) or check
     allowed = set(re.findall(r"'([^']*)'", check[1]))
     assert allowed == {"public", "internal", retired_sensitivity(), "proprietary"}
     return allowed - {retired_sensitivity()}

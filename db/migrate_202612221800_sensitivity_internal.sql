@@ -7,8 +7,8 @@
 --
 -- What it does, on metadata.table_catalog alone and its one row of metadata.column_catalog:
 --   1. replaces the CHECK table_catalog_sensitivity_check (PostgreSQL's name for the column's CHECK of db/init/04_metadata_catalog.sql) with one
---      that accepts internal beside the three values it accepted: the retired value stays accepted for one release, since an older loader or an
---      empty volume's init scripts may still write it;
+--      that accepts internal beside the three values it accepted: the retired value stays accepted for one release, since an older loader may
+--      still write it. db/init/04_metadata_catalog.sql keeps the three values: init builds only an empty volume, and this file never runs there;
 --   2. rewrites every row that holds the retired value to internal. Every internal row was a row of the retired value, since no row held internal
 --      before this file, so the reverse UPDATE is exact;
 --   3. rewrites, in English, the column_catalog row (metadata, column_catalog, sensitivity) that lists the classes, where that row exists.
