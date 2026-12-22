@@ -3,8 +3,8 @@
 The C4 views in docs/architecture/diagrams/ are drawn by make_diagrams.py from one model. These tests hold that model to what defines the
 running system, so a view cannot drift from it silently:
 
-  * every container and published port of the compose files that define the stacks (docker-compose.yml, conf/gateway/compose*.yaml and
-    orchestration/lineage/docker-compose.yml, with the identity env files of conf/gateway/env/) is a deployment instance of the model, and
+  * every container and published port of the compose files that define the stacks (docker-compose.yml and conf/gateway/compose*.yaml,
+    with the identity env files of conf/gateway/env/) is a deployment instance of the model, and
     the reverse; a compose file or identity that is deliberately not drawn is listed under `not_drawn` with its reason;
   * every Healthchecks check of infra/terraform/healthchecks/main.tf belongs to a host job class of the model, and the reverse;
   * every decision status the title blocks cite is what the decision record says;
