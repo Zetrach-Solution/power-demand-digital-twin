@@ -33,7 +33,7 @@ SELECT = (  # VIEW spelled out: the statement is one literal, nothing is formatt
 )
 COLUMNS = ("utility", "fiscal_year", "n_rows", "n_devices", "min_ts", "max_ts", "loaded_at")
 ESTIMATION_FY = 2024  # the estimate is of FY2024 (docs/key_numbers.json hours_fy2024); an earlier or a partial year under it is a defect, a later one is news
-EDGE = datetime.timedelta(days=1)  # whole: the first and last hour within this of both ends of the fiscal year
+EDGE = datetime.timedelta(days=1)  # a year is whole within this of both its ends
 FIELDS = ("loaded_through_fy", "loaded_on", "published_through_fy", "checked_on", "status")
 UNKNOWN, OK, NEUTRAL, WARN, CRITICAL = 0, 1, 2, 3, 4
 
