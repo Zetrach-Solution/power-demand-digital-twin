@@ -271,7 +271,7 @@ def _load_dag(monkeypatch=None):
     return {t.task_id: t for t in _Task.made}
 
 
-DBT_TASKS = ("dbt_build", "source_freshness")
+DBT_TASKS = ("dbt_build",)          # source freshness runs on pgdt_verify's clock (#1642)
 ENGINE_TASKS = ("confirm_fresh",)
 # What a run a load started builds (orchestration/pgdt_loaders.py DBT_FEEDS): what reads each dbt source a loader feeds.
 AFTER_LOAD = ("source:public_data.flow_estimation_input+ source:public_data_fit_census.census_mesh_1km+ "
@@ -289,7 +289,7 @@ def test_the_dag_runs_by_hand_and_on_the_loaders_assets_and_is_ordered():
     assert all(a.uri == f"postgres://pgdt-db:5432/{database}/{a.name.replace('.', '/')}" for a in schedule.assets)
     assert _Dag.last["max_active_runs"] == 1
     assert set(tasks) == set(DBT_TASKS + ENGINE_TASKS)
-    assert _Task.edges == [("dbt_build", "confirm_fresh"), ("dbt_build", "source_freshness")]     # both after the build, neither after the other
+    assert _Task.edges == [("dbt_build", "confirm_fresh")]
     for name in DBT_TASKS:
         assert tasks[name].kw["pool"] == "pgdt_warehouse_write", name                                 # one at a time with the loaders
     assert "pool" not in tasks["confirm_fresh"].kw
@@ -811,22 +811,28 @@ def test_a_production_full_refresh_runs_only_in_a_run_airflow_starts_itself():
 VERIFY = {"AIRFLOW_CTX_DAG_ID": "pgdt_verify"}
 
 
-def test_the_nightly_check_runs_the_prod_target_for_dbt_test_alone_on_a_read_only_session():
-    """pgdt_verify runs the contracts' tests on production (#492): `dbt test`, no stored failure, and a session the server makes read only."""
-    _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=VERIFY, which="test", read_only="on")
-    _render_guard(name="prod", schema="dbt_prod", environ=VERIFY, which="test", execute=False)                     # a parse asks the server nothing
-    for which in ("build", "run", "seed", "snapshot", "run-operation", "freshness"):
+def test_the_nightly_check_runs_the_prod_target_for_dbt_test_and_source_freshness_alone_on_a_read_only_session():
+    """pgdt_verify runs the contracts' tests (#492) and source freshness (#1642) on production: `dbt test` with no stored failure, or `dbt source
+    freshness` (flags.WHICH 'freshness'), and a session the server makes read only. Every other command stays refused there."""
+    for which in ("test", "freshness"):
+        _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=VERIFY, which=which, read_only="on")
+        _render_guard(name="prod", schema="dbt_prod", environ=VERIFY, which=which, execute=False)                 # a parse asks the server nothing
+        for answer in ("off", None):                                                                              # a writable session, or no answer
+            with pytest.raises(_Refused, match="the prod target's session is not read only"):
+                _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=VERIFY, which=which, read_only=answer)
+    for which in ("build", "run", "seed", "snapshot", "run-operation", "compile", "show"):
         for execute in (False, True):
-            with pytest.raises(_Refused, match=f"in the Airflow DAG pgdt_verify the prod target runs `dbt test` alone, never storing failures, not `dbt {which}`"):
+            with pytest.raises(_Refused, match=re.escape(f"in the Airflow DAG pgdt_verify the prod target runs `dbt test`, never storing failures, "
+                                                         f"or `dbt source freshness` alone, not `dbt {which}`")):
                 _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=VERIFY, which=which, read_only="on", execute=execute)
     with pytest.raises(_Refused, match="not `dbt test` --store-failures"):
         _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=VERIFY, which="test", store_failures=True, read_only="on")
-    for answer in ("off", None):                                                                                  # a writable session, or no answer
-        with pytest.raises(_Refused, match="the prod target's session is not read only"):
-            _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=VERIFY, which="test", read_only=answer)
     with pytest.raises(_Refused, match="not the warehouse of record's pinned value"):                              # the server's pins still hold
         _render_guard(name="prod", schema="dbt_prod", identity=WINDOWS_ID, environ=VERIFY, which="test", read_only="on")
     _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=AIRFLOW, which="build")              # pgdt_dbt's build asks nothing more
+    for environ in (None, {"AIRFLOW_CTX_DAG_ID": "pgdt_check_results"}):                                         # freshness on prod: pgdt_verify's alone
+        with pytest.raises(_Refused, match="the prod target runs only in the Airflow DAG pgdt_dbt"):
+            _render_guard(name="prod", schema="dbt_prod", identity=RECORD_ID, environ=environ, which="freshness", read_only="on")
 
 
 def test_the_guard_refuses_a_target_writing_another_targets_schema_or_an_unknown_target():
@@ -1831,22 +1837,6 @@ def test_every_source_with_a_load_time_has_both_thresholds_by_the_cadence_rule()
         days = PERIOD_DAYS[_cadence(FRESHNESS_FEEDS[name])]
         assert t["freshness"] == {"warn_after": {"count": 2 * days, "period": "day"}, "error_after": {"count": 3 * days, "period": "day"}}, name
     assert "Source freshness (#493, slice 3), the one rule" in _text("models/sources_inputs.yml")
-
-
-@pytest.mark.parametrize("dbt_exit", [0, 1])
-def test_source_freshness_runs_the_prod_target_and_only_an_error_makes_it_red(tmp_path, monkeypatch, dbt_exit):
-    """dbt source freshness exits 0 on pass or warn and 1 on error; the task is judged by that exit code alone."""
-    bash = _bash_for(tmp_path)
-    _fake_repo(tmp_path)
-    dbt = tmp_path / "dbt" / ".venv" / "bin" / "dbt"
-    dbt.write_bytes(f'#!/bin/bash\necho "fake dbt $*"\ncase "$*" in "source freshness"*) exit {dbt_exit} ;; esac\n'.encode())
-    pw = tmp_path / "pw.txt"
-    pw.write_bytes(b"a-password\n")
-    monkeypatch.setenv("PGDT_REPO", tmp_path.as_posix())
-    monkeypatch.setenv("PGDT_DBT_PASSWORD_FILE", pw.as_posix())
-    r = _run(_load_dag()["source_freshness"], tmp_path, bash)
-    assert r.stdout.strip().splitlines()[-1] == "fake dbt source freshness --target prod"
-    assert r.returncode == dbt_exit, r.stderr
 
 
 def test_the_gate_and_the_check_refuse_without_their_host_setting_and_never_run_through_interop(tmp_path, monkeypatch):

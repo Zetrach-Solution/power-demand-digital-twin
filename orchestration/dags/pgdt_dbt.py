@@ -3,9 +3,10 @@
 **The prod target.** Every dbt command of this DAG runs with `--target prod`, so it builds the schema `dbt_prod`, the one production
 objects read (`public_data.input_coverage` is a view over `dbt_prod.input_coverage`, migrate_062). It is the only caller that builds that target:
 `dbt/macros/guards.sql` refuses prod unless AIRFLOW_CTX_DAG_ID, which Airflow sets for each task, is this DAG's id, or pgdt_verify's for a
-read-only `dbt test`. An agent's manual run takes the profile's default target, dev, and builds `dbt_dev` (dbt/profiles.yml).
+read-only `dbt test` or `dbt source freshness`. An agent's manual run takes the profile's default target, dev, and builds `dbt_dev` (dbt/profiles.yml).
 
-Three tasks. The two after dbt_build both depend on it and not on each other, and a red dbt_build skips both:
+Two tasks: confirm_fresh after dbt_build, which a red dbt_build skips. Source freshness is not here: a source that stops loading starts no
+run of this DAG, so it runs on pgdt_verify's daily clock instead (#1642).
 
 1. **dbt_build**: `dbt deps` (the locked packages, `dbt/package-lock.yml`, which the build needs), then
    `dbt build` in `dbt/`: the models, then their tests, only while the development database lock is FREE
@@ -19,10 +20,6 @@ Three tasks. The two after dbt_build both depend on it and not on each other, an
    migrate_070). It runs in the Airflow pool of the loaders (pgdt_pins.POOL), so it never starts while a
    loader writes.
 2. **confirm_fresh**: `dt/ingest/coverage_refresh.py --check`: red unless the coverage is fresh now.
-3. **source_freshness**: `dbt source freshness`, through the same helper and in the same pool as dbt_build, over every source
-   with a `freshness` block (the rule is in dbt/models/sources_inputs.yml; #493, slice 3). It reports pass, warn or error for each source:
-   a warn leaves the task green, and an error makes it red (dbt's own exit code). It is a sibling of confirm_fresh, so a late
-   source never hides the coverage check.
 
 **Scheduled on the loaders' assets, not a clock** (decision 0049, slice 7; issue #743). The public-data
 loaders run as Airflow DAGs, `pgdt_load_<family>` (orchestration/pgdt_loaders.py), and each loader task
@@ -34,7 +31,7 @@ green load starts a build; events that arrive while a run is queued or running s
 only `manual__...` is manual and builds the whole project; any other value, an asset-triggered run or an
 unknown one, builds the selection, so a run never builds the whole project by surprise. A load run by hand,
 outside Airflow, records no asset event: `public_data.input_coverage` is then stale (the generator's `--check` and
-the freshness check say so) until a manual run of this DAG. Two dbt runs at once can exceed dbt_runner's
+pgdt_verify's daily freshness check say so) until a manual run of this DAG. Two dbt runs at once can exceed dbt_runner's
 connection limit; the pool keeps this DAG's builds one at a time.
 
 **Its own environment.** dbt is not in `requirements_lock.txt` (dbt-adapters needs protobuf<7, the
@@ -124,7 +121,7 @@ def engine_step(task_id, body, minutes):
 
 with DAG(
     dag_id="pgdt_dbt",
-    description="dbt build into dbt_prod (the prod target), models and their tests, then source freshness: the whole project by hand, and what reads the loaded sources after each load Airflow runs (IWA-123, #743)",
+    description="dbt build into dbt_prod (the prod target), models and their tests: the whole project by hand, and what reads the loaded sources after each load Airflow runs (IWA-123, #743)",
     schedule=AssetAny(*FEEDS),
     start_date=pendulum.datetime(2026, 11, 28, tz="Asia/Tokyo"),
     catchup=False,
@@ -137,8 +134,6 @@ with DAG(
         **dbt_task("dbt_build", "build", 20, scheduled=f"build --select {AFTER_LOAD}")
     )
     confirm = engine_step("confirm_fresh", f'"{PYTHON}" {COVERAGE_CHECK}', 5)
-    freshness = BashOperator(**dbt_task("source_freshness", "source freshness", 10))
     build >> confirm
-    build >> freshness
     # the provider sends this DAG's task runs, each with its code version, to Marquez: the parent of a dbt run's own events
     enable(dag)

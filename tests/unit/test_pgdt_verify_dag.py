@@ -85,14 +85,15 @@ def dag(monkeypatch):
 
 
 def _scripts(tasks):
-    """The tasks that run a project script; dbt_contracts runs dbt's own environment, host_drift the installer's shell."""
-    return {k: t for k, t in tasks.items() if k not in ("dbt_contracts", "host_drift")}
+    """The tasks that run a project script; dbt_contracts and source_freshness run dbt's own environment, host_drift the installer's shell."""
+    return {k: t for k, t in tasks.items() if k not in ("dbt_contracts", "source_freshness", "host_drift")}
 
 
-def test_five_tasks_with_dbt_s_contract_tests_and_the_host_drift_check_beside_the_runner(dag):
+def test_six_tasks_with_dbt_s_contract_tests_source_freshness_and_the_host_drift_check_beside_the_runner(dag):
     _, tasks = dag
-    assert list(tasks) == ["check_contracts", "golden_check", "verify", "dbt_contracts", "host_drift"]
-    assert _Task.edges == [("check_contracts", "golden_check"), ("golden_check", "verify")]   # dbt_contracts, host_drift beside them; no task moves the clone (#1057)
+    assert list(tasks) == ["check_contracts", "golden_check", "verify", "dbt_contracts", "source_freshness", "host_drift"]
+    # dbt_contracts, source_freshness and host_drift beside them; no task moves the clone (#1057)
+    assert _Task.edges == [("check_contracts", "golden_check"), ("golden_check", "verify")]
     assert not any("liveness_ping" in t.kw["bash_command"] for t in tasks.values())          # the run's state is the signal (decision 0086)
 
 
@@ -236,7 +237,7 @@ def test_dbt_contracts_is_read_only_and_takes_no_lock(dag):
     assert "dt.db.lock" not in t.kw["bash_command"]
     assert "--store-failures" not in t.kw["bash_command"]
     for name, other in tasks.items():
-        if name != "dbt_contracts":
+        if name not in ("dbt_contracts", "source_freshness"):
             assert other.kw["env"].get("PGOPTIONS", "") == "", name                   # no other task gets a server option
 
 
@@ -251,6 +252,43 @@ def test_dbt_contracts_reads_the_dbt_runner_password_from_its_file_and_refuses_w
     _, tasks = _load(monkeypatch)
     cmd = tasks["dbt_contracts"].kw["bash_command"]
     assert "refusing to run" in cmd and "PGDT_DBT_PASSWORD_FILE" in cmd and cmd.rstrip().endswith("exit 1") and "dbt\" test" not in cmd
+
+
+# ---- source_freshness: every source's age, daily, read only (#1642) ---------------------------------------------
+
+def test_source_freshness_runs_dbt_source_freshness_on_the_prod_target_read_only_into_the_state_folder(dag):
+    """Moved from pgdt_dbt, whose runs a load starts: a source that stops loading starts none, so the check is on this clock. No edge: a late source
+    never hides another task's result. It writes nothing but its results file, overwritten each day."""
+    module, tasks = dag
+    import pgdt_pins
+    t = tasks["source_freshness"]
+    args = f'source freshness --output "{STAND_IN_STATE_DIR}/dbt/sources.json"'
+    assert t.kw["bash_command"].endswith(f'/dbt/.venv/bin/dbt" {args} --target prod')
+    assert {"task_id": t.task_id, **t.kw} == pgdt_pins.dbt_task("source_freshness", args, 10, read_only=True)
+    assert "default_transaction_read_only=on" in t.kw["env"]["PGOPTIONS"] and "dt.db.lock" not in t.kw["bash_command"]
+    assert t.kw["pool"] == "pgdt_warehouse_write" and t.kw["skip_on_exit_code"] is None
+    assert not any(t.task_id in edge for edge in _Task.edges)
+
+
+@pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="needs a Linux bash")
+@pytest.mark.parametrize("dbt_exit", [0, 1])
+def test_source_freshness_runs_the_prod_target_and_only_an_error_makes_it_red(tmp_path, monkeypatch, dbt_exit):
+    """dbt source freshness exits 0 on pass or warn and 1 on error; the task is judged by that exit code alone."""
+    (tmp_path / "dbt" / ".venv" / "bin").mkdir(parents=True)
+    dbt = tmp_path / "dbt" / ".venv" / "bin" / "dbt"
+    dbt.write_bytes(f'#!/bin/bash\necho "fake dbt $*"\ncase "$*" in "source freshness"*) exit {dbt_exit} ;; esac\n'.encode())
+    dbt.chmod(0o755)
+    pw = tmp_path / "pw.txt"
+    pw.write_bytes(b"a-password\n")
+    monkeypatch.setenv("PGDT_REPO", tmp_path.as_posix())
+    monkeypatch.delenv("PGDT_PYTHON", raising=False)
+    monkeypatch.setenv("PGDT_DBT_PASSWORD_FILE", pw.as_posix())
+    _, tasks = _load(monkeypatch)
+    t = tasks["source_freshness"]
+    r = subprocess.run(["bash", "-c", t.kw["bash_command"]], env={**os.environ, **t.kw["env"]}, capture_output=True, text=True)
+    out = f"fake dbt source freshness --output {STAND_IN_STATE_DIR}/dbt/sources.json --target prod"
+    assert r.stdout.strip().splitlines()[-1] == out
+    assert r.returncode == dbt_exit, r.stderr
 
 
 # ---- orchestration/wsl/install_linux_env.sh, the one build of the environments ---------------------------

@@ -15,8 +15,9 @@
       5. the prod target runs only inside the Airflow DAG pgdt_dbt (var prod_dag_id, read from AIRFLOW_CTX_DAG_ID, which Airflow sets
          for each of its tasks). It is a fence against a manual `--target prod` by mistake, not against someone who sets the variable:
          the role and the schema ownership are the database's line (dbt/README.md). The one other caller is the nightly check, the DAG
-         pgdt_verify (var prod_test_dag_id), and only for `dbt test`, never storing failures, on a session the server makes read only
-         (transaction_read_only on, which the task asks for in PGOPTIONS): it runs the contracts' tests on production and writes nothing.
+         pgdt_verify (var prod_test_dag_id), and only for `dbt test`, never storing failures, or `dbt source freshness` (flags.WHICH
+         'freshness'), on a session the server makes read only (transaction_read_only on, which the task asks for in PGOPTIONS): it runs the
+         contracts' tests and every source's freshness on production, daily (#1642), and writes nothing.
          A --full-refresh on prod, which drops the reader views with CASCADE (dbt/README.md, "Changing a model readers read"), runs only in a run of
          pgdt_dbt that Airflow starts itself (var prod_full_refresh_run_kinds, read from AIRFLOW_CTX_DAG_RUN_ID): never a manual__ run, so never by
          hand or from an agent job. That is the project lead's condition on migrate_202612181610's approval (#1247). The same fence, not a lock.
@@ -60,8 +61,8 @@
   {% if target.name == 'prod' and flags.FULL_REFRESH and not ('__' in run_id and run_id.split('__')[0] in var('prod_full_refresh_run_kinds')) %}
     {{ exceptions.raise_compiler_error("refusing to run: in production --full-refresh runs only in a run of the Airflow DAG " ~ var('prod_dag_id') ~ " that Airflow starts itself (" ~ (var('prod_full_refresh_run_kinds') | join('__, ')) ~ "__), never by hand or from an agent job; this run is '" ~ run_id ~ "'") }}
   {% endif %}
-  {% if test_only and (flags.WHICH != 'test' or flags.STORE_FAILURES) %}
-    {{ exceptions.raise_compiler_error("refusing to run: in the Airflow DAG " ~ var('prod_test_dag_id') ~ " the prod target runs `dbt test` alone, never storing failures, not `dbt " ~ flags.WHICH ~ "`" ~ (" --store-failures" if flags.STORE_FAILURES else "")) }}
+  {% if test_only and (flags.WHICH not in ('test', 'freshness') or flags.STORE_FAILURES) %}
+    {{ exceptions.raise_compiler_error("refusing to run: in the Airflow DAG " ~ var('prod_test_dag_id') ~ " the prod target runs `dbt test`, never storing failures, or `dbt source freshness` alone, not `dbt " ~ flags.WHICH ~ "`" ~ (" --store-failures" if flags.STORE_FAILURES else "")) }}
   {% endif %}
   {% if execute %}
     {% set who = run_query("select system_identifier::text from pg_control_system()") %}
