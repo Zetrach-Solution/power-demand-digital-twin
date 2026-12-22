@@ -43,9 +43,12 @@ data/flow_sources.yaml text eol=lf
 web/package-lock.json linguist-generated
 
 # A vendored standard (docs/security/vendor/, #1456) is published text kept byte for byte, pinned by the SHA-256 its README gives. linguist-vendored
-# collapses it in GitHub's pull request view, and when the API serves no patch for it (too large) the AI review names it with its size and SHA-256
-# instead of reading it (.github/workflows/reviewer.yml). A vendored file small enough for a patch is still reviewed as a diff.
+# collapses it in GitHub's pull request view. When the API serves no patch for it (too large), the AI review leaves it out only if its SHA-256 at the
+# head equals the pin the README beside it gives for that file, and names it with its size and hash; otherwise the review stops
+# (.github/workflows/reviewer.yml). A vendored file small enough for a patch is still reviewed as a diff. The README, which holds the pins, is never
+# vendored: a change to a pin is an ordinary reviewed diff.
 docs/security/vendor/** linguist-vendored
+docs/security/vendor/README.md -linguist-vendored
 
 # The C4 .drawio files are written by docs/architecture/diagrams/make_diagrams.py from docs/architecture/model.yaml, each as one long line
 # GitHub's API serves no patch for, so the AI review leaves them out. They cannot carry unreviewed content: the required unit job's
