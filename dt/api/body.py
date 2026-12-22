@@ -12,13 +12,14 @@ async def read_bounded(request: Request, limit: int) -> bytes | None:
     soon as the bytes counted from the stream pass `limit`, whatever the header said; the rest is never read."""
     declared = request.headers.getlist("content-length")
     if declared:
-        text = declared[0]
-        # leading zeros are stripped before the length check, so int() never meets a digit string longer than the limit's own
+        # leading zeros are stripped before the length check and int() parses the stripped form, so it never meets a digit string longer than
+        # the limit's own (CPython refuses int() of more than 4,300 digits)
+        digits = declared[0].lstrip("0") or "0"
         if (
             len(declared) > 1
-            or not _ascii_digits(text)
-            or len(text.lstrip("0")) > len(str(limit))
-            or int(text) > limit
+            or not _ascii_digits(declared[0])
+            or len(digits) > len(str(limit))
+            or int(digits) > limit
         ):
             return None
     chunks: list[bytes] = []

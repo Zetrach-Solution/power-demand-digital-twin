@@ -181,8 +181,8 @@ def add_routes(
         if not isinstance(organisation, str) or not organisation:
             audit("no-organisation")
             return JSONResponse(status_code=403, content=NO_ORGANISATION)
-        raw = await read_bounded(request, SPEC_JSON_BYTES_MAX)
         try:
+            raw = await read_bounded(request, SPEC_JSON_BYTES_MAX)
             if raw is None:
                 raise ValueError("the body is over SPEC_JSON_BYTES_MAX")
             spec = ScenarioSpec.model_validate_json(raw)

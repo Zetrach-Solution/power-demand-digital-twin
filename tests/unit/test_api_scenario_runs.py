@@ -1032,9 +1032,18 @@ def test_a_content_length_over_the_bound_is_refused_before_any_read_so_no_middle
     assert _refused(tmp_path, audit, length=SPEC_JSON_BYTES_MAX + 1, parts=OVER_THE_BOUND)["receives"] == 0
 
 
-@pytest.mark.parametrize("length", ["abc", "-1", "1e9", "+5", "", " 5", "5 ", "٥", "1" * 5000])
+@pytest.mark.parametrize("length", ["abc", "-1", "1e9", "+5", "", " 5", "5 ", "٥", "1" * 5000,
+                                    "0" * 5000 + str(SPEC_JSON_BYTES_MAX + 1)])
 def test_a_content_length_that_is_not_plain_digits_is_refused_without_reading(tmp_path, audit, length):
     assert _refused(tmp_path, audit, length=length, parts=[json.dumps(SPEC).encode()])["receives"] == 0
+
+
+def test_a_content_length_padded_with_thousands_of_zeros_is_parsed_stripped_and_its_body_read(tmp_path, audit):
+    # int() of the unstripped 5,000-digit header would raise (CPython's 4,300-digit limit); the stripped form is the declared length
+    raw = json.dumps(SPEC).encode()
+    got = post(write_app(tmp_path), raw, parts=[raw], length="0" * 5000 + str(len(raw)))
+    assert got["status"] == 202 and got["receives"] == 1
+    assert [line["decision"] for line in audit()] == ["accepted"]
 
 
 def test_a_chunked_body_with_no_content_length_is_refused_at_the_first_chunk_past_the_bound(tmp_path, audit):
