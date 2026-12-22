@@ -404,7 +404,8 @@ stg_host_services:
 #
 # Long-running services of the data platform account pgdt-svc: each unit's text whole, with no placeholder, as user_host_services. The installer
 # writes each file and reloads systemd, and enables and starts only an entry's units declared `enabled: true` (Marquez's three, RUNBOOK
-# "Lineage on ESI (Marquez)"); RUNBOOK, "The data platform on ESI", has the step for each other one.
+# "Lineage on ESI (Marquez)"); RUNBOOK, "The data platform on ESI", has the step for each other one. It then reloads each active unit
+# whose text has `ExecReload=`, so a merged configuration runs once the deploy has run; it starts no unit to do so.
 # The three MLflow units are enabled by hand (RUNBOOK, "MLflow on ESI"). The metrics store and the gateway
 # collector and its diagnosis surface (decision 0058, E28) are written disabled too: the operator enables them once their binaries and the web
 # config file are in place.

@@ -1359,6 +1359,38 @@ def test_step_5_writes_the_roles_unit_files_byte_for_byte_enables_those_with_ins
 
 
 @needs_bash
+def test_step_5_reloads_each_active_unit_with_exec_reload_and_a_check_reloads_and_counts_none(tmp_path):
+    """#1616: install_units of the role svc, sourced, with the systemctl function of the test above, which also says pgdt-prometheus and
+    pgdt-db are active and records each reload. pgdt-prometheus (active, ExecReload=) is reloaded on every run that is not --check, so a
+    merged rule runs with no hand step; pgdt-db (active, no ExecReload=) and pgdt-alertmanager (ExecReload=, inactive) are not, and nothing
+    is started for it. --check prints no reload and counts none, so the daily host_drift run stays green."""
+    home = tmp_path / "home"
+    assert "ExecReload=" in SVC_UNITS["pgdt-prometheus.service"] and "ExecReload=" in SVC_UNITS["pgdt-alertmanager.service"]
+    assert "ExecReload=" not in SVC_UNITS["pgdt-db.service"]
+    stub = ('systemctl() { case "$2" in is-enabled) [ -e "$HOME/enabled-$4" ] ;; is-active) [ -e "$HOME/enabled-$4" ] || [ -e "$HOME/active-$4" ] ;;'
+            ' enable) : > "$HOME/enabled-$4" ;; reload) echo "$3" >> "$HOME/reloads" ;; esac; }\n')
+    env = dict(os.environ, HOME=home.as_posix(), PGDT_PYTHON=pathlib.Path(sys.executable).as_posix())
+
+    def run(mode):
+        script = f'source "{SCRIPT_PATH.as_posix()}"\nmode={mode}\nrole=svc\nstamp=T\n{stub}install_units\necho "pending=$pending"\n'
+        r = subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=env, timeout=600)
+        assert r.returncode == 0, r.stdout + r.stderr
+        return r.stdout
+
+    home.mkdir()
+    for unit in ("pgdt-prometheus.service", "pgdt-db.service"):
+        (home / f"active-{unit}").write_text("", encoding="utf-8")
+    for _ in range(2):                                                           # a deploy after each release: the reload every time
+        out = run("install")
+        assert re.findall(r"^\+ systemctl --user reload (\S+)$", out, re.M) == ["pgdt-prometheus.service"]
+    assert (home / "reloads").read_text(encoding="utf-8").split() == ["pgdt-prometheus.service"] * 2
+    assert not (home / "enabled-pgdt-alertmanager.service").exists() and not (home / "enabled-pgdt-prometheus.service").exists()
+    check = run("check")
+    assert "reload" not in "".join(ln for ln in check.splitlines(keepends=True) if ln.startswith("+ ")) and check.endswith("pending=0\n")
+    assert (home / "reloads").read_text(encoding="utf-8").split() == ["pgdt-prometheus.service"] * 2
+
+
+@needs_bash
 def test_the_marquez_password_is_made_once_while_its_volume_is_absent_and_never_over_an_existing_volume(tmp_path):
     """#1543: lineage_secret, sourced with the role svc in a temporary HOME, with no PGDT_LINEAGE_SECRETS_DIR, so ~/.config/pgdt/lineage (the
     units' default too). With no volume pgdt_marquez_data it writes db.password once (folder 0700, file 0600, never printed); a second run

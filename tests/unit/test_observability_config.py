@@ -82,11 +82,11 @@ def test_the_folder_holds_the_configuration_the_templates_and_the_dashboards_and
 def test_prometheus_scrapes_only_the_loopback_and_reads_the_rules():
     assert PROMETHEUS["rule_files"] == ["rules.yaml"]
     targets = {job["job_name"]: [t for sc in job.get("static_configs", []) for t in sc["targets"]] for job in PROMETHEUS["scrape_configs"]}
-    assert targets == {"prometheus": ["127.0.0.1:19090"], "otelcol": ["127.0.0.1:18888"], "marquez": ["127.0.0.1:15001"], "blackbox-members": [],
-                       "airflow": ["127.0.0.1:19102"]}
+    assert targets == {"prometheus": ["127.0.0.1:19090"], "alertmanager": ["127.0.0.1:19093"], "otelcol": ["127.0.0.1:18888"],
+                       "marquez": ["127.0.0.1:15001"], "blackbox-members": [], "airflow": ["127.0.0.1:19102"]}
     marquez = next(job for job in PROMETHEUS["scrape_configs"] if job["job_name"] == "marquez")
     assert "metrics_path" not in marquez                                                             # /metrics, Marquez's admin port
-    for name in ("prometheus", "airflow"):                                                          # the store asks its own login, as does the statsd exporter
+    for name in ("prometheus", "alertmanager", "airflow"):                                          # the store's own login: the store, the router, the statsd exporter
         own = next(job for job in PROMETHEUS["scrape_configs"] if job["job_name"] == name)
         assert own["basic_auth"] == {"username": "pgdt", "password_file": "client.password"}, name
         assert "scrape_interval" not in own, name                                                    # the global 60 s
@@ -210,7 +210,8 @@ SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticke
             "PgdtMembersSiteDown": "page", "PgdtMembersSiteUnseen": "ticket",
             "PgdtCheckDown": "ticket", "PgdtPitrCheckDown": "page", "PgdtCheckGone": "ticket", "PgdtChecksUnseen": "ticket",
             "PgdtWatchdog": "deadman",
-            "PgdtAirflowMetricsUnseen": "ticket", "PgdtAirflowDagRunFailed": "ticket", "PgdtAirflowDagStale": "ticket"}
+            "PgdtAirflowMetricsUnseen": "ticket", "PgdtAirflowDagRunFailed": "ticket", "PgdtAirflowDagStale": "ticket",
+            "PgdtMetricsStoreReloadFailed": "ticket", "PgdtAlertRouterReloadFailed": "ticket"}
 # The team of a Healthchecks check's alert: grid for a check of the production account (its name ends -prd), data-platform for the rest.
 TEAM_BY_CHECK = '{{ if match "-prd$" $labels.name }}grid{{ else }}data-platform{{ end }}'
 
@@ -226,6 +227,10 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
     api = {"PgdtMembersApiErrorBudgetFastBurn", "PgdtMembersApiSlow", "PgdtMembersSiteDown"}
     assert {n for n, rule in ALERTS.items() if rule["labels"]["team"] == "grid"} == api               # the members' site and API are the grid product's
     assert {n for n, rule in ALERTS.items() if rule["labels"]["team"] == TEAM_BY_CHECK} == {"PgdtCheckDown", "PgdtCheckGone"}
+    # #1616: a failed reload of the store or the router (its old configuration still runs) is a ticket of the stack's own service
+    assert {n: ALERTS[n]["labels"] for n in ("PgdtMetricsStoreReloadFailed", "PgdtAlertRouterReloadFailed")} == {
+        "PgdtMetricsStoreReloadFailed": {"severity": "ticket", "team": "data-platform", "service": "metrics-store"},
+        "PgdtAlertRouterReloadFailed": {"severity": "ticket", "team": "data-platform", "service": "alerting"}}
 
 
 def _name_matchers(expr):

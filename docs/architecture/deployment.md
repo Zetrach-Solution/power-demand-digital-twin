@@ -31,7 +31,10 @@ fails the run, and the Airflow rule `PgdtAirflowDagRunFailed` opens an issue; `p
 
 The MLflow, lake and observability units are written by the installer and enabled by hand (RUNBOOK, "MLflow on ESI", "The lake on ESI"
 and "Observability on ESI"); the lineage units are declared `enabled: true`, so the deploy's installer enables and starts them (RUNBOOK,
-"Lineage on ESI (Marquez)"). Marquez is the one loopback service with no login of its own (decision 0082 point 3: it stays internal on
+"Lineage on ESI (Marquez)"). Each installer run but `--check` then reloads every active unit whose text declares `ExecReload=`
+(the metrics store, the alert router, the blackbox and statsd exporters), so a merged rule, route or scrape job runs once the deploy has
+moved the clone, with no hand step; it starts no inactive unit, and a changed unit file takes effect at the unit's next restart. A failed
+reload of the store or the router opens a ticket (`rules.yaml`, group `pgdt-meta`). Marquez is the one loopback service with no login of its own (decision 0082 point 3: it stays internal on
 loopback): it holds lineage metadata, no data rows.
 The API of production and of staging sends its request metrics to its account's agent collector, which forwards them over a Unix socket to
 the gateway collector of `pgdt-svc` (decision 0058 point 4). Airflow's unit sets `PGDT_LINEAGE=on`, so the lineage-enabled DAGs send their

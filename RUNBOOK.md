@@ -1380,11 +1380,11 @@ The `team` is `grid` for a check of the production account (its name ends `-prd`
 1. A fine-grained GitHub token, this repository alone, `Issues: read and write` and nothing else, into a file outside every git repository (`install -m 600 /dev/null ~/.config/pgdt/secrets/alert_github_token`, then the token, one line). Create the label `incident/alert` on the repository.
 2. Healthchecks' read-only API key of the project: `install -m 600 ~/pgdt/repo/conf/observability/healthchecks.scrape.template.yml ~/.config/pgdt/prometheus/healthchecks.scrape.yml`, then the project's id and that key in place of the two placeholders.
 3. Pull both images and pin them by digest in the host env file: `PGDT_ALERTMANAGER_IMAGE=quay.io/prometheus/alertmanager@sha256:...`, `PGDT_ALERT_GITHUB_IMAGE=<the receiver's image>@sha256:...`, and `PGDT_ALERT_GITHUB_TOKEN_FILE=<the token file>`. Alertmanager must be 0.26 or later (the dead-man receiver's `url_file`), and `PGDT_HEALTHCHECKS_DIR` must name the account's URL folder, which the router mounts read-only ("The outside dead-man switch").
-4. `bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc` (the units written), then `systemctl --user enable --now pgdt-alert-github.service pgdt-alertmanager.service` and `systemctl --user reload pgdt-prometheus.service`.
+4. `bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc` (the units written, and the active store reloaded, so it reads the scrape file of step 2), then `systemctl --user enable --now pgdt-alert-github.service pgdt-alertmanager.service`.
 
 **Accept it** on the development host first, as a dry run: `ss -ltn` shows only `127.0.0.1:19093` new; `hc_check_up{job="healthchecks"}` has a series per check; a forced red of `pgdt-retention` (a `/fail` ping by hand) opens one `incident/alert` issue titled `[ticket] PgdtCheckDown on pgdt-retention` within the hour; a second `/fail` before it is up again opens no second issue; a success ping closes it. Record the result in the pull request's thread.
 
-**Moving from the label `incident/data-check`** (decision 0077), where the two units already run: create the label `incident/alert`, then, with the clone at that change, `systemctl --user restart pgdt-alert-github.service` and `systemctl --user reload pgdt-alertmanager.service pgdt-prometheus.service`. The receiver no longer sees an open `incident/data-check` issue: close any by hand with a comment that points to its successor.
+**Moving from the label `incident/data-check`** (decision 0077), where the two units already run: create the label `incident/alert`, then, with the clone at that change, `systemctl --user restart pgdt-alert-github.service`; the deploy's installer reloads the router and the store. The receiver no longer sees an open `incident/data-check` issue: close any by hand with a comment that points to its successor.
 
 **Retire** with decisions 0076 and 0077: the two units, `alertmanager.yml`, `github-issue-title.tmpl`, the scrape template, the group `pgdt-incidents` and Prometheus's `alerting` and `scrape_config_files` blocks leave in one pull request; then `systemctl --user disable --now` both units and revoke the token.
 
@@ -4160,8 +4160,11 @@ and any scrape target down, each for 10 minutes; group `pgdt-slo-members`, the m
 (14.4 times the budget over 1 hour and 5 minutes, at least 20 requests in the hour) and a p95 over 250 ms for 15 minutes (objective 2).
 Objective 2 itself is the good-request ratio over 30 days, `pgdt:members_api_latency_good:ratio_30d`: the requests within 250 ms
 (`pgdt:http_server_requests_fast:rate5m`, the histogram's bucket `le="0.25"`) over all of them (`pgdt:http_server_requests:rate5m`).
-Every alert carries `severity`, `team` and `service` ("Alert handling"); the group `pgdt-incidents` is "Incident issues", and `pgdt-airflow` is "Airflow's DAGs" below. After a
-change to the rules, `systemctl --user reload pgdt-prometheus.service` once the clone is at the change.
+Every alert carries `severity`, `team` and `service` ("Alert handling"); the group `pgdt-incidents` is "Incident issues", and `pgdt-airflow` is "Airflow's DAGs" below. A merged
+change to the rules, the scrape jobs or the routes needs no hand step: the deploy's installer reloads every active unit that declares
+`ExecReload=` (the store, the router, the blackbox and statsd exporters) once the clone is at the release. A reload of a bad file keeps the
+old configuration and opens a ticket (group `pgdt-meta`: `PgdtMetricsStoreReloadFailed`, `PgdtAlertRouterReloadFailed`; the unit's journal
+names the bad line). A changed unit file still takes effect only at the unit's next restart.
 
 **The production API's metrics** (slice 3a). The production API sends `http.server.request.duration` every minute to the agent collector
 of `pgdt-prd` (`OTEL_EXPORTER_OTLP_ENDPOINT=http://otelcol:4318`, set in `pgdt-prd-api.service`, with `deployment.environment.name=production`
@@ -4237,10 +4240,9 @@ the clone at a release that holds this paragraph:
 docker pull quay.io/prometheus/blackbox-exporter:<version>@sha256:<the index digest>
 echo "PGDT_BLACKBOX_IMAGE=quay.io/prometheus/blackbox-exporter:<version>@sha256:<digest>" >> ~/.config/pgdt/host.env
 install -m 600 ~/pgdt/repo/conf/observability/blackbox.targets.template.yml ~/.config/pgdt/prometheus/blackbox.targets.yml   # then the serving site's address and host name
-bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc     # writes pgdt-blackbox.service and the router's unit with the URL folder's mount
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc     # writes pgdt-blackbox.service and the router's unit with the URL folder's mount; reloads the store
 systemctl --user enable --now pgdt-blackbox.service
 systemctl --user restart pgdt-alertmanager.service                      # the new mount; a reload reads only the configuration
-systemctl --user reload pgdt-prometheus.service
 ```
 
 **Accept it** when `ss -ltn` shows `127.0.0.1:19115` and no other new listener, the store answers
@@ -4262,11 +4264,10 @@ pgdt-alertmanager.service pgdt-alert-github.service pgdt-airflow.service` answer
 ```bash
 docker pull quay.io/prometheus/statsd-exporter:<the release statsd-mapping.yml names>
 echo "PGDT_STATSD_EXPORTER_IMAGE=quay.io/prometheus/statsd-exporter@sha256:<digest>" >> ~/.config/pgdt/host.env
-bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc     # writes pgdt-statsd-exporter.service
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc     # writes pgdt-statsd-exporter.service; reloads the store
 systemctl --user enable --now pgdt-statsd-exporter.service
 bash ~/pgdt/repo/orchestration/wsl/install_airflow.sh                  # the statsd extra; when the Airflow UI shows no running DAG run
 systemctl --user restart pgdt-airflow.service
-systemctl --user reload pgdt-prometheus.service
 ```
 
 **Accept it** when `ss -ltnu` shows only `127.0.0.1:19102` (TCP) and `127.0.0.1:19125` (UDP) new, `up{job="airflow"}` is 1,
