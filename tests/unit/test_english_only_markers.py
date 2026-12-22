@@ -175,7 +175,7 @@ MARKED = {
     "dt/ingest/ingest_official_syscapa.py": 89,
     "dt/ingest/ingest_tepco_yosochoryu.py": 14,
     "dt/publish/grid_platform.py": 55,
-    "dt/publish/register_page.py": 90,
+    "dt/publish/register_page.py": 39,
     "dt/publish/station_card.py": 50,
     "dt/training/p0_phantom_lf.py": 31,
     "dt/training/p5_station_lf.py": 8,

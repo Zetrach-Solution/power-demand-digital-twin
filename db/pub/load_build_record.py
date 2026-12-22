@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""Fill the build record of the publication database: metadata.build_info, metadata.build_definition and pub.area. Every later loader needs these first (dbt's roster build,
-dbt/models/pub_build/pub_station.sql, stops without them).
+"""Fill the build record of the publication database: metadata.build_info and metadata.build_definition. Every later loader and dbt's target pub need these first (dbt's
+guard refuses a run missing from metadata.build_info). The run's ten areas, pub.area, are dbt's (dbt/models/pub_build/pub_area.sql, #1549), built after this record;
+pub_build_w deletes none, so --rollback (an unsealed run, in an Operator slot) is how a run's areas, a stray among them, are removed, with the record.
 
     python db/pub/load_build_record.py --run-id R --values build_values_out.txt --tier-notes tier_notes.json            # dry run; --engine defaults to the registry's champion
     ALLOW_DB_WRITE=1 python db/pub/load_build_record.py ... --apply                                                                        # commits, then reads the committed rows back
-    ALLOW_DB_WRITE=1 python db/pub/load_build_record.py --run-id R --rollback                                                              # removes the record (refused while any other table holds rows)
+    ALLOW_DB_WRITE=1 python db/pub/load_build_record.py --run-id R --rollback                                                              # removes the record and the run's areas (refused while any other table of pub or pub_internal holds rows of the run)
 
 Inputs: the Operator's output of db/pub/build_values.sql (`name|value|unit` lines; counts and shares, nothing typed here), the tier file (only its sha256 is recorded) and
-docs/key_numbers.json (likewise). The commit and the estimate version are the champion's (build_record.champion_provenance, models:/<engine>@champion). The areas are the ten of dt/publish/area_lines.py in its north-to-south order,
-named as the register page names them. The only values written by this code are the build's named definitions (dt/publish/build_record.NAMED) and the two the changelog gives (the run ids of the estimate and the changelog's sha256).
+docs/key_numbers.json (likewise). The commit and the estimate version are the champion's (build_record.champion_provenance, models:/<engine>@champion).
+The only values written by this code are the build's named definitions (dt/publish/build_record.NAMED) and the two the changelog gives (the run ids of the estimate and the changelog's sha256).
 A champion that does not resolve, or whose run records no commit, stops.
 
 Before it writes, and stopping on any of it: a values line that is not `name|value|unit`, a repeated name, a name that is also a named definition; a run that is already in
-metadata.build_info with different content (a run id names one build; built_at is the one field a re-run keeps); a definition of the run that the new values lack or change; an area in pub.area for this run that is not one of the ten.
-The dry run does the whole load inside a transaction that it rolls back and reads the three tables back there; --apply does the same, commits, and reads them back again.
+metadata.build_info with different content (a run id names one build; built_at is the one field a re-run keeps); a definition of the run that the new values lack or change.
+The dry run does the whole load inside a transaction that it rolls back and reads the two tables back there; --apply does the same, commits, and reads them back again.
 Free text (definitions, names) reaches the database as COPY blocks (text format, escaped); the only SQL text is the run id, the two hashes, the commit and the version, each checked against a
 strict pattern first. It refuses any container not named pgdt_pub*.
 """
@@ -38,25 +39,21 @@ TAB = chr(9)
 OTHER_LOADERS = ("frames_", "station_primary_kv_", "service_area_")          # the names the frames and service-area loaders write into the same run, and those the retired primary-voltage loader wrote into sealed runs
 
 
-def script(run_id, info, definitions, areas, commit):
+def script(run_id, info, definitions, commit):
     ic = ("run_id", "main_sha", "estimate_version", "tier_notes_sha256", "key_numbers_sha256")
     return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '5min';\n"
         "CREATE TEMP TABLE bd_in (name text PRIMARY KEY, value text, unit text) ON COMMIT DROP;\n"
-        "CREATE TEMP TABLE ar_in (utility text PRIMARY KEY, name_en text, name_ja text, north_south smallint) ON COMMIT DROP;\n"
-        "COPY bd_in (name, value, unit) FROM STDIN;\n", apply_pub.copy_block(definitions, ("name", "value", "unit")), "\\.\n"
-        "COPY ar_in (utility, name_en, name_ja, north_south) FROM STDIN;\n", apply_pub.copy_block(areas, ("utility", "name_en", "name_ja", "north_south")), "\\.\n",
+        "COPY bd_in (name, value, unit) FROM STDIN;\n", apply_pub.copy_block(definitions, ("name", "value", "unit")), "\\.\n",
         db.bind("INSERT INTO metadata.build_info (run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256, built_at) VALUES ("
                 "%s, %s, %s, %s, %s, now()) ON CONFLICT (run_id) DO NOTHING;\n", [info[c] for c in ic]),
         db.bind("INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT %(run)s, name, value, unit FROM bd_in\n"
-                " ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n"
-                "INSERT INTO pub.area (run_id, utility, name_en, name_ja, north_south) SELECT %(run)s, utility, name_en, name_ja, north_south FROM ar_in\n"
-                " ON CONFLICT (run_id, utility) DO UPDATE SET name_en = EXCLUDED.name_en, name_ja = EXCLUDED.name_ja, north_south = EXCLUDED.north_south;\n", {"run": run_id}),
+                " ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n", {"run": run_id}),
         readback_sql(run_id, with_join=True), "COMMIT;\n" if commit else "ROLLBACK;\n"))
 
 
 def readback_sql(run_id, with_join, names=()):
-    """The three tables as tab-separated lines, in a fixed order. The definitions are those the run is writing (the join on the temporary table); after the
+    """The two tables as tab-separated lines, in a fixed order. The definitions are those the run is writing (the join on the temporary table); after the
     commit the temporary table is gone, so the committed read-back takes the names it is given."""
     info = ("SELECT 'info' || chr(9) || concat_ws(chr(9), run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256) FROM metadata.build_info"
             " WHERE run_id = %(run)s;\n")
@@ -66,20 +63,17 @@ def readback_sql(run_id, with_join, names=()):
     else:
         definition = ("SELECT 'definition' || chr(9) || concat_ws(chr(9), name, value, coalesce(unit, '\\N')) FROM metadata.build_definition"
                       " WHERE run_id = %(run)s AND name = ANY(%(names)s::text[]) ORDER BY name COLLATE \"C\";\n")
-    area = ("SELECT 'area' || chr(9) || concat_ws(chr(9), utility, name_en, name_ja, north_south::text) FROM pub.area WHERE run_id = %(run)s"
-            " ORDER BY north_south;\n")
-    return db.bind("".join((info, definition, area)), {"run": run_id, "names": list(names)})
+    return db.bind(info + definition, {"run": run_id, "names": list(names)})
 
 
-def expected_lines(info, definitions, areas):
+def expected_lines(info, definitions):
     out = ["info" + TAB + TAB.join(info[c] for c in ("run_id", "main_sha", "estimate_version", "tier_notes_sha256", "key_numbers_sha256"))]
     out += ["definition" + TAB + TAB.join((d["name"], d["value"], d["unit"] if d["unit"] is not None else chr(92) + "N")) for d in definitions]
-    out += ["area" + TAB + TAB.join((a["utility"], a["name_en"], a["name_ja"], str(a["north_south"]))) for a in areas]
     return out
 
 
 def lines_of(output):
-    return [line for line in output.splitlines() if line.startswith(("info" + TAB, "definition" + TAB, "area" + TAB))]
+    return [line for line in output.splitlines() if line.startswith(("info" + TAB, "definition" + TAB))]
 
 
 def committed_lines(name, run_id, definitions):
@@ -138,10 +132,10 @@ def main(argv=None):
                                                           " AND table_schema IN ('pub', 'pub_internal') AND table_name <> 'area' ORDER BY 1").splitlines() if t]
         busy = [f"{s}.{t}" for s, t in tables if apply_pub.psql(name, db.bind(db.sql.SQL("SELECT count(*) FROM {} WHERE run_id = %s").format(db.sql.Identifier(s, t)), [run])).strip() != "0"]
         if busy:
-            sys.exit("refusing the rollback: other tables hold rows for this run (" + ", ".join(busy) + "). Remove those first, in the reverse of the load order.")
+            sys.exit("refusing the rollback: other tables hold rows for this run (" + ", ".join(busy) + "). Remove those first, in the reverse of the load order; this rollback then removes the record and the run's areas (pub.area).")
         apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.area WHERE run_id = %(run)s;\nDELETE FROM metadata.build_definition WHERE run_id = %(run)s;\n"
                                           "DELETE FROM metadata.build_info WHERE run_id = %(run)s;\nCOMMIT;\n", {"run": run}).encode())
-        print(f"run {run}: the build record removed (build_info, build_definition, area)")
+        print(f"run {run}: the build record and the run's areas removed (build_info, build_definition, pub.area)")
         return 0
     if not (args.values and args.tier_notes):
         sys.exit("--values and --tier-notes are required")
@@ -149,18 +143,13 @@ def main(argv=None):
     changelog = pathlib.Path(args.changelog).read_text(encoding="utf-8")
     main_sha, version = build_record.champion_provenance(args.engine or engines.champion()["id"])
     definitions = build_record.definitions(values, changelog)
-    areas = build_record.areas()
     tier_sha, key_sha = file_digests(args.tier_notes, args.key_numbers)
     info = build_record.info(run, main_sha, version, tier_sha, key_sha)
-    wanted = {a["utility"] for a in areas}
-    stray = sorted({u for u in apply_pub.psql(name, "SELECT utility FROM pub.area WHERE run_id = %s", params=[run]).split() if u} - wanted)
-    if stray:
-        sys.exit(f"pub.area holds {len(stray)} areas of this run that are not among the ten, first {stray[0]!r}; remove them with --rollback first")
     have = existing_info(name, run)
     want_info = TAB.join(info[c] for c in ("run_id", "main_sha", "estimate_version", "tier_notes_sha256", "key_numbers_sha256"))
     if have is not None and have != want_info:
         sys.exit(f"run {run} is already in metadata.build_info with different content (a run id names one build): use a new run id, or --rollback first")
-    want = expected_lines(info, definitions, areas)
+    want = expected_lines(info, definitions)
     held = existing_definitions(name, run)
     new = {d["name"]: TAB.join((d["name"], d["value"], d["unit"] if d["unit"] is not None else chr(92) + "N")) for d in definitions}
     left = sorted(n for n in set(held) - set(new) if not n.startswith(OTHER_LOADERS))          # definitions of the later loaders are not this loader's to judge
@@ -168,15 +157,15 @@ def main(argv=None):
     if left or changed:
         sys.exit(f"run {run} already holds definitions this load would not leave as they are ({len(left)} that the new values do not have, first {left[:1]}; {len(changed)} with another value, "
                  f"first {changed[:1]}): a run id names one build. Use a new run id, or --rollback first")
-    out = apply_pub.psql(name, data=script(run, info, definitions, areas, commit=False).encode("utf-8"))
+    out = apply_pub.psql(name, data=script(run, info, definitions, commit=False).encode("utf-8"))
     problems = compare(lines_of(out), want)
     if problems:
         sys.exit("the rehearsal read back something other than the rows it wrote:\n  " + "\n  ".join(problems))
-    print(f"run {run}: {len(definitions)} build definitions ({len(build_record.NAMED)} named, 2 from the changelog), {len(areas)} areas, main {info['main_sha'][:8]}, {info['estimate_version']}; rehearsed and rolled back")
+    print(f"run {run}: {len(definitions)} build definitions ({len(build_record.NAMED)} named, 2 from the changelog), main {info['main_sha'][:8]}, {info['estimate_version']}; rehearsed and rolled back")
     if not args.apply:
         print("dry run: nothing was written. Add --apply (with ALLOW_DB_WRITE=1) to commit.")
         return 0
-    apply_pub.psql(name, data=script(run, info, definitions, areas, commit=True).encode("utf-8"))
+    apply_pub.psql(name, data=script(run, info, definitions, commit=True).encode("utf-8"))
     problems = compare(committed_lines(name, run, definitions), want)
     if problems:
         sys.exit("COMMITTED, but the committed rows differ from the rule's: run --rollback and look:\n  " + "\n  ".join(problems))

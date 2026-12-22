@@ -232,9 +232,7 @@ def old_build_readback(run_id, with_join):
     else:
         definition = (f"SELECT 'definition' || {tab} || concat_ws({tab}, name, value, coalesce(unit, '\\N')) FROM metadata.build_definition"
                       f" WHERE run_id = '{run_id}' AND name = ANY(%NAMES%) ORDER BY name COLLATE \"C\";\n")
-    area = (f"SELECT 'area' || {tab} || concat_ws({tab}, utility, name_en, name_ja, north_south::text) FROM pub.area WHERE run_id = '{run_id}'"
-            " ORDER BY north_south;\n")
-    return info + definition + area
+    return info + definition
 
 
 @pytest.mark.parametrize("run", PUB_RUNS)
@@ -242,20 +240,15 @@ def test_the_build_record_load_is_the_old_text(run, pub):
     info = br.info(run, SHA, "national_estimate.3", H64, H64)
     ic = ("run_id", "main_sha", "estimate_version", "tier_notes_sha256", "key_numbers_sha256")
     definitions = [{"name": "long_feeder_stations", "value": "12", "unit": "stations"}, {"name": "note", "value": "it's a test", "unit": None}]
-    areas = br.areas()
     for commit in (False, True):
-        assert lbr.script(run, info, definitions, areas, commit) == (
+        assert lbr.script(run, info, definitions, commit) == (
             "BEGIN;\nSET LOCAL statement_timeout = '5min';\n"
             "CREATE TEMP TABLE bd_in (name text PRIMARY KEY, value text, unit text) ON COMMIT DROP;\n"
-            "CREATE TEMP TABLE ar_in (utility text PRIMARY KEY, name_en text, name_ja text, north_south smallint) ON COMMIT DROP;\n"
             "COPY bd_in (name, value, unit) FROM STDIN;\n" + apply_pub.copy_block(definitions, ("name", "value", "unit")) + "\\.\n"
-            "COPY ar_in (utility, name_en, name_ja, north_south) FROM STDIN;\n" + apply_pub.copy_block(areas, ("utility", "name_en", "name_ja", "north_south")) + "\\.\n"
             f"INSERT INTO metadata.build_info ({', '.join(ic)}, built_at) VALUES ("
             + ", ".join("'" + info[c] + "'" for c in ic) + ", now()) ON CONFLICT (run_id) DO NOTHING;\n"
             f"INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT '{run}', name, value, unit FROM bd_in\n"
             " ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n"
-            f"INSERT INTO pub.area (run_id, utility, name_en, name_ja, north_south) SELECT '{run}', utility, name_en, name_ja, north_south FROM ar_in\n"
-            " ON CONFLICT (run_id, utility) DO UPDATE SET name_en = EXCLUDED.name_en, name_ja = EXCLUDED.name_ja, north_south = EXCLUDED.north_south;\n"
             + old_build_readback(run, with_join=True) + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
     p = pub("", "", "", "pub\tstation\n", "0", "")
     lbr.committed_lines("pgdt_pub", run, definitions)
@@ -269,16 +262,4 @@ def test_the_build_record_load_is_the_old_text(run, pub):
     assert p.sql[4] == f"SELECT count(*) FROM {quoted('pub.station')} WHERE run_id = '{run}'"
     assert p.data == [f"BEGIN;\nDELETE FROM pub.area WHERE run_id = '{run}';\nDELETE FROM metadata.build_definition WHERE run_id = '{run}';\n"
                       f"DELETE FROM metadata.build_info WHERE run_id = '{run}';\nCOMMIT;\n"]
-
-
-@pytest.mark.parametrize("run", PUB_RUNS)
-def test_the_build_record_stray_area_read_is_the_old_text(run, pub, monkeypatch):
-    monkeypatch.setattr(lbr.build_record, "parse_values", lambda text: {})
-    monkeypatch.setattr(lbr.build_record, "champion_provenance", lambda engine: (SHA, "national_estimate.3"))
-    monkeypatch.setattr(lbr.build_record, "definitions", lambda values, changelog: [])
-    monkeypatch.setattr(lbr, "file_digests", lambda tier, kn: (H64, H64))
-    p = pub("NOWHERE")
-    with pytest.raises(SystemExit, match="not among the ten"):
-        lbr.main(["--run-id", run, "--values", __file__, "--tier-notes", __file__])
-    assert p.sql == [f"SELECT utility FROM pub.area WHERE run_id = '{run}'"]
 

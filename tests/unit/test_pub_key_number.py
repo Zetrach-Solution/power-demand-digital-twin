@@ -200,8 +200,8 @@ def test_the_build_roles_migration_is_the_newest_runs_only_in_pgdt_pub_and_grant
     first = code.index("DO $$")
     assert code[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in code[first:first + 300]
     assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", code) and not re.search(r"(?i)WITH +PASSWORD|ENCRYPTED +PASSWORD|PASSWORD +'", code)
-    for later in ("migrate_pub_202612221200_product_text_build.sql", "migrate_pub_202612221500_station_primary_kv_build.sql",   # #1483, #1504, #1524
-                  "migrate_pub_202612222000_station_roster_build.sql"):
+    for later in ("migrate_pub_202612221200_product_text_build.sql", "migrate_pub_202612221500_station_primary_kv_build.sql",   # #1483, #1504, #1524, #1549
+                  "migrate_pub_202612222000_station_roster_build.sql", "migrate_pub_202612222200_area_build.sql"):
         code += "\n".join(re.sub(r"--.*$", "", line) for line in (REPO / "db" / "pub" / later).read_text(encoding="utf-8").splitlines())
     grants = re.findall(r"^GRANT ([A-Z, ]+) ON (?:SCHEMA |DATABASE )?([a-z_., ]+) TO pub_build_w;", code, re.M)
     role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
