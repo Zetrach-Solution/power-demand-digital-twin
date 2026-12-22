@@ -203,7 +203,8 @@ def test_the_build_roles_migration_is_the_newest_runs_only_in_pgdt_pub_and_grant
     for later in ("migrate_pub_202612221200_product_text_build.sql", "migrate_pub_202612221500_station_primary_kv_build.sql",   # #1483, #1504, #1524, #1549
                   "migrate_pub_202612222000_station_roster_build.sql", "migrate_pub_202612222201_area_build.sql",   # #1557
                   "migrate_pub_202612222300_legend_scale_build.sql", "migrate_pub_202612230100_station_typical_build.sql",   # #1569
-                  "migrate_pub_202612230300_service_area_build.sql", "migrate_pub_202612230400_frames_build.sql"):   # #1580, #1591
+                  "migrate_pub_202612230300_service_area_build.sql", "migrate_pub_202612230400_frames_build.sql",   # #1580, #1591
+                  "migrate_pub_202612230500_station_rank_build.sql"):   # #1598
         code += "\n".join(re.sub(r"--.*$", "", line) for line in (REPO / "db" / "pub" / later).read_text(encoding="utf-8").splitlines())
     grants = re.findall(r"^GRANT ([A-Z, ]+) ON (?:SCHEMA |DATABASE )?([a-z_., ]+) TO pub_build_w;", code, re.M)
     role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]

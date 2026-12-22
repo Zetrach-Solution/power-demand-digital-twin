@@ -57,6 +57,12 @@ sources:
           - {name: label_lon, data_type: double precision, description: "The longitude of the label point. Empty where the unit has no geometry."}
           - {name: label_lat, data_type: double precision, description: "The latitude of the label point. Empty where the unit has no geometry."}
           - {name: frame_col, data_type: integer, description: "The unit's column in the frame file."}
+      - name: station_rank
+        description: "The hourly ranks of each substation of the member ranking set among that set's substations of its utility area: rank 1 is the lowest net flow at that hour, equal values share a rank, and 0 marks an hour with no finite value. The strict set's ranks are in the internal schema, which is not declared here. Built by dbt (target pub, pub_station_rank) from the run's roster and series."
+        columns:
+          - {name: run_id, data_type: text, description: "The estimate run the ranks were built from."}
+          - {name: station_key, data_type: text, description: "The substation's register key: its utility area and its identifier in the register, joined by a slash."}
+          - {name: rank, data_type: bytea, description: "One unsigned 16-bit rank per hour of the year, little endian, hour 0 first."}
       - name: station_typical
         description: "The typical days of each register substation that has a series: for each calendar month, the mean weekday and the mean weekend day, 24 hourly values each, of net flow, gross demand and PV. Saturday and Sunday are the weekend; holidays count as weekdays. Written by dbt's pub_station_typical (target pub) from the run's pub.station_series, after the series are loaded."
         columns:

@@ -295,7 +295,8 @@ def test_the_closing_assertions_read_the_roles_exact_holdings_and_both_triggers_
         ("pub.station", "INSERT"), ("pub_internal.station_internal", "SELECT"), ("pub_internal.station_internal", "INSERT"), ("pub.area", "SELECT")} - {  # 202612222000
         ("pub.area", "INSERT")} - {("pub.station_series", "SELECT"), ("metadata.build_definition", "INSERT")} - {                                                 # 202612222201, 202612222300
         ("pub.station_typical", "SELECT"), ("pub.station_typical", "INSERT")} - {                                                                                 # 202612230100
-        ("pub.service_area", "SELECT"), ("pub.service_area", "INSERT")} - {("pub.frames", "SELECT"), ("pub.frames", "INSERT")}                                    # 202612230300, 202612230400
+        ("pub.service_area", "SELECT"), ("pub.service_area", "INSERT")} - {("pub.frames", "SELECT"), ("pub.frames", "INSERT")} - {                                # 202612230300, 202612230400
+        (t, p) for t in ("pub.station_rank", "pub_internal.station_rank_strict") for p in ("SELECT", "INSERT")}                                                    # 202612230500
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
     assert "unnest(ARRAY['key_number', 'product_copy'])" in tail and "tgname = t || '_build_refuses_sealed_run' AND tgenabled = 'O'" in tail
     reversal = MIGRATION.read_text(encoding="utf-8").split("Reversal", 1)[1].split("\n\n", 1)[0]

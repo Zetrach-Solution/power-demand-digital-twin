@@ -362,6 +362,59 @@ models:
       - {name: run_id, description: "The run the frames were built for."}
       - {name: variable, description: "Which series the frame holds: net, pv or demand."}
 
+  - name: stg_pub__station_rank
+    description: >-
+      The run's hourly ranks of both sets: dt/publish/station_rank.py (plan), loaded by file path, applied to the run's pub.station (utility,
+      rank_eligible_member) and pub_internal.station_internal (rank_eligible_strict) and to the float16 net of pub.station_series, read in key order.
+      A Python model: a strict station outside the member set, a member station with no series, ranks that differ from a direct count at 48 fixed
+      hours, and every stop of the rule fail the build here. It reads the series, so it runs after they are loaded (tag pub_after_series). A table of
+      the pub target's in-memory catalog: nothing of it reaches pgdt_pub.
+    config:
+      tags: [pub_after_series]
+      run_id: "{{ env_var(var('pub_target').run_id_var, '') }}"
+      station_rank_file: "{{ var('pub_target').station_rank_file }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: rank_set, description: "Which set the rank is among: member (pub.station_rank) or strict (pub_internal.station_rank_strict)."}
+      - {name: station_key, description: "The station's register key."}
+      - {name: rank, description: "One little-endian uint16 rank per hour of the year, hour 0 first: 1 is the lowest net flow of the set in the area, 0 an hour with no finite value."}
+
+  - name: pub_station_rank
+    description: >-
+      A run's member ranks in pub.station_rank: the member rows of stg_pub__station_rank, merged on (run_id, station_key). A matched station takes the
+      stage's rank, a new one is inserted, and no row is deleted. Built by dbt (target pub), after the run's series are loaded (tag pub_after_series).
+    config:
+      tags: [pub_after_series]
+      merge_clauses:
+        when_matched:
+          - {action: update, mode: explicit, update: {rank: DBT_INTERNAL_SOURCE.rank}}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      # every reader grants.yml gives pub.station_rank: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the ranks were built for."}
+      - {name: station_key, description: "The station's register key."}
+
+  - name: pub_station_rank_strict
+    description: >-
+      A run's strict ranks in pub_internal.station_rank_strict: the strict rows of stg_pub__station_rank, merged on (run_id, station_key) as
+      pub_station_rank is. Built by dbt (target pub), after the run's series are loaded (tag pub_after_series). It declares no grants, as
+      pub_station_internal does not: the table's one reader, pub_api_internal, holds it by the schema-wide grant of its migrations (pub_internal.*).
+    config:
+      schema: pub_internal
+      tags: [pub_after_series]
+      merge_clauses:
+        when_matched:
+          - {action: update, mode: explicit, update: {rank: DBT_INTERNAL_SOURCE.rank}}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the ranks were built for."}
+      - {name: station_key, description: "The station's register key."}
+
 sources:
   - name: pub_inputs
     description: "The Operator's exports the pub target reads, each a file named in the environment. The pub target alone: off on every other target."

@@ -71,7 +71,8 @@ vars:
   # rule) to stg_pub__station_primary_kv, the roster's two rule files to stg_pub__station_roster, area_lines_file (the ten areas, #1549) to
   # stg_pub__area, legend_scale_file (the map's legend scale, #1557) to stg_pub__legend_scale, and hourly_export_file and station_typical_file (the
   # typical days, #1569) to stg_pub__station_typical, service_areas_file (the service areas, #1580) to stg_pub__service_area, and hourly_export_file,
-  # disclosure_rules_file and station_frames_file (the member frames, #1591) to stg_pub__frames, as config values.
+  # disclosure_rules_file and station_frames_file (the member frames, #1591) to stg_pub__frames, and station_rank_file (the hourly ranks, #1598) to
+  # stg_pub__station_rank, as config values.
   # `internal_schema` and `metadata_schema` are the other schemas of pgdt_pub a model of models/pub_build/ may write (pub_station_internal, #1524; pub_build_definition, #1557).
   pub_target: {database: pgdt_pub, schema: pub, internal_schema: pub_internal, login: pub_build_w, command: build, tag: pub_build,
                run_id_var: PGDT_PUB_RUN_ID, run_id_pattern: "^[A-Za-z0-9_.-]{1,64}$", seal_name: run_sealed, key_number_file: ../docs/key_numbers.json,
@@ -80,7 +81,7 @@ vars:
                area_lines_file: ../dt/publish/area_lines.py, metadata_schema: metadata, legend_scale_file: ../dt/publish/legend_scale.py,
                hourly_export_file: ../dt/publish/hourly_export.py, station_typical_file: ../dt/publish/station_typical.py,
                service_areas_file: ../dt/publish/service_areas.py, station_frames_file: ../dt/publish/station_frames.py,
-               disclosure_rules_file: ../dt/core/disclosure_rules.py}
+               disclosure_rules_file: ../dt/core/disclosure_rules.py, station_rank_file: ../dt/publish/station_rank.py}
   # docs/key_numbers.json as the member role may read it: dt/core/disclosure_rules.py's KEY_NUMBERS_PUBLISHED and KEY_NUMBERS_HELD_BACK, which
   # tests/unit/test_pub_key_number.py holds equal to these. A key belongs to a list when it equals an entry or lies under one (entry and a dot).
   key_number_disclosure:
@@ -181,7 +182,6 @@ vars:
       pub:
         area_series: platform
         station_mean: platform
-        station_rank: platform
   # The schemas the development copy withholds (db/dev_database.py, WITHHELD_SCHEMAS; a unit test holds the two equal). On a server that carries the
   # copy's mark (ci_target's copy_setting and copy_value) and lacks one of them, C43 does not judge that schema's baseline lines gone: they were
   # withheld, not dropped. A server without the mark, the warehouse of record among them, judges every line.

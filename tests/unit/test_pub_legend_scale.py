@@ -352,10 +352,10 @@ def test_it_grants_the_series_read_and_the_insert_never_update_or_delete_and_add
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_six_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
     role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
-    later = {("pub.station_typical", "SELECT"), ("pub.station_typical", "INSERT"), ("pub.station_typical", "UPDATE")} | {("pub.service_area", "SELECT"), ("pub.service_area", "INSERT"), ("pub.service_area", "UPDATE")} | {("pub.frames", "SELECT"), ("pub.frames", "INSERT"), ("pub.frames", "UPDATE")}   # migrate_pub_202612230100 (#1569), 202612230300 (#1580), 202612230400 (#1591)
+    later = {("pub.station_typical", "SELECT"), ("pub.station_typical", "INSERT"), ("pub.station_typical", "UPDATE")} | {("pub.service_area", "SELECT"), ("pub.service_area", "INSERT"), ("pub.service_area", "UPDATE")} | {(t, p) for t in ("pub.frames", "pub.station_rank", "pub_internal.station_rank_strict") for p in ("SELECT", "INSERT", "UPDATE")}   # migrate_pub_202612230100 (#1569), 202612230300 (#1580), 202612230400 (#1591), 202612230500 (#1598)
     held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]} - later
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
-    assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() if t not in ("pub.station_typical", "pub.service_area", "pub.frames") for c in cs}
+    assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() if t not in ("pub.station_typical", "pub.service_area", "pub.frames", "pub.station_rank", "pub_internal.station_rank_strict") for c in cs}
     assert "metadata.build_definition" in role["insert"] and "pub.station_series" in role["select"]
     assert not {"metadata.build_definition", "pub.station_series"} & (set(role["delete"]) | set(role["update"]))
     assert ("unnest(ARRAY['pub.key_number', 'pub.product_copy', 'pub.station', 'pub_internal.station_internal', 'pub.area', 'metadata.build_definition'])"
