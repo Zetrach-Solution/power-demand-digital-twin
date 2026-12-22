@@ -103,6 +103,11 @@ SCENARIO_KPIS = (
 # A succeeded run's hourly delta at one station, hour by hour (migrate_pub_202612230200, #1564), under the same row-level security; and whether the run
 # has any hourly row at all, since a run of more stations than the serving bound (dbt var lake_target.hourly_stations_max) is served none.
 SCENARIO_HOURLY = "SELECT hour, net_flow_kw, demand_kw, pv_kw FROM scenario.scenario_result_hourly WHERE run_id = %s AND station_id = %s ORDER BY hour"
+# Every station's hours of the run, for its hourly file (#1650); the size is bounded by the serving bound.
+SCENARIO_HOURLY_ALL = (
+    "SELECT station_id, hour, net_flow_kw, demand_kw, pv_kw FROM scenario.scenario_result_hourly WHERE run_id = %s "
+    "ORDER BY station_id, hour"
+)
 SCENARIO_HOURLY_SERVED = (
     "SELECT EXISTS (SELECT 1 FROM scenario.scenario_result_hourly WHERE run_id = %s) AS served"
 )
@@ -338,10 +343,11 @@ class ScenarioRuns:
         return cast(tuple[Row, list[Row]] | None, self._as_organisation(organisation, work))
 
     def hourly(
-        self, organisation: str, run_id: str, station_id: str
+        self, organisation: str, run_id: str, station_id: str | None
     ) -> tuple[Row, list[Row], bool] | None:
-        """The run's status row, its hourly rows at the station in hour order, and whether the run has any hourly row served, read in one
-        transaction; None as `status` gives it. A run that has not succeeded has no rows read: (its row, [], False)."""
+        """The run's status row, its hourly rows at the station in hour order (`station_id` None: every station's, with its station_id, by station
+        and hour), and whether the run has any hourly row served, read in one transaction; None as `status` gives it. A run that has not succeeded has
+        no rows read: (its row, [], False)."""
         try:
             key = uuid.UUID(run_id)
         except (ValueError, TypeError, AttributeError):
@@ -353,7 +359,12 @@ class ScenarioRuns:
                 return None
             if found[0]["status"] != "succeeded":
                 return cast(Row, found[0]), [], False
-            rows = list(conn.execute(SCENARIO_HOURLY, (key, station_id)).fetchall())
+            sql, params = (
+                (SCENARIO_HOURLY_ALL, (key,))
+                if station_id is None
+                else (SCENARIO_HOURLY, (key, station_id))
+            )
+            rows = list(conn.execute(sql, params).fetchall())
             served = bool(rows) or bool(
                 conn.execute(SCENARIO_HOURLY_SERVED, (key,)).fetchall()[0]["served"]
             )
