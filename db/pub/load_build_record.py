@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Fill the build record of the publication database: metadata.build_info and metadata.build_definition. Every later loader and dbt's target pub need these first (dbt's
 guard refuses a run missing from metadata.build_info). The run's ten areas, pub.area, its service areas, pub.service_area, its frames, pub.frames, its findings, pub.finding
-and pub_internal.finding, and its lenses, pub.lens_unit and pub.lens_frame, are dbt's (dbt/models/pub_build/: pub_area.sql, #1549; pub_service_area.sql, #1580; pub_frames.sql,
-#1591; pub_finding.sql, #1605; pub_lens_unit.sql, #1609), built after this record; pub_build_w deletes none, so --rollback (an unsealed run, in an Operator slot) removes them with the record.
+and pub_internal.finding, its lenses, pub.lens_unit and pub.lens_frame, its series and means, pub.station_series and pub.station_mean, and the ranks and typical days built on them
+are dbt's (dbt/models/pub_build/: pub_area.sql, #1549; pub_service_area.sql, #1580; pub_frames.sql, #1591; pub_finding.sql, #1605; pub_lens_unit.sql, #1609; pub_station_series.sql,
+#1613), built after this record; pub_build_w deletes none, so --rollback (an unsealed run, in an Operator slot) removes them with the record.
 
     python db/pub/load_build_record.py --run-id R --values build_values_out.txt --tier-notes tier_notes.json            # dry run; --engine defaults to the registry's champion
     ALLOW_DB_WRITE=1 python db/pub/load_build_record.py ... --apply                                                                        # commits, then reads the committed rows back
-    ALLOW_DB_WRITE=1 python db/pub/load_build_record.py --run-id R --rollback                                                              # removes the record, the run's areas, service areas, frames, findings and lenses (refused while any other table of pub or pub_internal holds rows of the run)
+    ALLOW_DB_WRITE=1 python db/pub/load_build_record.py --run-id R --rollback                                                              # removes the record and the run's dbt-built rows (refused while any other table of pub or pub_internal, the headroom's among them, holds rows of the run)
 
 Inputs: the Operator's output of db/pub/build_values.sql (`name|value|unit` lines; counts and shares, nothing typed here), the tier file (only its sha256 is recorded) and
 docs/key_numbers.json (likewise). The commit and the estimate version are the champion's (build_record.champion_provenance, models:/<engine>@champion).
@@ -130,14 +131,19 @@ def main(argv=None):
     name, run = apply_pub.container(), args.run_id
     if args.rollback:
         tables = [t.split(TAB) for t in apply_pub.psql(name, "SELECT table_schema || chr(9) || table_name FROM information_schema.columns WHERE column_name = 'run_id'"
-                                                          " AND table_schema IN ('pub', 'pub_internal') AND table_name NOT IN ('area', 'service_area', 'frames', 'finding', 'lens_frame', 'lens_unit') ORDER BY 1").splitlines() if t]
+                                                          " AND table_schema IN ('pub', 'pub_internal') AND table_name NOT IN ('area', 'service_area', 'frames', 'finding', 'lens_frame', 'lens_unit',"
+                                                          " 'station_rank', 'station_rank_strict', 'station_typical', 'station_mean', 'station_series') ORDER BY 1").splitlines() if t]
         busy = [f"{s}.{t}" for s, t in tables if apply_pub.psql(name, db.bind(db.sql.SQL("SELECT count(*) FROM {} WHERE run_id = %s").format(db.sql.Identifier(s, t)), [run])).strip() != "0"]
         if busy:
-            sys.exit("refusing the rollback: other tables hold rows for this run (" + ", ".join(busy) + "). Remove those first, in the reverse of the load order; this rollback then removes the record, the run's areas (pub.area), its service areas (pub.service_area), its frames (pub.frames), its findings (pub.finding, pub_internal.finding) and its lenses (pub.lens_frame, pub.lens_unit).")
-        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.lens_frame WHERE run_id = %(run)s;\nDELETE FROM pub.lens_unit WHERE run_id = %(run)s;\nDELETE FROM pub.finding WHERE run_id = %(run)s;\n"
+            sys.exit("refusing the rollback: other tables hold rows for this run (" + ", ".join(busy) + "). Remove those first, in the reverse of the load order; this rollback then removes the record, the run's areas (pub.area), its service areas (pub.service_area), its frames (pub.frames), its findings (pub.finding, pub_internal.finding), its lenses (pub.lens_frame, pub.lens_unit), its ranks (pub.station_rank, pub_internal.station_rank_strict), its typical days (pub.station_typical) and its series (pub.station_mean, pub.station_series).")
+        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.station_rank WHERE run_id = %(run)s;\nDELETE FROM pub_internal.station_rank_strict WHERE run_id = %(run)s;\n"
+                                          "DELETE FROM pub.station_typical WHERE run_id = %(run)s;\nDELETE FROM pub.station_mean WHERE run_id = %(run)s;\n"
+                                          "DELETE FROM pub.station_series WHERE run_id = %(run)s;\nDELETE FROM pub.lens_frame WHERE run_id = %(run)s;\nDELETE FROM pub.lens_unit WHERE run_id = %(run)s;\nDELETE FROM pub.finding WHERE run_id = %(run)s;\n"
                                           "DELETE FROM pub_internal.finding WHERE run_id = %(run)s;\nDELETE FROM pub.frames WHERE run_id = %(run)s;\nDELETE FROM pub.service_area WHERE run_id = %(run)s;\n"
                                           "DELETE FROM pub.area WHERE run_id = %(run)s;\nDELETE FROM metadata.build_definition WHERE run_id = %(run)s;\nDELETE FROM metadata.build_info WHERE run_id = %(run)s;\nCOMMIT;\n", {"run": run}).encode())
-        print(f"run {run}: the build record, the run's areas, service areas, frames, findings and lenses removed (build_info, build_definition, pub.area, pub.service_area, pub.frames, pub.finding, pub_internal.finding, pub.lens_frame, pub.lens_unit)")
+        print(f"run {run}: the build record, the run's ranks, typical days, series, means, areas, service areas, frames, findings and lenses removed (pub.station_rank, "
+              "pub_internal.station_rank_strict, pub.station_typical, pub.station_mean, pub.station_series, build_info, build_definition, pub.area, pub.service_area, pub.frames, "
+              "pub.finding, pub_internal.finding, pub.lens_frame, pub.lens_unit)")
         return 0
     if not (args.values and args.tier_notes):
         sys.exit("--values and --tier-notes are required")
