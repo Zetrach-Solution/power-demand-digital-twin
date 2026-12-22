@@ -584,7 +584,9 @@ class PubStore:
             "kind": kind,
             "operatingCapacityMw": h["operating_capacity_mw"],
             "operatingCapacitySource": h["operating_capacity_source"],
-            "capacity": h["operating_capacity_mw"],  # deprecated: the same value (openapi.yaml, Sunset)
+            "capacity": h[
+                "operating_capacity_mw"
+            ],  # deprecated: the same value (openapi.yaml, Sunset)
             "capacitySource": h["operating_capacity_source"],  # deprecated
             "reached90": h["reached90"],
             "aboveCapacity": None
@@ -1163,7 +1165,8 @@ class PubStore:
             return None
         net = np.frombuffer(bytes(rows[0]["net"]), dtype="<f2").astype(np.float32)
         return run, [
-            round(float(v), 4) for v in headroom_rules.hourly(rows[0]["operating_capacity_mw"], net, kind)
+            round(float(v), 4)
+            for v in headroom_rules.hourly(rows[0]["operating_capacity_mw"], net, kind)
         ]
 
     def typical_days(
@@ -1280,7 +1283,9 @@ class PubStore:
                 "reverseHeadroomEligible": r["reverse_eligible"],
                 "operatingCapacityMw": r["operating_capacity_mw"],
                 "operatingCapacitySource": r["operating_capacity_source"],
-                "capacity": r["operating_capacity_mw"],  # deprecated: the same value (openapi.yaml, Sunset)
+                "capacity": r[
+                    "operating_capacity_mw"
+                ],  # deprecated: the same value (openapi.yaml, Sunset)
                 "capacitySource": r["operating_capacity_source"],  # deprecated
             }
             if r["flag_reason"]:

@@ -89,7 +89,10 @@ PUBLIC_PATHS = frozenset({"/v1/copy", "/v1/key-numbers"})
 # headers leave with the contract's last deprecated property. Today: Unit and Headroom's capacity and capacitySource (#1452).
 SPEC_FILE = pathlib.Path(__file__).resolve().parent / "openapi.yaml"
 DEPRECATION = (b"deprecation", b"@1797897600")  # 2026-12-22T00:00:00Z
-SUNSET = (b"sunset", b"Tue, 29 Dec 2026 00:00:00 GMT")  # the date the deprecated properties' descriptions name
+SUNSET = (
+    b"sunset",
+    b"Tue, 29 Dec 2026 00:00:00 GMT",
+)  # the date the deprecated properties' descriptions name
 SCHEMA_REF = "#/components/schemas/"
 COPY_PARAMS = frozenset({"lang"})
 STATISTIC_X = re.compile(

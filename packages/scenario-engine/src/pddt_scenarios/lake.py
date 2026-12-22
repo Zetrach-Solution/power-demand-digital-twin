@@ -440,8 +440,7 @@ def write_headroom(
                     "station_key": key,
                     "kind": kind,
                     **{
-                        name: values.get(_PLAN_NAME.get(name, name))
-                        for name, _ in _HEADROOM_VALUES
+                        name: values.get(_PLAN_NAME.get(name, name)) for name, _ in _HEADROOM_VALUES
                     },
                     "basis": flags[kind]["basis"],
                     "reason": flags[kind]["reason"],

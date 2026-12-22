@@ -119,7 +119,9 @@ def render(found: dict[str, Any], internal: bool) -> bytes:
             say("area", r["utility"]),
             say("kind", found["kind"]),
             r["reached90"],
-            r["operating_capacity_mw"],  # capacity_mw, deprecated: the same value under the old name
+            r[
+                "operating_capacity_mw"
+            ],  # capacity_mw, deprecated: the same value under the old name
             r["operating_capacity_mw"],
             r["operating_capacity_source"],
             r["long_feeder_likely"],
