@@ -266,7 +266,7 @@ def test_the_stage_and_its_rules_import_nothing_but_the_standard_library():
         imported = set(re.findall(r"(?m)^(?:import|from) (\w+)", path.read_text(encoding="utf-8")))
         assert imported <= set(sys.stdlib_module_names), (path.name, imported - set(sys.stdlib_module_names))
     text = STAGE.read_text(encoding="utf-8")
-    assert jinja2.Environment(keep_trailing_newline=True).from_string(text).render() == text                     # dbt renders a Python model as Jinja
+    assert not re.search(r"\{[{%#]|[#}%]\}", text)          # one of dbt's render characters and dbt parse renders it as Jinja, which drops its last newline
 
 
 def test_the_sources_are_the_pub_targets_alone_and_read_the_files_the_environment_names():

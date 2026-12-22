@@ -240,7 +240,7 @@ def test_the_rule_is_base_with_the_tolerance_moved_in_and_the_stage_loads_withou
     imported = set(re.findall(r"(?m)^(?:import|from) (\w+)", text + STAGE.read_text(encoding="utf-8")))
     assert imported <= set(sys.stdlib_module_names) | {"numpy", "shapely"}, imported
     stage_text = STAGE.read_text(encoding="utf-8")
-    assert jinja2.Environment(keep_trailing_newline=True).from_string(stage_text).render() == stage_text          # dbt renders a Python model as Jinja
+    assert not re.search(r"\{[{%#]|[#}%]\}", stage_text)          # one of dbt's render characters and dbt parse renders it as Jinja, which drops its last newline
 
 
 def test_the_python_model_its_config_and_its_source(tmp_path):
