@@ -509,6 +509,11 @@ first. The rows live here, not in a file of their own, because the tab is part o
   row, `{station}` and `{size}` as entered, `{unit}` "What-if, unit, power"), "What-if, file, spec" (`{hash}`, the spec
   hash), "What-if, caveat", workbench's "Footer, caveat" and "Series export, terms"; each KPI's label is its "What-if,
   kpi" row. No figure is typed.
+- **My scenarios** ([#1478](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1478)): "What-if, my
+  scenarios" heads the member's own runs, newest first, from GET /v1/scenarios/runs. Each row is the run's date (the
+  page's date format), its "What-if, status" row and "What-if, my scenarios, project" once per modification (`{kind}` a
+  "What-if, kind" row, `{station}` and `{size}` as entered, `{unit}` "What-if, unit, power"); a row re-opens its run.
+  "What-if, my scenarios, more" loads the next page; "What-if, my scenarios, none" is the list with no run.
 
 | Key | EN |
 |---|---|
@@ -562,6 +567,10 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, file, project | Project as entered: {kind} at {station}, {size} {unit}. |
 | What-if, file, spec | Scenario spec {hash}. |
 | What-if, unit, power | kW |
+| What-if, my scenarios | My scenarios |
+| What-if, my scenarios, project | {kind} at {station}, {size} {unit} |
+| What-if, my scenarios, more | Show earlier runs |
+| What-if, my scenarios, none | You have not run a project yet. |
 
 JA UI copy:
 
@@ -616,6 +625,10 @@ JA UI copy:
 | What-if, file, project | 入力した事業:{station}の{kind}、{size} {unit}。 |
 | What-if, file, spec | 試算の条件:{hash}。 |
 | What-if, unit, power | kW |
+| What-if, my scenarios | 自分の試算 |
+| What-if, my scenarios, project | {station}の{kind}、{size} {unit} |
+| What-if, my scenarios, more | それより前の試算を表示 |
+| What-if, my scenarios, none | まだ試算した事業はありません。 |
 ```
 
 ## Open before it ships
