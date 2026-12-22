@@ -11,7 +11,7 @@
 --     rounds to three decimals;
 --   * of two engine keys that bridge to the same station, the smaller key is kept.
 --
--- What it reads: the estimate (lab_data.estimated_demand_fy2024 and its _v5r view), the register (lab_data.substation_master) and the register-key
+-- What it reads: the estimate (estimated_demand_fy2024 of the estimates schema, and its _v5r view), the register (the estimates schema's substation_master) and the register-key
 -- bridge's master rows (canonical.v_station_key_master), and nothing of the answer key or the held data.
 with products as (
     select 'v5_blind' as product, 'stage2_pvaware_fy2024_' as run_prefix
@@ -20,11 +20,11 @@ with products as (
 ),
 est as (
     select p.product, e.utility, e.station_id, e.ts, e.demand_net_mw, e.demand_gross_mw, e.pv_mw, e.src
-    from {{ source('lab_data', 'estimated_demand_fy2024') }} e
+    from {{ source('estimates', 'estimated_demand_fy2024') }} e
     join products p on p.product = 'v5_blind' and e.run_id = p.run_prefix || lower(e.utility)
     union all
     select p.product, e.utility, e.station_id, e.ts, e.demand_net_mw, e.demand_gross_mw, e.pv_mw, e.src
-    from {{ source('lab_data', 'estimated_demand_fy2024_v5r') }} e
+    from {{ source('estimates', 'estimated_demand_fy2024_v5r') }} e
     join products p on p.product = 'v5r_reconciled' and e.run_id = p.run_prefix || lower(e.utility)
 ),
 km as (
@@ -73,7 +73,7 @@ joined as (
     from agg a
     join pk on pk.utility = a.utility and pk.station_id = a.station_id and pk.product = a.product
     join km k on k.utility = a.utility and k.key = a.station_id
-    join {{ source('lab_data', 'substation_master') }} m on m.utility = a.utility and m.station_id = k.src_name
+    join {{ source('estimates', 'substation_master') }} m on m.utility = a.utility and m.station_id = k.src_name
 )
 -- Every column is cast to the type migrate_006 gave canonical.station_features, in its order, so the view over this relation has the readers' columns
 -- exactly (migrate_063 asserts it): max(pv_mw) of the real column is real, for one. computed_at is now() inside the definition: the time of the

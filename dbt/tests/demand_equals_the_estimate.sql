@@ -1,6 +1,6 @@
 -- singular: the projection rebuilt over four relations and compared at a 0.01 MW rounding, a value matching either of two keys; no generic test expresses it.
 -- canonical.demand is the decision layer's projection of the estimate (pipelines/sync_canonical.py, RUNBOOK.md step 2): for each of the ten champion runs, the
--- representative week of lab_data.estimated_demand_fy2024, each engine key bridged to its register station. This test is that equality, row by row (Zetrach-Solution/power-grid-dt-history#1945).
+-- representative week of estimated_demand_fy2024 in the estimates schema, each engine key bridged to its register station. This test is that equality, row by row (Zetrach-Solution/power-grid-dt-history#1945).
 -- It returns one row per problem:
 --   missing run  a champion run with no row in canonical.demand: an area the projection left out;
 --   extra        a row of canonical.demand with no row of the estimate behind it: another run, a station the bridge does not give, an hour outside the week;
@@ -31,11 +31,11 @@ km as (
 ),
 est as (
     select m.utility || ':' || m.station_id as node_id, e.run_id, e.ts, e.demand_net_mw as demand_mw
-    from {{ source('lab_data', 'estimated_demand_fy2024') }} e
+    from {{ source('estimates', 'estimated_demand_fy2024') }} e
     join champion c on c.utility = e.utility and c.run_id = e.run_id
     join win w on w.run_id = e.run_id and e.ts between w.t0 and w.t1
     join km k on k.utility = e.utility and k.key = e.station_id
-    join {{ source('lab_data', 'substation_master') }} m on m.utility = e.utility and m.station_id = k.src_name
+    join {{ source('estimates', 'substation_master') }} m on m.utility = e.utility and m.station_id = k.src_name
     where e.ts between (select min(t0) from win) and (select max(t1) from win)
 )
 select 'missing run' as problem, c.utility as node_id, c.run_id, null::timestamptz as ts, null::double precision as canonical_mw, null::double precision as estimate_mw

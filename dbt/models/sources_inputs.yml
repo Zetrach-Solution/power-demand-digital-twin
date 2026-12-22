@@ -463,13 +463,12 @@ sources:
             description: "The load time of the newest row (max of ingested_at), not a claim about the published file."
           - name: refreshed_at
             description: "When dbt last built the rows: the model's own refreshed_at, the time of the build and not of the data."
-  - name: lab_data
+  - name: estimates
     schema: lab_data
     description: >
-      Three relations of the warehouse's estimates schema: the estimate the station features are taken from, its reconciled version, and the register.
-      Kept under this name for the two models whose SQL is pinned (station_features, substation_mesh) and the two tests that hold them back
-      (estimate_names_are_views, demand_equals_the_estimate); the source estimates below declares the same relations by the schema's target name (#1373).
-      Read only; dbt never writes this schema. Nothing else in the schema is granted (dbt/grants.yml, migration 047).
+      Three relations of the warehouse's estimates schema, declared under the schema's target name (#1373): the estimate the station features are taken from,
+      its reconciled version, and the register. The station_features and substation_mesh models, the tests that hold them back and the contract tests of
+      tests/contracts (C10, C14) read them here. Read only; dbt never writes this schema. Nothing else in the schema is granted (dbt/grants.yml, migration 047).
     meta: {grant_migration: "047"}
     tables:
       - name: estimated_demand_fy2024
@@ -490,32 +489,6 @@ sources:
             update_freq: null
             source: null
         description: "The reconciled version of the same estimate, kept for comparison. It is not a validation claim."
-      - name: substation_master
-        config:
-          meta:
-            sensitivity: "lab"
-            usage: null
-            owner: "PI"
-            update_freq: "as needed"
-            source: "utilities' KML / system diagrams / residual method"
-        description: "The register of distribution substations."
-  - name: estimates
-    schema: lab_data
-    description: >
-      The estimate and the register as the contract tests of tests/contracts read them (C10, C14): two relations of the warehouse's estimates schema,
-      declared under the name of their role, the schema's target name (#1373). The source above declares the same two for the pinned models and their tests.
-      Read only; dbt never writes this schema (dbt/grants.yml, migration 047).
-    meta: {grant_migration: "047"}
-    tables:
-      - name: estimated_demand_fy2024
-        config:
-          meta:
-            sensitivity: null
-            usage: null
-            owner: null
-            update_freq: null
-            source: null
-        description: "The estimated hourly net flow, total demand and PV of each distribution substation for FY2024, one row per station and hour, as the engine wrote it."
       - name: substation_master
         config:
           meta:

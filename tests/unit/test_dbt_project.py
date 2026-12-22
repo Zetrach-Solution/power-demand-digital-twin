@@ -1264,10 +1264,10 @@ _COLS = "[{'name': 'utility', 'description': 'The utility area.'}, {'name': 'sta
 
 
 def test_the_scaffold_prints_a_model_its_entry_and_its_key_tests_as_the_project_writes_them():
-    out = _scaffold(f"scaffold_model('station_peak', 'The peak of each station.', ['lab_data', 'estimated_demand_fy2024'], {_COLS}, ['utility', 'station_id'])")
+    out = _scaffold(f"scaffold_model('station_peak', 'The peak of each station.', ['estimates', 'estimated_demand_fy2024'], {_COLS}, ['utility', 'station_id'])")
     assert set(out) == {"models/station_peak.sql", "models/schema.yml"}                                   # no test file: the tests are in the entry
     sql = out["models/station_peak.sql"]
-    assert "{{ source('lab_data', 'estimated_demand_fy2024') }}" in sql                                  # the rules a model is held to
+    assert "{{ source('estimates', 'estimated_demand_fy2024') }}" in sql                                 # the rules a model is held to
     assert not re.search(r"\b(create|drop|alter|insert|update|delete|truncate)\b", re.sub(r"--[^\n]*", "", sql), re.I) and "schema=" not in sql
     entry = yaml.safe_load("models:\n" + out["models/schema.yml"])["models"]
     assert [m["name"] for m in entry] == ["station_peak"] and entry[0]["description"] == "The peak of each station."
@@ -2146,7 +2146,7 @@ def test_a_change_of_the_station_features_sql_is_seen_because_a_build_does_not_a
     with dbt run --full-refresh -s station_features+, which rebuilds the model and the reader view dbt builds over it (#1245); then this digest moves with it."""
     import hashlib
     body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text("models/station_features.sql"))).strip()
-    assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "b68ad725ea8d3e60"
+    assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "f4a80ed0c7b1fc13"
 
 
 # The columns of canonical.substation_mesh as dt/foundation/build_mesh_foundation.py created them, in order: the view of migrate_064 keeps them.
@@ -2178,7 +2178,7 @@ def test_a_change_of_the_substation_mesh_sql_is_seen_because_a_build_does_not_ap
     the model and the reader view dbt builds over it (#1245); then this digest moves with it."""
     import hashlib
     body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text("models/substation_mesh.sql"))).strip()
-    assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "a3d330b6bde74b48"
+    assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "b16a2a4eca9660fa"
 
 
 # migrate_066: the three relations dt/foundation/build_pv_mesh_dasymetric.py wrote, the readers' names, and their columns in order.
