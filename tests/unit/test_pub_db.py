@@ -91,9 +91,10 @@ def end_state(g=GRANTS):
     assert all("scenario" not in out[r]["usage"] for r in out if r not in ("pub_scenario_w", "pub_scenario_runner"))
     # the publication build (migrate_pub_202612212000): replaces a run's rows of the tables dbt builds, merges a run's station roster (202612222000)
     # and areas (202612222201), inserts a run's legend scale from its series (202612222300), merges a run's typical days (202612230100), service areas (202612230300) and
-    # frames (202612230400) and both sets' ranks (202612230500), reads the run's record and seal, nothing else; the roster, the areas, the typical days, the service
-    # areas, the frames and the ranks are never deleted, nor their keys updated, and a build definition is never updated or deleted
-    ranks = ["pub.station_rank", "pub_internal.station_rank_strict"]
+    # frames (202612230400), both sets' ranks (202612230500) and both sets' findings (202612230600), reads the run's record and seal, nothing else; the roster, the
+    # areas, the typical days, the service areas, the frames, the ranks and the findings are never deleted, nor their keys updated, and a build definition is never
+    # updated or deleted
+    ranks = ["pub.station_rank", "pub_internal.station_rank_strict", "pub.finding", "pub_internal.finding"]
     assert out["pub_build_w"] == {"usage": ["pub", "metadata", "pub_internal"],
                                   "select": ["pub.key_number", "pub.product_copy", "pub.station", "pub_internal.station_internal", "pub.area", "metadata.build_info",
                                              "metadata.build_definition", "pub.station_series", "pub.station_typical", "pub.service_area", "pub.frames", *ranks],
@@ -106,7 +107,7 @@ def end_state(g=GRANTS):
         "pub_internal.station_internal": ["validation_tier", "layer", "series_basis", "ineligible_reason", "rank_eligible_strict", "load_eligible", "radius_km"],
         "pub.area": ["name_en", "name_ja", "north_south"], "pub.station_typical": ["net", "gross", "pv"],
         "pub.service_area": ["geometry", "label_lon", "label_lat", "frame_col"], "pub.frames": ["frame", "column_order"],
-        "pub.station_rank": ["rank"], "pub_internal.station_rank_strict": ["rank"]}
+        "pub.station_rank": ["rank"], "pub_internal.station_rank_strict": ["rank"], "pub.finding": ["body"], "pub_internal.finding": ["body"]}
     return tables, internal, out
 
 
@@ -315,7 +316,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
                                                                       "pub_202612152230", "pub_202612181611", "pub_202612211300", "pub_202612211600",
                                                                       "pub_202612212000", "pub_202612212359", "pub_202612221200", "pub_202612221500", "pub_202612221801", "pub_202612222000",
                                                                       "pub_202612222201", "pub_202612222300", "pub_202612230100", "pub_202612230200",
-                                                                      "pub_202612230300", "pub_202612230400", "pub_202612230500"]
+                                                                      "pub_202612230300", "pub_202612230400", "pub_202612230500", "pub_202612230600"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():
@@ -484,7 +485,7 @@ def test_every_pub_build_models_grants_are_the_ones_grants_yml_gives_its_table()
             readers = sorted(r for r, spec in out.items() if table in spec["select"] and r != project["login"])
             if config.get("schema") == project["internal_schema"]:
                 assert "grants" not in config and (("pub_scenario_runner" in readers and table in out["pub_scenario_runner"]["columns"])
-                                                   or readers == ["pub_api_internal"]), m["name"]   # pub_internal.*: station_rank_strict (#1598)
+                                                   or readers == ["pub_api_internal"]), m["name"]   # pub_internal.*: station_rank_strict (#1598), finding (#1605)
             else:
                 assert {k: sorted(v) for k, v in config["grants"].items()} == {"select": readers}, m["name"]
             built[table] = m["name"]

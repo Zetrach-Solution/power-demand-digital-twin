@@ -21,7 +21,7 @@ sources:
           - {name: name_ja, data_type: text, description: "The area's name in Japanese, as the register page names it."}
           - {name: north_south, data_type: smallint, description: "The area's place in the order from north to south."}
       - name: finding
-        description: "The build-computed findings of a run on the member set, one JSON body per key: the opening finding, the peak-finder hours and the share below zero. The strict set's bodies are in the internal schema, which is not declared here. Filled by db/pub/load_findings.py."
+        description: "The build-computed findings of a run on the member set, one JSON body per key: the opening finding, the peak-finder hours and the share below zero. The strict set's bodies are in the internal schema, which is not declared here. Built by dbt (target pub, pub_finding) from the run's roster, areas, series and build definitions."
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the row was built from."}
           - {name: key, data_type: text, description: "Which finding the body is: opening_finding, peak_finder or share_below_zero."}

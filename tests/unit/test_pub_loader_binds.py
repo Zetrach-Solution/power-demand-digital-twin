@@ -239,7 +239,8 @@ def test_the_build_record_load_is_the_old_text(run, pub):
     assert p.sql[1:3] == [f"SELECT concat_ws(chr(9), run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256) FROM metadata.build_info WHERE run_id = '{run}'",
                           f"SELECT concat_ws(chr(9), name, value, coalesce(unit, '{chr(92)}N')) FROM metadata.build_definition WHERE run_id = '{run}' ORDER BY name COLLATE \"C\""]
     assert p.sql[4] == f"SELECT count(*) FROM {quoted('pub.station')} WHERE run_id = '{run}'"
-    assert p.data == [f"BEGIN;\nDELETE FROM pub.frames WHERE run_id = '{run}';\nDELETE FROM pub.service_area WHERE run_id = '{run}';\n"   # dbt's (#1591, #1580)
+    assert p.data == [f"BEGIN;\nDELETE FROM pub.finding WHERE run_id = '{run}';\nDELETE FROM pub_internal.finding WHERE run_id = '{run}';\n"   # dbt's (#1605)
+                      f"DELETE FROM pub.frames WHERE run_id = '{run}';\nDELETE FROM pub.service_area WHERE run_id = '{run}';\n"   # dbt's (#1591, #1580)
                       f"DELETE FROM pub.area WHERE run_id = '{run}';\nDELETE FROM metadata.build_definition WHERE run_id = '{run}';\n"
                       f"DELETE FROM metadata.build_info WHERE run_id = '{run}';\nCOMMIT;\n"]
 

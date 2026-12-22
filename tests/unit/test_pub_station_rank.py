@@ -403,9 +403,10 @@ RANKED = ("pub.station_rank", "pub_internal.station_rank_strict")
 
 
 def test_the_migration_is_the_newest_of_both_databases_and_runs_only_in_pgdt_pub_without_transaction_control():
-    assert apply_pub.version_of(MIGRATION) == "pub_202612230500" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
+    # a later migration's pull request bounds this to the versions below its own: pub_202612230600 (#1605) came after it
+    assert apply_pub.version_of(MIGRATION) == "pub_202612230500" == [v for v in map(apply_pub.version_of, apply_pub.files()) if v < "pub_202612230600"][-1]
     above = [p.name for p in migrate.files_above_baseline("pub")]
-    assert above[-1] == MIGRATION.name and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
+    assert above.index(MIGRATION.name) == above.index("migrate_pub_202612230600_finding_build.sql") - 1 and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
     assert max(int(re.match(r"migrate_(\d+)_", p.name)[1]) for p in (REPO / "db").glob("migrate_*.sql")) < 202612230500
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first:first + 300]
@@ -427,9 +428,10 @@ def test_it_grants_select_insert_and_rank_never_delete_and_adds_both_triggers_on
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_eleven_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
     role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
-    held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]}
+    found = ("pub.finding", "pub_internal.finding")                                                   # migrate_pub_202612230600 (#1605)
+    held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]} - {(t, p) for t in found for p in ("SELECT", "INSERT", "UPDATE")}
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
-    assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() for c in cs}
+    assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_]+)'\)", tail)) == {(t, c) for t, cs in role["update"].items() if t not in found for c in cs}
     for t in RANKED:
         assert role["update"][t] == ["rank"] and t not in role["delete"] and t in role["select"] and t in role["insert"]
     assert ("unnest(ARRAY['pub.key_number', 'pub.product_copy', 'pub.station', 'pub_internal.station_internal', 'pub.area', 'metadata.build_definition', "

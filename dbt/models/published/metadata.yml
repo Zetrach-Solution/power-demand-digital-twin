@@ -1,14 +1,15 @@
 # The tables of the publication database's metadata schema that the API reads (decision 0049: the manifest records what exists and where it comes
 # from). Declared so the routes that read them have their exposure (dbt/models/exposures.yml). Each description is read from the migration that creates
 # the table (db/pub/migrate_pub_001 and 011) and the loader that fills it. The source is pgdt_pub's, in schema metadata: the warehouse database has a schema
-# of that name too, which is why no model or test may name this source. Contract C43 reads the publish schema `pub` only, so these three are outside
+# of that name too, which is why only a model of the pub target, which attaches pgdt_pub as its database, may name this source (stg_pub__finding reads
+# build_info and build_definition). Contract C43 reads the publish schema `pub` only, so these three are outside
 # its catalogue and on no baseline. No `meta.dataset`: dt/api/datasets.py lists no table of this file.
 version: 2
 
 sources:
   - name: pgdt_pub
     schema: metadata
-    description: "The publication database's record of each build and of the checks: the API reads it to name the build it serves and the check results it shows. No dbt model reads it."
+    description: "The publication database's record of each build and of the checks: the API reads it to name the build it serves and the check results it shows. One dbt model reads it, on the pub target: stg_pub__finding reads build_info and build_definition."
     meta:
       served_from: pgdt_pub
     tables:
