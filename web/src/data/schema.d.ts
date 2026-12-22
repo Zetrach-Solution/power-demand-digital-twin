@@ -799,7 +799,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The caller's own scenario runs, newest first, a page at a time.
+         * @description The List method of the scenario runs (#1478; Google AIP-132 and AIP-158): the runs the access token's subject (`sub`) submitted, within the
+         *     organisation the token names, so a member finds a run again without its address. The organisation and the subject come from the verified token,
+         *     never from a parameter; the database's row-level security bounds the organisation. Runs are ordered by `created_at`, then `run_id`, both
+         *     descending. Each run is the status route's five fields and `modifications`, the spec's list as it was submitted. `page_size` is 1 to 100, default
+         *     20; `next_page_token` is the opaque token to send as `page_token` for the next page, null on the last. The status route's 403 and 503; any other
+         *     parameter, a repeat, a bad `page_size` or a `page_token` this route did not give is the one fixed 400. Declared grain area_hourly, the coarsest:
+         *     the answer carries no station data but the stations the member entered.
+         */
+        get: operations["listScenarioRuns"];
         put?: never;
         /**
          * Submit a scenario spec as a run of the caller's organisation.
@@ -1218,6 +1228,29 @@ export interface components {
              * @description When the status last changed, ISO 8601 in UTC.
              */
             updated_at: string;
+        };
+        ScenarioRunList: {
+            runs: {
+                /** Format: uuid */
+                run_id: string;
+                /** @enum {string} */
+                status: "queued" | "running" | "succeeded" | "failed";
+                /** @description The hash of the run's scenario specification. */
+                spec_hash: string;
+                /**
+                 * Format: date-time
+                 * @description When the run was submitted, ISO 8601 in UTC.
+                 */
+                created_at: string;
+                /**
+                 * Format: date-time
+                 * @description When the status last changed, ISO 8601 in UTC.
+                 */
+                updated_at: string;
+                modifications: components["schemas"]["ScenarioSpec"]["modifications"];
+            }[];
+            /** @description The token of the next page; null on the last. */
+            next_page_token: string | null;
         };
         /**
          * ScenarioSpec
@@ -2795,6 +2828,33 @@ export interface operations {
                     "application/json": components["schemas"]["ScenarioBaseCase"];
                 };
             };
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    listScenarioRuns: {
+        parameters: {
+            query?: {
+                page_size?: number;
+                /** @description The `next_page_token` of the previous page, as it was given. */
+                page_token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunList"];
+                };
+            };
+            400: components["responses"]["Error"];
             403: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };

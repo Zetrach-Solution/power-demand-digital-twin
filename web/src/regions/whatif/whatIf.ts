@@ -71,6 +71,13 @@ export function specOf(
 /** The project's size in kW, the figure set against the headroom: a store's power. */
 export const sizeKw = (kind: Kind, v: Values) => Number(kind === "add_storage" ? v.power_kw : v.size_kw);
 
+/** A modification as the list of the member's runs names it (#1478): its kind, its station and its size in kW as entered (a store's power). */
+export const projectOf = (m: Modification) => ({
+  kind: m.type,
+  station: m.station_id,
+  size: m.type === "add_storage" ? m.power_kw : m.size_kw,
+});
+
 /** The headroom the project is read against: load for added load, reverse flow for added PV, both for storage, which moves the flow either way. */
 export const HEADROOM_KINDS: Record<Kind, HeadroomKind[]> = {
   add_load: ["load"],

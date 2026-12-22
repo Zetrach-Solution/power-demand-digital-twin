@@ -1,8 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { gridData } from "./index";
 import { outlineOf, placement, type Outline } from "@/lib/geo";
 import { reachedShare } from "@/lib/reachedShare";
-import { scenarioKpisQuery, scenarioRunQuery } from "./scenario";
+import { scenarioKpisQuery, scenarioRunQuery, scenarioRunsQuery } from "./scenario";
 import type { HeadroomKind, Scope, Variable } from "./types";
 
 const FOREVER = { staleTime: Infinity, gcTime: Infinity } as const;
@@ -85,6 +85,8 @@ export function useScenarioRun(runId: string | null) {
   const kpis = useQuery(scenarioKpisQuery(gridData, runId, run.data?.status === "succeeded"));
   return { run, kpis };
 }
+/** The member's own scenario runs, newest first, a page at a time (`scenarioRunsQuery`). */
+export const useMyScenarioRuns = () => useInfiniteQuery(scenarioRunsQuery(gridData));
 export const useHeadroomSeries = (unitKey: string | null, kind: HeadroomKind) =>
   useQuery({
     queryKey: ["headroom-series", unitKey, kind],

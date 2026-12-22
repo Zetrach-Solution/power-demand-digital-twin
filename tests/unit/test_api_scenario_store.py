@@ -6,6 +6,7 @@ not a UUID, an unknown run and another organisation's run all read as None.
 """
 
 import contextlib
+import datetime
 import uuid
 
 import pytest
@@ -182,10 +183,33 @@ def test_the_spec_is_one_select_as_the_organisation_and_another_organisations_ru
     assert store.SCENARIO_SPEC.startswith("SELECT spec_json FROM scenario.scenario_run WHERE run_id = %s") and "organisation" not in store.SCENARIO_SPEC
 
 
+def test_the_list_is_one_bound_select_of_the_subject_as_the_organisation_newest_first_after_the_keyset():
+    conn = FakeConn()
+    r = runs(conn)
+    after = (datetime.datetime(2026, 12, 15, 1, 2, 3, tzinfo=datetime.UTC), uuid.UUID(int=4))
+    assert r.list(ORG, "sub-1", 21) == [{}] and r.list(ORG, "sub-1", 3, after) == [{}] and conn.transactions == 2
+    work = [(s, p) for s, p, in_tx in conn.seen if in_tx]
+    assert work == [(store.SCENARIO_SET_ORGANISATION, (ORG,)), (store.SCENARIO_LIST_FIRST, ("sub-1", 21)),
+                    (store.SCENARIO_SET_ORGANISATION, (ORG,)), (store.SCENARIO_LIST_AFTER, ("sub-1", *after, 3))]
+    for sql in (store.SCENARIO_LIST_FIRST, store.SCENARIO_LIST_AFTER):
+        assert sql.startswith("SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications FROM")
+        assert "WHERE subject = %s" in sql and sql.endswith("ORDER BY created_at DESC, run_id DESC LIMIT %s")
+        assert "organisation" not in sql and ORG not in sql and "sub-1" not in sql                       # bound; RLS bounds the organisation
+        for column in ("subject,", "dag_run_id", "error", "organisation"):
+            assert column not in sql.split(" FROM ")[0]                                                    # never read, so never answered
+        assert not {"INSERT", "UPDATE", "DELETE"} & set(sql.upper().split())                               # SELECT only
+    assert "AND (created_at, run_id) < (%s, %s)" in store.SCENARIO_LIST_AFTER
+    for subject in ("", None):
+        with pytest.raises(ValueError):
+            r.list(ORG, subject, 3)
+
+
 def test_no_organisation_is_refused_before_any_connection():
     opened = []
     r = store.ScenarioRuns({store.SCENARIO_ENV: "x"}, connect=lambda dsn: opened.append(dsn) or FakeConn())
     for org in ("", None):
         with pytest.raises(ValueError):
             r.submit(org, "sub", HASH, "{}", 1, 1)
+        with pytest.raises(ValueError):
+            r.list(org, "sub", 3)
     assert not opened

@@ -82,6 +82,17 @@ SCENARIO_SAME_SPEC = (
 )
 SCENARIO_READ = "SELECT run_id, status, spec_hash, created_at, updated_at FROM scenario.scenario_run WHERE run_id = %s"
 SCENARIO_SPEC = "SELECT spec_json FROM scenario.scenario_run WHERE run_id = %s"  # the project as entered, for a result's file header
+# One subject's runs, newest first, a page at a time after the keyset (created_at, run_id) of the last row of the previous page (#1478). The subject is
+# the token's `sub`; row-level security bounds the organisation. The project as entered is the spec's list of modifications.
+SCENARIO_LIST_COLUMNS = (
+    "SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications "
+    "FROM scenario.scenario_run WHERE subject = %s"
+)
+SCENARIO_LIST_ORDER = " ORDER BY created_at DESC, run_id DESC LIMIT %s"
+SCENARIO_LIST_FIRST = SCENARIO_LIST_COLUMNS + SCENARIO_LIST_ORDER
+SCENARIO_LIST_AFTER = (
+    SCENARIO_LIST_COLUMNS + " AND (created_at, run_id) < (%s, %s)" + SCENARIO_LIST_ORDER
+)
 # A succeeded run's KPIs, one page after the keyset (station_id, kpi); row-level security shows a member its organisation's succeeded runs' rows alone
 # (migrate_pub_202612211600). The first page's keyset is ('', ''): every station id and KPI name is at least one character.
 SCENARIO_KPIS = (
@@ -329,6 +340,29 @@ class ScenarioRuns:
             organisation, lambda conn: list(conn.execute(SCENARIO_SPEC, (key,)).fetchall())
         )
         return rows[0]["spec_json"] if rows else None
+
+    def list(
+        self,
+        organisation: str,
+        subject: str,
+        limit: int,
+        after: tuple[datetime.datetime, uuid.UUID] | None = None,
+    ) -> list[Row]:
+        """Up to `limit` of the subject's runs, newest first (created_at, then run_id, both descending), after the keyset `after` of the previous
+        page's last row; read only, in the organisation's transaction. A row is run_id, status, spec_hash, created_at, updated_at and modifications."""
+        if not isinstance(subject, str) or not subject:
+            raise ValueError("a subject is required")
+        sql, params = (
+            (SCENARIO_LIST_FIRST, (subject, limit))
+            if after is None
+            else (SCENARIO_LIST_AFTER, (subject, after[0], after[1], limit))
+        )
+        return cast(
+            list[Row],
+            self._as_organisation(
+                organisation, lambda conn: list(conn.execute(sql, params).fetchall())
+            ),
+        )
 
 
 def pg_query(

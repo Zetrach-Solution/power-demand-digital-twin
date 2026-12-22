@@ -234,6 +234,10 @@ export type ScenarioKpiPage = components["schemas"]["ScenarioRunKpis"];
 export type ScenarioKpiRow = ScenarioKpiPage["rows"][number];
 /** The base case a member's spec names, as the API serves it: the page never types a model name, an alias or a weather year. */
 export type ScenarioBaseCase = components["schemas"]["ScenarioBaseCase"];
+/** One page of the member's own runs, newest first; `next_page_token` is the token of the next page, null on the last. */
+export type ScenarioRunPage = components["schemas"]["ScenarioRunList"];
+/** One of the member's runs: the status route's fields and the project as it was entered. */
+export type ScenarioRunListed = ScenarioRunPage["runs"][number];
 
 export interface GridData {
   /** The base case of a member's scenario spec (GET /v1/scenarios/base-case). A refusal (403, 503) throws an `ApiError`. */
@@ -242,6 +246,8 @@ export interface GridData {
   submitScenario(spec: ScenarioSpec): Promise<ScenarioRunAccepted>;
   /** One scenario run's status. A refusal throws an `ApiError`. */
   getScenarioRun(runId: string): Promise<ScenarioRun>;
+  /** One page of the member's own runs, newest first (GET /v1/scenarios/runs); the next with the page token. A refusal throws an `ApiError`. */
+  listScenarioRuns(pageToken?: string): Promise<ScenarioRunPage>;
   /** One page of a scenario run's KPIs. A run that has not succeeded throws an `ApiError` 409 whose body has `code` not_ready. */
   getScenarioKpis(runId: string, cursor?: string): Promise<ScenarioKpiPage>;
   /** A succeeded run's result as one file the data side makes (GET /v1/scenarios/runs/{run_id}/export). The page saves it as it is. A refusal throws an `ApiError`. */

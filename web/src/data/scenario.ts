@@ -1,9 +1,9 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { ApiError } from "./api";
 import type { GridData, ScenarioKpiRow, ScenarioRun } from "./types";
 
 // The client half of the scenario routes' Async Request-Reply: poll the run's status route until a terminal status, then read its KPIs page by page.
-// Nothing here calls any other route.
+// The member's own runs are listed page by page, so a run is found again without its address. Nothing here calls any other route.
 
 const FIRST_POLL_MS = 2_000;
 const LAST_POLL_MS = 15_000;
@@ -42,6 +42,16 @@ export const scenarioRunQuery = (data: GridData, runId: string | null) =>
     enabled: runId !== null,
     retry: retryable,
     refetchInterval: (q) => (isTerminal(q.state.data?.status) ? false : pollDelay(q.state.dataUpdateCount)),
+  });
+
+/** The member's own runs, newest first, page by page through `next_page_token` (#1478). */
+export const scenarioRunsQuery = (data: GridData) =>
+  infiniteQueryOptions({
+    queryKey: ["scenario-runs"],
+    queryFn: ({ pageParam }) => data.listScenarioRuns(pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_page_token ?? undefined,
+    retry: retryable,
   });
 
 export const scenarioKpisQuery = (data: GridData, runId: string | null, succeeded: boolean) =>

@@ -76,6 +76,47 @@ describe("the scenario routes over the contract mock", () => {
       JSON.parse(geo.text).features.map((f: { properties: { station_key: string } }) => f.properties.station_key),
     ).toEqual(["AREA_A/S01", "AREA_A/S02"]);
   });
+
+  it("lists the member's runs newest first, each once across pages, with the project as entered", async () => {
+    const seen: string[] = [];
+    let token: string | undefined;
+    let pages = 0;
+    do {
+      const page = await api.listScenarioRuns(token);
+      seen.push(...page.runs.map((r) => r.run_id));
+      token = page.next_page_token ?? undefined;
+      pages++;
+    } while (token !== undefined);
+    expect(pages).toBeGreaterThan(1);
+    expect(new Set(seen).size).toBe(seen.length);
+    const first = (await api.listScenarioRuns()).runs[0]!;
+    expect(first.run_id).toBe(seen[0]);
+    expect(seen).toEqual([...seen].sort().reverse()); // the fixture's ids rise with its times: newest first
+    expect(first.modifications).toEqual(spec(800).modifications);
+    expect(Object.keys(first).sort()).toEqual([
+      "created_at",
+      "modifications",
+      "run_id",
+      "spec_hash",
+      "status",
+      "updated_at",
+    ]);
+  });
+});
+
+describe("the fixture's runs", () => {
+  it("are kept across a reload in the store it is given, and start empty without one", async () => {
+    const store = new Map<string, string>();
+    const kept = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    };
+    const { run_id } = await createFixtureData("member", false, kept).submitScenario(spec(500));
+    const again = createFixtureData("member", false, kept);
+    expect((await again.listScenarioRuns()).runs.map((r) => r.run_id)).toEqual([run_id]);
+    expect((await again.getScenarioRun(run_id)).run_id).toBe(run_id);
+    expect((await createFixtureData("member").listScenarioRuns()).runs).toEqual([]);
+  });
 });
 
 /**

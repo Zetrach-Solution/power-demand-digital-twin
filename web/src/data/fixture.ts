@@ -355,7 +355,13 @@ function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
 /** The most stations one fixture file holds: small enough that the over-the-limit state can be reached with the fixture's few stations. */
 export const FIXTURE_EXPORT_LIMIT = 40;
 
-export function createFixtureData(audience: Audience = "member", openingAgreed = false): GridData {
+/** Where the fixture keeps its scenario runs across a reload, as the database keeps them: a development build passes the tab's sessionStorage. */
+export type RunKeeper = Pick<Storage, "getItem" | "setItem">;
+const KEPT_RUNS = "pgdt-fixture-scenario-runs";
+/** The fixture's page of a member's runs: two, so a page of the list follows its token. */
+const RUNS_PAGE = 2;
+
+export function createFixtureData(audience: Audience = "member", openingAgreed = false, kept?: RunKeeper): GridData {
   // The run id is the internal build's: a member response carries no run id, estimate version or build id (rulings of 2026-10-23, kept by decision 0038).
   const idOf = (): { runId?: string } => (audience === "internal" ? { runId: FIXTURE_RUN_ID } : {});
   const units = makeUnits();
@@ -442,7 +448,9 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
     return i;
   };
   // The organisation's scenario runs, as the write route keeps them: one per spec, so a second submit of the same spec answers the first run.
-  const runs = new Map<string, { run: ScenarioRun; spec: ScenarioSpec; polls: number }>();
+  type Kept = { run: ScenarioRun; spec: ScenarioSpec; polls: number };
+  const runs = new Map<string, Kept>(JSON.parse(kept?.getItem(KEPT_RUNS) ?? "[]") as [string, Kept][]);
+  const keep = () => kept?.setItem(KEPT_RUNS, JSON.stringify([...runs]));
   const runOf = (id: string) => {
     const r = runs.get(id);
     if (!r) throw new ApiError(404, { code: "not_found", message: "Not found" });
@@ -460,12 +468,14 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
       const old = [...runs.values()].find((r) => r.run.spec_hash === spec_hash && r.run.status !== "failed");
       if (old) return { run_id: old.run.run_id, status: old.run.status as ScenarioRunAccepted["status"], spec_hash };
       const run_id = `00000000-0000-4000-8000-${String(runs.size + 1).padStart(12, "0")}`;
-      const at = "2026-12-21T00:00:00Z";
+      // A synthetic time, a minute later for each run, so the list's order is the order of submission.
+      const at = new Date(Date.UTC(2026, 11, 21, 0, runs.size)).toISOString();
       runs.set(run_id, {
         run: { run_id, status: "queued", spec_hash, created_at: at, updated_at: at },
         spec,
         polls: 0,
       });
+      keep();
       return { run_id, status: "queued", spec_hash };
     },
     // Each read of the status moves a run one step on, queued to running to succeeded, so a page sees every state.
@@ -473,7 +483,21 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
       const r = runOf(id);
       const next = r.run.status === "queued" ? "running" : "succeeded";
       if (r.polls++ > 0 && r.run.status !== "succeeded") r.run = { ...r.run, status: next };
+      keep();
       return r.run;
+    },
+    // The member's runs, newest first, RUNS_PAGE a page; the token is the index of the next page's first run.
+    listScenarioRuns: async (pageToken) => {
+      const all = [...runs.values()].sort((a, b) =>
+        a.run.created_at === b.run.created_at
+          ? b.run.run_id.localeCompare(a.run.run_id)
+          : b.run.created_at.localeCompare(a.run.created_at),
+      );
+      const from = Number(pageToken ?? 0);
+      return {
+        runs: all.slice(from, from + RUNS_PAGE).map((r) => ({ ...r.run, modifications: r.spec.modifications ?? [] })),
+        next_page_token: from + RUNS_PAGE < all.length ? String(from + RUNS_PAGE) : null,
+      };
     },
     // Two rows a page, so a page follows `next`. The values are synthetic, from the fixture's own series: never a real figure.
     getScenarioKpis: async (id, cursor) => {
