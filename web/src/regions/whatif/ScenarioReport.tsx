@@ -1,0 +1,323 @@
+import { useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
+import { useBuild, useBundle, useHeadroom, useRegisterSources, useScenarioHourly, useYear } from "@/data/hooks";
+import type { Lang, ScenarioBaseCase, ScenarioKpiRow, ScenarioRunListed } from "@/data/types";
+import { builtDate } from "@/lib/caveat";
+import { button } from "@/lib/controlStyles";
+import { pageFooterCss, printedName, usePrintTitle } from "@/lib/methodPdf";
+import { longDate, nf } from "@/lib/time";
+import {
+  KIND_ROW,
+  SIDE_CELL,
+  figuresOf,
+  hourlyWithProject,
+  reportOf,
+  type Assumption,
+  type ReportSection,
+} from "./whatIf";
+
+/** The page: A4, and the type never under 8 pt. */
+const PAGE_CSS = "@media print { @page { size: A4; } }";
+const TABLE = "w-full border-collapse text-left";
+const CAPTION = "pb-0.5 text-left text-[9pt] font-semibold";
+
+/** Label and value rows as a two-column table, the label the row's header. */
+function RowsTable({ caption, rows, testId }: { caption: string; rows: [string, string][]; testId: string }) {
+  return (
+    <table className={TABLE} data-testid={testId}>
+      <caption className={CAPTION}>{caption}</caption>
+      <tbody>
+        {rows.map(([k, v], i) => (
+          <tr key={i} className="align-top">
+            <th scope="row" className="w-2/5 pr-2 font-normal">
+              {k}
+            </th>
+            <td>{v}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const assumed = (rows: Assumption[]): [string, string][] =>
+  rows.map((r) => [r.label, `${r.unit ? `${r.value} ${r.unit}` : r.value}${r.source ? ` (${r.source})` : ""}`]);
+
+function Section({ s, lang }: { s: ReportSection; lang: Lang }) {
+  const { t } = useTranslation("headroom");
+  const { figure, change } = figuresOf(t, lang);
+  switch (s.kind) {
+    case "header":
+      return (
+        <div className="col-span-2">
+          <RowsTable caption={t("What-if, report")} rows={s.rows} testId="whatif-report-header" />
+        </div>
+      );
+    case "parts":
+      return <RowsTable caption={t("What-if, report, parts")} rows={assumed(s.rows)} testId="whatif-report-parts" />;
+    case "kpis":
+      return (
+        <table className={TABLE} data-testid="whatif-report-kpis">
+          <caption className={CAPTION}>{t("What-if, report, kpis")}</caption>
+          <thead>
+            <tr>
+              <td />
+              <th scope="col">{t("What-if, column, base")}</th>
+              <th scope="col">{t("What-if, column, scenario")}</th>
+              <th scope="col">{t("What-if, column, change")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {s.rows.map((r) => (
+              <tr key={r.kpi}>
+                <th scope="row" className="font-normal">
+                  {t(`What-if, kpi, ${r.kpi}`)}
+                </th>
+                <td>{r.base === null ? "" : figure(r.base, r.kpi)}</td>
+                <td>{figure(r.scenario, r.kpi)}</td>
+                <td>{r.base === null ? "" : change(r.scenario - r.base, r.kpi)}</td>
+              </tr>
+            ))}
+          </tbody>
+          {[...new Set(s.parts.map((p) => `${p.position} ${p.type}`))].map((head) => {
+            const own = s.parts.filter((p) => `${p.position} ${p.type}` === head);
+            const { position, type } = own[0]!;
+            return (
+              <tbody key={head}>
+                <tr>
+                  <th scope="colgroup" colSpan={4} className="pt-0.5 font-medium">
+                    {`${t("What-if, part", { n: nf(position + 1, lang, 0) })} ${t(KIND_ROW[type])}`}
+                  </th>
+                </tr>
+                {own.map((r) => (
+                  <tr key={r.kpi}>
+                    <th scope="row" className="font-normal">
+                      {t(`What-if, kpi, ${r.kpi}`)}
+                    </th>
+                    <td />
+                    <td>{figure(r.scenario, r.kpi)}</td>
+                    <td />
+                  </tr>
+                ))}
+              </tbody>
+            );
+          })}
+        </table>
+      );
+    case "limiting":
+      return <RowsTable caption={t("What-if, report, limiting")} rows={s.rows} testId="whatif-report-limiting" />;
+    case "storage": {
+      const h = s.hint;
+      if ("shortMwh" in h)
+        return (
+          <RowsTable
+            caption={t("What-if, report, storage")}
+            rows={[
+              [
+                t("What-if, storage hint"),
+                t("What-if, storage hint, short", {
+                  short: nf(h.shortMwh, lang, 1),
+                  unit: t("What-if, unit, energy, large"),
+                }),
+              ],
+            ]}
+            testId="whatif-report-storage"
+          />
+        );
+      return (
+        <RowsTable
+          caption={t("What-if, report, storage")}
+          rows={[
+            [t("What-if, storage hint, power"), nf(h.powerMw, lang, 2)],
+            [t("What-if, storage hint, energy"), nf(h.energyMwh, lang, 2)],
+            [t("What-if, storage hint, duration"), nf(h.durationH, lang, 1)],
+            [t("What-if, storage hint, efficiency"), `${nf(h.efficiency * 100, lang, 0)}%`],
+            ...(h.beyondBounds ? [["", t("What-if, storage hint, beyond")] as [string, string]] : []),
+          ]}
+          testId="whatif-report-storage"
+        />
+      );
+    }
+    case "monthhour": {
+      const month = new Intl.DateTimeFormat(lang === "ja" ? "ja-JP" : "en-GB", { timeZone: "UTC", month: "short" });
+      return (
+        <table className="col-span-2 border-collapse text-right tabular-nums" data-testid="whatif-report-monthhour">
+          <caption className={CAPTION}>{t("What-if, report, monthhour", { side: t(SIDE_CELL[s.side]) })}</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="pr-1 text-left">
+                {t("What-if, hourly, month")}
+              </th>
+              {Array.from({ length: 24 }, (_, h) => (
+                <th key={h} scope="col" className="px-0.5 font-normal">
+                  {String(h).padStart(2, "0")}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {s.grid[s.side].map((row, m) => (
+              <tr key={m} className="border-t border-black/20 align-top">
+                <th scope="row" className="whitespace-nowrap pr-1 text-left font-normal">
+                  {month.format(new Date(Date.UTC(2024, 3 + m, 1)))}
+                </th>
+                {row.map((v, h) => {
+                  const days = s.grid.pastDays[s.side][m]![h]!;
+                  return (
+                    <td key={h} className="whitespace-nowrap px-0.5" data-past={days > 0 ? days : undefined}>
+                      {Number.isFinite(v) ? nf(v, lang, 1) : ""}
+                      {days > 0 && (
+                        <>
+                          <span className="block font-semibold" aria-hidden="true">
+                            {t("What-if, monthhour, past", { days: nf(days, lang, 0) })}
+                          </span>
+                          <span className="sr-only">
+                            {t("What-if, monthhour, past, read", { days: nf(days, lang, 0) })}
+                          </span>
+                        </>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    }
+    case "sources":
+      return (
+        <div className="col-span-2">
+          <RowsTable caption={t("What-if, report, sources")} rows={assumed(s.rows)} testId="whatif-report-sources" />
+        </div>
+      );
+    case "caveat":
+      return (
+        <section className="col-span-2" data-testid="whatif-report-caveat">
+          <h2 className={CAPTION}>{t("What-if, report, caveat")}</h2>
+          <p>{s.text}</p>
+        </section>
+      );
+  }
+}
+
+/**
+ * The scenario report (#1667): a succeeded run printed as one A4 page by the browser's own print engine, as the Method PDF is. "Print report" sits beside
+ * the downloads; while it is mounted the report waits in a portal on `document.body`, hidden on screen, and the app's root is left out of print, so the
+ * page prints the report alone. Every value is one the tab already fetches, through the same queries, so no request is added; a section with no input is
+ * left out (`reportOf`). Printing names the document for the page and the run's date, never a release or a run id.
+ */
+export function ScenarioReport({
+  runId,
+  run,
+  kpis,
+  station,
+  served,
+  lang,
+}: {
+  runId: string;
+  run: ScenarioRunListed | undefined;
+  kpis: ScenarioKpiRow[] | undefined;
+  station: string;
+  served: ScenarioBaseCase | undefined;
+  lang: Lang;
+}) {
+  const { t } = useTranslation("headroom");
+  const hourly = useScenarioHourly(runId, station, true);
+  const year = useYear(station);
+  const load = useHeadroom(station, "load");
+  const reverse = useHeadroom(station, "reverse");
+  const built = useBuild();
+  const sources = useRegisterSources();
+  const bundle = useBundle();
+  const capacityMw = load.data?.operatingCapacityMw ?? reverse.data?.operatingCapacityMw ?? null;
+  // It waits for every answer it reads (or its refusal), so no section is guessed.
+  const waiting =
+    hourly.isPending ||
+    sources.isPending ||
+    load.isPending ||
+    reverse.isPending ||
+    built.isPending ||
+    (hourly.data !== undefined && year.isPending);
+  const sections = useMemo(() => {
+    if (!run || !kpis || waiting) return null;
+    const unit = bundle.data?.units.find((u) => u.key === station);
+    const withProject =
+      hourly.data && year.data
+        ? hourlyWithProject(
+            { net: year.data.net, baseCase: served, capacityMw },
+            { ...hourly.data, baseCase: run.base_case },
+          )
+        : null;
+    return reportOf(
+      {
+        run,
+        kpis,
+        station,
+        name: unit?.name,
+        area: unit ? (bundle.data?.areaNames[unit.area]?.[lang] ?? unit.area) : undefined,
+        year: withProject,
+        hourly: hourly.data ?? null,
+        builtAt: built.data?.builtAt,
+        printedOn: new Date().toLocaleDateString("sv-SE"),
+        sources: sources.data ?? [],
+      },
+      t,
+      lang,
+    );
+  }, [
+    waiting,
+    run,
+    kpis,
+    station,
+    served,
+    capacityMw,
+    hourly.data,
+    year.data,
+    built.data,
+    sources.data,
+    bundle.data,
+    t,
+    lang,
+  ]);
+  usePrintTitle(sections && run ? printedName("scenario", run.created_at) : undefined);
+  // The app's root is left out of print while the report is mounted, so the page prints the report alone.
+  useEffect(() => {
+    if (!sections) return;
+    const root = document.getElementById("root");
+    root?.classList.add("print:hidden");
+    return () => root?.classList.remove("print:hidden");
+  }, [sections]);
+  if (!sections) return null;
+  const builtAt = built.data?.builtAt;
+  const footer = builtAt
+    ? t("What-if, report, footer", { built: longDate(builtDate(builtAt), lang), page: "{page}", pages: "{pages}" })
+    : undefined;
+  return (
+    <>
+      <button
+        type="button"
+        className={`${button()} print:hidden`}
+        onClick={() => window.print()}
+        data-testid="whatif-report-print"
+      >
+        {t("What-if, report, print")}
+      </button>
+      {createPortal(
+        <div
+          className="hidden bg-white text-[8pt] leading-snug text-black print:grid print:grid-cols-2 print:gap-x-4 print:gap-y-1.5"
+          lang={lang}
+          data-testid="whatif-report"
+        >
+          <style>{PAGE_CSS}</style>
+          {footer && <style>{pageFooterCss(footer)}</style>}
+          {sections.map((s) => (
+            <Section key={s.kind} s={s} lang={lang} />
+          ))}
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}

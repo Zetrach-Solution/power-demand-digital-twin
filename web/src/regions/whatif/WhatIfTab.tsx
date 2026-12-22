@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useHeadroom, useMyScenarioRuns, useScenarioHourly, useScenarioRun } from "@/data/hooks";
 import { gridData } from "@/data/index";
@@ -27,6 +27,7 @@ import {
   compareRows,
   compareRunParts,
   compareRuns,
+  figuresOf,
   focusAfterCompare,
   outOfRange,
   partOf,
@@ -49,6 +50,7 @@ import {
   type Profile,
 } from "./whatIf";
 import { ScenarioHourly } from "./ScenarioHourly";
+import { ScenarioReport } from "./ScenarioReport";
 import { SensitivityCurve } from "./SensitivityCurve";
 import { StorageHint } from "./StorageHint";
 
@@ -325,7 +327,18 @@ export function WhatIfTab() {
       {!comparing && status === "succeeded" && kpis.data && (
         <StorageHint rows={kpis.data} station={focus} lang={lang} />
       )}
-      {!comparing && status === "succeeded" && runId && <Download runId={runId} station={focus} lang={lang} />}
+      {!comparing && status === "succeeded" && runId && (
+        <Download runId={runId} station={focus} lang={lang}>
+          <ScenarioReport
+            runId={runId}
+            run={all.find((r) => r.run_id === runId)}
+            kpis={kpis.data ?? undefined}
+            station={focus}
+            served={base.data}
+            lang={lang}
+          />
+        </Download>
+      )}
       {!comparing && status === "succeeded" && (
         <Headroom
           station={focus}
@@ -601,16 +614,6 @@ function MyScenarios({
   );
 }
 
-const ENERGY = /_kwh$/;
-
-/** A KPI's value with its unit, and a change with its sign. */
-function figuresOf(t: Translate, lang: Lang) {
-  const unit = (kpi: string) => t(ENERGY.test(kpi) ? "What-if, unit, energy" : "What-if, unit, hours");
-  const figure = (v: number, kpi: string) => `${nf(v, lang, 0)} ${unit(kpi)}`;
-  const change = (v: number, kpi: string) => `${v > 0 ? "+" : ""}${figure(v, kpi)}`;
-  return { figure, change };
-}
-
 function Compare({ rows, lang }: { rows: CompareRow[]; lang: Lang }) {
   const { t } = useTranslation("headroom");
   const { figure, change } = figuresOf(t, lang);
@@ -780,7 +783,17 @@ function CompareRunsView({
  * The result as a file the data side makes (#1467), saved under the name it gives, as the station export saves its file; and every served station's hours
  * (#1650), offered once the station's hours have answered and not with `not_served` (the run is over the serving bound).
  */
-function Download({ runId, station, lang }: { runId: string; station: string | null; lang: Lang }) {
+function Download({
+  runId,
+  station,
+  lang,
+  children,
+}: {
+  runId: string;
+  station: string | null;
+  lang: Lang;
+  children?: ReactNode;
+}) {
   const { t } = useTranslation("headroom");
   const [failed, setFailed] = useState(false);
   const hourly = useScenarioHourly(runId, station, true);
@@ -821,6 +834,7 @@ function Download({ runId, station, lang }: { runId: string; station: string | n
             {t("What-if, download, hourly")}
           </button>
         )}
+        {children}
       </div>
       {failed && (
         <p role="alert" data-testid="whatif-download-failed">

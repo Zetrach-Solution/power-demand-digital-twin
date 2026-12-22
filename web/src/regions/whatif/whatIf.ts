@@ -12,8 +12,9 @@ import type {
   ScenarioSpec,
 } from "@/data/types";
 import { builtDate } from "@/lib/caveat";
-import { START, longDate, nf } from "@/lib/time";
-import { SWEEP_KPIS, compareRows, sameBaseCase } from "./compare";
+import { START, hourParts, longDate, nf } from "@/lib/time";
+import { MW } from "@/lib/units";
+import { SWEEP_KPIS, compareRows, partRows, sameBaseCase, type CompareRow, type PartRow } from "./compare";
 
 // The What-if tab's rules, apart from its drawing: the form's bounds, the spec it submits, the copy row of each refusal, and the rows of the compare view.
 // The bounds are the API's own (src/data/scenarioBounds.json, made by `gen:api` from dt/api/openapi.yaml); the API's 422 stays the authority.
@@ -374,9 +375,41 @@ export function limitingHour(year: HourlyYear): LimitingHour | null {
   };
 }
 
+/** The side as the headroom rows name it: the forward side is added load's, the reverse side added generation's. */
+const SIDE_ROW = { forward: "Headroom, side, load", reverse: "Headroom, side, reverse flow" } as const;
+
+/**
+ * The limiting hour as label and value rows: the side of the margin, the date and hour, the flows there, the margin on that side, the distance to it left
+ * or past, and the first hour past it or a line that says none is. Never called headroom: one thermal limit, screened.
+ */
+export function limitingRows(limit: LimitingHour, t: TFunction, lang: Lang): [string, string][] {
+  const mw = (v: number) => `${nf(v, lang, 2)} ${MW}`;
+  const at = (hour: number) => t("What-if, limiting, at", hourParts(hour, lang));
+  const signed = limit.side === "forward" ? limit.marginMw : -limit.marginMw;
+  return [
+    [t("What-if, limiting, side"), t(SIDE_ROW[limit.side])],
+    [t("What-if, limiting, hour"), at(limit.hour)],
+    [t("What-if, limiting, without"), mw(limit.withoutMw)],
+    [t("What-if, limiting, with"), mw(limit.withMw)],
+    [t("What-if, hourly, margin"), mw(signed)],
+    [
+      t("What-if, limiting, distance"),
+      t(limit.slackMw < 0 ? "What-if, limiting, past" : "What-if, limiting, left", {
+        value: mw(Math.abs(limit.slackMw)),
+      }),
+    ],
+    [
+      t("What-if, limiting, first past"),
+      limit.firstPastHour === null ? t("What-if, limiting, never past") : at(limit.firstPastHour),
+    ],
+  ];
+}
+
 /** A side of the month-by-hour grid, as its arrays are named: load (the forward side) and reverse flow. */
 export type GridSide = "load" | "reverse";
 export const GRID_SIDE: Record<MarginSide, GridSide> = { forward: "load", reverse: "reverse" };
+/** Each side's row, as the month-by-hour switch and caption name it. */
+export const SIDE_CELL = { load: "What-if, monthhour, forward", reverse: "What-if, monthhour, reverse" } as const;
 
 /** The month-by-hour headroom in MW, 12 months from April by 24 hours of the day (JST), each side's least slack (NaN for a cell with no finite hour), and per cell the days past the margin. */
 export interface MonthHourGrid {
@@ -517,6 +550,92 @@ export function assumptionsOf(
 /** The rows as plain-text lines, `label: value unit (source)`, the unit and the source left out where they are empty. */
 export const assumptionsText = (rows: Assumption[]) =>
   rows.map((r) => `${r.label}: ${r.value}${r.unit ? ` ${r.unit}` : ""}${r.source ? ` (${r.source})` : ""}`).join("\n");
+
+const ENERGY = /_kwh$/;
+
+/** A KPI's value with its unit, and a change with its sign. */
+export function figuresOf(t: TFunction, lang: Lang) {
+  const unit = (kpi: string) => t(ENERGY.test(kpi) ? "What-if, unit, energy" : "What-if, unit, hours");
+  const figure = (v: number, kpi: string) => `${nf(v, lang, 0)} ${unit(kpi)}`;
+  const change = (v: number, kpi: string) => `${v > 0 ? "+" : ""}${figure(v, kpi)}`;
+  return { figure, change };
+}
+
+/** The claim whose caveat closes the scenario report: what indicative headroom is, and its limits. */
+const REPORT_CLAIM = "headroom-indicative";
+
+/** One section of the scenario report, in the order printed. */
+export type ReportSection =
+  | { kind: "header"; rows: [string, string][] }
+  | { kind: "parts"; rows: Assumption[] }
+  | { kind: "kpis"; rows: CompareRow[]; parts: PartRow[] }
+  | { kind: "limiting"; rows: [string, string][] }
+  | { kind: "storage"; hint: StorageHint }
+  | { kind: "monthhour"; side: GridSide; grid: MonthHourGrid }
+  | { kind: "sources"; rows: Assumption[] }
+  | { kind: "caveat"; text: string };
+
+/** What the scenario report reads: only what the What-if tab already holds for a succeeded run. */
+export interface ReportInput {
+  run: Pick<ScenarioRunListed, "modifications" | "base_case" | "spec_hash">;
+  kpis: ScenarioKpiRow[];
+  station: string;
+  name?: string | undefined;
+  area?: string | undefined;
+  /** The year with the project (`hourlyWithProject`), null when its hours are not served or not on the served base case. */
+  year: HourlyYear | null;
+  hourly: { operating_margin: number } | null;
+  builtAt: string | undefined;
+  /** The day printed, `YYYY-MM-DD`. */
+  printedOn: string;
+  sources: RegisterSource[];
+}
+
+/**
+ * The scenario report (#1667): one A4 page of a member's own succeeded run, its sections in order, each from the tab's own helper: the header (station,
+ * area, weather year, data date, the day printed), the parts as entered (`assumptionsOf`), base against scenario (`compareRows`, `partRows`), the limiting
+ * hour, the storage hint, the limiting side's month-by-hour grid, the sources (`assumptionsOf`) and the claim's caveat. A section with no input is left out,
+ * never shown as zero. One run at one station: nothing is ordered across stations.
+ */
+export function reportOf(input: ReportInput, t: TFunction, lang: Lang): ReportSection[] {
+  const { run, kpis, station, name, area, year, hourly, builtAt, sources } = input;
+  const opts = { lang, nameOf: (k: string) => (k === station ? name : undefined) };
+  const all = assumptionsOf(run, hourly, builtAt, sources, t, opts);
+  const rest = assumptionsOf({ ...run, modifications: [] }, hourly, builtAt, sources, t, opts);
+  const parts = all.slice(0, all.length - rest.length);
+  // The header carries the weather year and the data date, and the caveat closes the page: the sources keep the rest.
+  const elsewhere = [
+    "What-if, assumptions, weather year",
+    "What-if, assumptions, data date",
+    "What-if, assumptions, note",
+  ];
+  const sourceRows = rest.filter((r) => !elsewhere.some((k) => t(k) === r.label));
+  const header: [string, string][] = [
+    [t("What-if, report, substation"), name ? t("What-if, assumptions, station", { name, key: station }) : station],
+    ...(area ? [[t("What-if, report, area"), area] as [string, string]] : []),
+    ...(run.base_case
+      ? [[t("What-if, assumptions, weather year"), String(run.base_case.weather_year)] as [string, string]]
+      : []),
+    ...(builtAt
+      ? [[t("What-if, assumptions, data date"), longDate(builtDate(builtAt), lang)] as [string, string]]
+      : []),
+    [t("What-if, report, printed"), longDate(input.printedOn, lang)],
+  ];
+  const sections: ReportSection[] = [{ kind: "header", rows: header }];
+  if (parts.length > 0) sections.push({ kind: "parts", rows: parts });
+  const rows = compareRows(kpis, station);
+  const own = partRows(kpis, station);
+  if (rows.length > 0 || own.length > 0) sections.push({ kind: "kpis", rows, parts: own });
+  const limit = year ? limitingHour(year) : null;
+  if (limit) sections.push({ kind: "limiting", rows: limitingRows(limit, t, lang) });
+  const hint = storageHintOf(kpis, station);
+  if (hint) sections.push({ kind: "storage", hint });
+  const grid = year ? monthHourHeadroom(year) : null;
+  if (limit && grid) sections.push({ kind: "monthhour", side: GRID_SIDE[limit.side], grid });
+  if (sourceRows.length > 0) sections.push({ kind: "sources", rows: sourceRows });
+  sections.push({ kind: "caveat", text: t(`${REPORT_CLAIM}.caveat`, { ns: "claims" }) });
+  return sections;
+}
 
 export {
   KPIS,

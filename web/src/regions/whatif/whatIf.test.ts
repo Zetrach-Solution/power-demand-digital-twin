@@ -48,6 +48,7 @@ import {
   type Modification,
   assumptionsOf,
   assumptionsText,
+  reportOf,
 } from "./whatIf";
 
 const values: Values = { size_kw: "5000", power_kw: "2000", duration_h: "4", round_trip_efficiency: "0.9" };
@@ -771,5 +772,93 @@ describe("the scenario assumptions (#1643)", () => {
     for (const lang of ["en", "ja"] as const)
       for (const k of [...keys, ...more, ", note", ", terms", ", copy", ", copied"])
         expect(SERVED_COPY.headroom![lang]![`What-if, assumptions${k}`], `${lang} ${k}`).toBeTruthy();
+  });
+});
+
+describe("the scenario report (#1667)", () => {
+  const base_case = { model_name: "model-name-not-shown", alias: "champion", weather_year: 2024 };
+  const pv: Modification = { type: "add_pv", station_id: "A/1", size_kw: 3000 };
+  const store: Modification = {
+    type: "add_storage",
+    station_id: "A/1",
+    power_kw: 1000,
+    duration_h: 2,
+    round_trip_efficiency: 0.9,
+  };
+  const load: Modification = { type: "add_load", station_id: "A/1", size_kw: 2000, profile: "flat" };
+  const kpi = (k: string, value: number): ScenarioKpiRow => ({ station_id: "A/1", kpi: k, value });
+  const single = [kpi("overload_hours", 3), kpi("overload_hours_base", 1), kpi("reverse_flow_hours", 0)];
+  const combined = [...single, kpi("0.add_pv.added_energy_kwh", 10), kpi("1.add_storage.charged_energy_kwh", 4)];
+  const hint = ["power_kw", "energy_kwh", "round_trip_efficiency"].map((k, i) =>
+    kpi(`storage_hint.${k}`, [500, 1000, 0.9][i]!),
+  );
+  const flow = Float32Array.from({ length: HOURS }, (_, h) => 5 + 6 * Math.sin((h / 24) * 2 * Math.PI));
+  const report = async ({
+    mods = [load],
+    kpis = single,
+    marginMw = 10 as number | null,
+    lang = "en" as const,
+  }: { mods?: Modification[]; kpis?: ScenarioKpiRow[]; marginMw?: number | null; lang?: "en" | "ja" } = {}) => {
+    const t = createI18n(SERVED_COPY, {}, lang).getFixedT(lang, "headroom");
+    const sections = reportOf(
+      {
+        run: { modifications: mods, base_case, spec_hash: "abc123" },
+        kpis,
+        station: "A/1",
+        name: "Station One",
+        area: "Area A",
+        year: { without: flow, with: flow, marginMw },
+        hourly: { operating_margin: 0.9 },
+        builtAt: "2026-10-20T03:00:00Z",
+        printedOn: "2026-12-22",
+        sources: (await createFixtureData("member").getRegisterSources())!,
+      },
+      t,
+      lang,
+    );
+    return { t, sections, kinds: sections.map((s) => s.kind) };
+  };
+
+  it("puts its sections in order: header, parts, KPIs, limiting hour, storage hint, grid, sources, caveat", async () => {
+    const { kinds, sections, t } = await report({ kpis: [...single, ...hint] });
+    expect(kinds).toEqual(["header", "parts", "kpis", "limiting", "storage", "monthhour", "sources", "caveat"]);
+    const header = sections[0]!.kind === "header" ? sections[0]!.rows.map(([, v]) => v) : [];
+    expect(header).toEqual(["Station One (A/1)", "Area A", "2024", "20 October 2026", "22 December 2026"]);
+    const caveat = sections.at(-1)!;
+    expect(caveat.kind === "caveat" && caveat.text).toBe(t("headroom-indicative.caveat", { ns: "claims" }));
+  });
+  it("leaves out the grid and the limiting hour with no margin, and the hint when the run has none", async () => {
+    const { kinds } = await report({ marginMw: null });
+    expect(kinds).toEqual(["header", "parts", "kpis", "sources", "caveat"]);
+  });
+  it("carries a combined project's part rows beside the scenario's KPIs", async () => {
+    const { sections } = await report({ mods: [pv, store, load], kpis: combined });
+    const kpis = sections.find((s) => s.kind === "kpis");
+    expect(kpis?.kind === "kpis" && kpis.parts.map((p) => [p.position, p.type, p.kpi])).toEqual([
+      [0, "add_pv", "added_energy_kwh"],
+      [1, "add_storage", "charged_energy_kwh"],
+    ]);
+    const parts = sections.find((s) => s.kind === "parts");
+    expect(parts?.kind === "parts" && parts.rows.filter((r) => r.label.startsWith("Part ")).length).toBe(3);
+    // The sources keep the margin and the spec hash, and leave the header's rows and the notes to the header and the caveat.
+    const sources = sections.find((s) => s.kind === "sources");
+    const labels = sources?.kind === "sources" ? sources.rows.map((r) => r.label) : [];
+    expect(labels).toContain("Scenario spec hash");
+    expect(labels).not.toContain("Weather year");
+    expect(labels).not.toContain("Note");
+  });
+  it("words no order and no verdict, and names no model, in either language", async () => {
+    for (const lang of ["en", "ja"] as const) {
+      const { sections } = await report({ mods: [pv, store, load], kpis: [...combined, ...hint], lang });
+      const text = JSON.stringify(sections);
+      expect(text).not.toMatch(/rank|best|top \d/i);
+      expect(text).not.toContain(base_case.model_name);
+    }
+  });
+  it("has its copy rows in both languages", () => {
+    const keys = ["", ", print", ", substation", ", area", ", printed", ", parts", ", kpis", ", limiting", ", storage"];
+    for (const lang of ["en", "ja"] as const)
+      for (const k of [...keys, ", monthhour", ", sources", ", caveat", ", footer"])
+        expect(SERVED_COPY.headroom![lang]![`What-if, report${k}`], `${lang} ${k}`).toBeTruthy();
   });
 });
