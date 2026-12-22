@@ -52,13 +52,14 @@ moves it.
    daily (P1D, from SCHEDULE), so a run that never reached the hand-back shows as stale there too.
    It is red only when the patch cannot be written, and then the clone is left as it is, when the clone cannot be restored, or when its check
    result cannot be recorded.
+11. **watcher**: Airflow's watcher pattern, the run's judged leaf: every task 1 to 10 is directly upstream of it, with trigger rule one_failed.
+   It is skipped when no task failed (a skipped task, such as the estimate's exit 99, is not a failure), and runs, saying that a task of the
+   run failed, and fails when any task, hand_back included, is failed or upstream_failed.
 
-**The run's state.** Airflow judges a run by its leaves and leaves a teardown out of that judgement (on_failure_fail_dagrun false, the default),
-so the leaf that decides is check_contracts: a red task anywhere makes check_contracts red or upstream_failed, and the run is failed although
-hand_back ran and was green.
-The price: a red hand_back alone does not make the run red. Setting on_failure_fail_dagrun would not fix that: it makes hand_back the only leaf
-again, and a green hand_back would hide a red task once more. A red hand_back leaves the clone with tracked changes, and the next deploy's
-move of the clone refuses, saying so. Clearing a task to retry it clears its teardown too.
+**The run's state.** Airflow judges a run by its leaves, leaves a teardown out of that judgement (on_failure_fail_dagrun false, the default),
+and fails the run when a judged leaf is failed. The one judged leaf is watcher: a red task anywhere, hand_back included, makes it red, so the
+run is failed and PgdtAirflowDagRunFailed opens the incident; with no red task it is skipped, and the run is a success. hand_back stays a
+teardown with no setup, so it still runs after a red task. Clearing a task to retry it clears its teardown too.
 
 **The database lock.** Before each task that writes the development database (2, 3 and 4), `dt.db.lock --status` must say FREE, as before every
 task of pgdt_dbt that connects (RUNBOOK, "The database lock"): a gate, a loader or a migration that holds it makes the task red, and the run does
@@ -105,7 +106,7 @@ is waited for first.
 writes, and checks the clone this run leaves with tracked changes until its hand-back. pgdt_verify's task limits add up to 95 minutes
 (45 + 20 + 30), so it ends by 06:35 at the latest, and a 07:00 start never meets it; it usually takes about 35 minutes. This run's longest
 path is the sum of its task limits, station_levels 30, estimate 90, sync_canonical 60, publish_capture 15, pgdt_dbt 90, monthly_blend 45,
-key_numbers 20, claims_accounts 5, check_contracts 45 and hand_back 5: 405 minutes, so a run ends by 13:45 at the latest, more than 14 hours
+key_numbers 20, claims_accounts 5, check_contracts 45, hand_back 5 and watcher 1: 406 minutes, so a run ends by 13:46 at the latest, more than 14 hours
 before the next 04:00. A scheduled run skips the estimate (the param's default); a
 manual run on 2026-12-01 took about 65 minutes. A manual run starts when nothing else holds the clone: before 04:00 if it can end by then, or
 after this DAG's scheduled run; max_active_runs 1 makes a scheduled run wait for a manual one in progress.
@@ -281,6 +282,12 @@ HAND_BACK = (
 )
 
 
+# The watcher (the docstring's task 11): it runs only when a task of the run failed, and fails, so the run is red.
+WATCHER = (
+    'echo "a task of this run failed (hand_back included): see the red task\'s log" >&2; exit 1'
+)
+
+
 def dbt_run(minutes):
     """A manual run of pgdt_dbt, waited for; green only when that run is green."""
     if REFUSED:
@@ -378,4 +385,20 @@ with DAG(
         >> contracts
         >> hand_back
     )
+    every_task = [
+        levels,
+        estimate,
+        canonical,
+        capture,
+        dbt,
+        blend,
+        figures,
+        claims,
+        contracts,
+        hand_back,
+    ]
+    watcher = step(
+        "watcher", WATCHER, 1, trigger_rule="one_failed"
+    )  # the run's judged leaf; the docstring's "The run's state"
+    every_task >> watcher
     enable(dag)  # the provider sends each task run, its tables and its code version to Marquez
