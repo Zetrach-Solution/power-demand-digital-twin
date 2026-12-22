@@ -592,7 +592,9 @@ describe("the compare view's rows", () => {
   it("read each added load's connection rows as the result file's connection_rows does (#1694)", () => {
     expect(cases.filter((c) => (c.connections ?? []).length > 0).length).toBeGreaterThan(2);
     for (const c of cases) {
-      const got = loadConnectionsOf(rowsOf(c), c.station, c.modifications ?? []).flatMap((l) =>
+      // The fixture leaves out each modification's station_id, the case's station, so C16b's sniff reads no station key beside a number.
+      const mods = (c.modifications ?? []).map((m) => ({ ...m, station_id: c.station }));
+      const got = loadConnectionsOf(rowsOf(c), c.station, mods).flatMap((l) =>
         connectionKpis(l).map(({ kpi, value }) => ({
           position: l.position,
           connection: l.connection,

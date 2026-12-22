@@ -868,13 +868,18 @@ def _case(name_start):
     return case, [{"station_id": s, "kpi": k, "value": v} for s, k, v in case["rows"]]
 
 
+def _mods(case):
+    """A case's modifications as a spec holds them: the fixture leaves out their station_id, the case's station, so C16b's sniff reads no
+    station key beside a number."""
+    return [m | {"station_id": case["station"]} for m in case.get("modifications", [])]
+
+
 def test_the_file_pairs_the_kpis_as_the_tab_does_on_the_shared_cases():
     for case in CASES:
         rows = [{"station_id": s, "kpi": k, "value": v} for s, k, v in case["rows"]]
         assert scenario_export.compare_rows(rows, case["station"]) == case["want"], case["name"]
         assert scenario_export.part_rows(rows, case["station"]) == case["parts"], case["name"]
-        mods = case.get("modifications", [])
-        assert scenario_export.connection_rows(rows, case["station"], mods) == case.get("connections", []), case["name"]
+        assert scenario_export.connection_rows(rows, case["station"], _mods(case)) == case.get("connections", []), case["name"]
 
 
 @pytest.mark.parametrize("name_start, kinds", [("two parts, PV then storage", ("pv", "storage")), ("the same two parts, storage then PV", ("storage", "pv")),
@@ -937,7 +942,7 @@ def _connection_file(name_start, fmt):
     """(the `#` lines, the CSV rows past the column row) of a shared case's file in CSV, or its first feature's properties in GeoJSON."""
     case, rows = _case(name_start)
     copy = EXPORT_COPY | {"What-if, file, part": "Part {n}, {kind}: {kpi}"}
-    body, count = scenario_export.render(fmt, copy, {"modifications": case["modifications"]}, built="2026-12-22", digest="h5", kpi_rows=rows,
+    body, count = scenario_export.render(fmt, copy, {"modifications": _mods(case)}, built="2026-12-22", digest="h5", kpi_rows=rows,
                                          register=[])
     if fmt == "geojson":
         return json.loads(body)["features"][0]["properties"]
