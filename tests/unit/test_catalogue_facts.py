@@ -487,6 +487,18 @@ def test_no_published_year_without_its_checked_date_and_every_row_says_how_it_is
                     assert t["config"]["meta"]["no_freshness"] == "catalogue_only: needs a grant", (s["name"], t["name"])
 
 
+def test_the_fit_area_tables_are_read_by_dbt_with_a_freshness_threshold_and_one_inventory_row_for_the_family_and_the_publisher(reg_fresh):
+    """#1548: public_data.fit_area_pv left catalogue_only when dbt's role was granted it; its inventory row is the family's and the register's alike."""
+    reg, _ = reg_fresh
+    t = _declared()["public_data.fit_area_pv"]
+    assert "public_data.fit_area_pv" not in _declared(catalogue_only=True) and reg["tables"]["public_data.fit_area_pv"] == {"publishers": ["fit_area"]}
+    assert "fit_area" in pgdt_loaders.FAMILIES and reg["publishers"]["fit_area"]["year"] == "not recorded"     # the quarters held are rows, not a typed year
+    assert [r for r, row in cf.inventory() if row["config"]["meta"]["inventory"] == "fit_area"] == ["public_data.fit_area_pv"]
+    assert t["freshness"]["warn_after"]["count"] == 184 and "no_freshness" not in t["config"]["meta"]
+    grants = yaml.safe_load(cf.GRANTS.read_text(encoding="utf-8"))
+    assert [m for m, rels in grants["select_by_migration"].items() if "public_data.fit_area_pv" in rels] == ["202612222200"]
+
+
 def test_every_inventory_row_has_a_release_rule_and_the_flow_source_one_per_utility():
     """#1408: a pattern with one group (the year) and its era, or `none` and why; never a typed year."""
     rows = cf.releases()

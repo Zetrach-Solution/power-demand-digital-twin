@@ -491,8 +491,9 @@ def test_the_grants_file_equals_the_declared_sources():
             rels = {f"{src['schema']}.{t['name']}" for t in _granted_tables(src)}     # a catalogue-only table beside them (estimates) rides no migration
             if rels and rels <= later[m]:                                    # a source whose every table rides migration m carries its marker; a source that mixes 030's tables and a later one (public_data: 040) has none, grants.yml is the authority
                 assert (src.get("meta") or {}).get("grant_migration") == m, (src["name"], m)
-            elif rels & later[m]:
-                assert rels - later[m] <= set(grants["select"]), (src["name"], m)      # the rest of a mixed source is granted by 030
+            elif rels & later[m]:                                            # a mixed source: public_data, 030's tables, 040's and 202612222200's (#1548)
+                assert "grant_migration" not in (src.get("meta") or {}), (src["name"], m)
+                assert rels - later[m] <= set(grants["select"]) | {t for k, ts in later.items() if k != m for t in ts}, (src["name"], m)
 
 
 def test_a_catalogue_only_relation_is_a_catalogue_row_dbt_neither_holds_a_grant_on_nor_reads():
@@ -1375,6 +1376,7 @@ PACKAGE_KEYS = {
     "substation_load_tokyo_duplicate_line_series": ["equipment_id", "fiscal_year"],
     "table_catalog": ["schema_name", "table_name"],
     "estimate_run_hourly": ["utility", "substation", "hour"], "estimate_run_area_totals": ["run_id", "utility"],
+    "fit_pv_installed_capacity": ["fiscal_year", "area_label_ja"],                  # FIT capacity for every fiscal year (#1548)
 }
 # The models whose key is one column, held by dbt's own unique test beside not_null (the scaffold's form for a key of one column).
 ONE_COLUMN_KEYS = {
@@ -1786,7 +1788,8 @@ DLT_IRREGULAR = ("ksj_railway.ksj_railway_line", "ksj_railway.ksj_railway_statio
                  "ksj_station_ridership.ksj_station_ridership", "ksj_station_ridership.ksj_ridership_duplicate_code",
                  "ksj_station_ridership.ksj_ridership_data_code", "ksj_zoning.ksj_zoning", "ksj_zoning.ksj_zoning_youto",
                  "plateau.plateau_building_mesh500", "plateau.plateau_building_usage", "plateau.plateau_municipality")
-FRESHNESS_FEEDS = {"public_data_coverage.input_coverage": "public_data.flow_measured", **dict.fromkeys(DLT_IRREGULAR)}
+FRESHNESS_FEEDS = {"public_data_coverage.input_coverage": "public_data.flow_measured", "public_data.fit_area_pv": "public_data.fit_area_pv",
+                   **dict.fromkeys(DLT_IRREGULAR)}
 DLT_LOADED_AT = "to_timestamp(_dlt_load_id::double precision)"         # dlt's load id is the load's start in epoch seconds
 
 

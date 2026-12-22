@@ -81,6 +81,14 @@
 | Location reference information, oaza and chome level | Ministry of Land, Infrastructure, Transport and Tourism (MLIT) | [nlftp.mlit.go.jp (source page)](https://nlftp.mlit.go.jp/isj/) | not recorded | [nlftp.mlit.go.jp (terms)](https://nlftp.mlit.go.jp/isj/agreement.html) | 2026-10-18 | Not needed: free to use, with attribution |
 {% enddocs %}
 
+{% docs catalogue_inputs__public_data__fit_area_pv %}
+**Where the data in this table comes from**
+
+| Source | Publisher | Source page | Period covered | Terms | Terms read on | Consent |
+|---|---|---|---|---|---|---|
+| FIT certified capacity by municipality, Tables A and B by quarter-end | Agency for Natural Resources and Energy (ANRE), Renewable Energy Electronic Application site | [www.fit-portal.go.jp (source page)](https://www.fit-portal.go.jp/PublicInfoSummary) | not recorded | [www.fit-portal.go.jp (terms)](https://www.fit-portal.go.jp/Terms) | 2026-10-16 | Not needed: open terms (Government of Japan Standard Terms of Use 2.0, compatible with CC BY 4.0) |
+{% enddocs %}
+
 {% docs catalogue_inputs__grid__cell_500m %}
 **Where the data in this table comes from**
 
@@ -315,7 +323,7 @@
 | the ten utilities' published power-flow files (data/flow_sources.yaml) (public_data.flow_estimation_input) | the ten utilities' pages (orchestration/freshness_published.yaml) | HOKKAIDO FY2025, TOHOKU FY2025, TEPCO FY2024, CHUBU FY2025, HOKURIKU FY2025, KANSAI FY2025, CHUGOKU FY2025, SHIKOKU FY2025, KYUSHU FY2024, OKINAWA FY2025 (checked 2026-10-20; KYUSHU 2026-12-21) | CHUBU FY2024, CHUGOKU FY2024, HOKKAIDO FY2024, HOKURIKU FY2024, KANSAI FY2024, KYUSHU FY2024, OKINAWA FY2024, SHIKOKU FY2024, TEPCO FY2024, TOHOKU FY2024 | pgdt_load_flow: the three loaders of FAMILIES['flow'] in orchestration/pgdt_loaders.py | covered by public_data_coverage.input_coverage, whose loaded_at is this view's newest ingested_at |
 | Location reference information, oaza and chome level (public_data.pv_com_mesh_1km) | [nlftp.mlit.go.jp (source page)](https://nlftp.mlit.go.jp/isj/) | not read yet | not recorded | by hand: dt/foundation/build_isj_chomoku.py | no load-time column |
 | the utilities' published capacity lists and rosters (public_data.chugoku_syscapa) | [www.energia.co.jp (source page)](https://www.energia.co.jp/nw/service/retailer/keitou/access/) | not read yet | CHUGOKU updated 26 June 2026; TEPCO created 30 April 2026; KANSAI as of 23 June 2026 | pgdt_load_registers: dt.ingest.ingest_chugoku_syscapa, dt.ingest.ingest_tepco_yosochoryu, dt.ingest.ingest_kansai_official_roster | catalogue_only: needs a grant |
-| ANRE's FIT/FIP area tables (public_data.fit_area_pv) | [www.fit-portal.go.jp (source page)](https://www.fit-portal.go.jp/PublicInfoSummary) | not read yet | not recorded | pgdt_load_fit_area: dt.ingest.fit_area_tables | catalogue_only: needs a grant |
+| ANRE's FIT/FIP area tables (public_data.fit_area_pv) | [www.fit-portal.go.jp (source page)](https://www.fit-portal.go.jp/PublicInfoSummary) | not read yet | not recorded | pgdt_load_fit_area: dt.ingest.fit_area_tables | warn after 184 days, error after 276 days |
 | ANRE's FIT per-facility certification lists (public_data.fit_setsubi_pv) | [www.fit-portal.go.jp (source page)](https://www.fit-portal.go.jp/publicinfo) | not read yet | file saved 9 June 2026, downloaded 10 July 2026 | pgdt_load_fit_facilities: dt.ingest.ingest_fit_setsubi_national | catalogue_only: needs a grant |
 | JEPX's spot market summary files (public_data.jepx_spot) | [www.jepx.jp (source page)](https://www.jepx.jp/electricpower/market-data/spot/) | not read yet | not recorded | pgdt_load_jepx: dt.ingest.jepx_spot | catalogue_only: needs a grant |
 | METI's electric power survey statistics, tables 6-1 and 6-2 (public_data.meti_demand_stats) | not recorded | not read yet | FY2024 (as its notes record) | pgdt_load_meti: dt.ingest.ingest_meti_fy2024 | catalogue_only: needs a grant |

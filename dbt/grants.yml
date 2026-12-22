@@ -140,6 +140,8 @@ select_by_migration:
     - public_data.tokyo_circuit_members
     - public_data.tokyo_circuit_grades
     - public_data.tokyo_circuit_connections
+  "202612222200":                                 # ANRE's FIT/FIP area tables (#1548): the source of the model fit_pv_installed_capacity and of the source's freshness check
+    - public_data.fit_area_pv
 
 # Views a later migration creates for the role, keyed by its number. The bridge validation.station_key_map holds the register's master keys AND the
 # answer key's own keys (kind = 'truth'); dbt_runner may read only the master rows, and only these three columns, through a security_barrier view that

@@ -173,7 +173,7 @@ sources:
         description: "publication surface: served to sponsors via canonical"
   - name: public_data
     schema: public_data
-    description: "The tables after pv_com_mesh_1km carry catalogue_only in their own config meta: declared for the catalogue and contract C43 alone, dbt holds no grant on them and reads none of them."
+    description: "The tables after pv_com_mesh_1km but fit_area_pv carry catalogue_only in their own config meta: declared for the catalogue and contract C43 alone, dbt holds no grant on them and reads none of them."
     tables:
       - name: flow_estimation_input
         # catalogue-facts:begin public_data.flow_estimation_input
@@ -343,8 +343,45 @@ sources:
           meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: "quarterly", source: "migrate_043", inventory: "fit_area",
                  published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/PublicInfoSummary",
                                      release: {none: "published by quarter-end, not by fiscal year"}},
-                 ingested_by: "pgdt_load_fit_area: dt.ingest.fit_area_tables", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
-        description: "ANRE FIT/FIP solar PV by prefecture (Table A) and municipality (Table B), per quarter-end, measure and size band, as published. Observation; no engine reads it. A label is not a stable place across quarters."
+                 ingested_by: "pgdt_load_fit_area: dt.ingest.fit_area_tables", held: "not recorded"}
+        # catalogue-facts:begin public_data.fit_area_pv
+        meta:
+          key: "Key: snapshot_end, table_code, area_label_ja, measure, quantity and size_band. One row per quarter-end, table, area, measure, quantity and size band."
+          inputs:
+            - {source: "FIT certified capacity by municipality, Tables A and B by quarter-end", publisher: "Agency for Natural Resources and Energy (ANRE), Renewable Energy Electronic Application site", page: "https://www.fit-portal.go.jp/PublicInfoSummary", year: "not recorded", terms: "https://www.fit-portal.go.jp/Terms", terms_read: "2026-10-16", consent: "Not needed: open terms (Government of Japan Standard Terms of Use 2.0, compatible with CC BY 4.0)"}
+        # catalogue-facts:end
+        description: "ANRE FIT/FIP solar PV by prefecture (Table A) and municipality (Table B), per quarter-end, measure and size band, as published. Observation; no engine reads it. A label is not a stable place across quarters. The model fit_pv_installed_capacity reads Table B's installed capacity at each 30 September.\n\n{{ doc('catalogue_inputs__public_data__fit_area_pv') }}"
+        loaded_at_field: loaded_at
+        freshness: {warn_after: {count: 184, period: day}, error_after: {count: 276, period: day}}     # quarterly: the rule of sources_inputs.yml
+        columns:
+          - name: snapshot_end
+            description: "The last day of the quarter the workbook describes."
+          - name: table_code
+            description: "Which table the row is from: A, by prefecture, or B, by municipality."
+          - name: area_label_ja
+            description: "The row label as published; in Table B it starts with the prefecture name."
+          - name: prefecture_ja
+            description: "The prefecture the row belongs to, derived by the loader; a total row carries its own label."
+          - name: is_total
+            description: "True for the national total row of the sheet."
+          - name: measure
+            description: "Installed new, installed transferred (in operation before the scheme began) or certified new."
+          - name: quantity
+            description: "What the value counts: facilities (count) or capacity in kW (capacity_kw)."
+          - name: size_band
+            description: "The size band of the facilities, by output, as the workbook's columns divide them."
+          - name: of_which
+            description: "True for a band that is part of another row's value; never sum it with that row."
+          - name: value
+            description: "The value as the workbook holds it, unrounded and not negative."
+          - name: source_file
+            description: "The name of the workbook the row was read from."
+          - name: source_sha256
+            description: "The checksum of that workbook, as 64 lower-case hexadecimal digits."
+          - name: load_batch_id
+            description: "The identifier of the intake batch that loaded the row."
+          - name: loaded_at
+            description: "When the row was loaded: the source's freshness is read from it."
       - name: fit_setsubi_pv
         config:
           meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "fit_facilities",
