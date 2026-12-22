@@ -2,6 +2,7 @@ import { UserManager, WebStorageStateStore, type UserManagerSettings } from "oid
 import { setTokenProvider } from "@/data/api";
 import { atOrigin } from "@/lib/origin";
 import { langFromSearch } from "@/i18n";
+import { IDLE_LIMIT_S, idleForMs } from "./idle";
 
 // Login against the gateway's identity provider: authorization code with PKCE (S256), a public client, no secret. The access token is sent to the
 // API as a bearer token. The audience is a claim of that token and the API decides what it means; the page never takes an audience from the
@@ -61,7 +62,8 @@ export function authSettings(
     scope: "openid",
     // The token lives in this tab only: a closed tab is a signed-out tab, and no token is written where another page could read it.
     userStore: new WebStorageStateStore({ store }),
-    automaticSilentRenew: true,
+    // Renewal is the session's own decision (createSession): only for a member who has given input within the inactivity timeout, so an unattended tab lapses.
+    automaticSilentRenew: false,
   };
 }
 
@@ -149,10 +151,18 @@ export async function signIn(
   }
 }
 
-export function createSession(settings: UserManagerSettings): Session {
+export function createSession(
+  settings: UserManagerSettings,
+  { idleLimitS = IDLE_LIMIT_S }: { idleLimitS?: number } = {},
+): Session {
   const manager = new UserManager(settings);
+  // Whether the user held has a refresh token: without one, signinSilent would fall back to a hidden frame, so the token is left to expire instead.
+  let refreshable = false;
   const hold = (token: string | null) => setTokenProvider(() => token);
-  manager.events.addUserLoaded((u) => hold(u.access_token));
+  manager.events.addUserLoaded((u) => {
+    refreshable = Boolean(u.refresh_token);
+    hold(u.access_token);
+  });
   manager.events.addUserUnloaded(() => hold(null));
   // Re-authentication in place: the signed-in line goes, and signing in again returns to the deep link (station, layer, hour) the address carries at that moment.
   const lapse = () => {
@@ -165,13 +175,21 @@ export function createSession(settings: UserManagerSettings): Session {
       },
     });
   };
-  manager.events.addSilentRenewError(lapse);
+  // Before each expiry: renew for a member who has given input within the inactivity timeout; otherwise end the session here, so background renewal never
+  // defeats the identity provider's own idle timeout.
+  manager.events.addAccessTokenExpiring(() => {
+    if (idleForMs() > idleLimitS * 1000) {
+      refreshable = false;
+      void manager.removeUser().then(lapse, lapse);
+    } else if (refreshable) manager.signinSilent().catch(lapse);
+  });
   manager.events.addAccessTokenExpired(lapse);
   const session: Session = {
     async start(returnTo) {
       const returning = window.location.pathname === "/oidc/callback";
       const user = returning ? await manager.signinCallback() : await manager.getUser();
       if (user && !user.expired) {
+        refreshable = Boolean(user.refresh_token);
         hold(user.access_token);
         if (returning) window.history.replaceState(null, "", (user.state as string | undefined) ?? "/");
         // {account} is the name the identity provider returns, or its email when there is no name.
