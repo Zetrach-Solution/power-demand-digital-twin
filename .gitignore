@@ -59,8 +59,6 @@ conf/deploy/local.yaml
 
 # Private keys never enter the repository (decision 0015 §1)
 *.pem
-# A derived file (the fiscal years loaded per utility): written in a serve run next to the built page, never tracked (#252, discipline 5).
-orchestration/flow_loaded_years.yaml
 # The private data root (2026-12-02, the public repository plan, pull request 2): per-station estimates, truth and scores of record. They
 # stay at these paths, so no reader changed, but Git does not track them. Contract C16b lists them (PRIVATE in governance/data_files.py) and,
 # where a checkout has them, checks each pinned one against its pin. The pull of the change that untracks them deletes them from disk:

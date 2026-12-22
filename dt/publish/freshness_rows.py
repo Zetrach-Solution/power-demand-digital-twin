@@ -1,4 +1,4 @@
-"""Data freshness as key numbers: docs/key_numbers.json `freshness.<UTILITY>.*`, from the rows the freshness page already reads.
+"""Data freshness as key numbers and check results: docs/key_numbers.json `freshness.<UTILITY>.*`, and the rows `GET /v1/checks` serves (pgdt_check_results, daily).
 
 Nothing is typed here. Per utility, five integers (pub.key_number holds numbers and booleans, so a date is a number YYYYMMDD):
 
@@ -13,9 +13,8 @@ The status is one reading of the two columns the page shows apart (loaded by the
 may be published and not loaded, and that is "neutral" here, never an error. EDGES holds every band edge with the reason for it; the Validator rules on it before any of these keys
 is published (they are held back in dt/core/disclosure_rules.py until then). There is no age threshold on `checked_on`: the Lead ruled on 2026-10-20 that the page has none.
 
-The statement it runs is the same SELECT as orchestration/freshness.py, as the default read-only role through dt.db. `rows()` is pure. dt does not import orchestration, so the one
-rule that both files hold (a year is whole when its first and last hour are within a day of both ends of the fiscal year) is written here too, and tests/unit/test_freshness_rows.py
-holds the two to agree on the same rows.
+The statement it runs is one SELECT of public_data.input_coverage, as the default read-only role through dt.db. `rows()` is pure. The age of the load itself is dbt source
+freshness on input_coverage (`pgdt_dbt`, task source_freshness); a new year on a utility's page is the release watcher's (`pgdt_release_check`).
 """
 
 import datetime
@@ -34,7 +33,7 @@ SELECT = (  # VIEW spelled out: the statement is one literal, nothing is formatt
 )
 COLUMNS = ("utility", "fiscal_year", "n_rows", "n_devices", "min_ts", "max_ts", "loaded_at")
 ESTIMATION_FY = 2024  # the estimate is of FY2024 (docs/key_numbers.json hours_fy2024); an earlier or a partial year under it is a defect, a later one is news
-EDGE = datetime.timedelta(days=1)  # the same one day as orchestration/freshness.py
+EDGE = datetime.timedelta(days=1)  # a year is whole within this of both its ends
 FIELDS = ("loaded_through_fy", "loaded_on", "published_through_fy", "checked_on", "status")
 UNKNOWN, OK, NEUTRAL, WARN, CRITICAL = 0, 1, 2, 3, 4
 
@@ -71,7 +70,7 @@ EDGES = (
 
 
 def _parse_ts(v):
-    """A datetime from the first 19 characters of a timestamp as the view or a JSON file gives it, or None (naive: the +09 suffix is dropped, as orchestration/freshness.py does)."""
+    """A datetime from the first 19 characters of a timestamp as the view or a JSON file gives it, or None (naive: the +09 suffix is dropped)."""
     t = str(v)[:19].replace("T", " ") if v not in (None, "") else ""
     for fmt, n in (("%Y-%m-%d %H:%M:%S", 19), ("%Y-%m-%d %H:%M", 16), ("%Y-%m-%d", 10)):
         try:

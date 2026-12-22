@@ -14,7 +14,6 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 from dt.core import disclosure_rules as dr  # noqa: E402
 from dt.publish import freshness_rows as fr  # noqa: E402
-from orchestration import freshness as page  # noqa: E402
 
 KEYS = json.loads((REPO / "docs" / "key_numbers.json").read_text(encoding="utf-8"))
 
@@ -101,18 +100,6 @@ def test_the_kyushu_january_to_march_rows_are_read_through_the_view_so_the_year_
     assert short["KYUSHU"]["status"] == fr.CRITICAL                                         # the year the view gives, as far as it goes: not whole
 
 
-def test_the_statement_and_the_wholeness_rule_agree_with_the_freshness_page():
-    assert fr.SELECT == page.SELECT and fr.COLUMNS == page.COLUMNS and fr.EDGE == page.EDGE
-    samples = [
-        _row("A", 2024), _row("A", 2025, hi="2026-02-01 23:00:00+09"), _row("A", 2024, lo="2024-04-02 01:00:00+09"), _row("A", 2024, lo="2024-04-01 01:00:00+09"),
-        _row("A", 2024, lo="", hi=""), _row("A", 2025, lo="2025-04-01 00:00:00+09", hi="2025-04-01 00:00:00+09"),
-    ]
-    for r in samples:
-        d = dict(zip(fr.COLUMNS, r, strict=False))
-        fy = d["fiscal_year"]
-        assert fr.is_whole(d, fy) == (page.coverage(d, fy) == "full"), r
-
-
 def test_the_catalogue_record_is_read_as_it_is_and_every_utility_in_it_gets_a_row():
     checked, utilities = fr.published_through()
     assert datetime.date.fromisoformat(checked).isoformat() == checked and len(utilities) == 10
@@ -121,13 +108,9 @@ def test_the_catalogue_record_is_read_as_it_is_and_every_utility_in_it_gets_a_ro
     assert set(got) == set(utilities) and all(r["status"] == fr.UNKNOWN for r in got.values())
 
 
-def test_the_check_and_the_page_read_one_record_and_no_other_file_types_the_year():
-    """Decision 0049: the published year is a fact of the catalogue (dbt/models/sources.yml), read by the freshness check; the page reads it through the check's reader."""
-    assert page.CATALOGUE == fr.CATALOGUE == REPO / "dbt" / "models" / "sources.yml"
-    _, mine = fr.published_through()
-    _, shown = page.load_published()
-    assert {u: i["published_through"] for u, i in shown.items()} == {u: i["published_through"] for u, i in mine.items()}
-    assert not hasattr(fr, "load_published") and not hasattr(fr, "PUBLISHED")         # the check no longer reads the hand-typed file
+def test_the_check_reads_the_one_record_the_catalogue_holds():
+    """Decision 0049: the published year is a fact of the catalogue (dbt/models/sources.yml), read by the freshness check."""
+    assert fr.CATALOGUE == REPO / "dbt" / "models" / "sources.yml"
 
 
 @pytest.mark.parametrize("record", [

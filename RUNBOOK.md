@@ -157,8 +157,9 @@ a row of `lab_data.estimated_demand_fy2024`'s representative week for the ten ch
 value. So run step 2 every time step 1 has run, and trigger `pgdt_dbt` after it.
 
 **Freshness and elementary in dbt** (#1115). Source freshness is `dbt source freshness`, the `source_freshness` task of `pgdt_dbt`, on every
-source with a `freshness` block (the rule is in `dbt/models/sources_inputs.yml`). `orchestration/freshness.py` checks no age: it draws the
-freshness page and the years file. elementary (`dbt/packages.yml`) is on for the `estimate` target alone (the output tests of
+source with a `freshness` block (the rule is in `dbt/models/sources_inputs.yml`). What is loaded beside what each utility
+has published is `pgdt_check_results` (`dt/publish/freshness_rows.py`, daily, served on `GET /v1/checks`); a new year on a publisher's page is
+`pgdt_release_check`'s asset event. elementary (`dbt/packages.yml`) is on for the `estimate` target alone (the output tests of
 `estimate_run`, below "A shadow run"), whose DuckDB file holds its history. On the warehouse it is off: its models (in `dbt_dev_elementary` and
 `dbt_prod_elementary`) and its five tests on warehouse models (`schema_changes` and `volume_anomalies`, severity warn, each `enabled: false`) wait for
 those two schemas. Neither dbt login may create a schema, and neither may Flyway's `pgdt_migrator`: the superuser creates the two once by

@@ -3,7 +3,7 @@
 For every statement converted, the text sent (dt.db.bind, what `text`, `rows` and psql receive) is compared with the text the old code built by interpolation, for the
 values the code passes in production. The old builders are copied below from the code before the change (`old_...`). Where the text changes on purpose, the test names
 the change: the hourly export's hand-quoted run-id list is now `= ANY('{...}')`, and db/tuning.py's ALTER SYSTEM names the setting as a quoted identifier. The freshness
-statement (dt/publish/freshness_rows.py and orchestration/freshness.py) had only a module constant formatted in; it is now one literal, pinned to the same text. No database."""
+statement (dt/publish/freshness_rows.py) had only a module constant formatted in; it is now one literal, pinned to the same text. No database."""
 
 import ast
 import pathlib
@@ -97,17 +97,13 @@ def test_hourly_export_binds_the_year_utility_and_run_ids(monkeypatch):
         assert f"utility='{u}'" in got and f"fiscal_year={he.FISCAL_YEAR} " in got
 
 
-# ── the freshness statement: dt/publish/freshness_rows.py and orchestration/freshness.py ──
+# ── the freshness statement: dt/publish/freshness_rows.py ──
 def old_freshness_select(view):
     return f"SELECT utility, fiscal_year, n_rows, n_devices, min_ts, max_ts, loaded_at FROM {view} ORDER BY utility, fiscal_year"
 
 
 def test_the_freshness_statement_is_one_literal_with_the_same_text():
-    sys.path.insert(0, str(ROOT / "orchestration"))
-    import freshness as page
-
     assert freshness_rows.SELECT == old_freshness_select(freshness_rows.VIEW)
-    assert page.SELECT == old_freshness_select(page.VIEW) == freshness_rows.SELECT
 
 
 # ── dt/publish/gen_key_numbers.py: the newest sealed run, or a named run, on the publication database ──
