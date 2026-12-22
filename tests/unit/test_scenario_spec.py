@@ -67,6 +67,36 @@ def test_a_storage_spec_keeps_its_hash_without_a_dispatch_and_writes_peak_shave_
     assert ScenarioSpec.model_validate_json(shaving) == _storage(dispatch="peak_shave")
 
 
+def test_a_load_spec_keeps_its_hash_without_a_connection_and_writes_flexible_out():
+    # The default connection, firm, is left out, so a load spec's canonical JSON, and its hash, is the one it had before the connection
+    # existed, whether firm is written out or not.
+    load = {"type": "add_load", "station_id": "s1", "size_kw": 60}
+
+    def spec(**fields: object) -> ScenarioSpec:
+        return ScenarioSpec.model_validate(
+            {
+                "base_case": {"model_name": "m", "weather_year": 2024},
+                "modifications": [load | fields],
+            }
+        )
+
+    canonical = (
+        '{"base_case":{"alias":"champion","model_name":"m","weather_year":2024},'
+        '"modifications":[{"profile":"flat","size_kw":60,"station_id":"s1","type":"add_load"}],'
+        '"parameters":{}}'
+    )
+    assert canonical_json(spec()) == canonical.encode()
+    assert canonical_json(spec(connection="firm")) == canonical.encode()
+    assert spec_hash(spec(connection="firm")) == (
+        "37b2a24a5c2968ec52d6b91a50e747585f8a5dd82e5ef8f5f33f1b32db020f4c"
+    )
+    flexible = canonical.replace('{"profile"', '{"connection":"flexible","profile"')
+    assert canonical_json(spec(connection="flexible")) == flexible.encode()
+    assert ScenarioSpec.model_validate_json(flexible) == spec(connection="flexible")
+    with pytest.raises(ValidationError):
+        spec(connection="interruptible")
+
+
 def test_an_added_pv_after_a_peak_shaving_store_is_refused_and_before_it_is_taken():
     pv = {"type": "add_pv", "station_id": "s1", "size_kw": 1}
     store = {"type": "add_storage", "station_id": "s1", "power_kw": 30, "duration_h": 2}

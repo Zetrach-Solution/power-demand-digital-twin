@@ -16,7 +16,7 @@ from pddt_scenarios.contract import ModificationType, apply_modification
 from pddt_scenarios.d1_added_pv import AddPV
 from pddt_scenarios.d2_added_load import AddLoad
 from pddt_scenarios.d3_added_storage import AddStorage
-from pddt_scenarios.engine import SWEEP_KPIS, SWEEP_PERCENT, run, sweep
+from pddt_scenarios.engine import LOAD_CURTAILED, SWEEP_KPIS, SWEEP_PERCENT, run, sweep
 from pddt_scenarios.spec import SIZE_KW_MAX, BaseCaseRef, ScenarioSpec
 from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
 from tests.unit.test_scenario_contract import EMPTY
@@ -274,7 +274,10 @@ def test_the_sweep_of_a_lone_flat_load_never_lowers_overload_hours_as_the_size_r
 ):
     spec = _spec(AddLoad(station_id="S1", size_kw=size))
     kpis, curve = run(base, spec).kpis, sweep(base, spec)
-    assert set(curve) == {f"sweep.{p}.{k}" for p in SWEEP_PERCENT for k in SWEEP_KPIS}
+    firm = [
+        k for k in SWEEP_KPIS if k != LOAD_CURTAILED
+    ]  # a firm load's run has no load curtailment to sweep
+    assert set(curve) == {f"sweep.{p}.{k}" for p in SWEEP_PERCENT for k in firm}
     points = {0: kpis["overload_hours_base"], 100: kpis["overload_hours"]} | {
         p: curve[f"sweep.{p}.overload_hours"] for p in SWEEP_PERCENT
     }
@@ -288,10 +291,63 @@ def test_the_sweep_scales_every_part_and_matches_a_run_at_that_size():
     scaled = _spec(AddLoad(station_id="S1", size_kw=120), AddPV(station_id="S1", size_kw=300))
     at_200 = run(base, scaled).kpis
     curve = sweep(base, spec)
-    assert {k: curve[f"sweep.200.{k}"] for k in SWEEP_KPIS} == {k: at_200[k] for k in SWEEP_KPIS}
+    assert {k: curve[f"sweep.200.{k}"] for k in SWEEP_KPIS if k in at_200} == {
+        k: at_200[k] for k in SWEEP_KPIS if k in at_200
+    }
+    assert f"sweep.200.{LOAD_CURTAILED}" not in curve
     storage = sweep(base, _spec(AddStorage(station_id="S1", power_kw=30, duration_h=2)))
     power_60 = run(base, _spec(AddStorage(station_id="S1", power_kw=60, duration_h=2))).kpis
     assert storage["sweep.200.reverse_flow_hours"] == power_60["reverse_flow_hours"]
+
+
+def test_a_flexible_load_by_hand_its_curtailment_summed_over_the_parts_and_swept():
+    # The margin is 90 kW; the net flow is 40 kW outside hours 10 to 14 and 20, -10, -60, -10, 20 kW in them. A flat flexible 60 kW load
+    # makes those 80, 50, 0, 50, 80 kW, under the margin, and the other 19 hours 100 kW, so 10 kW is curtailed in each: 19 * 365 = 6,935
+    # hours and 69,350 kWh of 525,600 kWh added. The firm size is 90 - 40 = 50 kW. No hour is then over the margin.
+    base = _station()
+    flexible = AddLoad(station_id="S1", size_kw=60, connection="flexible")
+    one = run(base, _spec(flexible)).kpis
+    assert one["0.add_load.load_curtailed_hours"] == 6_935
+    assert one["0.add_load.load_curtailed_energy_kwh"] == pytest.approx(69_350)
+    assert one["0.add_load.load_curtailed_share"] == pytest.approx(69_350 / 525_600)
+    assert one["0.add_load.firm_size_kw"] == pytest.approx(50)
+    assert one[LOAD_CURTAILED] == pytest.approx(69_350)
+    assert one["overload_hours"] == 0 and one["curtailed_energy_kwh"] == 0
+    # Two flexible loads of 30 kW: the first finds 40 + 30 = 70 kW and none is curtailed; the second, last in, is curtailed first, 10 kW
+    # in the 19 hours. The scenario's figure is the sum over the parts.
+    half = AddLoad(station_id="S1", size_kw=30, connection="flexible")
+    two = run(base, _spec(half, half)).kpis
+    assert two["0.add_load.load_curtailed_energy_kwh"] == 0
+    assert two["1.add_load.load_curtailed_energy_kwh"] == pytest.approx(69_350)
+    assert two[LOAD_CURTAILED] == pytest.approx(69_350)
+    # A firm load listed after the flexible one finds its curtailment set; a firm load alone has no load curtailment at all.
+    firm = AddLoad(station_id="S1", size_kw=30)
+    assert run(base, _spec(half, firm)).kpis[LOAD_CURTAILED] == 0
+    assert run(base, _spec(firm, half)).kpis[LOAD_CURTAILED] == pytest.approx(69_350)
+    assert LOAD_CURTAILED not in run(base, _spec(firm)).kpis
+    # The sensitivity curve carries the curtailment at each size: at 200 percent, the run of a 120 kW flexible load.
+    curve = sweep(base, _spec(flexible))
+    at_200 = run(base, _spec(flexible.model_copy(update={"size_kw": 120}))).kpis
+    assert curve[f"sweep.200.{LOAD_CURTAILED}"] == at_200[LOAD_CURTAILED]
+    assert curve[f"sweep.25.{LOAD_CURTAILED}"] == 0
+
+
+@given(base_cases(), _size, _size, _profile, st.booleans())
+def test_a_larger_flexible_load_never_lowers_the_scenarios_load_curtailment_with_a_pv_held_fixed(
+    base: BaseCase, pv: float, size: float, profile: str, load_first: bool
+):
+    assume(profile == "flat" or base.demand_kw.max() > 0)
+    assume(base.pv_kw.max() > 0 or pv == 0)
+
+    def curtailed(size_kw: float) -> float:
+        load = AddLoad(station_id="S1", size_kw=size_kw, profile=profile, connection="flexible")
+        added_pv = AddPV(station_id="S1", size_kw=pv)
+        return run(base, _spec(load, added_pv) if load_first else _spec(added_pv, load)).kpis[
+            LOAD_CURTAILED
+        ]
+
+    assert curtailed(size * 1.5) >= curtailed(size) - 1e-6
+    assert curtailed(0) == 0
 
 
 def test_a_sweep_step_over_the_size_bound_is_left_out_not_clipped():
