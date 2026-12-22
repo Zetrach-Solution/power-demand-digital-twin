@@ -1350,7 +1350,9 @@ export interface components {
                 };
                 /**
                  * AddStorage
-                 * @description Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it.
+                 * @description Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it,
+                 *     `dispatch` its mode, `reverse_flow` (charge from export, discharge into load) or `peak_shave` (discharge above the operating margin,
+                 *     recharge from the grid below it). The default mode is left out of the canonical JSON, so a spec without it keeps its hash.
                  */
                 AddStorage: {
                     /**
@@ -1379,6 +1381,13 @@ export interface components {
                      * @default 1
                      */
                     round_trip_efficiency: number;
+                    /**
+                     * Dispatch
+                     * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it.
+                     * @default reverse_flow
+                     * @enum {string}
+                     */
+                    dispatch: "reverse_flow" | "peak_shave";
                 };
                 /**
                  * BaseCaseRef
@@ -1828,7 +1837,9 @@ export interface components {
         };
         /**
          * AddStorage
-         * @description Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it.
+         * @description Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it,
+         *     `dispatch` its mode, `reverse_flow` (charge from export, discharge into load) or `peak_shave` (discharge above the operating margin,
+         *     recharge from the grid below it). The default mode is left out of the canonical JSON, so a spec without it keeps its hash.
          */
         AddStorage: {
             /**
@@ -1857,6 +1868,13 @@ export interface components {
              * @default 1
              */
             round_trip_efficiency: number;
+            /**
+             * Dispatch
+             * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it.
+             * @default reverse_flow
+             * @enum {string}
+             */
+            dispatch: "reverse_flow" | "peak_shave";
         };
     };
     responses: {
