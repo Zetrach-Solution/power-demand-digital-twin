@@ -1,5 +1,8 @@
 import { Zap } from "lucide-react";
 
+/** The product's name as the top bar shows it; the browser tab ends with it too (documentTitle.ts). */
+export const PRODUCT_MARK = "PGDT";
+
 /** The product mark: the accent tile and the name; the name is read by assistive technology only on a phone. */
 export function Mark() {
   return (
@@ -10,7 +13,7 @@ export function Mark() {
       >
         <Zap className="h-3.5 w-3.5" />
       </span>
-      <span className="text-sm font-semibold max-sm:sr-only">PGDT</span>
+      <span className="text-sm font-semibold max-sm:sr-only">{PRODUCT_MARK}</span>
     </span>
   );
 }

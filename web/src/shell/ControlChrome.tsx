@@ -1,5 +1,5 @@
 import { Activity, BookOpen, ChevronRight, Database, House, ListChecks, Map } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { getExpired, getSignedIn, subscribeExpired, subscribeSignedIn } from "@/auth/session";
@@ -8,6 +8,7 @@ import { useGrid } from "@/state/store";
 import { CommandSearch } from "./CommandSearch";
 import { InfoButton } from "./InfoButton";
 import { Mark } from "./Mark";
+import { documentTitle } from "./documentTitle";
 import { langFromSearch } from "@/i18n";
 import type { RailItem } from "./Rail";
 import { useBand } from "./band";
@@ -161,6 +162,10 @@ export function ControlTopBar({ title, map = false }: { title: string; map?: boo
   const expired = useSyncExternalStore(subscribeExpired, getExpired);
   const internal = useBundle().data?.audience === "internal";
   const build = useBuild().data;
+  // The one writer of the tab's title: every page passes its name here, and the title follows the route and the language (WCAG 2.2 SC 2.4.2).
+  useEffect(() => {
+    document.title = documentTitle(tw(title));
+  }, [title, lang, tw]);
   const switchTo = () => {
     const p = new URLSearchParams(search);
     p.set("lang", lang === "ja" ? "en" : "ja");
