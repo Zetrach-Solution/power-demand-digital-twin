@@ -77,7 +77,6 @@ for (const lang of ["en", "ja"] as const) {
       await expect(page.getByTestId(`grid-card-${whole!.key}`)).toContainText(
         new RegExp(`: ${text.replace(/[.,]/g, "\\$&")}(?![\\d.,])`, "u"),
       );
-    else
-      await expect(page.getByTestId(`grid-row-${whole!.key}`).locator("td.tabular-nums").first()).toHaveText(text);
+    else await expect(page.getByTestId(`grid-row-${whole!.key}`).locator("td.tabular-nums").first()).toHaveText(text);
   });
 }

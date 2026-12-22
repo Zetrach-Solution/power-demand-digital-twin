@@ -249,7 +249,11 @@ export const allAreas = async (page: Page) => {
  * The month-by-hour grid and its opening side the page should show for a flat firm added load of `sizeKw` at a station, from the fixture's own routes; the
  * functions run in the page, through Vite, as whatIfLimitingHour's do.
  */
-export async function expected(page: Page, key: string, sizeKw: number): Promise<{ grid: MonthHourGrid; side: GridSide }> {
+export async function expected(
+  page: Page,
+  key: string,
+  sizeKw: number,
+): Promise<{ grid: MonthHourGrid; side: GridSide }> {
   const data = createFixtureData("member");
   const base = await data.getScenarioBaseCase();
   const { run_id } = await data.submitScenario({
