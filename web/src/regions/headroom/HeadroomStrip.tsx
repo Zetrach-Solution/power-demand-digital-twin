@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useBundle, useHeadroomMap } from "@/data/hooks";
+import { useBundle, useHeadroom, useHeadroomMap } from "@/data/hooks";
 import type { HeadroomKind, Lang, NoValueReason } from "@/data/types";
 import { nf } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -72,6 +72,8 @@ export function HeadroomStrip({ compact = false }: { compact?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [kindsKey, reverse, load, index, stationScope, lang, i18n.language],
   );
+  // The claim the served record names: the selected station's, on the side in view. The map response carries no claim id, and a typed one would outlive a build that changed it.
+  const claimId = useHeadroom(stationScope ? focus : null, direction).data?.claimId;
   const caveat = CAVEAT_ROWS.every((k) => i18n.exists(k, { ns: "headroom" }));
   const hint = !stationScope && i18n.exists("KPI strip, hint", { ns: "workbench" });
   return (
@@ -165,7 +167,7 @@ export function HeadroomStrip({ compact = false }: { compact?: boolean }) {
             align="end"
             testId="strip-caveat-link"
           >
-            <HeadroomLimits />
+            <HeadroomLimits claimId={claimId} />
           </InfoPopover>
         </div>
       )}

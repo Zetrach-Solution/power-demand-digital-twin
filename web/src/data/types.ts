@@ -261,11 +261,6 @@ export interface GridData {
    */
   getBuild(): Promise<{ estimateVersion?: string; builtAt: string }>;
   /**
-   * The claim a headroom value stands on: its text and its caveat. A buyer reads what the reference means. TODO(Platform): the source is a claim lookup by id the
-   * contract does not have yet; the fixture and the mock stand in for it.
-   * Null when the metadata holds no such claim.
-   */
-  /**
    * The map frame at one hour, one value per unit in unit order: net flow unless a variable is named (PV, or total demand, the gross series). The three frames have the same units and
    * the same blank units; a run that holds no frame of the variable rejects.
    */
@@ -341,5 +336,6 @@ export interface Headroom {
   gridlines: number[];
   runId?: string;
   asOf: string;
+  /** The claim the value stands on: what it is, and its limits. The page looks its text up in the `claims` copy namespace by this id, never by a typed one. */
   claimId: string;
 }
