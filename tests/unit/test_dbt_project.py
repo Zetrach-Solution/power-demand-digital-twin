@@ -178,7 +178,7 @@ def test_no_strangler_proof_is_left_and_the_build_runs_every_test():
     assert not list((DBT / "tests").glob("strangler_*_identical.sql")) and not (DBT / "tests" / "strangler_known_differences_report.sql").exists()
     assert "strangler_known_differences" not in _text("dbt_project.yml")
     assert not (DBT / "macros" / "strangler.sql").exists() and not (DBT / "tests" / "strangler_tolerance_selftest.sql").exists()   # dbt_utils' equality compares
-    assert not [f for d in ("macros", "models", "tests") for f in (DBT / d).rglob("*") if f.is_file() and "strangler_compare" in f.read_text(encoding="utf-8")]
+    assert not [f for d in ("macros", "models", "tests") for f in (DBT / d).rglob("*") if f.is_file() and b"strangler_compare" in f.read_bytes()]   # bytes: a compiled .pyc may sit there
     dag = _load_dag()
     assert "strangler_proof" not in dag
     cmd = dag["dbt_build"].kw["bash_command"]
