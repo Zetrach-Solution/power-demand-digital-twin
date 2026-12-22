@@ -711,14 +711,20 @@ class HourlyDb(ExportDb):
         return super().__call__(view, sql, params)
 
 
-@pytest.fixture
-def hourly_exported(audit):
-    """GET the hourly file of a run: (status, headers, body). DONE holds A/1's full year, B/1 without hour 3, and Z/9, a key the register lacks."""
-    runs = FakeRuns()
+def hourly_export_app(runs):
+    """(the app, its fake publication database) over `runs`: DONE is on the served base case and holds A/1's full year, B/1 without hour 3, and Z/9,
+    a key the register lacks."""
     runs.specs[DONE] = EXPORT_SPEC | {"base_case": SERVED_BASE}
     runs.hourly_rows[DONE] = {"A/1": HOURLY_ROWS, "B/1": [r for r in HOURLY_ROWS if r["hour"] != 3], "Z/9": HOURLY_ROWS[:1]}
     db = HourlyDb()
-    app = api.create_app(pubstore.PubStore(db, "0.4.1"), resolve=RESOLVE, scenario_runs=lambda: runs)
+    return api.create_app(pubstore.PubStore(db, "0.4.1"), resolve=RESOLVE, scenario_runs=lambda: runs), db
+
+
+@pytest.fixture
+def hourly_exported(audit):
+    """GET the hourly file of a run (`hourly_export_app`): (status, headers, body)."""
+    runs = FakeRuns()
+    app, db = hourly_export_app(runs)
 
     def go(run_id=DONE, query="", **claims):
         got = call(app, HOURLY_EXPORT.format(run_id=run_id), headers=bearer(**({"organization": [ORG]} | claims)), query=query)
