@@ -3,7 +3,7 @@ dt/publish/product_text.py), the model pub_product_text, the tests of dbt/tests/
 dbt is not in the engine's lock, so the SQL files are compiled here the way dbt renders them and run in DuckDB, and the Python model is called with a
 DuckDB session, as dbt-duckdb calls it.
 
-Parity: the stage's rows are the rows of the retired loader (db/pub/load_product_text.py), whose rule now lives unchanged in product_text.published_rows
+Parity: the stage's rows are the rows of the retired Python loader of db/pub/, whose rule now lives unchanged in product_text.published_rows
 and meta_rows. Before it was deleted, the stage and the loader's expected_rows() gave the same rows, count and md5-of-md5s fingerprint on the copy at HEAD
 and at its previous commit (the pull request of #1483 names them); here the stage, loaded by path as dbt loads it, is held to the package's reader on the
 same two inputs. The loader's refusals are tests of published_rows."""
