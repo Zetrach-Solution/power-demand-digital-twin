@@ -1,5 +1,6 @@
--- Read-only: the database facts the station roster needs (db/pub/load_station_roster.py), on the published 5,968 register basis.
--- Run as the read layer's login pgdt_ops_ro (db/migrate_202612181620), SELECT only, and write the output where the loader can read it (PGDT_state, never a served folder):
+-- Read-only: the database facts the station roster needs, dbt's source pub_inputs.station_roster (dbt/models/pub_build/pub_build.yml), on the published 5,968 register basis.
+-- Run as the read layer's login pgdt_ops_ro (db/migrate_202612181620), SELECT only, and write the output where dbt's target pub can read it (PGDT_state, never a
+-- served folder); PGDT_PUB_ROSTER_INPUT names that file to dbt (RUNBOOK.md, the pub build):
 --   docker exec -i pgdt-db psql -U pgdt_ops_ro -d lab_database -X -A -t < station_roster_input.sql > station_roster_input.jsonl
 -- One JSON object per line, one per REGISTER station, in unit order (utility, then station id, byte order):
 --   key         UTILITY/station_id, the register's own station id (the bridge's src_name). THE station key of the publication database; not the engine id and not

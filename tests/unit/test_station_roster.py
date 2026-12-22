@@ -1,6 +1,5 @@
 """The station roster: the rules that turn the facts, the tier file and the municipality into pub.station and pub_internal.station_internal
-(dt/publish/station_roster.py), and the loader's guards (db/pub/load_station_roster.py). The SQL is run on a real Postgres by PGDT_state/platform/roster_rehearse.py."""
-import json
+(dt/publish/station_roster.py). dbt's target pub builds the two tables from them (dbt/models/pub_build/, tests/unit/test_pub_station_roster.py)."""
 import pathlib
 import sys
 
@@ -8,11 +7,7 @@ import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
-sys.path.insert(0, str(REPO / "db" / "pub"))
-import apply_pub  # noqa: E402
-import load_station_roster as loader  # noqa: E402
 
-from dt.db import bind  # noqa: E402
 from dt.publish import station_roster as roster  # noqa: E402
 
 
@@ -163,195 +158,6 @@ def test_the_roster_is_unfit_when_the_count_the_tier_file_the_areas_or_the_names
     assert "layers other than" in " ".join(roster.problems([fact("A/1", layer=None)], {"A/1": entry()}, ["A"], 1))
 
 
-# ---- the loader ---------------------------------------------------------------------------------------------------------------------------------
-FACTS = [fact("A/1", "A", "one", 40.0, "z1"), fact("A/2", "A", "two", None, "z2", True), fact("B/1", "B", "three", 5.5, "z1s")]
-TIERS = {"A/1": entry("own", "T1_measured"), "A/2": entry("own", "T3_proxy"), "B/1": entry("shared", None)}
-
-
-class Db:
-    """A recorder in place of apply_pub.psql: answers the state queries and echoes, for each script, the read-back the rule gives."""
-
-    def __init__(self, build=True, areas=("A", "B"), have=(), dependents=0, tamper=None):
-        self.build, self.areas, self.have, self.dependents, self.sent, self.tamper = build, list(areas), list(have), dependents, [], tamper
-        stations, internals = roster.build(FACTS, TIERS, {"A/1": "Shibuya"}, {"A/1": "13113"})
-        self.lines = loader.expected_lines(stations, internals)            # before a script is sent; after one, the lines are what that script's COPY blocks hold
-
-    @staticmethod
-    def unescape(field):
-        out, i = "", 0
-        while i < len(field):
-            if field[i] == chr(92) and i + 1 < len(field) and field[i + 1] in "tnr" + chr(92):
-                out += {"t": chr(9), "n": chr(10), "r": chr(13), chr(92): chr(92)}[field[i + 1]]
-                i += 2
-            else:
-                out += field[i]
-                i += 1
-        return out
-
-    def echo(self, script):
-        """The read-back the tables would give for what this script SENT: the COPY blocks parsed back, booleans printed as the database prints them, rows in key order."""
-        def block(table, columns):
-            header = script.split(f"COPY {table} (", 1)[1].split(")", 1)[0]
-            columns = [c.strip() for c in header.split(",")]                                  # the columns the script NAMES, not the loader's constant
-            body = script.split(f"COPY {table} (", 1)[1].split("FROM STDIN;" + chr(10), 1)[1].split(chr(92) + "." + chr(10), 1)[0]
-            rows = [dict(zip(columns, [None if f == chr(92) + "N" else self.unescape(f) for f in line.split(chr(9))], strict=False)) for line in body.split(chr(10)) if line]
-            return sorted(rows, key=lambda r: r["station_key"].encode("utf-8"))
-
-        def text(value, column=None):
-            if value is None:
-                return chr(92) + "N"
-            if column in ("operating_capacity_mw", "radius_km"):                                         # a real or a double prints as the shortest text that reads back
-                return loader.format_real(float(value), column == "radius_km")
-            return {"t": "true", "f": "false"}.get(value, value)
-        return (["station" + chr(9) + chr(9).join(text(r[c], c) for c in loader.STATION_COLUMNS) for r in block("st_in", loader.STATION_COLUMNS)]
-                + ["internal" + chr(9) + chr(9).join(text(r[c], c) for c in loader.INTERNAL_COLUMNS) for r in block("si_in", loader.INTERNAL_COLUMNS)])
-
-    def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
-        sql = sql if params is None else bind(sql, params)                      # as apply_pub.psql binds
-        self.sent.append((sql, data))
-        if data is not None and b"COPY st_in" in data:
-            self.lines = self.echo(data.decode("utf-8"))
-            if self.tamper:
-                index, old, new = self.tamper
-                self.lines[index] = self.lines[index].replace(old, new)
-        if sql is not None:
-            if "FROM metadata.build_info" in sql:
-                return "1\n" if self.build else "0\n"
-            if "FROM pub.area" in sql:
-                return "\n".join(self.areas) + "\n"
-            if sql.startswith("SELECT station_key FROM pub.station"):
-                return "\n".join(self.have) + "\n"
-            if sql.startswith("SELECT count(*)"):
-                return f"{self.dependents}\n"
-            if "'station'" in sql:
-                return "\n".join(self.lines) + "\n"
-        return "BEGIN\nCOPY 3\nINSERT 0 3\n" + "\n".join(self.lines) + "\nROLLBACK\n"
-
-    def scripts(self):
-        return [d.decode("utf-8") for _, d in self.sent if d is not None]
-
-
-@pytest.fixture
-def files(tmp_path, monkeypatch):
-    facts = tmp_path / "facts.jsonl"
-    facts.write_text("\n".join(json.dumps(f) for f in FACTS) + "\n", encoding="utf-8")
-    tiers = tmp_path / "tier_notes.json"
-    tiers.write_text(json.dumps({"stations": TIERS}), encoding="utf-8")
-    muni = tmp_path / "muni.json"
-    muni.write_text(json.dumps({"version": 1, "stations": {"A/1": {"code": "13113", "name": "Shibuya"}}}), encoding="utf-8")
-    monkeypatch.setenv("DT_PUB_CONTAINER", "pgdt_pub_rehearsal")
-    monkeypatch.delenv("ALLOW_DB_WRITE", raising=False)
-    monkeypatch.setattr(loader.service_areas, "register_count", lambda: 3)
-    return ["--run-id", "r1", "--facts", str(facts), "--tier-notes", str(tiers), "--municipality", str(muni)]
-
-
-@pytest.fixture
-def db(monkeypatch):
-    recorder = Db()
-    monkeypatch.setattr(apply_pub, "psql", recorder)
-    return recorder
-
-
-def test_the_dry_run_rehearses_in_a_transaction_that_rolls_back_and_prints_the_counts(db, files, capsys):
-    assert loader.main(files) == 0
-    (script,) = db.scripts()
-    assert script.rstrip().endswith("ROLLBACK;") and chr(10) + "COMMIT;" not in script
-    out = capsys.readouterr().out
-    assert "3 stations; member-eligible 1, strict-eligible 0, reverse-eligible 1, load-eligible 1, with a capacity 2" in out and "dry run: nothing was written" in out
-
-
-def test_the_apply_commits_after_the_rehearsal_and_reads_the_committed_tables_back(db, files, monkeypatch, capsys):
-    monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    assert loader.main(files + ["--apply"]) == 0
-    first, second = db.scripts()
-    assert first.rstrip().endswith("ROLLBACK;") and second.rstrip().endswith("COMMIT;")
-    assert "the committed tables were read back and equal the rule's rows" in capsys.readouterr().out
-    assert "primary_kv" not in second                                  # the voltage is another loader's; a re-run never touches it
-
-
-def test_the_municipality_code_goes_beside_the_name_into_the_copy_block_and_the_read_back(db, files):
-    assert loader.main(files) == 0
-    (script,) = db.scripts()
-    block = script.split("COPY st_in (", 1)[1]
-    assert block.startswith(", ".join(loader.STATION_COLUMNS) + ")") and "municipality_code" in loader.STATION_COLUMNS
-    assert chr(9).join(["A/1", "A", "one", "Shibuya", "13113"]) + chr(9) in block
-    assert "municipality_code = EXCLUDED.municipality_code" in script and "coalesce(municipality_code, " in script
-
-
-def test_a_municipality_entry_whose_code_is_not_five_digits_stops_before_anything_is_sent(files, monkeypatch):
-    monkeypatch.setattr(apply_pub, "psql", lambda *a, **k: pytest.fail("the container was reached"))
-    muni = pathlib.Path(files[files.index("--municipality") + 1])
-    muni.write_text(json.dumps({"version": 1, "stations": {"A/1": {"code": "131", "name": "Shibuya"}}}), encoding="utf-8")
-    with pytest.raises(SystemExit, match="5-digit code"):
-        loader.main(files)
-
-
-def test_values_go_as_escaped_copy_blocks_and_never_as_sql_text():
-    rows = [{"station_key": "A/1", "utility": "A", "name": "a\\b\tc\nd\re", "municipality": None, "municipality_code": None, "operating_capacity_mw": 1.5, "operating_capacity_source": "opcap_mva",
-             "rank_eligible_member": True, "reverse_eligible": False}]
-    block = loader.copy_block(rows, loader.STATION_COLUMNS)
-    assert block == "A/1\tA\ta\\\\b\\tc\\nd\\re\t\\N\t\\N\t1.5\topcap_mva\tt\tf\n"
-    hostile = [fact("A/1", "A", "x'); DROP TABLE pub.station; --")]
-    stations, internals = roster.build(hostile, {"A/1": entry()}, {}, {})
-    script = loader.sql_text("r1", stations, internals, commit=False)
-    assert "DROP TABLE" in script.split("COPY st_in")[1].split("\\.\n")[0] and "DROP TABLE" not in script.split("\\.\n")[2]      # only inside the COPY block
-
-
-def test_writing_modes_need_the_opt_in_the_container_name_and_a_strict_run_id_before_anything_is_sent(files, monkeypatch):
-    monkeypatch.setattr(apply_pub, "psql", lambda *a, **k: pytest.fail("the container was reached"))
-    for mode in ("--apply", "--rollback"):
-        with pytest.raises(SystemExit, match="ALLOW_DB_WRITE"):
-            loader.main(files + [mode])
-    monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    for container in ("pgdt-db", "frozen_baseline", "other"):
-        monkeypatch.setenv("DT_PUB_CONTAINER", container)
-        with pytest.raises(SystemExit, match="refusing container"):
-            loader.main(files + ["--apply"])
-    monkeypatch.setenv("DT_PUB_CONTAINER", "pgdt_pub_rehearsal")
-    for run in ("", "r1'; --", "a" * 65):
-        with pytest.raises(SystemExit, match="refusing run id"):
-            loader.main(["--run-id", run] + files[2:])
-
-
-def test_a_missing_build_record_or_missing_areas_or_a_stray_station_stops_it_before_any_write(files, monkeypatch):
-    monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    for kwargs, message in (({"build": False}, "metadata.build_info"), ({"areas": ()}, "pub.area first"), ({"areas": ("A",)}, "pub.area does not hold"),
-                            ({"have": ("A/1", "Z/9")}, "not in the facts")):
-        recorder = Db(**kwargs)
-        monkeypatch.setattr(apply_pub, "psql", recorder)
-        with pytest.raises(SystemExit, match=message):
-            loader.main(files + ["--apply"])
-        assert not recorder.scripts(), kwargs
-
-
-def test_a_rehearsal_that_reads_back_other_than_the_rule_stops_before_the_commit(files, monkeypatch):
-    monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    recorder = Db(tamper=(0, "one", "uno"))                               # the database echoes a row that is not the rule's
-    monkeypatch.setattr(apply_pub, "psql", recorder)
-    with pytest.raises(SystemExit, match="rehearsal read back"):
-        loader.main(files + ["--apply"])
-    assert len(recorder.scripts()) == 1                                   # only the rolled-back rehearsal was sent
-
-
-def test_the_rollback_removes_the_roster_but_is_refused_while_another_table_holds_rows_for_the_run(files, monkeypatch):
-    monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    busy = Db(dependents=5)
-    monkeypatch.setattr(apply_pub, "psql", busy)
-    with pytest.raises(SystemExit, match="other tables hold rows"):
-        loader.main(["--run-id", "r1", "--rollback"])
-    assert not busy.scripts()
-    free = Db(dependents=0)
-    monkeypatch.setattr(apply_pub, "psql", free)
-    assert loader.main(["--run-id", "r1", "--rollback"]) == 0
-    (script,) = free.scripts()
-    assert script.startswith("BEGIN;") and script.rstrip().endswith("COMMIT;") and "DELETE FROM pub.station WHERE run_id = 'r1'" in script
-
-
-def test_real_values_print_as_postgresql_prints_them():
-    assert [loader.format_real(v) for v in (40.0, 12.5, 5.5, 0.3, 1234.5, 66.0)] == ["40", "12.5", "5.5", "0.3", "1234.5", "66"]
-    assert [loader.format_real(v, True) for v in (0.0, 2.0, 0.9772050238058398)] == ["0", "2", "0.9772050238058398"]      # radius_km is a double: no float32 rounding
-
-
 def test_the_facts_query_is_read_only_names_the_register_basis_and_the_published_runs_and_reads_no_tier_or_voltage():
     sql = (REPO / "db" / "pub" / "station_roster_input.sql").read_text(encoding="utf-8")
     code = "\n".join(line.split("--")[0] for line in sql.splitlines())
@@ -360,29 +166,4 @@ def test_the_facts_query_is_read_only_names_the_register_basis_and_the_published
     assert "voltage_kv" not in code and "valid_tier" not in code and "canonical.demand" not in code
     assert 'ORDER BY sm.utility, sm.station_id, e.station_id COLLATE "C"' in code        # the register station keeps the smallest estimate key: no dependence on row order
     assert not any(word in code.upper() for word in ("INSERT ", "UPDATE ", "DELETE ", "DROP ", "ALTER ", "CREATE ", "GRANT "))
-
-
-def test_a_facts_line_without_series_fallback_stops_the_loader_and_the_dry_run_prints_the_counts_per_area(files, tmp_path, monkeypatch, capsys):
-    old = tmp_path / "old_facts.jsonl"
-    for key in ("series_fallback", "radius_km"):                                              # a facts file made before the ruling, or before the radius moved into the roster
-        lines = [{k: v for k, v in f.items() if k != key} for f in FACTS]
-        old.write_text(chr(10).join(json.dumps(x) for x in lines) + chr(10), encoding="utf-8")
-        with pytest.raises(SystemExit, match="not a roster fact line"):
-            loader.main(files[:2] + ["--facts", str(old)] + files[4:])
-    monkeypatch.setattr(apply_pub, "psql", Db())
-    assert loader.main(files) == 0
-    out = capsys.readouterr().out
-    assert "A: member 1, strict 0, series fallback 0 of which 0 taken out of the member set" in out and "B: member 0, strict 0, series fallback 0 of which 0" in out and "series fallback in all: 0, taken out of the member set: 0" in out
-
-
-def test_the_area_counts_separate_the_fallback_stations_a_member_filter_would_have_kept_from_the_ones_it_would_not():
-    """The ruling's numbers are 50 stations with the fact and 46 of them taken out of the member set (the other 4 are out for negative demand). The same split at small scale."""
-    facts = [fact("A/1", "A", fallback=True, layer="z2"), fact("A/2", "A", fallback=True, layer="z2"), fact("A/3", "A", fallback=True, layer="z2", neg=True),
-             fact("A/4", "A"), fact("B/1", "B", fallback=True, layer="z2"), fact("B/2", "B", fallback=True, layer="z2")]
-    tiers = {f["key"]: entry() for f in facts}
-    tiers["B/2"] = entry("shared")                                                           # a fallback station whose series is not its own anyway
-    stations, internals = roster.build(facts, tiers, {}, {})
-    assert loader.area_counts(facts, stations, internals, tiers) == [
-        "A: member 1, strict 1, series fallback 3 of which 2 taken out of the member set",
-        "B: member 0, strict 0, series fallback 2 of which 1 taken out of the member set",
-        "series fallback in all: 5, taken out of the member set: 3"]
+    assert "pub_inputs.station_roster" in sql and "PGDT_PUB_ROSTER_INPUT" in sql

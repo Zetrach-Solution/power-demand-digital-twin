@@ -1,4 +1,4 @@
-"""The eight station loaders of db/pub bind their run ids and station keys (#345, slice 4 of docs/proposals/2026-12-15_db_client_psycopg.md, second part): level 1 of
+"""The station loaders of db/pub bind their run ids and station keys (#345, slice 4 of docs/proposals/2026-12-15_db_client_psycopg.md, second part): level 1 of
 the plan's proof, as tests/unit/test_pub_loader_binds.py is for the first part.
 
 For every statement the second part converted, the text sent (dt.db.bind, as apply_pub.psql binds) is compared with the text the old code built by interpolation, for
@@ -23,7 +23,6 @@ import load_frames as lfr  # noqa: E402
 import load_headroom as lh  # noqa: E402
 import load_service_areas as lsa  # noqa: E402
 import load_station_rank as lrk  # noqa: E402
-import load_station_roster as lro  # noqa: E402
 import load_station_series as lse  # noqa: E402
 import load_station_typical as lty  # noqa: E402
 from test_pub_loader_binds import PUB_RUNS, Pub, any_of, in_list  # noqa: E402
@@ -100,7 +99,7 @@ def old_findings_script(run_id, table, block, commit):
 @pytest.mark.parametrize("run", PUB_RUNS)
 def test_the_findings_statements_are_the_old_text_with_the_keys_and_definitions_as_arrays(run, db, export, monkeypatch):
     bodies = {k: {"key": k, "note": "it's 5%"} for k in lf.KEYS}
-    block = lro.copy_block([{"key": k, "body": lf.as_json(bodies[k])} for k in lf.KEYS], ("key", "body"))
+    block = apply_pub.copy_block([{"key": k, "body": lf.as_json(bodies[k])} for k in lf.KEYS], ("key", "body"))
     for _, table in lf.TABLES:
         for commit in (False, True):
             assert lf.table_script(run, table, bodies, commit) == old_findings_script(run, table, block, commit).replace(in_list(lf.KEYS), any_of(lf.KEYS))
@@ -144,8 +143,8 @@ def old_frames_script(run_id, frame, order, definitions, commit, variable):
         "BEGIN;\nSET LOCAL statement_timeout = '15min';\n"
         "CREATE TEMP TABLE fr_in (frame bytea NOT NULL, column_order text[] NOT NULL) ON COMMIT DROP;\n"
         "CREATE TEMP TABLE fd_in (name text PRIMARY KEY, value text NOT NULL, unit text) ON COMMIT DROP;\n"
-        "COPY fr_in (frame, column_order) FROM STDIN;\n" + row["frame"] + "\t" + lro.copy_field(row["column_order"]) + "\n\\.\n"
-        "COPY fd_in (name, value, unit) FROM STDIN;\n" + lro.copy_block(defs, ("name", "value", "unit")) + "\\.\n"
+        "COPY fr_in (frame, column_order) FROM STDIN;\n" + row["frame"] + "\t" + apply_pub.copy_field(row["column_order"]) + "\n\\.\n"
+        "COPY fd_in (name, value, unit) FROM STDIN;\n" + apply_pub.copy_block(defs, ("name", "value", "unit")) + "\\.\n"
         f"INSERT INTO pub.frames (run_id, variable, frame, column_order) SELECT '{run_id}', '{variable}', frame, column_order FROM fr_in\n"
         " ON CONFLICT (run_id, variable) DO UPDATE SET frame = EXCLUDED.frame, column_order = EXCLUDED.column_order;\n"
         f"INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT '{run_id}', name, value, unit FROM fd_in\n"
@@ -296,8 +295,8 @@ def old_service_area_script(run_id, rows, definitions, commit):
         "CREATE TEMP TABLE sa_in (station_key text PRIMARY KEY, geometry jsonb NOT NULL, label_lon double precision, label_lat double precision,"
         " frame_col integer NOT NULL) ON COMMIT DROP;\n"
         "CREATE TEMP TABLE sd_in (name text PRIMARY KEY, value text NOT NULL, unit text) ON COMMIT DROP;\n"
-        f"COPY sa_in ({columns}) FROM STDIN;\n" + lro.copy_block(areas, lsa.AREA_COLUMNS) + "\\.\n"
-        "COPY sd_in (name, value, unit) FROM STDIN;\n" + lro.copy_block(defs, ("name", "value", "unit")) + "\\.\n"
+        f"COPY sa_in ({columns}) FROM STDIN;\n" + apply_pub.copy_block(areas, lsa.AREA_COLUMNS) + "\\.\n"
+        "COPY sd_in (name, value, unit) FROM STDIN;\n" + apply_pub.copy_block(defs, ("name", "value", "unit")) + "\\.\n"
         f"INSERT INTO pub.service_area (run_id, {columns}) SELECT '{run_id}', {columns} FROM sa_in\n"
         " ON CONFLICT (run_id, station_key) DO UPDATE SET geometry = EXCLUDED.geometry, label_lon = EXCLUDED.label_lon,"
         " label_lat = EXCLUDED.label_lat, frame_col = EXCLUDED.frame_col;\n"
@@ -383,60 +382,10 @@ def test_the_rank_statements_are_the_old_text_with_the_station_keys_as_an_array(
                      + [f"SELECT station_key FROM {t} WHERE run_id = '{run}'" for t in tables] + [f"SELECT count(*) FROM {t} WHERE run_id = '{run}'" for t in tables])
 
 
-# ---- db/pub/load_station_roster.py ---------------------------------------------------------------------------------------------------------------
-def old_roster_readback(run_id):
-    tab = "chr(9)"
-    station = (f"SELECT 'station' || {tab} || concat_ws({tab}, station_key, utility, name, coalesce(municipality, '\\N'), coalesce(municipality_code, '\\N'), coalesce(operating_capacity_mw::text, '\\N'),"
-               f" coalesce(operating_capacity_source, '\\N'), rank_eligible_member::text, reverse_eligible::text) FROM pub.station WHERE run_id = '{run_id}' ORDER BY station_key COLLATE \"C\";\n")
-    internal = (f"SELECT 'internal' || {tab} || concat_ws({tab}, station_key, coalesce(validation_tier, '\\N'), coalesce(layer, '\\N'), coalesce(series_basis, '\\N'),"
-                f" coalesce(ineligible_reason, '\\N'), rank_eligible_strict::text, load_eligible::text, coalesce(radius_km::text, '\\N')) FROM pub_internal.station_internal WHERE run_id = '{run_id}'"
-                " ORDER BY station_key COLLATE \"C\";\n")
-    return station + internal
-
-
-def old_roster_script(run_id, stations, internals, commit):
-    sc_, ic_ = lro.STATION_COLUMNS, lro.INTERNAL_COLUMNS
-    return (
-        "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
-        "CREATE TEMP TABLE st_in (station_key text PRIMARY KEY, utility text, name text, municipality text, municipality_code text, operating_capacity_mw real, operating_capacity_source text,"
-        " rank_eligible_member boolean, reverse_eligible boolean) ON COMMIT DROP;\n"
-        "CREATE TEMP TABLE si_in (station_key text PRIMARY KEY, validation_tier text, layer text, series_basis text, ineligible_reason text,"
-        " rank_eligible_strict boolean, load_eligible boolean, radius_km double precision) ON COMMIT DROP;\n"
-        f"COPY st_in ({', '.join(sc_)}) FROM STDIN;\n" + lro.copy_block(stations, sc_) + "\\.\n"
-        f"COPY si_in ({', '.join(ic_)}) FROM STDIN;\n" + lro.copy_block(internals, ic_) + "\\.\n"
-        f"INSERT INTO pub.station (run_id, {', '.join(sc_)}) SELECT '{run_id}', {', '.join(sc_)} FROM st_in\n"
-        " ON CONFLICT (run_id, station_key) DO UPDATE SET utility = EXCLUDED.utility, name = EXCLUDED.name, municipality = EXCLUDED.municipality, municipality_code = EXCLUDED.municipality_code,"
-        " operating_capacity_mw = EXCLUDED.operating_capacity_mw, operating_capacity_source = EXCLUDED.operating_capacity_source, rank_eligible_member = EXCLUDED.rank_eligible_member,"
-        " reverse_eligible = EXCLUDED.reverse_eligible;\n"
-        f"INSERT INTO pub_internal.station_internal (run_id, {', '.join(ic_)}) SELECT '{run_id}', {', '.join(ic_)} FROM si_in\n"
-        " ON CONFLICT (run_id, station_key) DO UPDATE SET validation_tier = EXCLUDED.validation_tier, layer = EXCLUDED.layer, series_basis = EXCLUDED.series_basis,"
-        " ineligible_reason = EXCLUDED.ineligible_reason, rank_eligible_strict = EXCLUDED.rank_eligible_strict, load_eligible = EXCLUDED.load_eligible, radius_km = EXCLUDED.radius_km;\n"
-        + old_roster_readback(run_id) + ending(commit))
-
-
-@pytest.mark.parametrize("run", PUB_RUNS)
-def test_the_roster_statements_are_the_old_text(run, db):
-    stations = [dict.fromkeys(lro.STATION_COLUMNS) | {"station_key": k, "utility": k.split("/")[0], "name": "it's a station", "operating_capacity_mw": 12.5, "rank_eligible_member": True,
-                                                      "reverse_eligible": False} for k in KEYS]
-    internals = [dict.fromkeys(lro.INTERNAL_COLUMNS) | {"station_key": k, "layer": "z1", "rank_eligible_strict": False, "load_eligible": True} for k in KEYS]
-    assert lro.readback_sql(run) == old_roster_readback(run)
-    for commit in (False, True):
-        assert lro.sql_text(run, stations, internals, commit) == old_roster_script(run, stations, internals, commit)
-    p = db(["1", "TEPCO", "K/1", ""])
-    lro.run_state("pgdt_pub", run)
-    lro.committed_lines("pgdt_pub", run)
-    assert p.sql == [build_info(run), f"SELECT utility FROM pub.area WHERE run_id = '{run}' ORDER BY utility COLLATE \"C\"",
-                     f"SELECT station_key FROM pub.station WHERE run_id = '{run}' ORDER BY station_key COLLATE \"C\"", old_roster_readback(run)]
-    p = db(["0"] * len(lro.DEPENDENTS))
-    lro.main(["--run-id", run, "--rollback"])
-    assert p.sql == [f"SELECT count(*) FROM {s}.{t} WHERE run_id = '{run}'" for s, t in lro.DEPENDENTS]
-    assert p.data == [f"BEGIN;\nDELETE FROM pub_internal.station_internal WHERE run_id = '{run}';\nDELETE FROM pub.station WHERE run_id = '{run}';\nCOMMIT;\n"]
-
-
 # ---- db/pub/load_station_series.py ---------------------------------------------------------------------------------------------------------------
 def old_series_script(run_id, rows, commit):
     block = "".join("\t".join((r["key"], lse.hex_field(r["net"]), lse.hex_field(r["gross"]), lse.hex_field(r["pv"]), r["md5"],
-                               lro.format_real(r["mean_net"]), lro.format_real(r["mean_pv"]))) + "\n" for r in rows)
+                               apply_pub.format_real(r["mean_net"]), apply_pub.format_real(r["mean_pv"]))) + "\n" for r in rows)
     quoted = ", ".join("'" + r["key"].replace("'", "''") + "'" for r in rows)
     stored = ("SELECT 'stored' || chr(9) || s.station_key || chr(9) || md5(s.net || s.gross || s.pv) || chr(9) || m.mean_net_mw || chr(9) || m.mean_pv_mw FROM pub.station_series s\n"
               f" JOIN pub.station_mean m ON m.run_id = s.run_id AND m.station_key = s.station_key WHERE s.run_id = '{run_id}' AND s.station_key IN ({quoted}) ORDER BY s.station_key COLLATE \"C\";\n")
@@ -486,7 +435,7 @@ def old_typical_script(run_id, rows, commit):
     return (
         "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
         "CREATE TEMP TABLE ty_in (station_key text, month smallint, daytype text, net real[], gross real[], pv real[], PRIMARY KEY (station_key, month, daytype)) ON COMMIT DROP;\n"
-        f"COPY ty_in ({', '.join(columns)}) FROM STDIN;\n" + lro.copy_block(flat, columns) + "\\.\n"
+        f"COPY ty_in ({', '.join(columns)}) FROM STDIN;\n" + apply_pub.copy_block(flat, columns) + "\\.\n"
         f"INSERT INTO pub.station_typical (run_id, {', '.join(columns)}) SELECT '{run_id}', {', '.join(columns)} FROM ty_in\n"
         " ON CONFLICT (run_id, station_key, month, daytype) DO UPDATE SET net = EXCLUDED.net, gross = EXCLUDED.gross, pv = EXCLUDED.pv;\n"
         "DO $check$ DECLARE bad text; BEGIN\n"

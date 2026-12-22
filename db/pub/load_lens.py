@@ -28,7 +28,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
-import load_station_roster as roster_loader  # noqa: E402
 
 from dt import db  # noqa: E402
 from dt.publish import lens, lens_geometry, station_series  # noqa: E402
@@ -94,13 +93,13 @@ def script(run_id, prepared, commit):
            " centre_lon double precision, centre_lat double precision, geometry jsonb) ON COMMIT DROP;\n",
            "CREATE TEMP TABLE lf_in (lens text, variable text, frame bytea NOT NULL) ON COMMIT DROP;\n",
            "CREATE TEMP TABLE ld_in (name text PRIMARY KEY, value text NOT NULL, unit text) ON COMMIT DROP;\n",
-           "COPY lu_in (" + ", ".join(UNIT_COLUMNS) + ") FROM STDIN;\n" + roster_loader.copy_block(units, UNIT_COLUMNS) + BACKSLASH + ".\n",
+           "COPY lu_in (" + ", ".join(UNIT_COLUMNS) + ") FROM STDIN;\n" + apply_pub.copy_block(units, UNIT_COLUMNS) + BACKSLASH + ".\n",
            "COPY lf_in (lens, variable, frame) FROM STDIN;\n"]
     for (name, variable), frame in sorted(frames.items()):
         out.append(name + TAB + variable + TAB + BACKSLASH * 2 + "x" + frame.hex() + "\n")
     out.append(BACKSLASH + ".\n")
     rows = [{"name": n, "value": v, "unit": u or None} for n, (v, u) in sorted(defs.items())]
-    out.append("COPY ld_in (name, value, unit) FROM STDIN;\n" + roster_loader.copy_block(rows, ("name", "value", "unit")) + BACKSLASH + ".\n")
+    out.append("COPY ld_in (name, value, unit) FROM STDIN;\n" + apply_pub.copy_block(rows, ("name", "value", "unit")) + BACKSLASH + ".\n")
     out.append(db.bind(f"INSERT INTO pub.lens_unit (run_id, {', '.join(UNIT_COLUMNS)}) SELECT %(run)s, {', '.join(UNIT_COLUMNS)} FROM lu_in;\n"  # noqa: S608 (UNIT_COLUMNS)
                        "INSERT INTO pub.lens_frame (run_id, lens, variable, frame) SELECT %(run)s, lens, variable, frame FROM lf_in;\n"
                        "INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT %(run)s, name, value, unit FROM ld_in\n"

@@ -30,7 +30,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
-import load_station_roster as roster_loader  # noqa: E402
 
 from dt import db  # noqa: E402
 from dt.publish import station_card as sc  # noqa: E402
@@ -49,7 +48,7 @@ def hex_field(data):
 def chunk_script(run_id, rows, commit):
     tab, nl = chr(9), chr(10)
     block = "".join(tab.join((r["key"], hex_field(r["net"]), hex_field(r["gross"]), hex_field(r["pv"]), r["md5"],
-                              roster_loader.format_real(r["mean_net"]), roster_loader.format_real(r["mean_pv"]))) + nl for r in rows)
+                              apply_pub.format_real(r["mean_net"]), apply_pub.format_real(r["mean_pv"]))) + nl for r in rows)
     return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
         "CREATE TEMP TABLE ss_in (station_key text PRIMARY KEY, net bytea, gross bytea, pv bytea, md5 text, mean_net real, mean_pv real) ON COMMIT DROP;\n"

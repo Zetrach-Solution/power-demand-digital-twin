@@ -8,7 +8,7 @@
 The rule is dt/publish/station_rank.py's (the Validator's note, sections 0 and 1): the value ranked is the stored float16 net flow read as float64, rank 1 is the lowest value
 in the station's area, competition ranking, 0 where a value is not finite, no row for a station outside the set, and rows for every area that has a station in the set.
 The series come from the export's files (dt/publish/station_series.py reads and checks them); the sets and the area (the utility) come from the roster in the database
-(pub.station.rank_eligible_member, pub_internal.station_internal.rank_eligible_strict), which the roster loader checked against the facts and the tier file.
+(pub.station.rank_eligible_member, pub_internal.station_internal.rank_eligible_strict), which dbt's roster build checked against the facts and the tier file.
 
 Before it writes, and stopping on any of it: the tier file is not the one the export was built with; the run is not in metadata.build_info; pub.station does not hold exactly
 the tier file's stations; pub.station_series does not hold exactly the planned stations (load the series first); a station of the strict set is not in the member set; a member
@@ -116,7 +116,7 @@ def keys_of(name, sql, params=None):
 
 
 def roster_flags(name, run):
-    """{key: (utility, member, strict)} from the roster the roster loader wrote."""
+    """{key: (utility, member, strict)} from the roster dbt's roster build wrote."""
     out = {}
     text = apply_pub.psql(name, "SELECT s.station_key || chr(9) || s.utility || chr(9) || s.rank_eligible_member::int || chr(9) || i.rank_eligible_strict::int\n"
                           " FROM pub.station s JOIN pub_internal.station_internal i ON i.run_id = s.run_id AND i.station_key = s.station_key WHERE s.run_id = %s", params=[run])

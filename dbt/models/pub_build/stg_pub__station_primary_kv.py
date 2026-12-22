@@ -1,6 +1,6 @@
 """The primary-voltage export (source pub_inputs.station_primary_kv, the output of db/pub/station_primary_kv_input.sql) as pub.station.primary_kv's
 rows (#1504, epic #1395): (station_key, pri_kv, primary_kv), one per register station. A table of the pub target's in-memory catalog (database
-memory): nothing of it reaches pgdt_pub; pub_station_primary_kv merges it into the run's pub.station.
+memory): nothing of it reaches pgdt_pub; pub_station joins it to the roster and merges both into the run's pub.station.
 
 The rule is not restated here: dt/publish/station_search.py (parse_primary_kv) is loaded by file path, as dbt's lock has not the dt package. The source
 hands over each line as its JSON text, so a number where text belongs is seen and not cast: a stop of the export raises, `dbt build` fails at this

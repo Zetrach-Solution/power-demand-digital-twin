@@ -31,7 +31,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
-import load_station_roster as roster_loader  # noqa: E402
 
 from dt import db  # noqa: E402
 from dt.publish import service_areas, station_frames, station_series  # noqa: E402
@@ -54,8 +53,8 @@ def script(run_id, frame, order, definitions, commit, variable="net"):
         "BEGIN;\nSET LOCAL statement_timeout = '15min';\n"
         "CREATE TEMP TABLE fr_in (frame bytea NOT NULL, column_order text[] NOT NULL) ON COMMIT DROP;\n"
         "CREATE TEMP TABLE fd_in (name text PRIMARY KEY, value text NOT NULL, unit text) ON COMMIT DROP;\n"
-        "COPY fr_in (frame, column_order) FROM STDIN;\n", row["frame"], TAB, roster_loader.copy_field(row["column_order"]), "\n\\.\n"
-        "COPY fd_in (name, value, unit) FROM STDIN;\n", roster_loader.copy_block(defs, ("name", "value", "unit")), "\\.\n",
+        "COPY fr_in (frame, column_order) FROM STDIN;\n", row["frame"], TAB, apply_pub.copy_field(row["column_order"]), "\n\\.\n"
+        "COPY fd_in (name, value, unit) FROM STDIN;\n", apply_pub.copy_block(defs, ("name", "value", "unit")), "\\.\n",
         db.bind("INSERT INTO pub.frames (run_id, variable, frame, column_order) SELECT %(run)s, %(variable)s, frame, column_order FROM fr_in\n"
                 " ON CONFLICT (run_id, variable) DO UPDATE SET frame = EXCLUDED.frame, column_order = EXCLUDED.column_order;\n"
                 "INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT %(run)s, name, value, unit FROM fd_in\n"

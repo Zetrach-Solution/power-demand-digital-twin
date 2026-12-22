@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Fill the build record of the publication database: metadata.build_info, metadata.build_definition and pub.area. Every later loader needs these first (the roster loader
-stops without them).
+"""Fill the build record of the publication database: metadata.build_info, metadata.build_definition and pub.area. Every later loader needs these first (dbt's roster build,
+dbt/models/pub_build/pub_station.sql, stops without them).
 
     python db/pub/load_build_record.py --run-id R --values build_values_out.txt --tier-notes tier_notes.json            # dry run; --engine defaults to the registry's champion
     ALLOW_DB_WRITE=1 python db/pub/load_build_record.py ... --apply                                                                        # commits, then reads the committed rows back
@@ -27,7 +27,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
-import load_station_roster as roster_loader  # noqa: E402
 
 from dt import db  # noqa: E402
 from dt.engine import registry as engines  # noqa: E402
@@ -45,8 +44,8 @@ def script(run_id, info, definitions, areas, commit):
         "BEGIN;\nSET LOCAL statement_timeout = '5min';\n"
         "CREATE TEMP TABLE bd_in (name text PRIMARY KEY, value text, unit text) ON COMMIT DROP;\n"
         "CREATE TEMP TABLE ar_in (utility text PRIMARY KEY, name_en text, name_ja text, north_south smallint) ON COMMIT DROP;\n"
-        "COPY bd_in (name, value, unit) FROM STDIN;\n", roster_loader.copy_block(definitions, ("name", "value", "unit")), "\\.\n"
-        "COPY ar_in (utility, name_en, name_ja, north_south) FROM STDIN;\n", roster_loader.copy_block(areas, ("utility", "name_en", "name_ja", "north_south")), "\\.\n",
+        "COPY bd_in (name, value, unit) FROM STDIN;\n", apply_pub.copy_block(definitions, ("name", "value", "unit")), "\\.\n"
+        "COPY ar_in (utility, name_en, name_ja, north_south) FROM STDIN;\n", apply_pub.copy_block(areas, ("utility", "name_en", "name_ja", "north_south")), "\\.\n",
         db.bind("INSERT INTO metadata.build_info (run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256, built_at) VALUES ("
                 "%s, %s, %s, %s, %s, now()) ON CONFLICT (run_id) DO NOTHING;\n", [info[c] for c in ic]),
         db.bind("INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT %(run)s, name, value, unit FROM bd_in\n"

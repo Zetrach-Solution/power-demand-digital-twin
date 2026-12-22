@@ -25,7 +25,6 @@ import archive_pub  # noqa: E402
 import hash_fill1 as hf  # noqa: E402
 import load_build_record as lbr  # noqa: E402
 import load_lens as llens  # noqa: E402
-import load_station_roster as roster_loader  # noqa: E402
 import make_snapshot as ms  # noqa: E402
 import record_legend_scale as rls  # noqa: E402
 import restore_drill as rd  # noqa: E402
@@ -249,8 +248,8 @@ def test_the_build_record_load_is_the_old_text(run, pub):
             "BEGIN;\nSET LOCAL statement_timeout = '5min';\n"
             "CREATE TEMP TABLE bd_in (name text PRIMARY KEY, value text, unit text) ON COMMIT DROP;\n"
             "CREATE TEMP TABLE ar_in (utility text PRIMARY KEY, name_en text, name_ja text, north_south smallint) ON COMMIT DROP;\n"
-            "COPY bd_in (name, value, unit) FROM STDIN;\n" + roster_loader.copy_block(definitions, ("name", "value", "unit")) + "\\.\n"
-            "COPY ar_in (utility, name_en, name_ja, north_south) FROM STDIN;\n" + roster_loader.copy_block(areas, ("utility", "name_en", "name_ja", "north_south")) + "\\.\n"
+            "COPY bd_in (name, value, unit) FROM STDIN;\n" + apply_pub.copy_block(definitions, ("name", "value", "unit")) + "\\.\n"
+            "COPY ar_in (utility, name_en, name_ja, north_south) FROM STDIN;\n" + apply_pub.copy_block(areas, ("utility", "name_en", "name_ja", "north_south")) + "\\.\n"
             f"INSERT INTO metadata.build_info ({', '.join(ic)}, built_at) VALUES ("
             + ", ".join("'" + info[c] + "'" for c in ic) + ", now()) ON CONFLICT (run_id) DO NOTHING;\n"
             f"INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT '{run}', name, value, unit FROM bd_in\n"

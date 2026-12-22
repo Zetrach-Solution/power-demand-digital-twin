@@ -30,7 +30,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
-import load_station_roster as roster_loader  # noqa: E402
 
 from dt import db  # noqa: E402
 from dt.api import disclose  # noqa: E402
@@ -104,7 +103,7 @@ def table_script(run_id, table, bodies, commit):
     return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
         "CREATE TEMP TABLE fd_in (key text PRIMARY KEY, body jsonb) ON COMMIT DROP;\n"
-        "COPY fd_in (key, body) FROM STDIN;\n", roster_loader.copy_block(rows, ("key", "body")), "\\.\n",
+        "COPY fd_in (key, body) FROM STDIN;\n", apply_pub.copy_block(rows, ("key", "body")), "\\.\n",
         db.bind(f"INSERT INTO {table} (run_id, key, body) SELECT %(run)s, key, body FROM fd_in ON CONFLICT (run_id, key) DO UPDATE SET body = EXCLUDED.body;\n"  # noqa: S608 (TABLES)
                 "DO $check$ DECLARE bad text; BEGIN\n"
                 f"  SELECT string_agg(i.key, ', ') INTO bad FROM fd_in i LEFT JOIN {table} t ON t.run_id = %(run)s AND t.key = i.key WHERE t.key IS NULL OR t.body <> i.body;\n"
@@ -137,7 +136,7 @@ def keys_of(name, sql, params=None):
 
 
 def read_roster(name, run):
-    """[{key, area, member, strict}] from the roster the roster loader wrote."""
+    """[{key, area, member, strict}] from the roster dbt's roster build wrote."""
     text = apply_pub.psql(name, "SELECT s.station_key || chr(9) || s.utility || chr(9) || s.rank_eligible_member::int || chr(9) || i.rank_eligible_strict::int\n"
                           " FROM pub.station s JOIN pub_internal.station_internal i ON i.run_id = s.run_id AND i.station_key = s.station_key WHERE s.run_id = %s", params=[run])
     out = []
