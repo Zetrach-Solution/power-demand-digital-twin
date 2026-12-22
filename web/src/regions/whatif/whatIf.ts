@@ -297,6 +297,53 @@ export function monthlyExtremes(without: ArrayLike<number>, withProject: ArrayLi
   return months;
 }
 
+/** The side of the operating margin a year comes nearest to or goes past: forward (load) or reverse flow. */
+export type MarginSide = "forward" | "reverse";
+
+/** The limiting hour of a year with the project, in MW: its side, the hour, the flows there, the margin, the slack (negative past it), the first hour past it. */
+export interface LimitingHour {
+  side: MarginSide;
+  hour: number;
+  withMw: number;
+  withoutMw: number;
+  marginMw: number;
+  slackMw: number;
+  firstPastHour: number | null;
+}
+
+/**
+ * The limiting hour (#1625): of every finite hour of the year with the project, the side and hour of the least slack to the operating margin, `marginMw -
+ * with` forward and `with + marginMw` reverse, the earlier hour on a tie (forward before reverse in one hour); and the first hour whose slack on that side
+ * is below zero, null when none is. Null with no margin or no finite hour. One thermal limit only: the count of hours past it stays the engine's KPI.
+ */
+export function limitingHour(year: HourlyYear): LimitingHour | null {
+  const m = year.marginMw;
+  if (m === null) return null;
+  const slack = (side: MarginSide, v: number) => (side === "forward" ? m - v : v + m);
+  let best: { side: MarginSide; hour: number; slackMw: number } | null = null;
+  for (let h = 0; h < year.with.length; h++) {
+    const v = year.with[h]!;
+    if (!Number.isFinite(v)) continue;
+    for (const side of ["forward", "reverse"] as const) {
+      const s = slack(side, v);
+      if (best === null || s < best.slackMw) best = { side, hour: h, slackMw: s };
+    }
+  }
+  if (best === null) return null;
+  let firstPastHour: number | null = null;
+  for (let h = 0; h < year.with.length && firstPastHour === null; h++) {
+    const v = year.with[h]!;
+    if (Number.isFinite(v) && slack(best.side, v) < 0) firstPastHour = h;
+  }
+  return {
+    ...best,
+    withMw: year.with[best.hour]!,
+    withoutMw: year.without[best.hour] ?? Number.NaN,
+    marginMw: m,
+    firstPastHour,
+  };
+}
+
 export {
   KPIS,
   PART_KPIS,
