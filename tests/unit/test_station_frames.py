@@ -228,7 +228,7 @@ def test_the_check_inside_the_database_is_given_the_md5_and_length_of_the_frame_
     frame, order = bytes(range(40)), ["A/1", "B/2", "C/3", "D/4", "E/5"]
     script = loader.script("r1", frame, order, {"frames_units": ("4", "units")}, commit=True)
     sent = script.split("COPY fr_in (frame, column_order) FROM STDIN;\n")[1].split("\n")[0].split("\t")
-    assert bytes.fromhex(sent[0][3:]) == frame and sent[1] == loader.roster_loader.copy_field(loader.array_literal(order))
+    assert bytes.fromhex(sent[0][3:]) == frame and sent[1] == loader.apply_pub.copy_field(loader.array_literal(order))
     assert f"'{hashlib.md5(frame).hexdigest()}'" in script and f"IS DISTINCT FROM {len(frame)}" in script
     other = loader.script("r1", frame[:-1] + b"x", order, {"frames_units": ("4", "units")}, commit=True)
     assert hashlib.md5(frame).hexdigest() not in other

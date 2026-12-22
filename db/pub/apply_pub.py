@@ -1,4 +1,4 @@
-"""The pgdt_pub library: the container, the administrative role, psql and the seal check the loaders under db/pub/ share, and the one reader of the migration ledger.
+"""The pgdt_pub library: the container, the administrative role, psql, the COPY text helpers and the seal check the loaders under db/pub/ share, and the one reader of the migration ledger.
 
 Flyway applies, lists and validates the publication database's migrations (db/pub/migrate_pub_*.sql) as pgdt_migrator: db/flyway/migrate.py --target pub
 migrate|info|validate (decision 0064); nothing here applies, lists or validates one. Flyway checksums only the files above its baseline (pub_011). applied()
@@ -100,6 +100,28 @@ def psql(name, sql=None, data=None, single_transaction=False, read_only=None, pa
     if r.returncode != 0:
         sys.exit(f"psql failed ({r.returncode}): {r.stderr.decode('utf-8', 'replace')[-2000:]}")
     return r.stdout.decode("utf-8")
+
+
+def copy_field(value):
+    """One value in COPY text format: \\N for null, t and f for booleans, and backslash, tab, newline and carriage return escaped."""
+    if value is None:
+        return chr(92) + "N"
+    if isinstance(value, bool):
+        return "t" if value else "f"
+    text = str(value)
+    for raw, escaped in ((chr(92), chr(92) * 2), (chr(9), chr(92) + "t"), (chr(10), chr(92) + "n"), (chr(13), chr(92) + "r")):
+        text = text.replace(raw, escaped)
+    return text
+
+
+def copy_block(rows, columns):
+    return "".join(chr(9).join(copy_field(row[c]) for c in columns) + chr(10) for row in rows)
+
+
+def format_real(value, double=False):
+    """PostgreSQL prints a real (4 bytes), or a double precision (radius_km), as the shortest text that reads back as the same float; so does numpy for a float32 or float64."""
+    import numpy as np
+    return np.format_float_positional((np.float64 if double else np.float32)(value), unique=True, trim="-")
 
 
 def applied(name, read_only=None):

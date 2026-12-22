@@ -25,9 +25,11 @@ FLAT = " ".join(CODE.split())
 RETIRED = retired_sensitivity()
 
 
-def test_the_version_is_the_newest_and_flyway_takes_it():
-    assert apply_pub.version_of(FILE) == "pub_202612221801" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
-    assert [p.name for p in migrate.files_above_baseline("pub")][-1] == FILE.name and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
+def test_the_version_is_the_newest_below_the_station_roster_build_and_flyway_takes_it():
+    # a later migration's pull request bounds this to the versions below its own: pub_202612222000 (#1524) came after it
+    assert apply_pub.version_of(FILE) == "pub_202612221801" == [v for v in (apply_pub.version_of(p) for p in apply_pub.files()) if v < "pub_202612222000"][-1]
+    above = [p.name for p in migrate.files_above_baseline("pub")]
+    assert above.index(FILE.name) == above.index("migrate_pub_202612222000_station_roster_build.sql") - 1 and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
     warehouse = [int(re.match(r"migrate_(\d+)_", p.name)[1]) for p in (REPO / "db").glob("migrate_*.sql")]
     assert max(warehouse) < 202612221801                                                    # above the warehouse's too (outOfOrder = false)
 

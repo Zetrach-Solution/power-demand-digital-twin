@@ -239,8 +239,8 @@ def test_a_re_run_that_would_leave_a_definition_the_new_values_lack_or_change_an
 
 def test_a_definition_value_changed_in_what_is_sent_stops_the_rehearsal(files, monkeypatch):
     args, _, _ = files
-    real = loader.roster_loader.copy_block
-    monkeypatch.setattr(loader.roster_loader, "copy_block", lambda rows, cols: real([{**r, "value": "1"} if r.get("name") == "long_feeder_stations" else r for r in rows], cols))
+    real = loader.apply_pub.copy_block
+    monkeypatch.setattr(loader.apply_pub, "copy_block", lambda rows, cols: real([{**r, "value": "1"} if r.get("name") == "long_feeder_stations" else r for r in rows], cols))
     monkeypatch.setattr(apply_pub, "psql", Db())
     with pytest.raises(SystemExit, match="rehearsal read back"):
         loader.main(args)
@@ -248,8 +248,8 @@ def test_a_definition_value_changed_in_what_is_sent_stops_the_rehearsal(files, m
 
 def test_an_area_name_changed_in_what_is_sent_stops_the_rehearsal(files, monkeypatch):
     args, _, _ = files
-    real = loader.roster_loader.copy_block
-    monkeypatch.setattr(loader.roster_loader, "copy_block", lambda rows, cols: real([{**r, "name_en": "X"} if r.get("utility") == "TEPCO" else r for r in rows], cols))
+    real = loader.apply_pub.copy_block
+    monkeypatch.setattr(loader.apply_pub, "copy_block", lambda rows, cols: real([{**r, "name_en": "X"} if r.get("utility") == "TEPCO" else r for r in rows], cols))
     monkeypatch.setattr(apply_pub, "psql", Db())
     with pytest.raises(SystemExit, match="rehearsal read back"):
         loader.main(args)

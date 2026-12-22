@@ -1,6 +1,6 @@
 # A published dataset: the single source of its definition (decision 0049). See estimated_net_flow.yml for what this file is and is not.
-# The table is built by db/pub/load_station_roster.py; its primary_kv is set by dbt's target pub from source pub_inputs.station_primary_kv
-# (models/pub_build/, model pub_station_primary_kv). Each column names the table column it is read from (`meta.from`); the file holds these columns only.
+# The table is built by dbt's target pub (models/pub_build/, model pub_station) from sources pub_inputs.station_roster, tier_notes, register_municipality
+# and station_primary_kv. Each column names the table column it is read from (`meta.from`); the file holds these columns only.
 version: 2
 
 sources:

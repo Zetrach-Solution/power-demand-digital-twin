@@ -2,7 +2,8 @@
 
 The station key is the register key `UTILITY/station_id` (the form of the service-area input and the tier file), not the engine id.
 
-Pure derivation, no database: `derive` turns the database facts (db/pub/station_roster_input.sql), the tier file entry and the municipality (name and 5-digit code) into the two rows;
+Pure derivation, no database, the standard library alone (dbt's stage dbt/models/pub_build/stg_pub__station_roster.py loads this file by path):
+`read_facts` and `read_tier_notes` read the two inputs and raise on a malformed one; `derive` turns the database facts (db/pub/station_roster_input.sql), the tier file entry and the municipality (name and 5-digit code) into the two rows;
 `problems` checks a whole roster. The rules are the Validator's (PGDT_state/validator/eligibility_filter_2026-10-22.md) and the column comments of
 db/pub/migrate_pub_002_read_models.sql; where those leave a choice, the choice is written next to the line that makes it, so a reviewer can disagree with a line.
 
@@ -19,6 +20,7 @@ load-eligible = reverse-eligible with layer z1. Headroom does not use the strict
 The equivalent territory radius (`radius_km`, from the same read) is carried into the internal row for the headroom's long-feeder flag.
 """
 
+import json
 import math
 
 LAYERS = ("z1", "z1s", "z2")
@@ -33,6 +35,41 @@ REASON_NO_COVARIATES = "no-covariates"
 REASON_COMPARED = "compared-with-measurements"
 REASON_NEGATIVE = "negative-demand"
 CAPACITY_SOURCE = "opcap_mva"
+FACT_FIELDS = (
+    "key",
+    "utility",
+    "name",
+    "layer",
+    "neg_gross",
+    "opcap_mva",
+    "series_fallback",
+    "radius_km",
+)
+
+
+def read_facts(lines):
+    """The facts (the output of db/pub/station_roster_input.sql, one JSON object per line) as dicts. A blank line is skipped; a line that is not an
+    object holding every field of FACT_FIELDS raises ValueError (a facts file made before series_fallback or radius_km joined the read has none)."""
+    facts = []
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            row = None
+        if not isinstance(row, dict) or any(field not in row for field in FACT_FIELDS):
+            raise ValueError(f"roster facts, line {number}: not a roster fact line")
+        facts.append(row)
+    return facts
+
+
+def read_tier_notes(text):
+    """The tier file's stations ({key: entry}) from its text; a text that is not a JSON object with `stations` raises ValueError."""
+    try:
+        return json.loads(text)["stations"]
+    except (ValueError, KeyError, TypeError):
+        raise ValueError("the tier file is not a tier file (no 'stations')") from None
 
 
 def derive(fact, tier_entry, municipality, municipality_code):

@@ -200,8 +200,8 @@ def test_the_rollback_removes_the_runs_typical_days(monkeypatch):
 
 
 def test_a_swap_of_net_and_gross_in_what_is_sent_stops_the_load_in_the_rehearsal(export, monkeypatch):  # noqa: F811
-    real = loader.roster_loader.copy_block
-    monkeypatch.setattr(loader.roster_loader, "copy_block", lambda rows, cols: real([{**r, "net": r["gross"], "gross": r["net"]} if "net" in r else r for r in rows], cols))
+    real = loader.apply_pub.copy_block
+    monkeypatch.setattr(loader.apply_pub, "copy_block", lambda rows, cols: real([{**r, "net": r["gross"], "gross": r["net"]} if "net" in r else r for r in rows], cols))
     monkeypatch.setattr(apply_pub, "psql", Db())
     with pytest.raises(SystemExit, match="read back something other than the files for .* rows"):
         loader.main(export + ["--chunk", "2"])

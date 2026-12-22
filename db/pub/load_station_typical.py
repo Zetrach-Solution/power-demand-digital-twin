@@ -30,7 +30,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
-import load_station_roster as roster_loader  # noqa: E402
 
 from dt import db  # noqa: E402
 from dt.publish import station_card as sc  # noqa: E402
@@ -42,7 +41,7 @@ ROWS_PER_STATION = 24
 
 def array_text(values):
     """A real[] in COPY text format: {a,b,...} with each float32 in the shortest text that reads back as the same value."""
-    return "{" + ",".join(roster_loader.format_real(v) for v in values) + "}"
+    return "{" + ",".join(apply_pub.format_real(v) for v in values) + "}"
 
 
 def chunk_script(run_id, series_chunk, commit, rows=None):
@@ -53,7 +52,7 @@ def chunk_script(run_id, series_chunk, commit, rows=None):
     return "".join((                                                       # statements bound one by one; the COPY data stays data
         "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
         "CREATE TEMP TABLE ty_in (station_key text, month smallint, daytype text, net real[], gross real[], pv real[], PRIMARY KEY (station_key, month, daytype)) ON COMMIT DROP;\n"
-        f"COPY ty_in ({', '.join(columns)}) FROM STDIN;\n", roster_loader.copy_block(flat, columns), "\\.\n",
+        f"COPY ty_in ({', '.join(columns)}) FROM STDIN;\n", apply_pub.copy_block(flat, columns), "\\.\n",
         db.bind(f"INSERT INTO pub.station_typical (run_id, {', '.join(columns)}) SELECT %(run)s, {', '.join(columns)} FROM ty_in\n"  # noqa: S608 (columns)
                 " ON CONFLICT (run_id, station_key, month, daytype) DO UPDATE SET net = EXCLUDED.net, gross = EXCLUDED.gross, pv = EXCLUDED.pv;\n"
                 "DO $check$ DECLARE bad text; BEGIN\n"

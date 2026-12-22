@@ -37,7 +37,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
-import load_station_roster as roster_loader  # noqa: E402
 
 from dt import db  # noqa: E402
 from dt.publish import headroom, station_series  # noqa: E402
@@ -81,9 +80,9 @@ def copy_rows(rows, columns):
             if c == "duration_curve":
                 cells.append(hex_field(v))
             elif c in ("reached90", "median", "lowest_value", "operating_capacity_mw") and v is not None:
-                cells.append(roster_loader.format_real(v))
+                cells.append(apply_pub.format_real(v))
             else:
-                cells.append(roster_loader.copy_field(v))
+                cells.append(apply_pub.copy_field(v))
         out += tab.join(cells) + nl
     return out
 

@@ -79,24 +79,78 @@ models:
       - {name: pri_kv, description: "The roster's primary-voltage text as the export has it, or null."}
       - {name: primary_kv, description: "The primary voltage in kV: a single whole NNkV of the roster's text, else null (parse_primary_kv)."}
 
-  - name: pub_station_primary_kv
+  - name: stg_pub__station_roster
     description: >-
-      The primary voltage of a run's stations in pub.station, merged from stg_pub__station_primary_kv on (run_id, station_key). Only primary_kv is set;
-      the roster loader writes every other column, and a station the run does not hold is an error, so nothing is inserted. Built by dbt (target pub).
+      One row per register station with the columns of pub.station and of pub_internal.station_internal, from the facts export, the tier file and
+      the municipality file (sources pub_inputs.station_roster, tier_notes and register_municipality) by dt/publish/station_roster.py's rules, the
+      register coverage read from stg_pub__key_number. A Python model: every stop of the rule, and a malformed input, fails the build here. A table of
+      the pub target's in-memory catalog: nothing of it reaches pgdt_pub.
     config:
-      # dbt-duckdb's merge: one explicit clause for a matched row, which sets primary_kv alone, and an error for a row the run does not hold.
+      station_roster_file: "{{ var('pub_target').station_roster_file }}"
+      register_municipality_file: "{{ var('pub_target').register_municipality_file }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: station_key, description: "The station's register key: its utility area and its register identifier, joined by a slash."}
+      - {name: utility, description: "The station's utility area."}
+      - {name: name, description: "The register's name of the station."}
+      - {name: municipality, description: "The municipality with the largest overlap with the station's service area, or null."}
+      - {name: municipality_code, description: "That municipality's 5-digit code, or null."}
+      - {name: operating_capacity_mw, description: "The register's operating capacity read as MW, or null where it is missing or not positive."}
+      - {name: operating_capacity_source, description: "Where the capacity comes from, or null with no capacity."}
+      - {name: rank_eligible_member, description: "Whether the station is in the member ranking set."}
+      - {name: reverse_eligible, description: "Whether the station carries a reverse-flow headroom record."}
+      - {name: validation_tier, description: "The station's validation tier (T1, T2, T3), or null."}
+      - {name: layer, description: "The estimate's source layer (z1, z1s, z2)."}
+      - {name: series_basis, description: "The tier file's series basis of the station."}
+      - {name: ineligible_reason, description: "Why the station is out of a ranking set, or null."}
+      - {name: rank_eligible_strict, description: "Whether the station is in the strict ranking set."}
+      - {name: load_eligible, description: "Whether the station carries a load-side headroom record."}
+      - {name: radius_km, description: "The equivalent territory radius in km, which the headroom's long-feeder flag reads."}
+
+  - name: pub_station
+    description: >-
+      A run's station roster in pub.station: the columns of stg_pub__station_roster and the primary voltage of stg_pub__station_primary_kv, merged on
+      (run_id, station_key). A matched row takes the stage's columns, a new station is inserted, and no row is deleted. Built by dbt (target pub).
+    config:
+      # dbt-duckdb's merge: an explicit update of the columns this model writes, and an insert by name of a station the run does not hold yet
       merge_clauses:
         when_matched:
-          - {action: update, mode: explicit, update: {primary_kv: DBT_INTERNAL_SOURCE.primary_kv}}
+          - action: update
+            mode: explicit
+            update: {utility: DBT_INTERNAL_SOURCE.utility, name: DBT_INTERNAL_SOURCE.name, municipality: DBT_INTERNAL_SOURCE.municipality,
+                     municipality_code: DBT_INTERNAL_SOURCE.municipality_code, operating_capacity_mw: DBT_INTERNAL_SOURCE.operating_capacity_mw,
+                     operating_capacity_source: DBT_INTERNAL_SOURCE.operating_capacity_source, rank_eligible_member: DBT_INTERNAL_SOURCE.rank_eligible_member,
+                     reverse_eligible: DBT_INTERNAL_SOURCE.reverse_eligible, primary_kv: DBT_INTERNAL_SOURCE.primary_kv}
         when_not_matched:
-          - {action: error, error_message: "pub_station_primary_kv: the export holds a station the run's pub.station does not"}
+          - {action: insert, mode: by_name}
       # every reader grants.yml gives pub.station, the scenario runner's base-case read among them: a grant left out here would be revoked
       grants: {select: [pub_api_ro, pub_api_internal, pub_scenario_runner]}
       meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
     columns:
-      - {name: run_id, description: "The run the primary voltage was set for."}
+      - {name: run_id, description: "The run the roster was built for."}
       - {name: station_key, description: "The station's register key."}
       - {name: primary_kv, description: "The primary voltage in kV, or null where the roster names no single whole one."}
+
+  - name: pub_station_internal
+    description: >-
+      A run's internal station facts in pub_internal.station_internal: the internal columns of stg_pub__station_roster, merged on (run_id,
+      station_key) as pub_station is. Built by dbt (target pub). It declares no grants: the scenario runner's SELECT on the table is column-level
+      (db/pub/grants.yml), which a model's grants cannot express, so the table's grants stay its migrations'.
+    config:
+      schema: pub_internal
+      merge_clauses:
+        when_matched:
+          - action: update
+            mode: explicit
+            update: {validation_tier: DBT_INTERNAL_SOURCE.validation_tier, layer: DBT_INTERNAL_SOURCE.layer, series_basis: DBT_INTERNAL_SOURCE.series_basis,
+                     ineligible_reason: DBT_INTERNAL_SOURCE.ineligible_reason, rank_eligible_strict: DBT_INTERNAL_SOURCE.rank_eligible_strict,
+                     load_eligible: DBT_INTERNAL_SOURCE.load_eligible, radius_km: DBT_INTERNAL_SOURCE.radius_km}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the facts were built for."}
+      - {name: station_key, description: "The station's register key."}
 
 sources:
   - name: pub_inputs
@@ -114,3 +168,30 @@ sources:
             external_location: "read_ndjson_objects('{{ env_var('PGDT_PUB_PRIMARY_KV_INPUT', '') }}')"
         columns:
           - {name: json, description: "One line of the export, as JSON text."}
+      - name: station_roster
+        description: >-
+          The output of db/pub/station_roster_input.sql, run read-only by the Operator's read slot as pgdt_ops_ro: one JSON object per line and
+          register station, the facts dt/publish/station_roster.py reads. The file is PGDT_PUB_ROSTER_INPUT. Each line is read as its JSON text.
+        config:
+          meta:
+            external_location: "read_ndjson_objects('{{ env_var('PGDT_PUB_ROSTER_INPUT', '') }}')"
+        columns:
+          - {name: json, description: "One line of the export, as JSON text."}
+      - name: tier_notes
+        description: >-
+          The tier file of the run (output/tier_notes.json): each register station's series basis and tier code, read at build time and never served.
+          The file is PGDT_PUB_TIER_NOTES, read whole as text.
+        config:
+          meta:
+            external_location: "read_text('{{ env_var('PGDT_PUB_TIER_NOTES', '') }}')"
+        columns:
+          - {name: content, description: "The file's text."}
+      - name: register_municipality
+        description: >-
+          The municipality file of the run (the output of dt/publish/register_municipality.py): each station's municipality name and 5-digit code.
+          The file is PGDT_PUB_MUNICIPALITY; the stage hands its path to register_municipality.load, the one reader.
+        config:
+          meta:
+            external_location: "read_text('{{ env_var('PGDT_PUB_MUNICIPALITY', '') }}')"
+        columns:
+          - {name: filename, description: "The file's path, as the environment names it."}

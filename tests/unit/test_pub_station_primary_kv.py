@@ -1,8 +1,7 @@
 """pub.station.primary_kv set by dbt (#1504, epic #1395): the source pub_inputs.station_primary_kv, the stage dbt/models/pub_build/stg_pub__station_primary_kv.py
-(a Python model over dt/publish/station_search.py), the model pub_station_primary_kv (an incremental merge that sets the one column), the tests of
-dbt/tests/pub_build/ and the migration that extends pub_build_w to the column. dbt is not in the engine's lock, so the SQL files are compiled here the way
-dbt renders them and run in DuckDB, the merge as dbt-duckdb's merge strategy writes it from the model's merge_clauses, and the Python model is called with
-a DuckDB session and the export read as its source reads it.
+(a Python model over dt/publish/station_search.py) and the migration that extended pub_build_w to the column. Since #1524 the model that writes the column
+is pub_station, with the roster: its merge, and the stops and served tests, are tests/unit/test_pub_station_roster.py's. The Python model is called with a
+DuckDB session and the export read as its source reads it.
 
 Parity: the stage's rows are the retired loader's, db/pub/load_station_primary_kv.py at the commit before it was deleted ({key: parse_primary_kv(text)}
 over its read_input), on the loader test's fixture and on a corpus of every pri_kv form the rule's docstrings name: the same rows, count and
@@ -32,10 +31,7 @@ from dt.publish import station_search  # noqa: E402
 
 DBT = REPO / "dbt"
 STAGE = DBT / "models" / "pub_build" / "stg_pub__station_primary_kv.py"
-MODEL = DBT / "models" / "pub_build" / "pub_station_primary_kv.sql"
 PROPS = DBT / "models" / "pub_build" / "pub_build.yml"
-STOPS = DBT / "tests" / "pub_build" / "stg_pub__station_primary_kv_stops.sql"
-SERVED = DBT / "tests" / "pub_build" / "pub_station_primary_kv_is_the_stage.sql"
 MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612221500_station_primary_kv_build.sql"
 EXPORT_SQL = REPO / "db" / "pub" / "station_primary_kv_input.sql"
 RULE = REPO / "dt" / "publish" / "station_search.py"
@@ -216,133 +212,6 @@ def test_the_source_is_the_pub_targets_alone_and_reads_the_file_the_environment_
     assert "station_primary_kv_input.sql" in source_table()["description"] and "pgdt_ops_ro" in source_table()["description"]
 
 
-# ---- the model and its tests, compiled and run in DuckDB ----------------------------------------------------------------------------------------
-
-class CompilerError(Exception):
-    pass
-
-
-def compiled(path, refs, run="r1", incremental=True, captured=None):
-    def config(**kw):
-        (captured if captured is not None else {}).update(kw)
-        return ""
-    return jinja2.Environment().from_string(path.read_text(encoding="utf-8")).render(
-        var=VARS.__getitem__, config=config, ref=refs.get, env_var=lambda k, d="": {VARS["pub_target"]["run_id_var"]: run}.get(k, d),
-        is_incremental=lambda: incremental, execute=True, modules=types.SimpleNamespace(re=re),
-        exceptions=types.SimpleNamespace(raise_compiler_error=lambda m: (_ for _ in ()).throw(CompilerError(m))))
-
-
-def model_config():
-    captured = {}
-    compiled(MODEL, {"stg_pub__station_primary_kv": "stg"}, captured=captured)
-    return captured | next(m["config"] for m in props()["models"] if m["name"] == "pub_station_primary_kv")
-
-
-def merge_sql(target, source, config):
-    """The statement dbt-duckdb's merge strategy runs for the model's config: the unique key as the join, then each clause of merge_clauses. The model
-    uses an explicit update and an error alone; any other clause fails here, so a change to the clauses is a change to this test."""
-    on = " and ".join(f"DBT_INTERNAL_SOURCE.{k} = DBT_INTERNAL_DEST.{k}" for k in config["unique_key"])
-    parts = [f"merge into {target} as DBT_INTERNAL_DEST using {source} as DBT_INTERNAL_SOURCE on ({on})"]
-    for clause in config["merge_clauses"]["when_matched"]:
-        assert set(clause) == {"action", "mode", "update"} and (clause["action"], clause["mode"]) == ("update", "explicit"), clause
-        parts.append("when matched then update set " + ", ".join(f"{c} = {e}" for c, e in clause["update"].items()))
-    for clause in config["merge_clauses"]["when_not_matched"]:
-        assert set(clause) == {"action", "error_message"} and clause["action"] == "error", clause
-        parts.append("when not matched then error '" + clause["error_message"].replace("'", "''") + "'")
-    return "\n".join(parts)
-
-
-def register_columns():
-    """pub.station's columns as the published register reads them (dbt/models/published/station_register.yml, meta.from), with the run id."""
-    doc = yaml.safe_load((DBT / "models" / "published" / "station_register.yml").read_text(encoding="utf-8"))
-    table = next(t for s in doc["sources"] for t in s["tables"] if t["name"] == "station_register")
-    return ["run_id"] + [c["meta"]["from"] for c in table["columns"]]
-
-
-def database(stage_rows):
-    """An in-memory DuckDB with pgdt_pub attached as the pub target attaches it: pub.station holding two runs, r0 (another run, sealed or not) and r1."""
-    con = duckdb.connect()
-    con.execute("attach ':memory:' as pgdt_pub")
-    con.execute("create schema pgdt_pub.pub")
-    columns = register_columns()
-    con.execute("create table pgdt_pub.pub.station (" + ", ".join(f"{c} {'integer' if c == 'primary_kv' else 'varchar'}" for c in columns) + ")")
-    for run in ("r0", "r1"):
-        for i, (key, _t, _pk) in enumerate(stage_rows):
-            row = {c: f"{run}-{c}-{i}" for c in columns} | {"run_id": run, "station_key": key, "primary_kv": 7 if run == "r0" else None}
-            con.execute("insert into pgdt_pub.pub.station values (" + ", ".join("?" for _ in columns) + ")", [row[c] for c in columns])
-    con.execute("create table stg_pub__station_primary_kv (station_key varchar, pri_kv varchar, primary_kv integer)")
-    con.executemany("insert into stg_pub__station_primary_kv values (?, ?, ?)", stage_rows)
-    return con
-
-
-REFS = {"stg_pub__station_primary_kv": "stg_pub__station_primary_kv", "pub_station_primary_kv": "pgdt_pub.pub.station"}
-
-
-def run_model(con, run="r1"):
-    con.execute("create or replace temp table pub_station_primary_kv__dbt_tmp as " + compiled(MODEL, REFS, run))
-    con.execute(merge_sql("pgdt_pub.pub.station", "pub_station_primary_kv__dbt_tmp", model_config()))
-
-
-def table(con):
-    return con.execute("select * from pgdt_pub.pub.station order by run_id, station_key").fetchall()
-
-
-def test_the_merge_sets_the_runs_primary_kv_alone_and_changes_no_other_column_or_run(tmp_path):
-    rows = stage.rows(export_lines(write(tmp_path / "in.jsonl", CORPUS)), RULE)
-    con = database(rows)
-    before = table(con)
-    assert con.execute(compiled(STOPS, REFS)).fetchall() == []                    # the stops pass before the merge
-    run_model(con)
-    after = table(con)
-    kv = register_columns().index("primary_kv")
-    assert len(after) == len(before) == 2 * len(rows)
-    assert [r[:kv] + r[kv + 1:] for r in after] == [r[:kv] + r[kv + 1:] for r in before]                     # every other column of every row
-    assert [r for r in after if r[0] == "r0"] == [r for r in before if r[0] == "r0"]                         # the other run, whole
-    assert {r[1]: r[kv] for r in after if r[0] == "r1"} == {k: pk for k, _t, pk in rows}
-    assert con.execute(compiled(SERVED, REFS)).fetchall() == []
-    run_model(con)                                                                                           # a second build changes nothing
-    assert table(con) == after
-
-
-def test_a_station_the_run_does_not_hold_is_an_error_and_nothing_is_written(tmp_path):
-    rows = stage.rows(export_lines(write(tmp_path / "in.jsonl", FIXTURE)), RULE)
-    con = database(rows)
-    con.execute("insert into stg_pub__station_primary_kv values ('Z/9', '66kV', 66)")
-    before = table(con)
-    assert con.execute(compiled(STOPS, REFS)).fetchall() == [("a primary_kv entry is for a station that is not published", "Z/9")]
-    with pytest.raises(duckdb.Error, match="the export holds a station the run's pub.station does not"):
-        run_model(con)
-    assert table(con) == before
-
-
-def test_the_tests_catch_a_missing_station_a_bad_value_and_a_served_difference(tmp_path):
-    rows = stage.rows(export_lines(write(tmp_path / "in.jsonl", FIXTURE)), RULE)
-    con = database(rows)
-    con.execute("delete from stg_pub__station_primary_kv where station_key = 'B/1'")
-    con.execute("update stg_pub__station_primary_kv set primary_kv = 0 where station_key = 'A/1'")
-    assert sorted(con.execute(compiled(STOPS, REFS)).fetchall()) == [("a primary_kv that is not a positive integer", "A/1"),
-                                                                      ("a published station has no primary_kv entry", "B/1")]
-    con = database(rows)
-    run_model(con)
-    con.execute("update pgdt_pub.pub.station set primary_kv = 6 where run_id = 'r1' and station_key = 'A/1'")
-    assert sorted(con.execute(compiled(SERVED, REFS)).fetchall()) == [("in the export, not served", "A/1", 66), ("served, not in the export", "A/1", 6)]
-    con.execute("insert into stg_pub__station_primary_kv values ('A/1', '66kV', 6)")
-    assert ("the run holds another number of stations than the export", None, None) in con.execute(compiled(SERVED, REFS)).fetchall()
-
-
-def test_the_model_merges_on_the_run_and_the_station_never_creates_the_table_and_has_no_enforced_contract():
-    config = model_config()
-    assert (config["materialized"], config["incremental_strategy"], config["unique_key"], config["alias"]) == ("incremental", "merge", ["run_id", "station_key"], "station")
-    assert config["full_refresh"] is False and "on_schema_change" not in config and "contract" not in config
-    assert [c["update"] for c in config["merge_clauses"]["when_matched"]] == [{"primary_kv": "DBT_INTERNAL_SOURCE.primary_kv"}]
-    assert [c["action"] for c in config["merge_clauses"]["when_not_matched"]] == ["error"]
-    assert config["grants"] == {"select": ["pub_api_ro", "pub_api_internal", "pub_scenario_runner"]}            # test_pub_db holds them to grants.yml
-    with pytest.raises(CompilerError, match="never creates the table"):
-        compiled(MODEL, REFS, incremental=False)
-    with pytest.raises(CompilerError, match="not a publication run id"):
-        compiled(MODEL, REFS, run="r1'; drop")
-
-
 # ---- the export query ---------------------------------------------------------------------------------------------------------------------------
 
 def test_the_export_query_is_read_only_never_reads_the_register_voltage_and_names_the_source():
@@ -384,10 +253,11 @@ def test_it_grants_select_and_the_one_column_and_adds_the_trigger_on_the_existin
 
 def test_the_closing_assertions_read_the_roles_exact_holdings_and_three_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
-    role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
-    held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]}
+    # the role's holdings as this migration left them; migrate_pub_202612222000 (#1524) extended them, and grants.yml states that later state
+    held = {(t, p) for t in ("pub.key_number", "pub.product_copy") for p in ("SELECT", "INSERT", "DELETE")} | {
+        ("pub.station", "SELECT"), ("pub.station", "UPDATE"), ("metadata.build_info", "SELECT"), ("metadata.build_definition", "SELECT")}
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
-    assert role["update"] == {"pub.station": ["primary_kv"]} and "has_column_privilege('pub_build_w', 'pub.station', 'primary_kv', 'UPDATE')" in tail
+    assert "has_column_privilege('pub_build_w', 'pub.station', 'primary_kv', 'UPDATE')" in tail
     assert "a.attname <> 'primary_kv' AND has_column_privilege('pub_build_w', 'pub.station', a.attname, 'UPDATE')" in tail
     for p in ("INSERT", "DELETE", "UPDATE"):
         assert f"has_table_privilege('pub_build_w', 'pub.station', '{p}')" in tail

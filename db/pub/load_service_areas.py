@@ -26,7 +26,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 import apply_pub  # noqa: E402
-import load_station_roster as roster_loader  # noqa: E402
 
 from dt import db  # noqa: E402
 from dt.publish import service_areas  # noqa: E402
@@ -46,8 +45,8 @@ def script(run_id, rows, definitions, commit):
         "CREATE TEMP TABLE sa_in (station_key text PRIMARY KEY, geometry jsonb NOT NULL, label_lon double precision, label_lat double precision,"
         " frame_col integer NOT NULL) ON COMMIT DROP;\n"
         "CREATE TEMP TABLE sd_in (name text PRIMARY KEY, value text NOT NULL, unit text) ON COMMIT DROP;\n"
-        f"COPY sa_in ({columns}) FROM STDIN;\n", roster_loader.copy_block(areas, AREA_COLUMNS), "\\.\n"
-        "COPY sd_in (name, value, unit) FROM STDIN;\n", roster_loader.copy_block(defs, ("name", "value", "unit")), "\\.\n",
+        f"COPY sa_in ({columns}) FROM STDIN;\n", apply_pub.copy_block(areas, AREA_COLUMNS), "\\.\n"
+        "COPY sd_in (name, value, unit) FROM STDIN;\n", apply_pub.copy_block(defs, ("name", "value", "unit")), "\\.\n",
         db.bind(f"INSERT INTO pub.service_area (run_id, {columns}) SELECT %(run)s, {columns} FROM sa_in\n"  # noqa: S608 (AREA_COLUMNS)
                 " ON CONFLICT (run_id, station_key) DO UPDATE SET geometry = EXCLUDED.geometry, label_lon = EXCLUDED.label_lon,"
                 " label_lat = EXCLUDED.label_lat, frame_col = EXCLUDED.frame_col;\n"
