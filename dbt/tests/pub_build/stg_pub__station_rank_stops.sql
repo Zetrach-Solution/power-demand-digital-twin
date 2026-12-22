@@ -1,0 +1,31 @@
+-- The stops of the hourly ranks that read the run's tables (#1598): one row per problem. The stage raises on every other stop of dt/publish/station_rank.py.
+--   * a staged set is other than member or strict, or a staged or served rank is not 8,760 two-byte values;
+--   * the run's pub.station_rank or pub_internal.station_rank_strict holds a station outside its stage set. The merge deletes nothing (pub_build_w holds
+--     no DELETE on either), so a stray would stay, served; the remedy is the run's rollback by the Operator (load_station_series.py --rollback removes
+--     the run's ranks with its series), then the series loaded again and step 5 run.
+-- The run's rows are read from the attached tables themselves, not through the models, so this test runs before the models are built.
+{{ config(tags=['pub_after_series']) }}
+{%- set pub = var('pub_target') %}
+{%- set run_id = env_var(pub.run_id_var, '') %}
+
+with staged as (
+    select rank_set, station_key, rank from {{ ref('stg_pub__station_rank') }}
+),
+
+served as (
+    select 'member' as rank_set, station_key, rank from {{ pub.database }}.{{ pub.schema }}.station_rank where run_id = '{{ run_id }}'
+    union all
+    select 'strict', station_key, rank from {{ pub.database }}.{{ pub.internal_schema }}.station_rank_strict where run_id = '{{ run_id }}'
+)
+
+select 'stg_pub__station_rank: the set is not member or strict, or the rank is not 8760 two-byte values' as problem, rank_set, station_key
+from staged
+where rank_set not in ('member', 'strict') or octet_length(rank) <> 17520
+union all
+select 'the run''s ' || s.rank_set || ' ranks hold a station outside the stage''s set', s.rank_set, s.station_key
+from served as s
+where not exists (select 1 from staged as t where t.rank_set = s.rank_set and t.station_key = s.station_key)
+union all
+select 'the run''s ' || rank_set || ' ranks hold a rank that is not 8760 two-byte values', rank_set, station_key
+from served
+where octet_length(rank) <> 17520
