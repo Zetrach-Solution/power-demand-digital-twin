@@ -7,7 +7,7 @@ import { storageHintOf } from "./whatIf";
 /**
  * The storage sizing hint of a succeeded run at the station (#1585): the battery power, energy, hours at full power and round-trip efficiency that
  * pddt_scenarios.sizing computed with the run, as a short table. A size beyond what a run takes, a year that cannot recharge the store and a run from before
- * the hint each get one row; the caveat says how the rule differs from added storage. A screening figure by a stated rule: no verdict, and no button adds it.
+ * the hint each get one row; the caveat says which run reproduces it (added storage, peak-shaving dispatch, listed last). A screening figure by a stated rule: no verdict, and no button adds it.
  */
 export function StorageHint({ rows, station, lang }: { rows: ScenarioKpiRow[]; station: string; lang: Lang }) {
   const { t } = useTranslation("headroom");

@@ -15,6 +15,7 @@ import {
   FIELDS,
   HEADROOM_KINDS,
   KINDS,
+  DISPATCHES,
   NEW_PART,
   PARTS_MAX,
   alreadyRun,
@@ -34,6 +35,7 @@ import {
   type CompareRow,
   type CompareRunsPartRow,
   type CompareRunsRow,
+  type Dispatch,
   type Field,
   type Kind,
   type Modification,
@@ -55,6 +57,10 @@ const KIND_ROW: Record<Kind, string> = {
   add_load: "What-if, kind, demand",
   add_storage: "What-if, kind, storage",
   add_pv: "What-if, kind, pv",
+};
+const DISPATCH_ROW: Record<Dispatch, string> = {
+  reverse_flow: "What-if, dispatch, reverse flow",
+  peak_shave: "What-if, dispatch, peak shave",
 };
 
 /**
@@ -297,7 +303,7 @@ export function WhatIfTab() {
 }
 
 /**
- * One part of the project in the form: its kind, its number fields with the API's bounds, and the load profile for added load. With more than one part, a
+ * One part of the project in the form: its kind, its number fields with the API's bounds, the load profile for added load and the dispatch for storage. With more than one part, a
  * fieldset headed "What-if, part" and a button that removes it.
  */
 function PartFields({
@@ -318,7 +324,7 @@ function PartFields({
   onRemove: () => void;
 }) {
   const { t } = useTranslation("headroom");
-  const { kind, values, profile } = part;
+  const { kind, values, profile, dispatch } = part;
   const select = "min-h-7 w-full rounded-ctl border border-line bg-surface px-2 max-desk:min-h-11";
   return (
     <fieldset className="space-y-2" data-testid="whatif-part" data-position={position}>
@@ -384,6 +390,26 @@ function PartFields({
           >
             <option value="flat">{t("What-if, profile, flat")}</option>
             <option value="demand">{t("What-if, profile, demand")}</option>
+          </select>
+        </>
+      )}
+      {kind === "add_storage" && (
+        <>
+          <label className="block" htmlFor={`${id}-dispatch`}>
+            {t("What-if, dispatch")}
+          </label>
+          <select
+            id={`${id}-dispatch`}
+            className={select}
+            value={dispatch}
+            onChange={(e) => onChange({ dispatch: e.target.value as Dispatch })}
+            data-testid="whatif-dispatch"
+          >
+            {DISPATCHES.map((d) => (
+              <option key={d} value={d}>
+                {t(DISPATCH_ROW[d])}
+              </option>
+            ))}
           </select>
         </>
       )}

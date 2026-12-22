@@ -35,13 +35,20 @@ import {
   monthlyExtremes,
   specOf,
   storageHintOf,
+  DISPATCHES,
+  type Dispatch,
   type Kind,
   type Profile,
   type Values,
 } from "./whatIf";
 
 const values: Values = { size_kw: "5000", power_kw: "2000", duration_h: "4", round_trip_efficiency: "0.9" };
-const part = (kind: Kind, profile: Profile = "flat") => ({ kind, values, profile });
+const part = (kind: Kind, profile: Profile = "flat", dispatch: Dispatch = "reverse_flow") => ({
+  kind,
+  values,
+  profile,
+  dispatch,
+});
 
 describe("a listed run's project", () => {
   it("names the kind, the station and the size the form took for that kind: a store's power", () => {
@@ -114,6 +121,34 @@ describe("the spec the tab submits", () => {
     );
     expect(projectsAt({ modifications: spec.modifications }, "A/1")).toHaveLength(3);
     expect(projectsAt({ modifications: spec.modifications }, "B/2")).toEqual([]);
+  });
+  it("carries a store's dispatch, leaving the default out as the API's canonical form does, and a re-opened run gives it back", async () => {
+    const base = await createFixtureData("member").getScenarioBaseCase();
+    expect(NEW_PART.dispatch).toBe("reverse_flow");
+    const [reverse, shave] = DISPATCHES.map(
+      (d) => specOf(base, "A/1", [part("add_storage", "flat", d)]).modifications![0]!,
+    );
+    expect(reverse).toEqual({
+      type: "add_storage",
+      station_id: "A/1",
+      power_kw: 2000,
+      duration_h: 4,
+      round_trip_efficiency: 0.9,
+    });
+    expect(shave).toEqual({ ...reverse, dispatch: "peak_shave" });
+    for (const d of DISPATCHES) {
+      const back = partOf(specOf(base, "A/1", [part("add_storage", "flat", d)]).modifications![0]!);
+      expect([back.kind, back.dispatch, FIELDS.add_storage.map((f) => back.values[f])]).toEqual([
+        "add_storage",
+        d,
+        FIELDS.add_storage.map((f) => values[f]),
+      ]);
+    }
+  });
+  it("has a copy row for the dispatch select and each mode in both languages", () => {
+    for (const lang of ["en", "ja"] as const)
+      for (const row of ["", ", reverse flow", ", peak shave"])
+        expect(SERVED_COPY.headroom![lang]![`What-if, dispatch${row}`], `${lang} ${row}`).toBeTruthy();
   });
   it("is blocked by one part out of range, and takes at most PARTS_MAX parts, within the API's bound", () => {
     expect(partsValid([part("add_pv"), part("add_storage")])).toBe(true);
