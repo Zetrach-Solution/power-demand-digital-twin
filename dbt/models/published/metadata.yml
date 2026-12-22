@@ -22,7 +22,7 @@ sources:
           - {name: key_numbers_sha256, data_type: text, description: "The SHA-256 hash of docs/key_numbers.json at build time."}
           - {name: built_at, data_type: timestamp with time zone, description: "When the build was made."}
       - name: build_definition
-        description: "The named definitions a build records with its run, such as a simplification tolerance or a radius: a definition, never a result. Written by the build record's and the other loaders (db/pub/load_build_record.py, load_frames.py, load_lens.py) and by dbt (target pub, pub_build_definition: the legend scale and the service areas)."
+        description: "The named definitions a build records with its run, such as a simplification tolerance or a radius: a definition, never a result. Written by the build record's and the lens loaders (db/pub/load_build_record.py, load_lens.py) and by dbt (target pub, pub_build_definition: the legend scale, the service areas and the frames)."
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the definition belongs to."}
           - {name: name, data_type: text, description: "The definition's name."}

@@ -324,7 +324,7 @@ def test_the_python_model_its_config_and_its_columns():
     assert relation.columns == ["variable", "frame", "column_order"] and [str(t) for t in relation.types] == ["VARCHAR", "BLOB", "VARCHAR[]"]
     assert "dt" in sys.modules and sys.modules["dt"] is dt                         # the stage's empty dt modules did not stay
     models = {m["name"]: m["config"] for m in yaml.safe_load(PROPS.read_text(encoding="utf-8"))["models"]}
-    assert {k: models["stg_pub__frames"][k] for k in FILES} == {k: "{{ var('pub_target').%s }}" % k for k in FILES}
+    assert {k: models["stg_pub__frames"][k] for k in FILES} == {k: "{{ var('pub_target')." + k + " }}" for k in FILES}
     assert {k: p.resolve() for k, p in FILES.items()} == {"hourly_export_file": REPO / "dt" / "publish" / "hourly_export.py",
                                                          "disclosure_rules_file": REPO / "dt" / "core" / "disclosure_rules.py",
                                                          "station_frames_file": REPO / "dt" / "publish" / "station_frames.py"}
