@@ -76,12 +76,14 @@ def end_state(g=GRANTS):
     assert all("pub_internal" not in out[r]["usage"] for r in ("pub_log_w", "pub_log_r"))
     assert out["pub_log_w"]["insert"] == ["metadata.access_log"] and not out["pub_log_w"]["select"]
     # the scenario write role: reads and inserts runs, reads their served KPIs, and no schema of the read models; no other role touches schema scenario
-    assert out["pub_scenario_w"] == {"usage": ["scenario"], "select": ["scenario.scenario_run", "scenario.scenario_result_kpi"], "insert": ["scenario.scenario_run"]}
+    assert out["pub_scenario_w"] == {"usage": ["scenario"], "select": ["scenario.scenario_run", "scenario.scenario_result_kpi", "scenario.scenario_result_hourly"],
+                                     "insert": ["scenario.scenario_run"]}
     # the scenario runner: reads the runs and updates the four columns of a run's progress, appends their served KPIs, reads a build's base case and its
     # headroom's inputs, nothing else
     assert out["pub_scenario_runner"] == {"usage": ["scenario", "pub", "metadata", "pub_internal"],
                                           "select": ["scenario.scenario_run", "pub.station", "pub.station_series", "metadata.build_info", "metadata.build_definition",
-                                                     "pub_internal.station_internal", "scenario.scenario_result_kpi"], "insert": ["scenario.scenario_result_kpi"],
+                                                     "pub_internal.station_internal", "scenario.scenario_result_kpi", "scenario.scenario_result_hourly"],
+                                          "insert": ["scenario.scenario_result_kpi", "scenario.scenario_result_hourly"],
                                           "columns": {"pub_internal.station_internal": ["run_id", "station_key", "load_eligible", "layer", "series_basis", "ineligible_reason",
                                                                                         "radius_km"]}}
     assert not {"validation_tier", "rank_eligible_strict"} & set(out["pub_scenario_runner"]["columns"]["pub_internal.station_internal"])

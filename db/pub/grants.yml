@@ -57,6 +57,10 @@ added_scenario_result: # the served KPIs of a scenario run in schema scenario (d
   version: pub_202612211600
   tables: [scenario_result_kpi]
 
+added_scenario_hourly: # the served hours of a scenario run in schema scenario (dbt target lake appends them), created by a later migration
+  version: pub_202612222300
+  tables: [scenario_result_hourly]
+
 roles:
   pub_owner:           # owns every object; used by migrations only, never by a running service
     login: false
@@ -77,18 +81,18 @@ roles:
     usage: [metadata]
     select: [metadata.access_log]
   pub_scenario_w:      # the API's scenario write path: reads and inserts its organisation's runs (row-level security on pddt.organisation), and reads
-    login: true        # the KPIs of its organisation's succeeded runs (migrate_pub_202612211600), nothing else
+    login: true        # the KPIs and hours of its organisation's succeeded runs (migrate_pub_202612211600 and 202612222300), nothing else
     usage: [scenario]
-    select: [scenario.scenario_run, scenario.scenario_result_kpi]
+    select: [scenario.scenario_run, scenario.scenario_result_kpi, scenario.scenario_result_hourly]
     insert: [scenario.scenario_run]
   pub_scenario_runner: # the DAG scenario_run (pddt_scenarios.job, migrate_pub_202612152230): reads every organisation's runs and updates their progress,
     login: true        # reads a published build's base case (pddt_scenarios.pub_source, migrate_pub_202612181611) and its headroom's inputs (migrate_pub_202612211300),
-                       # and appends a running run's KPIs from the lake (dbt target lake, migrate_pub_202612211600), nothing else
+                       # and appends a running run's KPIs and hours from the lake (dbt target lake, migrate_pub_202612211600 and 202612222300), nothing else
     usage: [scenario, pub, metadata, pub_internal]
     select: [scenario.scenario_run, pub.station, pub.station_series, metadata.build_info, metadata.build_definition,
              {pub_internal.station_internal: [run_id, station_key, load_eligible, layer, series_basis, ineligible_reason, radius_km]},   # column-level SELECT: no validation_tier, no rank_eligible_strict
-             scenario.scenario_result_kpi]
-    insert: [scenario.scenario_result_kpi]
+             scenario.scenario_result_kpi, scenario.scenario_result_hourly]
+    insert: [scenario.scenario_result_kpi, scenario.scenario_result_hourly]
     update: {scenario.scenario_run: [status, updated_at, dag_run_id, error]}   # column-level UPDATE, and only these four
   pub_build_w:         # dbt target pub (dbt/models/pub_build/, migrate_pub_202612212000, 202612221200, 202612221500, 202612222000, 202612222201, 202612222300):
     login: true        # replaces one unsealed run's rows of the tables it builds, merges the run's station roster and areas, inserts the run's legend scale

@@ -48,7 +48,8 @@ def test_a_table_with_no_rule_stops_the_snapshot_and_names_it():
 
 
 def test_the_request_log_and_the_tenants_are_left_out_and_say_why():
-    assert set(ms.EXCLUDED_DATA) == {"metadata.access_log", "metadata.check_result", "tenancy.tenant", "scenario.scenario_run", "scenario.scenario_result_kpi"}
+    assert set(ms.EXCLUDED_DATA) == {"metadata.access_log", "metadata.check_result", "tenancy.tenant", "scenario.scenario_run", "scenario.scenario_result_kpi",
+                                    "scenario.scenario_result_hourly"}
     assert all(reason for reason in ms.EXCLUDED_DATA.values())
     # the scenario tables have a run_id column (a scenario run's uuid, not a release run): the exclusion comes first, so their rows are never copied
     both = {"scenario.scenario_run", "scenario.scenario_result_kpi", "pub.station"}
