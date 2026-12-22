@@ -4615,7 +4615,9 @@ second `migrate`), which must apply exactly the pending files. Run it before eve
 
 **Re-apply the handover.** `handover_warehouse.sql` is re-run on the record whenever a schema joins its list or a superuser-owned object
 turns up in one of its schemas; a re-run moves only what a superuser still owns. This is the Lead's break-glass step (decision 0064), never a
-pipeline's. Run it as `pgdt-svc` on ESI while no load, estimate or dbt run is in progress: (a) `python db/pub/restore_drill.py --pgbackrest
+pipeline's, and each re-run is a one-way door: it runs only after the Lead's approval of that re-run is recorded (a decision or an issue
+comment). `digital_twin`'s place on the list extends decision 0064 and awaits that approval on #1608; the file stops if the schema holds
+anything but its two views. Run it as `pgdt-svc` on ESI while no load, estimate or dbt run is in progress: (a) `python db/pub/restore_drill.py --pgbackrest
 pgdt-warehouse --container pgdt-db --rehearse-handover`, which must end `clean`, its second apply moving nothing; (b) the file through dt/db's
 logged superuser route, as for migrate_082 (`DT_DB_SUPERUSER=1`, `psql -1 -v ON_ERROR_STOP=1 -f db/flyway/handover_warehouse.sql`);
 (c) read back, as `pgdt_ci_ro`, `SELECT c.oid::regclass, pg_get_userbyid(c.relowner) FROM pg_class c WHERE c.oid IN

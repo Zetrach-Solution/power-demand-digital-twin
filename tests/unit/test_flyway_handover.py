@@ -157,12 +157,33 @@ def test_a_rerun_grants_reads_only_for_the_views_a_superuser_still_owns():
 
 
 def test_the_membership_rule_admits_only_the_admin_rows_of_the_roles_pgdt_migrator_created():
+    # the exemption names exactly the roles the migrations above the baseline create (they run as pgdt_migrator), each only as the implicit
+    # ADMIN-only row the bootstrap superuser grants: an ADMIN row on any other role (pg_execute_server_program, say) still stops the file
+    baseline = int(re.search(r'(?m)^baselineVersion = "(\d+)"', (FLYWAY / "warehouse.toml").read_text(encoding="utf-8")).group(1))
+    created = set()
+    for p in (REPO / "db").glob("migrate_*.sql"):
+        if int(p.name.split("_")[1]) > baseline:
+            created |= set(re.findall(r"\bCREATE\s+ROLE\s+([a-z_]+)", _code(p.read_text(encoding="utf-8"))))
     flat = _flat(WAREHOUSE)
-    assert ("WHERE m.member = 'pgdt_migrator'::regrole AND m.roleid NOT IN ('dbt_runner'::regrole, 'pgdt_ci_ro'::regrole) "
-            "AND NOT (m.admin_option AND NOT m.inherit_option AND NOT m.set_option);") in flat
-    for name in ("migrate_080_engine_role.sql", "migrate_081_dbt_target_roles.sql", "migrate_202612181600_projection_role.sql",
-                 "migrate_202612181620_ops_read_role.sql"):
-        assert "CREATE ROLE" in (REPO / "db" / name).read_text(encoding="utf-8"), name
+    m = re.search(r"WHERE m\.member = 'pgdt_migrator'::regrole AND m\.roleid NOT IN \('dbt_runner'::regrole, 'pgdt_ci_ro'::regrole\) "
+                  r"AND NOT \(pg_get_userbyid\(m\.roleid\) IN \(([^)]*)\) "
+                  r"AND m\.grantor = 10 AND m\.admin_option AND NOT m\.inherit_option AND NOT m\.set_option\);", flat)
+    assert m, "the exemption is not limited to named roles, the bootstrap grantor and ADMIN alone"
+    assert set(re.findall(r"'([a-z_]+)'", m.group(1))) == created
+    assert {"pgdt_engine", "dbt_dev_runner", "pgdt_transform"} <= created and not created & {"pg_execute_server_program", "pg_write_server_files"}
+    assert flat.count("m.admin_option AND NOT m.inherit_option AND NOT m.set_option") == 2   # pgdt_ci_ro's row and the exemption: no unrestricted one
+
+
+def test_digital_twin_is_handed_over_for_its_two_views_alone():
+    flat = _flat(WAREHOUSE)
+    assert "WHERE n.nspname = 'digital_twin' AND NOT (c.relkind = 'v' AND c.relname IN ('v_latest_demand', 'v_station_summary')) AND c.relkind <> 'i'" in flat
+    assert "digital_twin holds more than v_latest_demand and v_station_summary" in flat
+    assert flat.index("digital_twin holds more than") < flat.index("CREATE ROLE pgdt_migrator")
+    init = _code((REPO / "db" / "init" / CONTRACTED["digital_twin"]).read_text(encoding="utf-8"))
+    assert set(re.findall(r"\bCREATE\s+OR\s+REPLACE\s+VIEW\s+digital_twin\.(\w+)", init)) == {"v_latest_demand", "v_station_summary"}
+    assert len(re.findall(r"\bCREATE\b", init)) == 2
+    runbook = (REPO / "RUNBOOK.md").read_text(encoding="utf-8").split("**Re-apply the handover.**")[1].split("\n\n")[0]
+    assert "runs only after the Lead's approval of that re-run is recorded" in " ".join(runbook.split())
 
 
 def test_the_warehouse_moves_every_kind_of_object_and_copies_the_default_privileges():

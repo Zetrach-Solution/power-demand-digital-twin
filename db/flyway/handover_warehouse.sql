@@ -18,7 +18,9 @@
 --   metadata     077 (the view metadata.schema_migrations, its trigger function, the renamed table); 076 writes metadata.table_catalog
 --   public_data  062 (input_coverage), 066 (pv_mesh_1km), 074 (the partitions of flow_measured)
 --   staging      066 (fit_pv_city_solar)
---   digital_twin  the contract steps of #1320 drop db/init/08_tables_digital_twin.sql's views v_latest_demand and v_station_summary by Flyway (#1608)
+--   digital_twin  the contract steps of #1320 drop db/init/08_tables_digital_twin.sql's views v_latest_demand and v_station_summary by Flyway (#1608);
+--                the file stops if the schema holds anything else. Decision 0064 listed no such schema: not applied to the record before the Lead's
+--                recorded approval of the extension (RUNBOOK.md, "Re-apply the handover")
 -- Never: proprietary (the paid NDA data, C12 and C13: an owner reads its tables, so the migration role owns none of them), dbt_dev and dbt_prod
 -- (dbt's own, owned by dbt_runner, migrate_030 and 061), exp_estimation (the estimation scientist's, migrate_018). No migration from 060 on creates
 -- objects in validation, raw_data, release or archive, so they stay as they are.
@@ -98,6 +100,16 @@ BEGIN
   END IF;
   IF string_to_array(current_setting('pgdt.handover_schemas'), ',') && ARRAY['proprietary', 'dbt_dev', 'dbt_prod', 'exp_estimation'] THEN
     RAISE EXCEPTION 'handover_warehouse: a schema that is never handed over is on the list';
+  END IF;
+  -- digital_twin is handed over for db/init's two views alone: anything else there (a table, a routine, a type) stops the file, and a person decides
+  SELECT string_agg(o, ', ') INTO missing FROM (
+    SELECT c.relname::text AS o FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'digital_twin' AND NOT (c.relkind = 'v' AND c.relname IN ('v_latest_demand', 'v_station_summary')) AND c.relkind <> 'i'
+    UNION ALL SELECT p.proname::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'digital_twin'
+    UNION ALL SELECT t.typname::text FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+     WHERE n.nspname = 'digital_twin' AND t.typrelid = 0 AND t.typelem = 0) x;
+  IF missing IS NOT NULL THEN
+    RAISE EXCEPTION 'handover_warehouse: digital_twin holds more than v_latest_demand and v_station_summary: %', missing;
   END IF;
   SELECT string_agg(r, ', ') INTO missing FROM unnest(ARRAY['dbt_runner', 'pgdt_ci_ro']) r WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r);
   IF missing IS NOT NULL THEN
@@ -313,10 +325,12 @@ BEGIN
                  AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option) THEN
     RAISE EXCEPTION 'handover_warehouse: pgdt_migrator does not hold ADMIN on pgdt_ci_ro, or holds more than ADMIN';
   END IF;
-  -- but the ADMIN-only row PostgreSQL 16 gives a CREATEROLE role on each role it creates (migrate_080, 081, 202612181600, 202612181620)
+  -- but the ADMIN-only row PostgreSQL 16 gives a CREATEROLE role, granted by the bootstrap superuser (oid 10), on each role it creates: only on the
+  -- roles the migrations above the baseline create as pgdt_migrator (078, 079, 080, 081, 202612181600, 202612181620), never on any other role
   SELECT string_agg(m.roleid::regrole::text, ', ') INTO bad FROM pg_auth_members m
    WHERE m.member = 'pgdt_migrator'::regrole AND m.roleid NOT IN ('dbt_runner'::regrole, 'pgdt_ci_ro'::regrole)
-     AND NOT (m.admin_option AND NOT m.inherit_option AND NOT m.set_option);
+     AND NOT (pg_get_userbyid(m.roleid) IN ('pgdt_ingest', 'pgdt_read', 'pgdt_transform', 'pgdt_engine', 'dbt_dev_runner', 'pgdt_projection', 'pgdt_ops_ro')
+              AND m.grantor = 10 AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option);
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'handover_warehouse: pgdt_migrator is a member of other roles: %', bad;
   END IF;
