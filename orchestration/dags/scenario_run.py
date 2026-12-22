@@ -1,4 +1,12 @@
-"""scenario_run: the one generic DAG of every scenario run (decision 0081 point 3). It runs one submitted run, triggered with its run id.
+"""scenario_run: the one generic DAG of every scenario run (decision 0081 point 3). It runs one submitted run, triggered with its run id,
+or the base case's headroom of one published build (tier 1, decision 0081 point 7), triggered with that build's run id as `base_run`.
+
+**Which tier.** Exactly one of the params `run_id` and `base_run` is given; the first task, **tier** (a branch), refuses any other trigger and
+picks the path. With `run_id` the steps below run. With `base_run` one task runs, **base_case_headroom**
+(`dt.publish.base_case_headroom:main`): it reads the build's headroom inputs from the publication database as `pub_scenario_runner`, plans
+them with `dt.publish.headroom`'s rule and writes them to the Iceberg table `scenario.base_case_headroom`, its outlet. A build already
+written is refused, and the task fails. It is triggered by hand once a build is recorded (RUNBOOK.md, "The headroom of a build"); the
+served headroom tables are still filled by db/pub/load_headroom.py until a parity check on real rows retires it (#1305).
 
 A member submits a scenario spec through the API, which validates it and stores it as a `queued` row of `scenario.scenario_run` in the
 publication database (migrate_pub_202612152201). A run of this DAG takes that row's `run_id` as its one param and runs the steps of
@@ -14,21 +22,23 @@ publication database (migrate_pub_202612152201). A run of this DAG takes that ro
    with no station exits 99 and is skipped. One area at a time
    (`max_active_tis_per_dagrun=1`), and one run of this DAG at a time (`max_active_runs=1`): `lake`'s read-before-write checks let two
    writers at once both pass, and concurrent appends to one Iceberg table are not tested yet.
-4. **kpi_snapshot** (trigger rule none_failed): prints the KPI table's snapshot that the run's last hourly snapshot names, or an empty
+4. **kpi_snapshot** (after plan and run_area, trigger rule none_failed_min_one_success, so it runs when plan did and no area failed, and is
+   skipped with the rest of the path when tier chose the other): prints the KPI table's snapshot that the run's last hourly snapshot names, or an empty
    line when no area wrote, as its last line of output.
-5. **serve** (trigger rule none_failed, so a run whose areas were all skipped serves zero rows): `dbt build --select tag:scenario_lake
+5. **serve** (trigger rule none_failed_min_one_success, so a run whose areas were all skipped serves zero rows): `dbt build --select tag:scenario_lake
    --target lake` through `pgdt_pins.dbt_task`, which appends the run's KPIs, read at that snapshot, to `scenario.scenario_result_kpi` in
    the publication database (dbt/profiles.yml, target lake). It runs while the row is still `running`: the runner may append rows of a
    running run only, and a member reads the rows of a succeeded run only, so no member sees half a run. The run id and the snapshot reach
    dbt as environment variables; the runner's DSN is read from its file inside the task's shell, never written in the DAG.
-6. **succeed** (trigger rule none_failed, so a spec with no station still succeeds): logs the run's summary metrics to its MLflow run,
+6. **succeed** (trigger rule none_failed_min_one_success, so a spec with no station still succeeds): logs the run's summary metrics to its MLflow run,
    then the row becomes `succeeded`. Its outlets are the two result tables, so an asset event means a whole run's results are written.
 7. **fail** (trigger rule one_failed, downstream of every step but areas): a row still `running` becomes `failed`. A step that raised has
    already marked the row with its error; this covers a task stopped at its time limit or by a lost worker, which records nothing itself,
    and kpi_snapshot and serve, which do not mark the row. A row succeed already marked `succeeded` is left as it is.
 
 The area and the run id reach the command only as environment variables, quoted in it (`"$PGDT_SCENARIO_AREA"`): no value from the row or
-the trigger is part of the shell source. The run id param must be a UUID (its JSON Schema pattern), and the job checks it again.
+the trigger is part of the shell source. The run id param must be a UUID (its JSON Schema pattern), and the job checks it again; so does
+`base_run`, a published build's run id (`dt.publish.headroom.BASE_RUN`).
 
 **Where things come from.** The run rows: the login role `pub_scenario_runner` (migrate_pub_202612152230), over the DSN in the file the
 host setting `PGDT_PUB_DSN_RUNNER_FILE` names; the DAG passes the path, never the DSN, into each task's environment. The Iceberg catalogue:
@@ -64,6 +74,8 @@ DAG_ID = "scenario_run"
 JOB = "pddt_scenarios.job"
 SKIPPED = 99  # pddt_scenarios.job.SKIPPED: an area with no station of the spec
 MINUTES = {
+    "tier": 2,
+    "base_case_headroom": 30,
     "plan": 15,
     "areas": 2,
     "run_area": 60,
@@ -77,30 +89,49 @@ KPI_SNAPSHOT_VAR = (
     "PGDT_SCENARIO_KPI_SNAPSHOT"  # dbt/dbt_project.yml var lake_target.kpi_snapshot_var
 )
 RUN_ID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+BASE_RUN_PATTERN = (
+    "^[A-Za-z0-9_.-]{1,64}$"  # dt.publish.headroom.BASE_RUN, a published build's run id
+)
+HEADROOM = "dt.publish.base_case_headroom:main"
 
-# The run id, the area and the DSN file's path, each a variable of the task's environment: pinned (the area empty but in run_area), and
-# listed in WSLENV, so an inherited value is never used.
-RUN_ID_VAR, AREA_VAR, DSN_FILE_VAR = (
+# The run id, the base run, the area and the DSN file's path, each a variable of the task's environment: pinned (the area empty but in
+# run_area), and listed in WSLENV, so an inherited value is never used.
+RUN_ID_VAR, BASE_RUN_VAR, AREA_VAR, DSN_FILE_VAR = (
     "PGDT_SCENARIO_RUN_ID",
+    "PGDT_SCENARIO_BASE_RUN",
     "PGDT_SCENARIO_AREA",
     "PGDT_PUB_DSN_RUNNER_FILE",
 )
 DSN_FILE = paths.setting(DSN_FILE_VAR, required=False) or ""
-PINNED = tuple(dict.fromkeys(PINS_PINNED + (RUN_ID_VAR, AREA_VAR, DSN_FILE_VAR)))
+PINNED = tuple(dict.fromkeys(PINS_PINNED + (RUN_ID_VAR, BASE_RUN_VAR, AREA_VAR, DSN_FILE_VAR)))
 ENV = {
     **PINS_ENV,
     RUN_ID_VAR: "{{ params.run_id }}",  # a task's env is templated: Airflow renders the run's param into the variable, never into the command
+    BASE_RUN_VAR: "{{ params.base_run }}",
     AREA_VAR: "",
     DSN_FILE_VAR: DSN_FILE,
     "WSLENV": ":".join(PINNED),
 }
 RUN_ID = f'--run-id "${RUN_ID_VAR}"'
 
-# The two result tables of pddt_scenarios.lake, as assets: iceberg://<namespace>/<table>.
+# The result tables of pddt_scenarios.lake, as assets: iceberg://<namespace>/<table>. Tier 0 writes the first two, tier 1 the third.
 OUTLETS = [
     Asset(name=f"scenario.{t}", uri=f"iceberg://scenario/{t}")
     for t in ("scenario_result_hourly", "scenario_result_kpi")
 ]
+HEADROOM_OUTLETS = [
+    Asset(name="scenario.base_case_headroom", uri="iceberg://scenario/base_case_headroom")
+]
+
+
+def tier_of(run_id, base_run):
+    """The first task of the path a trigger asks for: plan for a scenario run, base_case_headroom for a published build. Exactly one of
+    the two params is given; anything else raises."""
+    if bool(run_id) == bool(base_run):
+        raise ValueError(
+            "give exactly one of the params run_id (a scenario run) and base_run (a published build)"
+        )
+    return "plan" if run_id else "base_case_headroom"
 
 
 def step(name, args=RUN_ID, **kw):
@@ -117,17 +148,44 @@ with DAG(
     max_active_runs=1,  # one writer of the result tables at a time
     params={
         "run_id": Param(
-            type="string",
+            None,
+            type=["null", "string"],
             pattern=RUN_ID_PATTERN,
             title="run id",
-            description="The run_id of the queued row of scenario.scenario_run to run (a UUID).",
-        )
+            description="The run_id of the queued row of scenario.scenario_run to run (a UUID). Give this or base_run.",
+        ),
+        "base_run": Param(
+            None,
+            type=["null", "string"],
+            pattern=BASE_RUN_PATTERN,
+            title="base run",
+            description="A published build's run_id (metadata.build_info) whose base case headroom to write to the lake (tier 1). Give this or run_id.",
+        ),
     },
     default_args={"owner": OWNER},
     tags=["pgdt", "scenario"],
     doc_md=__doc__,
 ) as dag:
+
+    @task.branch(task_id="tier", execution_timeout=datetime.timedelta(minutes=MINUTES["tier"]))
+    def tier(params=None):
+        """plan or base_case_headroom, from the run's params (Airflow passes them in by name). Imports nothing of the repository."""
+        return tier_of((params or {}).get("run_id"), (params or {}).get("base_run"))
+
+    chosen = tier()
+    headroom = BashOperator(
+        **pinned_task(
+            "base_case_headroom",
+            HEADROOM,
+            MINUTES["base_case_headroom"],
+            args=f'--base-run "${BASE_RUN_VAR}"',
+            env=ENV,
+        ),
+        outlets=HEADROOM_OUTLETS,
+    )
     plan = BashOperator(**step("plan"))
+    chosen >> plan
+    chosen >> headroom
 
     @task(task_id="areas", execution_timeout=datetime.timedelta(minutes=MINUTES["areas"]))
     def areas(planned, run_id):
@@ -140,7 +198,10 @@ with DAG(
         env=areas(plan.output, "{{ params.run_id }}")
     )
 
-    kpi_snapshot = BashOperator(**step("kpi_snapshot"), trigger_rule="none_failed")
+    # none_failed_min_one_success, not none_failed: when tier chose base_case_headroom, plan and every task after it are skipped, and
+    # none_failed would run a task whose upstream tasks were all skipped
+    AFTER_AREAS = "none_failed_min_one_success"
+    kpi_snapshot = BashOperator(**step("kpi_snapshot"), trigger_rule=AFTER_AREAS)
 
     serve_kw = dbt_task("serve", SERVE, MINUTES["serve"], target=LAKE_TARGET)
     serve_env = serve_kw["env"]
@@ -150,12 +211,13 @@ with DAG(
         KPI_SNAPSHOT_VAR: "{{ ti.xcom_pull(task_ids='kpi_snapshot') or '' }}",  # rendered into the environment, never the command
         "WSLENV": ":".join((serve_env["WSLENV"], RUN_ID_VAR, KPI_SNAPSHOT_VAR)),
     }
-    serve = BashOperator(**serve_kw, trigger_rule="none_failed")
+    serve = BashOperator(**serve_kw, trigger_rule=AFTER_AREAS)
 
-    succeed = BashOperator(**step("succeed"), trigger_rule="none_failed", outlets=OUTLETS)
+    succeed = BashOperator(**step("succeed"), trigger_rule=AFTER_AREAS, outlets=OUTLETS)
     fail = BashOperator(**step("fail"), trigger_rule="one_failed")
 
-    run_area >> kpi_snapshot >> serve >> succeed
+    [plan, run_area] >> kpi_snapshot
+    kpi_snapshot >> serve >> succeed
     [plan, run_area, kpi_snapshot, serve, succeed] >> fail
     # the provider sends each task run, the result tables and its code version to Marquez; no step reads or writes the warehouse
     enable(dag)

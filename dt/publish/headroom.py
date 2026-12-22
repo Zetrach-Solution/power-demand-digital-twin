@@ -16,10 +16,12 @@ from that float32 series.
 
 The plan of a base case's rows is here too (`plan_rows`): from the roster, the stations' float16 net series and the long-feeder flags, the rows of pub.station_headroom,
 pub.headroom_load and pub.headroom_flags for every station. The loader (db/pub/load_headroom.py) and the scenario job's Iceberg table (`pddt_scenarios.lake`, decision 0081 point 7)
-both take their rows from it.
+both take their rows from it. `plan_base_case` plans a published build's rows for that job's step of tier 1, `dt.publish.base_case_headroom.main`,
+which is kept out of this module because the API imports it.
 """
 
 import math
+import re
 
 import numpy as np
 
@@ -344,3 +346,90 @@ def map_definitions(reverse_values, load_values=()):
         (MAP_SCALE_NAME, f"{scale:d}", "MW"),
         (GRIDLINES_NAME, ",".join(f"{g:g}" for g in gridlines_mw(scale)), "MW"),
     ]
+
+
+def map_values(plan):
+    """(reverse, load): the reached90 of every station of the plan, by kind. The scale comes from the first; the second is checked against it (map_definitions)."""
+    return [e["pub"]["reached90"] for e in plan.values()], [
+        e["load"]["reached90"] for e in plan.values() if e["load"] is not None
+    ]
+
+
+# ---- the base case's headroom of a published build: tier 1 of the DAG scenario_run (decision 0081 point 7) ------------------------------------
+# The named build definitions the plan reads (metadata.build_definition), and the form of a published build's run id.
+DEFINITIONS = (
+    "long_feeder_radius_km",
+    "long_feeder_flagged",
+    "headroom_claim_id",
+    "headroom_claim",
+)
+BASE_RUN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+
+
+def definitions(got):
+    """{threshold, flagged, claim_id} from the run's named build definitions, {name: value text}. Stops on one missing, not a number, or empty."""
+    missing = [n for n in DEFINITIONS if n not in got]
+    if missing:
+        raise HeadroomStop(
+            f"stop: the run records no {', '.join(missing)}: named build definitions, load the build record first"
+        )
+    try:
+        threshold, flagged = float(got["long_feeder_radius_km"]), int(got["long_feeder_flagged"])
+    except ValueError as e:
+        raise HeadroomStop(f"stop: a build definition is not a number: {e}") from None
+    if not got["headroom_claim_id"].strip() or not got["headroom_claim"].strip() or threshold <= 0:
+        raise HeadroomStop(
+            "stop: headroom_claim_id and headroom_claim must be text and long_feeder_radius_km positive"
+        )
+    return {
+        "threshold": threshold,
+        "flagged": flagged,
+        "claim_id": got["headroom_claim_id"].strip(),
+    }
+
+
+def long_feeder_flags(roster, threshold, flagged):
+    """{key: bool}, radius_km >= the build's long_feeder_radius_km, for every roster station. Stops on a station with no radius (a roster loaded before the radius) or with
+    a radius that is not finite or is below 0, and on a flagged count other than the build's long_feeder_flagged."""
+    for r in roster:
+        if r["radius_km"] is None:
+            raise HeadroomStop(
+                f"stop: {r['key']} has no radius: the roster of this run was loaded before the radius: load it again from the current station_roster_input.sql"
+            )
+        if not np.isfinite(r["radius_km"]) or r["radius_km"] < 0:
+            raise HeadroomStop(f"stop: the roster has radius {r['radius_km']!r} for {r['key']!r}")
+    flags = {r["key"]: r["radius_km"] >= threshold for r in roster}
+    if sum(flags.values()) != flagged:
+        raise HeadroomStop(
+            f"stop: the roster's radii flag {sum(flags.values())} stations at {threshold:g} km and the build records long_feeder_flagged = {flagged}"
+        )
+    return flags
+
+
+def plan_base_case(inputs):
+    """(plan, counts) of a published build from its inputs (`pddt_scenarios.pub_source.PubBaseCaseSource.headroom_inputs`), refusing as
+    db/pub/load_headroom.py does: a missing or malformed definition, a roster with no station, a radius missing or other than the build's
+    flagged count, a member station that is reverse-eligible and has no series, a roster the rule disagrees with (plan_rows), a station with no
+    value and no member reason, and rows whose map scale cannot be derived or does not cover the load side (map_definitions)."""
+    d = definitions(inputs["definitions"])
+    roster, nets = inputs["roster"], inputs["nets"]
+    if not roster:
+        raise HeadroomStop("stop: the build has no roster station: load the roster first")
+    long_feeder = long_feeder_flags(roster, d["threshold"], d["flagged"])
+    for r in roster:
+        if r["member"] and r["reverse_eligible"] and r["key"] not in nets:
+            raise HeadroomStop(
+                f"stop: {r['key']} is reverse-eligible and the build has no series for it"
+            )
+    plan, counts, none_without_reason = plan_rows(
+        roster, nets, long_feeder, inputs["as_of"], d["claim_id"]
+    )
+    if none_without_reason:
+        raise HeadroomStop(
+            f"stop: {len(none_without_reason)} stations have no value and no member reason, first {none_without_reason[0]!r}: the Validator's ruling is that there are none"
+        )
+    try:
+        map_definitions(*map_values(plan))
+    except ValueError as e:
+        raise HeadroomStop(f"stop: {e}") from None
+    return plan, counts

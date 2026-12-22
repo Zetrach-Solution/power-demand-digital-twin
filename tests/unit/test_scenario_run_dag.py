@@ -24,27 +24,58 @@ def _dag_kw(t):
     return t.dag.kw
 
 
-def test_one_triggered_dag_with_a_run_id_param_that_must_be_a_uuid(monkeypatch):
+def test_one_triggered_dag_with_a_run_id_param_that_must_be_a_uuid_or_a_base_run_param(monkeypatch):
     tasks, pins = _load(monkeypatch)
     kw = _dag_kw(tasks["plan"])
     assert kw["dag_id"] == "scenario_run" and kw["schedule"] is None and kw["catchup"] is False and kw["max_active_runs"] == 1
     assert kw["default_args"] == {"owner": pins.OWNER}
-    (name,) = kw["params"]
-    param = kw["params"]["run_id"]
-    assert name == "run_id" and isinstance(param, _Param) and param.default is None and param.kw["type"] == "string"
-    pattern = re.compile(param.kw["pattern"])
+    assert set(kw["params"]) == {"run_id", "base_run"}
+    for param in kw["params"].values():                   # each optional; the tier task holds a trigger to exactly one of them
+        assert isinstance(param, _Param) and param.default is None and param.kw["type"] == ["null", "string"]
+    pattern = re.compile(kw["params"]["run_id"].kw["pattern"])
     assert pattern.match(UUID)
     for bad in ("", "x", UUID.upper(), UUID + "; rm -rf /", '"$(id)"'):
         assert not pattern.match(bad), bad
+    from dt.publish import headroom
+    base = re.compile(kw["params"]["base_run"].kw["pattern"])
+    assert base.pattern == f"^{headroom.BASE_RUN.pattern}$"     # the step checks the same form again
+    for bad in ("", "a b", "x" * 65, "r1;drop", '"$(id)"'):
+        assert not base.match(bad), bad
+
+
+def test_the_tier_task_follows_the_one_param_given_and_refuses_both_or_neither(monkeypatch):
+    _load(monkeypatch)
+    spec = importlib.util.spec_from_file_location("scenario_run_tier", DAG_FILE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.tier_of(UUID, None) == "plan" and module.tier_of(None, "fill1") == "base_case_headroom" and module.tier_of(UUID, "") == "plan"
+    for both_or_neither in ((UUID, "fill1"), (None, None), ("", "")):
+        with pytest.raises(ValueError, match="exactly one"):
+            module.tier_of(*both_or_neither)
+    source = DAG_FILE.read_text(encoding="utf-8")
+    assert "import" not in source[source.index("def tier("):source.index("chosen = tier()")]
+
+
+def test_tier_one_is_one_task_that_writes_the_base_case_headroom_and_declares_it(monkeypatch):
+    tasks, pins = _load(monkeypatch)
+    t = tasks["base_case_headroom"]
+    cmd, env = t.kw["bash_command"], t.kw["env"]
+    assert "from dt.publish.base_case_headroom import main; sys.exit(main())" in cmd and cmd.endswith('--base-run "$PGDT_SCENARIO_BASE_RUN"')
+    assert "{{" not in cmd and env["PGDT_SCENARIO_BASE_RUN"] == "{{ params.base_run }}" and "PGDT_SCENARIO_BASE_RUN" in env["WSLENV"].split(":")
+    assert env["PGDT_PUB_DSN_RUNNER_FILE"] == "/srv/secrets/pub_runner.dsn" and _gaps(t, pins) == ()
+    assert [(a.name, a.uri) for a in t.kw["outlets"]] == [("scenario.base_case_headroom", "iceberg://scenario/base_case_headroom")]
+    assert "trigger_rule" not in t.kw
 
 
 def test_the_tasks_and_their_order(monkeypatch):
     tasks, _ = _load(monkeypatch)
-    assert set(tasks) == {"plan", "areas", "run_area", "kpi_snapshot", "serve", "succeed", "fail"}
+    assert set(tasks) == {"tier", "base_case_headroom", "plan", "areas", "run_area", "kpi_snapshot", "serve", "succeed", "fail"}
+    assert tasks["plan"].upstream == ["tier"] and tasks["base_case_headroom"].upstream == ["tier"] and tasks["tier"].upstream == []
     assert tasks["areas"].upstream == ["plan"]
     assert tasks["run_area"].upstream == ["areas"]
-    # serve sits between run_area and succeed, after the snapshot it reads at: it appends while the row is still running
-    assert tasks["kpi_snapshot"].upstream == ["run_area"] and tasks["serve"].upstream == ["kpi_snapshot"]
+    # serve sits between run_area and succeed, after the snapshot it reads at: it appends while the row is still running. kpi_snapshot follows
+    # plan too, so that a run whose areas were all skipped still has one upstream success, and a tier-1 run (plan skipped) has none
+    assert sorted(tasks["kpi_snapshot"].upstream) == ["plan", "run_area"] and tasks["serve"].upstream == ["kpi_snapshot"]
     assert tasks["succeed"].upstream == ["serve"]
     # succeed too: a succeed stopped at its time limit or by a lost worker records nothing, and fail then marks the running row
     assert sorted(tasks["fail"].upstream) == ["kpi_snapshot", "plan", "run_area", "serve", "succeed"]
@@ -57,7 +88,7 @@ def test_serve_builds_the_lake_target_through_the_one_dbt_task_with_no_dsn_in_an
     assert cmd.endswith(f'"{pins.DBT}" build --select tag:scenario_lake --target lake') and cmd.count("--target") == 1
     assert {k: v for k, v in serve.kw.items() if k not in ("env", "trigger_rule")} == {
         k: v for k, v in pins.dbt_task("serve", "build --select tag:scenario_lake", 15, target="lake").items() if k not in ("env", "task_id")}
-    assert serve.kw["trigger_rule"] == "none_failed" and serve.kw["pool"] == pins.POOL and _gaps(serve, pins) == ()
+    assert serve.kw["trigger_rule"] == "none_failed_min_one_success" and serve.kw["pool"] == pins.POOL and _gaps(serve, pins) == ()
     # the DSN is read from its file inside the task's shell, before dbt starts; the warehouse's lock and password are not the lake's
     assert 'PWF="/srv/secrets/pub_runner.dsn"' in cmd and "export DBT_ENV_SECRET_PUB_DSN_RUNNER" in cmd and "set +x" in cmd
     assert cmd.index("PWF=") < cmd.index('dbt" deps') and "dt.db.lock" not in cmd and "DBT_ENV_SECRET_PASSWORD" not in cmd
@@ -132,17 +163,17 @@ def test_the_areas_task_gives_one_environment_per_area_in_plans_order(monkeypatc
 def test_succeed_declares_the_two_result_tables_and_runs_when_no_area_failed(monkeypatch):
     tasks, _ = _load(monkeypatch)
     succeed = tasks["succeed"]
-    assert succeed.kw["trigger_rule"] == "none_failed"     # a spec with no station: run_area is skipped, and the run still succeeds
+    assert succeed.kw["trigger_rule"] == "none_failed_min_one_success"     # a spec with no station: run_area is skipped, and the run still succeeds
     assert [(a.name, a.uri) for a in succeed.kw["outlets"]] == [
         ("scenario.scenario_result_hourly", "iceberg://scenario/scenario_result_hourly"),
         ("scenario.scenario_result_kpi", "iceberg://scenario/scenario_result_kpi"),
     ]
-    assert all("outlets" not in t.kw for name, t in tasks.items() if name != "succeed")
+    assert all("outlets" not in t.kw for name, t in tasks.items() if name not in ("succeed", "base_case_headroom"))
 
 
 def test_fail_runs_when_any_step_failed(monkeypatch):
     tasks, _ = _load(monkeypatch)
-    assert tasks["fail"].kw["trigger_rule"] == "one_failed" and tasks["kpi_snapshot"].kw["trigger_rule"] == "none_failed"
+    assert tasks["fail"].kw["trigger_rule"] == "one_failed" and tasks["kpi_snapshot"].kw["trigger_rule"] == "none_failed_min_one_success"
     assert "trigger_rule" not in tasks["plan"].kw and "trigger_rule" not in tasks["run_area"].kw
 
 
@@ -150,7 +181,7 @@ def test_every_task_has_its_time_limit(monkeypatch):
     tasks, _ = _load(monkeypatch)
     minutes = {name: t.kw["execution_timeout"] for name, t in tasks.items()}
     assert minutes == {name: datetime.timedelta(minutes=m) for name, m in
-                       {"plan": 15, "areas": 2, "run_area": 60, "kpi_snapshot": 5, "serve": 15, "succeed": 5, "fail": 5}.items()}
+                       {"tier": 2, "base_case_headroom": 30, "plan": 15, "areas": 2, "run_area": 60, "kpi_snapshot": 5, "serve": 15, "succeed": 5, "fail": 5}.items()}
 
 
 def test_the_readme_lists_the_dag():

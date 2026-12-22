@@ -3,7 +3,7 @@ nothing runs against a database.
 
 What is held here: the version is above every migration's on main; the file refuses any database but pgdt_pub and one without the runner's role;
 it grants USAGE on pub and metadata and SELECT on the three tables pddt_scenarios.pub_source reads, as grants.yml declares, and nothing else; the
-closing assertions read exactly those privileges back.
+closing assertions read exactly those privileges back. The source reads those three and, since #1305, the two that migrate_pub_202612211300 grants.
 """
 
 import pathlib
@@ -65,5 +65,7 @@ def test_grants_yml_declares_what_the_migration_grants_and_the_source_reads():
     # migrate_pub_202612211300 grants more after it (pub_internal and the build definitions): what this one granted is the start of each list
     assert roles["pub_scenario_runner"]["usage"][:3] == ["scenario", "pub", "metadata"]
     assert roles["pub_scenario_runner"]["select"][:4] == ["scenario.scenario_run", *TABLES]
+    # the source reads this migration's three tables and, for the headroom inputs of tier 1 (#1305), the two migrate_pub_202612211300 grants
     read = set(re.findall(r"(?:FROM|JOIN) ([a-z_]+\.[a-z_]+)", SOURCE))
-    assert read == set(TABLES), read
+    assert read == {*TABLES, "metadata.build_definition", "pub_internal.station_internal"}, read
+    assert read <= set(roles["pub_scenario_runner"]["select"]), read

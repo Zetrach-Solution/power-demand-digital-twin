@@ -4600,6 +4600,16 @@ Each run is also an MLflow run in the experiment `scenario-engine` (`pddt_scenar
 be set for Airflow ("MLflow on ESI"): a step refuses to start without it. A model version with no published build fails the run at its first area, and its row's
 `error` names the model URI.
 
+### The headroom of a build (tier 1 of scenario_run, decision 0081 point 7)
+
+Once a build's record, roster and series are in pgdt_pub, trigger `scenario_run` by hand with the build's run id as `base_run` and no `run_id`:
+`airflow dags trigger scenario_run --conf '{"base_run": "<run id>"}'`. Its one task, `base_case_headroom` (`dt.publish.base_case_headroom.main`),
+reads the build's headroom inputs as `pub_scenario_runner` (migrate_pub_202612211300), plans them with the rule of `dt/publish/headroom.py`, and
+appends them to the Iceberg table `scenario.base_case_headroom`, once per build: a second trigger of the same build fails and writes nothing. It
+refuses what `db/pub/load_headroom.py` refuses, before it writes. This is the parallel run: the served tables (`pub.station_headroom`,
+`pub.headroom_load`, `pub.headroom_flags` and the map's two build definitions) are still filled by `load_headroom.py`, until dbt builds them from
+the lake and a parity check on real rows retires the loader (#1305).
+
 ## Things that cost someone an afternoon
 
 - A single non-TEPCO area cannot be estimated alone. TEPCO is the calibration

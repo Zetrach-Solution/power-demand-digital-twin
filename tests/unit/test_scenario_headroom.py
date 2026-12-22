@@ -4,6 +4,9 @@ catalog over SQLite in a temporary folder, against the plan of `dt.publish.headr
 The parity test is the parallel run before the cut-over: the rows read back from the table, rendered by the loader's own `copy_rows`, are
 the COPY text db/pub/load_headroom.py sends to pub.station_headroom, pub.headroom_load and pub.headroom_flags, byte for byte. The mutant
 it catches: any value of the read-back off by one ulp, a null where the plan has a value, a load row where the plan has none.
+
+The step of tier 1, `dt.publish.base_case_headroom.main`, is tested below on a stand-in for the build's inputs: it writes the plan once per
+build, and refuses what the loader refuses before anything is written.
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ pytest.importorskip("sqlalchemy")
 
 from pyiceberg.catalog.sql import SqlCatalog  # noqa: E402
 
-from dt.publish import headroom  # noqa: E402
+from dt.publish import base_case_headroom, headroom  # noqa: E402
 from pddt_scenarios import lake  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "db" / "pub"))
@@ -132,3 +135,88 @@ def test_a_build_already_written_is_refused_and_nothing_is_written(catalog: SqlC
     for run, version, rows in (("", "m.1", plan), ("r3", "", plan), ("r3", "m.1", {})):
         with pytest.raises(ValueError):
             lake.write_headroom(catalog, run, version, rows)
+
+
+# ---- the step of the DAG scenario_run with base_run (tier 1): dt.publish.base_case_headroom.main, its inputs a stand-in for
+# pddt_scenarios.pub_source.PubBaseCaseSource.headroom_inputs ----------------------------------------------------------------------------------
+BASE_RUN = "fill1_2026-10-23"
+DEFS = {"long_feeder_radius_km": "4", "long_feeder_flagged": "2", "headroom_claim_id": "headroom-indicative",
+        "headroom_claim": "Indicative headroom is a screening value."}
+
+
+def row(key, capacity, layer, basis, member, load, radius, reason=None):
+    return {"key": key, "area": key.split("/")[0], "operating_capacity_mw": capacity, "operating_capacity_source": "opcap_mva", "member": member,
+            "reverse_eligible": member, "load_eligible": load, "layer": layer, "series_basis": basis, "ineligible_reason": reason, "radius_km": radius}
+
+
+def net(low, high, seed):
+    return np.random.default_rng(seed).uniform(low, high, HOURS).astype("<f2").tobytes()
+
+
+def inputs(**edit):
+    """A build of three stations: t1 on z1 with a published flow, t2 on z2, k1 sharing a series; flagged at 4 km: t1 and k1."""
+    base = {"model_version": "estimate.3", "as_of": "2026-10-23", "definitions": dict(DEFS),
+            "roster": [row("TEPCO/t1", 200.0, "z1", "own", True, True, 5.0), row("TEPCO/t2", 10.0, "z2", "own", True, False, 1.0),
+                       row("KANSAI/k1", 20.0, "z1s", "shared", False, False, 4.0, "no-own-series")],
+            "nets": {"TEPCO/t1": net(50, 100, 1), "TEPCO/t2": net(-5, 5, 2), "KANSAI/k1": net(0, 1, 3)}}
+    return {**base, **edit}
+
+
+class Source:
+    def __init__(self, given):
+        self.given, self.asked = given, []
+
+    def headroom_inputs(self, base_run, names):
+        self.asked.append((base_run, tuple(names)))
+        return self.given
+
+
+def rows_of(catalog):
+    return catalog.load_table(lake.HEADROOM_TABLE).scan().to_arrow().num_rows
+
+
+def test_a_run_with_base_run_writes_the_builds_plan_and_a_second_run_refuses_and_writes_nothing(catalog, capsys):
+    source = Source(inputs())
+    assert base_case_headroom.main(["--base-run", BASE_RUN], source=source, catalog=catalog) == 0
+    assert source.asked == [(BASE_RUN, headroom.DEFINITIONS)]
+    assert rows_of(catalog) == 6                                  # a reverse and a load row per station
+    plan, _ = headroom.plan_base_case(inputs())
+    assert lake.read_headroom(catalog, BASE_RUN) == plan
+    assert [k for k, e in plan.items() if e["pub"]["long_feeder_likely"]] == ["KANSAI/k1", "TEPCO/t1"]
+    assert "3 stations, 6 rows written to scenario.base_case_headroom" in capsys.readouterr().err
+
+    assert base_case_headroom.main(["--base-run", BASE_RUN], source=Source(inputs()), catalog=catalog) == 1
+    assert "refused: base run 'fill1_2026-10-23' is already written" in capsys.readouterr().err
+    assert rows_of(catalog) == 6
+
+
+@pytest.mark.parametrize("edit, message", [
+    ({"definitions": {k: v for k, v in DEFS.items() if k != "headroom_claim_id"}}, "records no headroom_claim_id"),
+    ({"definitions": {**DEFS, "long_feeder_flagged": "3"}}, "flag 2 stations at 4 km and the build records long_feeder_flagged = 3"),
+    ({"roster": [dict(r, radius_km=None) if r["key"] == "TEPCO/t2" else r for r in inputs()["roster"]]}, "TEPCO/t2 has no radius"),
+    ({"nets": {k: v for k, v in inputs()["nets"].items() if k != "TEPCO/t2"}}, "TEPCO/t2 is reverse-eligible and the build has no series"),
+    ({"roster": [dict(r, load_eligible=True) if r["key"] == "TEPCO/t2" else r for r in inputs()["roster"]]}, "headroom.eligibility\\(\\) says"),
+    ({"roster": [row("TEPCO/t9", None, "z1", "own", False, False, 1.0)], "definitions": {**DEFS, "long_feeder_flagged": "0"}},
+     "no value and no member reason"),
+    ({"roster": []}, "no roster station"),
+])
+def test_a_build_the_rule_refuses_stops_before_anything_is_written(catalog, edit, message):
+    with pytest.raises(headroom.HeadroomStop, match=message):
+        base_case_headroom.main(["--base-run", BASE_RUN], source=Source(inputs(**edit)), catalog=catalog)
+    assert rows_of(catalog) == 0
+
+
+def test_a_load_value_above_the_reverse_scale_stops_before_anything_is_written(catalog):
+    # t1's load side (200 - net, net near -100) sits far above its reverse side (200 + net): the map's scale would not cover it
+    with pytest.raises(headroom.HeadroomStop, match="above the map's scale"):
+        base_case_headroom.main(["--base-run", BASE_RUN], source=Source(inputs(nets={**inputs()["nets"], "TEPCO/t1": net(-110, -100, 4)})),
+                                catalog=catalog)
+    assert rows_of(catalog) == 0
+
+
+@pytest.mark.parametrize("bad", ["", "a b", "x" * 65, "r1;drop", "$(id)"])
+def test_a_base_run_that_is_not_a_run_id_is_refused_before_any_read(catalog, bad):
+    source = Source(inputs())
+    with pytest.raises(SystemExit) as stop:
+        base_case_headroom.main(["--base-run", bad], source=source, catalog=catalog)
+    assert stop.value.code == 2 and source.asked == []

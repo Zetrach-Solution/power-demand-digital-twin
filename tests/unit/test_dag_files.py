@@ -169,6 +169,9 @@ def _taskflow(**decorator_kw):
     return decorate
 
 
+_taskflow.branch = _taskflow                                 # airflow.sdk.task.branch(...): a TaskFlow task whose result names the path to follow
+
+
 class _Param:
     """The stand-in for airflow.sdk.Param."""
 
