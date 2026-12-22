@@ -350,6 +350,46 @@ def test_a_larger_flexible_load_never_lowers_the_scenarios_load_curtailment_with
     assert curtailed(0) == 0
 
 
+_parts = st.lists(
+    st.one_of(
+        st.builds(AddPV, station_id=st.just("S1"), size_kw=_size),
+        st.builds(
+            AddLoad,
+            station_id=st.just("S1"),
+            size_kw=_size,
+            connection=st.sampled_from(["firm", "flexible"]),
+        ),
+    ),
+    max_size=4,
+)
+
+
+@given(base_cases(), _parts)
+def test_the_curtailment_profiles_are_the_parts_summed_and_sum_to_the_scenarios_curtailed_energy(
+    base: BaseCase, parts: list[BaseModel]
+):
+    delta = run(base, _spec(*parts))
+    kpis = delta.kpis
+    assert delta.pv_curtailed_kw.sum() == pytest.approx(
+        kpis["curtailed_energy_kwh"], rel=1e-9, abs=1e-6
+    )
+    assert delta.load_curtailed_kw.sum() == pytest.approx(
+        kpis.get(LOAD_CURTAILED, 0.0), rel=1e-9, abs=1e-6
+    )
+    assert np.all(delta.pv_curtailed_kw >= 0) and np.all(delta.load_curtailed_kw >= 0)
+    if all(not isinstance(p, AddLoad) or p.connection == "firm" for p in parts):
+        assert not np.any(delta.load_curtailed_kw)
+
+
+def test_the_curtailment_profile_of_a_flexible_load_by_hand():
+    # The station of the test above: a flat flexible 60 kW load loses 10 kW in the 19 hours outside 10 to 14 and nothing in them.
+    delta = run(_station(), _spec(AddLoad(station_id="S1", size_kw=60, connection="flexible")))
+    day = delta.load_curtailed_kw.reshape(DAYS, 24)
+    assert np.allclose(day, tile_day([0.0 if 10 <= h <= 14 else 10.0 for h in range(24)]).reshape(DAYS, 24))
+    assert not np.any(delta.pv_curtailed_kw)
+    assert not np.any(run(_station(), _spec(AddLoad(station_id="S1", size_kw=60))).load_curtailed_kw)
+
+
 def test_a_sweep_step_over_the_size_bound_is_left_out_not_clipped():
     curve = sweep(_station(), _spec(AddLoad(station_id="S1", size_kw=SIZE_KW_MAX / 2)))
     assert {k.split(".")[1] for k in curve} == {"25", "50", "75", "150", "200"}

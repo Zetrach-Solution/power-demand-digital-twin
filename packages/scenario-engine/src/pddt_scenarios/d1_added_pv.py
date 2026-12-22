@@ -52,7 +52,7 @@ def apply(base_case: BaseCase, spec: AddPV) -> Delta:
     """The delta of adding `spec.size_kw` kW of PV at the base case's station.
 
     The delta's series, in kW per hour: net flow falls by the added PV that is not curtailed, PV rises by the same amount, demand is
-    unchanged. Its KPIs:
+    unchanged. Its curtailment profile, `pv_curtailed_kw`, is the added PV curtailed in each hour. Its KPIs:
 
     - `reverse_flow_hours_base`: hours whose base-case net flow is below zero (a count of hours);
     - `reverse_flow_hours`: hours whose scenario net flow, after curtailment, is below zero (a count of hours);
@@ -83,6 +83,7 @@ def apply(base_case: BaseCase, spec: AddPV) -> Delta:
         net_flow_kw=net_delta,
         demand_kw=np.zeros_like(net),
         pv_kw=-net_delta,
+        pv_curtailed_kw=curtailed,
         kpis={
             "reverse_flow_hours_base": float(np.count_nonzero(net < 0)),
             "reverse_flow_hours": float(np.count_nonzero(scenario_net < 0)),

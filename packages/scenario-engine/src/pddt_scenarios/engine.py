@@ -51,6 +51,9 @@ def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
     The caller resolves the spec's base case reference to `base_case`; this function reads only its modifications. Each modification
     must be for the base case's station: a modification type refuses another station with ValueError.
 
+    The delta's curtailment profiles, `pv_curtailed_kw` and `load_curtailed_kw`, are the modifications' own summed hour by hour, so each
+    sums over the hours to its KPI below.
+
     The delta's KPIs, at scenario level:
 
     - `reverse_flow_hours_base`, `reverse_flow_hours`, `overload_hours_base`, `overload_hours`, `overload_energy_kwh_base`,
@@ -74,6 +77,8 @@ def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
             total.net_flow_kw + delta.net_flow_kw,
             total.demand_kw + delta.demand_kw,
             total.pv_kw + delta.pv_kw,
+            pv_curtailed_kw=total.pv_curtailed_kw + delta.pv_curtailed_kw,
+            load_curtailed_kw=total.load_curtailed_kw + delta.load_curtailed_kw,
         )
         name = getattr(modification, DISCRIMINATOR)
         kpis |= {f"{position}.{name}.{k}": v for k, v in delta.kpis.items()}
