@@ -88,6 +88,8 @@ class Stub(PythonModel):
 
 
     def predict(self, context, model_input, params=None):
+        if set(model_input.fiscal_year) != {2024}:                # as the engine, the folder refuses a year it does not hold
+            raise ValueError(f"FY{sorted(set(model_input.fiscal_year))} requested, the folder holds FY2024")
         frame = pd.read_parquet(self.inputs / "rows.parquet")
         frame = frame[frame.utility.isin(set(model_input.area))]
         return frame.assign(run_id=params["run_id"], model_version=params["model_version"])
@@ -222,6 +224,23 @@ def test_the_evaluation_run_has_every_kpi_interval_and_tag(store, known):
     assert tags[CH.IN_SAMPLE_TAG] == "true" and known.in_sample
     assert {k: tags[k] for k in ES.tags(store[4])} == ES.tags(store[4])
     assert run.data.metrics["invariant_pv_shapes_differ"] == 0  # the engine's area-wide PV shape fails it too
+
+
+def test_the_version_scores_the_fiscal_year_it_is_given(monkeypatch, tmp_path):
+    """#1510: `predict` asks every area for the year it is given; `score` gives the year of the evaluation set's truth (the stub,
+    like the engine, refuses a year its folder does not hold, so the onboarding above scored FY2024)."""
+    from substation_load.inputs import InputLocation
+
+    seen = []
+
+    class Model:
+        def predict(self, frame, params):
+            seen.append((frame.area.tolist(), frame.fiscal_year.tolist()))
+            return frame
+
+    monkeypatch.setattr(mlflow.pyfunc, "load_model", lambda uri, model_config: Model())
+    CH.predict(InputLocation(inputs=tmp_path), ["TEPCO", "KANSAI"], fiscal_year=2025)
+    assert seen == [(["TEPCO"], [2025]), (["KANSAI"], [2025])]
 
 
 def test_a_known_failure_on_both_passes_the_gate_which_names_both_runs_and_the_baseline(store, known):

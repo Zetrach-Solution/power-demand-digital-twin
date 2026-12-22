@@ -34,10 +34,13 @@ def score(
     """Estimate one area as a tracked run and write it: (the file written, the MLflow run id). MissingField before anything is written
     when the run cannot record a field."""
     from substation_load import batch
-    from substation_load.config import FISCAL_YEAR
-    from substation_load.inputs import InputLocation
+    from substation_load.inputs import InputLocation, manifest_year
 
-    year = FISCAL_YEAR if fiscal_year is None else fiscal_year
+    year = manifest_year(inputs_dir) if fiscal_year is None else fiscal_year
+    if year is None:
+        raise tracking.MissingField(
+            f"no fiscal year: give --fiscal-year, or an input folder whose {inputs_dir}/MANIFEST.json names one"
+        )
     location = InputLocation(inputs=pathlib.Path(inputs_dir), truth=pathlib.Path(truth_dir))
     params = {
         "area": area,
@@ -82,7 +85,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--model-uri", default=None)
     ap.add_argument("--model-version", default="")
-    ap.add_argument("--fiscal-year", type=int, default=None)
+    ap.add_argument(
+        "--fiscal-year", type=int, default=None, help="default: the one MANIFEST.json names"
+    )
     a = ap.parse_args(argv)
     try:
         written, run_id = score(

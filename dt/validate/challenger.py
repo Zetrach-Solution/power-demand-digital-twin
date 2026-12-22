@@ -144,13 +144,17 @@ def register(
 
 
 def predict(
-    input_location: InputLocation, areas, *, alias=R.CHALLENGER, run_id="", model_version=""
+    input_location: InputLocation,
+    areas,
+    *,
+    fiscal_year: int,
+    alias=R.CHALLENGER,
+    run_id="",
+    model_version="",
 ):
-    """The hourly rows for `areas` of the version `alias` points at (`@challenger` by default), one request per area, loaded through
-    the alias's URI (`model_registry.alias_uri`)."""
+    """The hourly rows for `areas` and `fiscal_year` of the version `alias` points at (`@challenger` by default), one request per
+    area, loaded through the alias's URI (`model_registry.alias_uri`)."""
     import mlflow
-
-    from substation_load.config import FISCAL_YEAR
 
     model = mlflow.pyfunc.load_model(
         R.alias_uri(NAME, alias),
@@ -158,7 +162,7 @@ def predict(
     )
     params = {"run_id": run_id, "model_version": str(model_version)}
     frames = [
-        model.predict(pd.DataFrame({"area": [area], "fiscal_year": [FISCAL_YEAR]}), params=params)
+        model.predict(pd.DataFrame({"area": [area], "fiscal_year": [fiscal_year]}), params=params)
         for area in areas
     ]
     return pd.concat(frames, ignore_index=True)
@@ -333,6 +337,7 @@ def score(
     import mlflow
 
     from substation_load.config import AREAS
+    from substation_load.inputs import fiscal_year_of
 
     if estimate_run_id and alias != R.CHALLENGER:
         raise ValueError(f"a shadow run is scored as @{R.CHALLENGER} only, not @{alias}")
@@ -382,6 +387,7 @@ def score(
             else predict(
                 input_location,
                 scored_areas,
+                fiscal_year=fiscal_year_of(truth.index),  # the evaluation set's year: its truth's hours
                 alias=alias,
                 run_id=run.info.run_id,
                 model_version=str(version),
