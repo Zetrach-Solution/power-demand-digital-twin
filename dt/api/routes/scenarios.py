@@ -336,6 +336,8 @@ def add_routes(
             register = store.station_list("keys", None, None, None, fmt == "geojson", view, keys)
             run = register["run"] if isinstance(register, dict) else store.run(None, view)
             built = register["built"] if isinstance(register, dict) else store.built_on(run, view)
+            if not built:
+                raise RuntimeError("no build date: the file cannot carry its data date")
             copy = {
                 k.partition(".")[2]: texts[lang]
                 for k, texts in store.copy_rows(run, scenario_export.COPY_KEYS, view).items()
