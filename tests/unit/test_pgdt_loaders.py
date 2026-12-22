@@ -121,7 +121,12 @@ def test_each_loader_dag_runs_due_then_its_loaders_in_order(monkeypatch, dag_fil
     order = ["due"] + [loader.task_id for loader in family.loaders]       # no task moves the clone: the deploy does (#1057)
     # a loader after one that can skip (a year loader, #1418) also waits on due, and runs unless something upstream failed
     after_skip = [b.task_id for a, b in zip(family.loaders, family.loaders[1:], strict=False) if a.fiscal_year]
-    assert list(tasks) == order and sorted(edges) == sorted(list(zip(order, order[1:], strict=False)) + [("due", t) for t in after_skip])
+    chain = list(zip(order, order[1:], strict=False))
+    if family.wap:                                                          # Write-Audit-Publish (#1460): every loader >> audit >> publish
+        chain += [(loader.task_id, "audit") for loader in family.loaders] + [("audit", "publish")]
+        order += ["audit", "publish"]
+    assert list(tasks) == order and sorted(edges) == sorted(chain + [("due", t) for t in after_skip])
+    after_skip += ["audit"] if family.wap else []
     for task_id in order[1:]:
         assert tasks[task_id].kw.get("trigger_rule") == ("none_failed_min_one_success" if task_id in after_skip else None)
     if family.yearly:                                                     # #1418: the year a person names on a manual run; none by default
@@ -153,7 +158,8 @@ def test_each_loader_declares_its_tables_as_outlets_and_its_source_as_inlet_and_
     for loader in family.loaders:
         t = tasks[loader.task_id]
         database = sys.modules["pgdt_pins"].DBT_ENV["DBT_DBNAME"]                                  # the dbt profile's database: one dataset with dbt's source
-        assert [(a.name, a.uri) for a in t.kw["outlets"]] == [(n, f"postgres://pgdt-db:5432/{database}/{n.replace('.', '/')}") for n in loader.writes]
+        writes = (loaders.AUDIT_TABLE,) if family.wap else loader.writes                            # a wap family's loaders stage (#1460)
+        assert [(a.name, a.uri) for a in t.kw["outlets"]] == [(n, f"postgres://pgdt-db:5432/{database}/{n.replace('.', '/')}") for n in writes]
         assert [(a.name, a.uri) for a in t.kw["inlets"]] == [(f"source.{family.key}", f"pgdt-source://{family.key}")]
         assert t.kw["pool"] == loaders.POOL and t.kw["skip_on_exit_code"] == (99 if loader.fiscal_year else None)
         cmd = t.kw["bash_command"]
@@ -163,8 +169,9 @@ def test_each_loader_declares_its_tables_as_outlets_and_its_source_as_inlet_and_
         assert lock < cmd.index("refusing to write") < run                                          # the lock is FREE before the loader starts
         assert ("ALLOW_DB_WRITE=1 " in cmd) is loader.gated and cmd.count("ALLOW_DB_WRITE=1") <= 1
         assert t.kw["env"]["ALLOW_DB_WRITE"] == "" and t.kw["execution_timeout"].total_seconds() == loader.minutes * 60
-        assert cmd.rstrip().endswith(sys.modules["pgdt_pins"].call(loader.run, loaders.loader_args(loader)))
+        assert cmd.rstrip().endswith(sys.modules["pgdt_pins"].call(loader.run, loaders.loader_args(loader, family.wap)))
         assert ('--fiscal-year "$FY"' in cmd) is loader.fiscal_year and ("$MINE" in cmd) is bool(loader.utilities)
+        assert (" --stage " in cmd) is family.wap
 
 
 def test_every_loader_is_a_module_of_the_checkout_that_runs_with_dash_m_or_a_callable_of_one(loaders):
@@ -327,7 +334,7 @@ def test_a_release_of_one_utility_loads_that_year_in_its_loader_and_skips_the_ot
     event = {**NO_EVENT, "PGDT_RELEASE_FISCAL_YEAR": "2025", "PGDT_RELEASE_UTILITY": "CHUBU"}
     r = _run(tasks["flow"], tmp_path, event)
     assert r.returncode == 0, r.stderr
-    assert "-m dt.ingest.ingest_flow_measured_fy2024 --fiscal-year 2025 CHUBU\n" in _seen(tmp_path)
+    assert "-m dt.ingest.ingest_flow_measured_fy2024 --stage --fiscal-year 2025 CHUBU\n" in _seen(tmp_path)   # staged, held year or not
     for task_id, module in (("flow_rest", "ingest_flow_measured_rest"), ("flow_tepco", "ingest_flow_measured_tepco")):
         r = _run(tasks[task_id], tmp_path, event)
         assert r.returncode == 99 and "loads none of CHUBU" in r.stderr, task_id
@@ -338,9 +345,9 @@ def test_a_year_a_person_names_is_passed_to_every_year_loader(monkeypatch, tmp_p
     flow = _year_tasks(monkeypatch, tmp_path, "flow")
     param = {**NO_EVENT, "PGDT_FISCAL_YEAR": "2024"}
     assert _run(flow["flow"], tmp_path, param).returncode == 0
-    assert "-m dt.ingest.ingest_flow_measured_fy2024 --fiscal-year 2024 CHUGOKU SHIKOKU KYUSHU CHUBU\n" in _seen(tmp_path)    # its own set
+    assert "-m dt.ingest.ingest_flow_measured_fy2024 --stage --fiscal-year 2024 CHUGOKU SHIKOKU KYUSHU CHUBU\n" in _seen(tmp_path)    # its own set
     assert _run(flow["flow_tepco"], tmp_path, {**param, "PGDT_UTILITIES": "tepco KANSAI"}).returncode == 0
-    assert "-m dt.ingest.ingest_flow_measured_tepco --fiscal-year 2024 TEPCO\n" in _seen(tmp_path)  # KANSAI is flow_rest's
+    assert "-m dt.ingest.ingest_flow_measured_tepco --stage --fiscal-year 2024 TEPCO\n" in _seen(tmp_path)  # KANSAI is flow_rest's
     for family, task_id, module in (("meti", "meti_demand", "ingest_meti_fy2024"), ("msm", "msm_weather", "etl_msm_gpv")):
         tasks = _load(monkeypatch, DAGS / f"pgdt_load_{family}.py", repo=tmp_path)[1]
         assert "PGDT_RELEASE_UTILITY" not in tasks[task_id].kw["env"]
@@ -352,7 +359,7 @@ def test_a_run_that_names_no_year_skips_every_year_loader_before_it_starts(monke
     for family in ("flow", "meti", "msm"):
         tasks = _year_tasks(monkeypatch, tmp_path / family, family)
         for task_id, task in tasks.items():
-            if task_id == "due":
+            if task_id in ("due", "audit", "publish"):                     # audit and publish follow the loaders: skipped with them
                 continue
             r = _run(task, tmp_path / family, NO_EVENT)
             assert r.returncode == 99 and "no fiscal year named: a clock run loads only a year an event or a person names" in r.stderr
@@ -387,3 +394,76 @@ def test_each_flow_loader_records_the_utilities_its_module_loads(loaders):
     assert by_task["flow_tepco"] == ("TEPCO",)
     assert 'util = "TEPCO"' in (REPO / "dt" / "ingest" / "ingest_flow_measured_tepco.py").read_text(encoding="utf-8")
     assert all(loader.fiscal_year for loader in loaders.FAMILIES["flow"].loaders) and loaders.FAMILIES["flow"].on_release
+
+
+# ---- Write-Audit-Publish (#1460): the loaders stage, `audit` tests the stage, only `publish` writes flow_measured --------------------------------
+
+def _events(tasks, states):
+    """The asset events of a run: a task records one per outlet only when it succeeds (a skipped or failed task, or one never run, records none),
+    as Airflow does. `states` is {task_id: success | failed | skipped}; a task not in it ran by its trigger rule from its upstream states."""
+    out = set()
+    for task_id, task in tasks.items():
+        if states.get(task_id) == "success":
+            out |= {a.name for a in task.kw.get("outlets") or []}
+    return out
+
+
+def _run_state(task_id, tasks, edges, states):
+    """What Airflow's trigger rule makes of a task from its upstream states: all_success (the default) runs only on all green;
+    none_failed_min_one_success on no failure and one green."""
+    up = [states[a] for a, b in edges if b == task_id]
+    rule = tasks[task_id].kw.get("trigger_rule") or "all_success"
+    if rule == "all_success":
+        return "run" if up and all(s == "success" for s in up) else "not run"
+    assert rule == "none_failed_min_one_success"
+    return "run" if "failed" not in up and "success" in up else "not run"
+
+
+def test_only_the_flow_family_stages_and_only_its_publish_has_flow_measured_as_outlet(monkeypatch):
+    _, tasks, edges, loaders = _load(monkeypatch, DAGS / "pgdt_load_flow.py")
+    assert [f.key for f in loaders.FAMILIES.values() if f.wap] == ["flow"]
+    outlets = {t: {a.name for a in task.kw.get("outlets") or []} for t, task in tasks.items()}
+    assert [t for t, names in outlets.items() if loaders.FLOW in names] == ["publish"]
+    assert all(outlets[loader.task_id] == {loaders.AUDIT_TABLE} for loader in loaders.FAMILIES["flow"].loaders)
+    assert [a for a, b in edges if b == "publish"] == ["audit"] and [a for a, b in edges if b == "audit"] == ["flow", "flow_rest", "flow_tepco"]
+    audit, publish = tasks["audit"].kw, tasks["publish"].kw
+    assert audit["pool"] == publish["pool"] == loaders.POOL and audit["env"]["PGOPTIONS"] == sys.modules["pgdt_pins"].READ_ONLY
+    assert loaders.AUDIT_TESTS == "test --select source:public_data_audit.flow_measured_audit tag:audit"
+    assert publish["skip_on_exit_code"] == 99 and "trigger_rule" not in publish
+    cmd = publish["bash_command"]
+    run = "from {} import {}".format(*loaders.PUBLISH.split(":"))                                  # dt/ingest's flow_publish, its main
+    assert loaders.PUBLISH.endswith("flow_publish:main") and cmd.index("-m dt.db.lock --status") < cmd.index("refusing to write") < cmd.index(run)
+    assert loaders.FLOW in loaders.DBT_FEEDS                                                         # the event that starts pgdt_dbt
+
+
+def test_a_red_audit_leaves_publish_not_run_and_pgdt_dbt_not_triggered(monkeypatch):
+    _, tasks, edges, loaders = _load(monkeypatch, DAGS / "pgdt_load_flow.py")
+    staged = {"due": "success", "flow": "success", "flow_rest": "skipped", "flow_tepco": "skipped"}
+    assert _run_state("audit", tasks, edges, staged) == "run"                                       # one loader staged, the others skipped
+    red = {**staged, "audit": "failed"}
+    assert _run_state("publish", tasks, edges, red) == "not run"
+    assert loaders.FLOW not in _events(tasks, red) and loaders.AUDIT_TABLE in _events(tasks, red)
+    held = {**staged, "audit": "success", "publish": "skipped"}                                     # a held year: publish exits 99
+    assert _run_state("publish", tasks, edges, held) == "run" and loaders.FLOW not in _events(tasks, held)
+    nothing = dict.fromkeys(("due", "flow", "flow_rest", "flow_tepco"), "skipped") | {"due": "success"}
+    assert _run_state("audit", tasks, edges, nothing) == "not run"                                  # no loader staged: no audit, no publish
+    green = {**held, "publish": "success"}
+    assert set(loaders.DBT_FEEDS) & _events(tasks, green) == {loaders.FLOW}                         # only a green publish feeds pgdt_dbt
+
+
+def test_the_audit_selection_names_a_declared_source_and_tagged_tests():
+    import yaml
+    sources = yaml.safe_load((REPO / "dbt" / "models" / "sources_inputs.yml").read_text(encoding="utf-8"))["sources"]
+    (src,) = [s for s in sources if s["name"] == "public_data_audit"]
+    (table,) = src["tables"]
+    assert (src["schema"], table["name"]) == ("public_data", "flow_measured_audit") and src["meta"]["grant_migration"] == "202612221200"
+    tests = list(table["data_tests"]) + [t for c in table["columns"] for t in c.get("data_tests") or []]
+    assert tests and all("audit" in (next(iter(t.values())).get("config") or {}).get("tags", []) for t in tests)
+    (key,) = [t for t in table["data_tests"] if "dbt_utils.unique_combination_of_columns" in t]
+    assert key["dbt_utils.unique_combination_of_columns"]["arguments"]["combination_of_columns"] == ["utility", "fiscal_year", "equipment_id", "ts"]
+    audit = sorted(p.name for p in (REPO / "dbt" / "tests" / "audit").glob("*.sql"))
+    assert audit == ["staged_devices_are_mostly_the_published_ones.sql", "staged_devices_cover_nine_tenths_of_their_year.sql"]
+    project = yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))
+    assert project["data_tests"]["pgdt"]["audit"]["+tags"] == ["audit"]
+    models = "\n".join(p.read_text(encoding="utf-8") for p in (REPO / "dbt" / "models").rglob("*.sql"))
+    assert "public_data_audit" not in models and "flow_measured_audit" not in models                 # no model selects from it

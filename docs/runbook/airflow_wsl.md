@@ -305,7 +305,7 @@ loader ran by hand; none was in a DAG, a workflow, a host task or the Makefile.
 
 | Loader | Writes | Now | Cadence (catalogue) |
 |---|---|---|---|
-| `ingest_flow_measured_fy2024.py`, `_rest.py`, `_tepco.py`, each `--fiscal-year N` and its utilities | `public_data.flow_measured` | `pgdt_load_flow`; starts `pgdt_dbt` | irregular |
+| `ingest_flow_measured_fy2024.py`, `_rest.py`, `_tepco.py`, each `--stage --fiscal-year N` and its utilities; then `flow_publish.py` | `public_data.flow_measured_audit`; `public_data.flow_measured` by the publish | `pgdt_load_flow`; its `publish` starts `pgdt_dbt` | irregular |
 | `jepx_spot.py --load` | `public_data.jepx_spot` | `pgdt_load_jepx` | yearly in April |
 | `national_holidays.py --load` (through dlt: needs a DSN, `DT_DSN` or a role's DSN file, and migrate_202612152330) | `public_data.national_holiday`; dlt's `public_data._dlt_loads`, `_dlt_version`, `_dlt_pipeline_state` and its staging copy `staging.national_holiday` | `pgdt_load_holidays` | yearly in March |
 | `ksj_railway.py`, its `main` with `--load` (through dlt, as the holidays: needs a DSN and migrate_202612161200; the zips pinned under `data/railway/ksj/` with a `retrieval.json`) | `public_data.ksj_railway_line`, `ksj_railway_station`, `ksj_station_ridership` and the four `ksj_*` code lists; dlt's own tables and the seven staging copies `staging.ksj_*` | `pgdt_load_railway` | irregular |
@@ -346,6 +346,27 @@ bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger 
 .venv/bin/python -m dt.ingest.etl_msm_gpv --fiscal-year 2024
 ```
 
+### Write-Audit-Publish, `pgdt_load_flow`
+
+A flow year reaches `public_data.flow_measured` only after an audit (#1460). In the DAG the loaders run with `--stage`: each writes its
+(utility, fiscal year) into `public_data.flow_measured_audit` (migrate_202612221200), unpublished, and records the digest of the rows on
+its batch, which stays `partial`. A year on hold in `data/flow_sources.yaml` is staged too; a utility's own hold still refuses. Then:
+
+1. `audit` runs `dbt test --select source:public_data_audit.flow_measured_audit tag:audit` on the prod target, read only: the key is unique,
+   the key, `ts`, `source_sha256` and `load_batch_id` are not null, each row's fiscal year is its declared year or an adjacent one, every
+   device covers 90 % of its year's hours, and half the devices of each staged year are in the utility's latest published year
+   (`dbt/tests/audit/`). It runs when one loader staged and none failed;
+2. `publish` runs `dt/ingest/flow_publish.py` while the lock is FREE. For each staged year still on hold it prints the hold and writes
+   nothing; any other it reads back, checks against the digest, and reloads into `flow_measured` through `flow_reload.run_reload` (the
+   flags, the `validation.flow_truth_year` check and the spill as before), deleting the staged rows and marking the batch `success` in the
+   same transaction. It exits 99, skipped, when it published nothing.
+
+Only `publish` has `flow_measured` as its asset outlet, so `pgdt_dbt` starts after a publish that wrote a year, and never after a red
+`audit` (which leaves `publish` not run). A red `audit`: look at the failing test's rows (`dbt test ... --store-failures` on the dev
+target), fix the file or the parser, and run the DAG again for the year; the next stage replaces the staged rows. A held year sits in the
+audit table, audited, until a pull request lifts its hold and the DAG runs again. By hand, without `--stage`, a loader writes
+`flow_measured` directly, as it always did.
+
 ## The release watcher, `pgdt_release_check`
 
 Daily at 06:00 Tokyo time, no catch-up (#1408). `check` runs `dt/ingest/release_check.py`, which reads each publisher page whose
@@ -360,7 +381,7 @@ limits, `conf/observability/rules.yaml`) opens `[ticket] PgdtAirflowDagStale on 
 **Assets → source.<family>** lists the releases found. A family with `on_release` in `orchestration/pgdt_loaders.py` (today `flow` and `jepx`)
 is scheduled on 15:00 or an event of its source asset, whichever comes first; a run an event started is due whatever the cadence, and
 its loaders get the year as `PGDT_RELEASE_FISCAL_YEAR`. A flow event loads its `utility` and `fiscal_year` in the loader that owns the
-utility, and the other two skip; a year still on hold in `data/flow_sources.yaml` skips with the hold's text. The loaders still read the files pinned under `data/`: fetch and pin the new
+utility, and the other two skip; a year still on hold in `data/flow_sources.yaml` is staged and audited, and its publish skips with the hold's text ("Write-Audit-Publish, `pgdt_load_flow`"). The loaders still read the files pinned under `data/`: fetch and pin the new
 file first, as the loader's docstring says. A page a machine must not read (its rule is `none`, with the reason) is read by hand, as
 before. The first scheduled run on the host is the check of the patterns against the real pages.
 

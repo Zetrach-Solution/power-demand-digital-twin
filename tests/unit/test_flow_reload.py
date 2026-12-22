@@ -821,6 +821,148 @@ def test_identical_repeats_collapse_and_a_differing_one_stops_a_year_other_than_
     assert fr.collapse_duplicates([], 2025) == ([], 0, "")
 
 
+# ---- Write-Audit-Publish (#1460): the stage, the read-back and the publish -------------------------------------------------------------------
+def _staged(fy=2025, flow="2.0", eid="a#1", hour=1, batch="7"):
+    return ("CHUGOKU", fy, "line", eid, f"{fy}-05-01 0{hour}:00:00", flow, "n", "m", "", "", "", "s", "f.csv", "t", H1, batch)
+
+
+def test_the_stage_writes_only_the_audit_table_with_no_flag_capture_no_declaration_check_and_no_ddl():
+    rows = [_staged(), _staged(eid="b#1")]
+    script = fr.stage_script("CHUGOKU", 2025, rows)
+    assert script.startswith("BEGIN;") and script.rstrip().endswith("COMMIT;")
+    assert script.index("DELETE FROM public_data.flow_measured_audit WHERE utility = 'CHUGOKU' AND declared_fiscal_year = 2025;") \
+        < script.index("COPY public_data.flow_measured_audit (") < script.index("\\.\n") < script.index("UPDATE metadata.raw_ingestion")
+    assert "declared_fiscal_year) FROM STDIN" in script and ",2025\n" in script
+    assert f"'{fr.DIGEST_KEY}'::text, '{fr.staged_digest(rows)}'::text" in script and "WHERE ingestion_id IN (7)" in script
+    for absent in ("_flagged", "is_lt_truth", "flow_truth_year", "$declared$", "$require$", "TRUNCATE", "CREATE", "ALTER", "DROP"):
+        assert absent not in script, absent
+    assert not re.search(r"public_data\.flow_measured(?!_audit)", script)
+
+
+def test_run_reload_with_stage_reads_no_flags_and_sends_the_stage_with_its_after_sql():
+    class Db(_FakeDb):
+        def rows(self, sql):
+            raise AssertionError("a stage reads no flags")
+    d = Db([])
+    years, n = fr.run_reload(d, "CHUGOKU", [_staged()], 2025, after_sql="SELECT 'AFTER';", stage=True)
+    assert (years, n) == ([2025], 0) and "COPY public_data.flow_measured_audit" in d.script
+    assert d.script.index("UPDATE metadata.raw_ingestion") < d.script.index("SELECT 'AFTER';") < d.script.index("COMMIT;")
+    with pytest.raises(ValueError, match="not adjacent"):                                       # the rows are checked as a reload checks them
+        fr.run_reload(Db([]), "CHUGOKU", [_staged(), _staged(fy=2023)], 2025, stage=True)
+    with pytest.raises(RuntimeError, match="flow stage failed"):
+        fr.run_reload(Db([], rc=3), "CHUGOKU", [_staged()], 2025, stage=True)
+
+
+def test_the_staged_digest_is_the_same_for_the_loaders_text_and_the_numeric_read_back():
+    loaded = [_staged(flow="5"), _staged(eid="b#1", flow="1e-05"), _staged(eid="c#1", flow=""), _staged(eid="d#1", flow="12.25")]
+    read_back = [_staged(flow="5"), _staged(eid="b#1", flow="0.00001"), _staged(eid="c#1", flow=""), _staged(eid="d#1", flow="12.25")]
+    assert fr.staged_digest(loaded) == fr.staged_digest(read_back)
+    assert fr.staged_digest(loaded) != fr.staged_digest([*read_back[:3], _staged(eid="d#1", flow="12.5")])
+
+
+class _PublishDb:
+    """dt.db as the publish sees it: the staged batches, the staged rows read back, and the scripts it sends."""
+
+    def __init__(self, batches, staged=()):
+        self.batches, self.staged, self.scripts = batches, staged, []
+
+    def rows(self, sql):
+        return [list(b) for b in self.batches] if "flow_measured_audit" in sql else []
+
+    def psql(self, args, input=None, capture_output=True):
+        text = input.decode("utf-8")
+        self.scripts.append(text)
+        out = "".join(",".join(map(str, r)) + "\n" for r in self.staged) if text.startswith("COPY (SELECT") else ""
+
+        class P:
+            returncode, stdout, stderr = 0, out.encode("utf-8"), b""
+        return P()
+
+
+def test_a_held_chubu_fy2025_is_staged_and_its_publish_skips_with_the_hold_text_and_writes_nothing(capsys):
+    from dt.ingest import flow_declaration as fd
+    from dt.ingest import flow_publish as fp
+    d = _PublishDb([("CHUBU", "2025", "7", "tso_flow_chubu_fy2025", "x")])
+    assert fp.publish(d, fd.load()) == fd.SKIPPED == 99
+    assert "CHUBU FY2025: declared for collection and held from load" in capsys.readouterr().err
+    assert d.scripts == []                                                                       # nothing read back, nothing written
+    assert fp.publish(_PublishDb([]), fd.load()) == 99                                           # nothing staged: no event either
+
+
+def test_the_publish_checks_the_digest_then_reloads_through_run_reload_and_unstages_in_the_same_transaction():
+    from dt.ingest import flow_publish as fp
+    rows = [_staged(), _staged(eid="b#1", flow="1e-05")]
+    back = [tuple(str(v) for v in r) for r in rows]                                              # as the CSV read-back gives them
+    back[1] = (*back[1][:5], "0.00001", *back[1][6:])                                            # numeric's text of 1e-05
+    declared = {"collection": {"CHUGOKU": {}}, "sources": [{"utility": "CHUGOKU", "fiscal_year": 2025}]}
+    d = _PublishDb([("CHUGOKU", "2025", "7", "tso_flow_chugoku_fy2025", fr.staged_digest(rows))], back)
+    assert fp.publish(d, declared) == 0
+    read, reload = d.scripts
+    assert read.startswith("COPY (SELECT") and "declared_fiscal_year = 2025" in read
+    assert reload.startswith("BEGIN;") and "COPY public_data.flow_measured (" in reload and "$declared$" in reload
+    assert reload.index("END $verify$;") < reload.index("status = 'success'") \
+        < reload.index("DELETE FROM public_data.flow_measured_audit WHERE utility = 'CHUGOKU' AND declared_fiscal_year = 2025;") < reload.index("COMMIT;")
+    bad = _PublishDb([("CHUGOKU", "2025", "7", "tso_flow_chugoku_fy2025", "0" * 64)], back)
+    with pytest.raises(SystemExit, match="do not match the digest"):
+        fp.publish(bad, declared)
+    assert len(bad.scripts) == 1                                                                 # read back, never reloaded
+    with pytest.raises(SystemExit, match="more than one staged batch"):
+        fp.batches(_PublishDb([("CHUGOKU", "2025", "7", "s", "x"), ("CHUGOKU", "2025", "8", "s", "x")]))
+
+
+def _letters(n=8):
+    import random
+    import string
+    return "".join(random.choice(string.ascii_lowercase) for _ in range(n))
+
+
+def _wap_schema(schema):
+    """flow_measured, its CHUGOKU partitions, the batches, the declaration and the audit table (as migrate_202612221200 makes it), in `schema`."""
+    return "\n".join([
+        SETUP.replace("fr_test", schema), _partitions("CHUGOKU", schema),
+        f"CREATE TABLE {schema}.raw_ingestion (ingestion_id bigint PRIMARY KEY, source_id text NOT NULL, status text, rows_loaded bigint, load_spec jsonb);",
+        f"INSERT INTO {schema}.raw_ingestion (ingestion_id, source_id, status) VALUES (5, 'tso_flow_chugoku_fy2025', 'success'), "
+        "(1, 'tso_flow_chugoku_fy2025', 'partial');",
+        f"CREATE TABLE {schema}.flow_truth_year (utility text, fiscal_year int, rule text, kind text);",
+        f"INSERT INTO {schema}.flow_truth_year VALUES ('CHUGOKU', 2025, 'r', 'explicit_list');",
+        f"CREATE TABLE {schema}.flow_measured_audit (LIKE {schema}.flow_measured INCLUDING DEFAULTS, "
+        "declared_fiscal_year int NOT NULL, staged_at timestamptz NOT NULL DEFAULT now());",
+        _plant("CHUGOKU", 2025, "c#1", True, n=3, src="old.csv", start="2025-05-01", batch=5).replace("fr_test", schema),
+    ])
+
+
+def test_stage_then_publish_leaves_flow_measured_and_the_flags_as_a_direct_reload_does_and_the_audit_empty(live_db):
+    direct, staged = "fr_wap_direct_" + _letters(), "fr_wap_staged_" + _letters()
+    from dt.ingest import flow_publish as fp
+    rows = [("CHUGOKU", 2025, "line", e, f"2025-05-01 0{i}:00:00", v, "n", "m", "66", "", "", "s", "fy2025.csv", "t", H1, "1")
+            for e in ("c#1", "d#1") for i, v in ((1, "2.0"), (2, "1e-05"), (3, ""), (4, "7"))]
+    snapshot = ("SELECT utility, fiscal_year, equipment_type, equipment_id, ts, flow_mw::text, equipment_name, voltage_kv, source_file, "
+                "source_sha256, load_batch_id, is_lt_truth FROM {s}.flow_measured ORDER BY equipment_id, ts")
+    flags = "SELECT DISTINCT fiscal_year, equipment_id FROM {s}.flow_measured WHERE is_lt_truth ORDER BY 1, 2"
+    try:
+        for s in (direct, staged):
+            p = db.psql(["-q", "-v", "ON_ERROR_STOP=1"], input=f"CREATE SCHEMA {s};\n{_wap_schema(s)}\n".encode(), capture_output=True)
+            assert p.returncode == 0, p.stderr.decode("utf-8", "replace")
+        sid = "tso_flow_chugoku_fy2025"
+        fr.run_reload(db, "CHUGOKU", rows, 2025, schema=direct, after_sql=fr.finish_sql(sid, 1, "CHUGOKU", direct, direct),
+                      declaration=f"{direct}.flow_truth_year", meta_schema=direct)
+        fr.run_reload(db, "CHUGOKU", rows, 2025, schema=staged, meta_schema=staged, stage=True)
+        before = "SELECT count(*) || ':' || string_agg(DISTINCT source_file, ',') FROM {s}.flow_measured"
+        assert db.text(before.format(s=staged)) == "3:old.csv"                                     # the stage wrote nothing there
+        assert db.text(f"SELECT count(*) FROM {staged}.flow_measured_audit WHERE declared_fiscal_year = 2025 AND NOT is_lt_truth") == "8"
+        ((batch, source_id, digest),) = fp.batches(db, staged, staged).values()
+        assert (batch, source_id, digest) == (1, sid, fr.staged_digest(rows))
+        fp.publish_one(db, "CHUGOKU", 2025, batch, source_id, digest, schema=staged, meta_schema=staged,
+                       declaration=f"{staged}.flow_truth_year")
+        assert db.rows(snapshot.format(s=staged)) == db.rows(snapshot.format(s=direct))
+        assert db.rows(flags.format(s=staged)) == db.rows(flags.format(s=direct)) == [["2025", "c#1"]]
+        assert db.text(f"SELECT count(*) FROM {staged}.flow_measured_audit") == "0"
+        status = "SELECT string_agg(ingestion_id || ':' || status || ':' || coalesce(rows_loaded::text, ''), ',' ORDER BY 1) FROM {s}.raw_ingestion"
+        assert db.text(status.format(s=staged)) == db.text(status.format(s=direct)) == "1:success:8"
+    finally:
+        db.psql(["-q"], input=f"DROP SCHEMA IF EXISTS {direct} CASCADE; DROP SCHEMA IF EXISTS {staged} CASCADE;".encode(), capture_output=True)
+
+
 # ---- the leaf years: FY2018 to FY2025 ---------------------------------------------------------------------------------
 def test_every_collected_year_from_fy2018_to_fy2025_has_a_leaf_and_the_years_around_them_are_refused():
     assert fr.LEAF_YEARS == tuple(range(2018, 2026))

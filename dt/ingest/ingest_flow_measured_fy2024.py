@@ -797,7 +797,9 @@ def main():
     _empty = _exists and psql("SELECT NOT EXISTS (SELECT 1 FROM public_data.flow_measured)") == "t"
     _step = "stage" if STAGE else schema_step(_exists, "--rebuild-schema" in sys.argv, ONLY, _empty)
     if _step == "stage":
-        print("[DDL] --stage: the rows go to the audit table; flow_measured's schema is not touched")
+        print(
+            "[DDL] --stage: the rows go to the audit table; flow_measured's schema is not touched"
+        )
     elif _step == "skip":
         print(
             "[DDL] public_data.flow_measured exists: schema step skipped (it would drop every utility)"

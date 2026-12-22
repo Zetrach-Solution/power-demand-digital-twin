@@ -657,7 +657,9 @@ def loader_args(loader, stage=False):
     resolved (resolve_year)."""
     year = '--fiscal-year "$FY"' if loader.fiscal_year else ""
     return " ".join(
-        a for a in (loader.args, STAGE if stage else "", year, "$MINE" if loader.utilities else "") if a
+        a
+        for a in (loader.args, STAGE if stage else "", year, "$MINE" if loader.utilities else "")
+        if a
     )
 
 
@@ -818,20 +820,26 @@ PUBLISH_MINUTES = 120
 def audit_task():
     """The keyword arguments of `audit`: dbt's tests of the staged rows (the source's tests and tests/audit/), read only; after the loaders, of
     which one may have skipped (AFTER_A_SKIP)."""
-    return {**dbt_task("audit", AUDIT_TESTS, AUDIT_MINUTES, read_only=True), "trigger_rule": AFTER_A_SKIP}
+    return {
+        **dbt_task("audit", AUDIT_TESTS, AUDIT_MINUTES, read_only=True),
+        "trigger_rule": AFTER_A_SKIP,
+    }
 
 
 def publish_task():
     """The keyword arguments of `publish`: dt/ingest/flow_publish.py, in POOL, while the lock is FREE; exit 99 (a held year, or nothing staged)
     skips it, and a skipped task records no asset event."""
-    return _bash("publish", f"{CHECK_LOCK}; {call(PUBLISH)}", PUBLISH_MINUTES, skip=SKIPPED, pool=POOL)
+    return _bash(
+        "publish", f"{CHECK_LOCK}; {call(PUBLISH)}", PUBLISH_MINUTES, skip=SKIPPED, pool=POOL
+    )
 
 
 def build(family, operator, asset):
     """The family's tasks, built inside its `with DAG(...)` from Airflow's BashOperator and Asset, which the DAG file passes in (this module imports
     no Airflow): due >> each loader in order, each loader with the family's source as its inlet and its tables as its outlets; a loader after
-    one that can skip also waits on due (AFTER_A_SKIP). In a family `wap` each loader's outlet is AUDIT_TABLE instead, and the loaders are
-    followed by `audit` >> `publish`, whose outlets are the family's tables. Returns the tasks in that order."""
+    one that can skip also waits on due (AFTER_A_SKIP). In a family `wap` each loader's outlet is AUDIT_TABLE instead, every loader is
+    followed by `audit` (so one loader that staged is audited when the others skipped), and `audit` by `publish`, whose outlets are the family's
+    tables. Returns the tasks in that order."""
     name, uri = source_asset(family)
     source = asset(name=name, uri=uri)
     due = operator(**due_task(family))
@@ -848,7 +856,14 @@ def build(family, operator, asset):
         tasks.append(task)
     if family.wap:
         audit = operator(**audit_task(), inlets=assets(asset, AUDIT_TABLE))
-        publish = operator(**publish_task(), inlets=assets(asset, AUDIT_TABLE), outlets=assets(asset, *family.tables))
-        tasks[-1] >> audit >> publish
+        publish = operator(
+            **publish_task(),
+            inlets=assets(asset, AUDIT_TABLE),
+            outlets=assets(asset, *family.tables),
+        )
+        # every loader: the one that staged may be followed by loaders that skipped
+        for task in tasks[1:]:
+            task >> audit
+        audit >> publish
         tasks += [audit, publish]
     return tasks

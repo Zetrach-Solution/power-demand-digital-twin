@@ -577,7 +577,8 @@ def main():
     # FY2024 from the loader's own directories; any other year from its declaration
     FY = _decl.fiscal_year_arg(sys.argv[1:])
     ARGS = _decl.strip_fiscal_year_arg(sys.argv[1:])
-    STAGE = _decl.stage_arg(sys.argv[1:])  # the rows go to the audit table (dt/ingest/flow_publish.py publishes them)
+    # --stage: the rows go to the audit table (dt/ingest/flow_publish.py publishes them)
+    STAGE = _decl.stage_arg(sys.argv[1:])
     from dt.db import lock as _dblock
 
     _dblock.acquire_for_process(

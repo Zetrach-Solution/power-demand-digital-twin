@@ -28,12 +28,24 @@ def batches(db, schema=fr.SCHEMA, meta_schema="metadata"):
     ):
         key = (util, int(year))
         if key in out:
-            raise SystemExit(f"{util} FY{year}: the audit table holds more than one staged batch; nothing published")
+            raise SystemExit(
+                f"{util} FY{year}: the audit table holds more than one staged batch; nothing published"
+            )
         out[key] = (int(batch), source_id, digest)
     return out
 
 
-def publish_one(db, util, year, batch, source_id, digest, schema=fr.SCHEMA, meta_schema="metadata", declaration=fr.TRUTH_YEAR):
+def publish_one(
+    db,
+    util,
+    year,
+    batch,
+    source_id,
+    digest,
+    schema=fr.SCHEMA,
+    meta_schema="metadata",
+    declaration=fr.TRUTH_YEAR,
+):
     """Reload the staged rows of (util, year) into flow_measured, after checking them against the staged batch's digest."""
     rows = fr.staged_rows(db, util, year, schema)
     if not digest or fr.staged_digest(rows) != digest:
@@ -41,10 +53,23 @@ def publish_one(db, util, year, batch, source_id, digest, schema=fr.SCHEMA, meta
             f"{util} FY{year}: the staged rows of batch {batch} do not match the digest its stage recorded; nothing published"
         )
     if not source_id:
-        raise SystemExit(f"{util} FY{year}: batch {batch} has no row in metadata.raw_ingestion; nothing published")
-    after = fr.finish_sql(source_id, batch, util, schema, meta_schema) + "\n" + fr.unstage_sql(util, year, schema)
+        raise SystemExit(
+            f"{util} FY{year}: batch {batch} has no row in metadata.raw_ingestion; nothing published"
+        )
+    after = (
+        fr.finish_sql(source_id, batch, util, schema, meta_schema)
+        + "\n"
+        + fr.unstage_sql(util, year, schema)
+    )
     return fr.run_reload(
-        db, util, rows, year, schema=schema, after_sql=after, declaration=declaration, meta_schema=meta_schema
+        db,
+        util,
+        rows,
+        year,
+        schema=schema,
+        after_sql=after,
+        declaration=declaration,
+        meta_schema=meta_schema,
     )
 
 
@@ -61,8 +86,12 @@ def publish(db, declared, schema=fr.SCHEMA, meta_schema="metadata", declaration=
             held.append(text)
             print(text, file=sys.stderr)
             continue
-        years, n_flag = publish_one(db, util, year, batch, source_id, digest, schema, meta_schema, declaration)
-        print(f"  [{util}] FY{year} batch#{batch} published: FY{years}; {n_flag} flagged pairs carried and verified")
+        years, n_flag = publish_one(
+            db, util, year, batch, source_id, digest, schema, meta_schema, declaration
+        )
+        print(
+            f"  [{util}] FY{year} batch#{batch} published: FY{years}; {n_flag} flagged pairs carried and verified"
+        )
         done.append((util, year))
     return 0 if done else SKIPPED
 

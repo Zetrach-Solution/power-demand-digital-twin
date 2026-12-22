@@ -515,7 +515,11 @@ def collapse_duplicates(rows, fiscal_year):
 # green audit lets dt.ingest.flow_publish read the rows back (staged_rows), check them against the digest the stage recorded on its batch,
 # and reload them into flow_measured through run_reload, the one way rows enter it, deleting the staged rows in the same transaction (unstage_sql).
 AUDIT = "flow_measured_audit"  # db/migrate_202612221200_flow_measured_audit.sql: flow_measured's columns, declared_fiscal_year and staged_at
-STAGE_COLUMNS = COPY_COLUMNS.replace(",is_lt_truth", ",declared_fiscal_year")
+STAGE_COLUMNS = (  # COPY_COLUMNS with declared_fiscal_year in place of is_lt_truth, which the publish sets
+    "utility,fiscal_year,equipment_type,equipment_id,ts,flow_mw,equipment_no,equipment_name,"
+    "voltage_kv,voltage_kv_sec,flow_positive_dir,scope,source_file,publication_tag,"
+    "source_sha256,load_batch_id,declared_fiscal_year"
+)
 DIGEST_KEY = "staged_rows_digest"  # in the batch's load_spec (metadata.raw_ingestion)
 READ_BACK = (  # the loader's 16-column tuple, ts in the session's zone as the COPY read it
     "utility, fiscal_year, equipment_type, equipment_id, to_char(ts, 'YYYY-MM-DD HH24:MI:SS'), flow_mw, equipment_no, "
@@ -526,7 +530,9 @@ READ_BACK = (  # the loader's 16-column tuple, ts in the session's zone as the C
 def staged_digest(rows):
     """rows_digest with each flow value written as Python writes the float, so the loader's rows (repr of a float or an int) and the same
     rows read back from the numeric column give one digest."""
-    return rows_digest([(*r[:5], "" if r[5] in ("", None) else repr(float(r[5])), *r[6:]) for r in rows])
+    return rows_digest(
+        [(*r[:5], "" if r[5] in ("", None) else repr(float(r[5])), *r[6:]) for r in rows]
+    )
 
 
 def stage_script(util, fiscal_year, rows, schema=SCHEMA, transaction=True, meta_schema="metadata"):
@@ -544,13 +550,15 @@ def stage_script(util, fiscal_year, rows, schema=SCHEMA, transaction=True, meta_
     body = "".join(
         [
             bind(
-                sql.SQL("DELETE FROM {audit} WHERE utility = %s AND declared_fiscal_year = %s;").format(audit=audit),
+                sql.SQL(
+                    "DELETE FROM {audit} WHERE utility = %s AND declared_fiscal_year = %s;"
+                ).format(audit=audit),
                 [util, fiscal_year],
             ),
             bind(
-                sql.SQL("\nCOPY {audit} ({columns}) FROM STDIN WITH (FORMAT csv, NULL '');\n").format(
-                    audit=audit, columns=sql.SQL(STAGE_COLUMNS)
-                )
+                sql.SQL(
+                    "\nCOPY {audit} ({columns}) FROM STDIN WITH (FORMAT csv, NULL '');\n"
+                ).format(audit=audit, columns=sql.SQL(STAGE_COLUMNS))
             ),
             buf.getvalue(),
             "\\.\n",
@@ -587,7 +595,10 @@ def staged_batches_query(schema=SCHEMA, meta_schema="metadata"):
             "SELECT a.utility, a.declared_fiscal_year, a.load_batch_id, coalesce(r.source_id, ''), coalesce(r.load_spec ->> %s, '') "
             "FROM (SELECT DISTINCT utility, declared_fiscal_year, load_batch_id FROM {audit}) a "
             "LEFT JOIN {batches} r ON r.ingestion_id = a.load_batch_id ORDER BY 1, 2, 3"
-        ).format(audit=plain_name(f"{schema}.{AUDIT}"), batches=plain_name(f"{meta_schema}.raw_ingestion")),
+        ).format(
+            audit=plain_name(f"{schema}.{AUDIT}"),
+            batches=plain_name(f"{meta_schema}.raw_ingestion"),
+        ),
         [DIGEST_KEY],
     )
 
@@ -636,9 +647,13 @@ def run_reload(
     spill = spill_plan(fiscal_year, rows)
     years = _check(util, [int(fiscal_year)] + list(spill), schema)
     if stage:
-        script = stage_script(util, fiscal_year, rows, schema, transaction=False, meta_schema=meta_schema)
+        script = stage_script(
+            util, fiscal_year, rows, schema, transaction=False, meta_schema=meta_schema
+        )
         script = "BEGIN;\n" + script + after_sql + "\nCOMMIT;\n"
-        p = db.psql(["-v", "ON_ERROR_STOP=1", "-q"], input=script.encode("utf-8"), capture_output=True)
+        p = db.psql(
+            ["-v", "ON_ERROR_STOP=1", "-q"], input=script.encode("utf-8"), capture_output=True
+        )
         if p.returncode:
             raise RuntimeError(
                 "flow stage failed and was rolled back: "

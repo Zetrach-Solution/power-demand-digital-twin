@@ -114,8 +114,9 @@ def main():
     util = "TEPCO"
     ul = "tepco"
     FY = _decl.fiscal_year_arg(sys.argv[1:])
-    STAGE = _decl.stage_arg(sys.argv[1:])  # the rows go to the audit table (dt/ingest/flow_publish.py publishes them)
-    sid =f"tso_flow_{ul}_fy{FY}"
+    # --stage: the rows go to the audit table (dt/ingest/flow_publish.py publishes them)
+    STAGE = _decl.stage_arg(sys.argv[1:])
+    sid = f"tso_flow_{ul}_fy{FY}"
     tag = "FY2024"
     if FY != _decl.LEGACY_YEAR:
         # TEPCO publishes only the current year, as three ZIPs that are unpacked into data/flow_fy2024/; another
