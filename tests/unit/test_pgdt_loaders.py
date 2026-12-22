@@ -274,7 +274,7 @@ def _fake_repo(tmp_path, lock, stub_loaders=False):
         "#!/bin/bash\n"
         'echo "$*" >> "$SEEN"\n'
         f'case "$*" in *dt.db.lock*) exit {lock} ;; esac\n'
-        + ('case "$*" in *dt.ingest.ingest_flow_measured*|*dt.ingest.ingest_meti_fy2024*|*dt.ingest.ingest_egc_voltage*|*dt.ingest.etl_msm_gpv*) exit 0 ;; esac\n'
+        + ('case "$*" in *dt.ingest.ingest_flow_measured*|*dt.ingest.ingest_meti_fy2024*|*dt.ingest.ingest_egc_voltage*|*dt.ingest.ingest_fit_setsubi_national*|*dt.ingest.etl_msm_gpv*) exit 0 ;; esac\n'
            if stub_loaders else "")
         +
         f'exec "{sys.executable}" "$@"\n', encoding="utf-8")
@@ -361,10 +361,13 @@ def test_a_year_a_person_names_is_passed_to_every_year_loader(monkeypatch, tmp_p
     tasks = _load(monkeypatch, DAGS / "pgdt_load_egc.py", repo=tmp_path)[1]                    # gated: --load, with ALLOW_DB_WRITE=1 on its command
     assert "ALLOW_DB_WRITE=1 " in tasks["egc_sales"].kw["bash_command"] and _run(tasks["egc_sales"], tmp_path, param).returncode == 0
     assert "-m dt.ingest.ingest_egc_voltage --load --fiscal-year 2024\n" in _seen(tmp_path)
+    tasks = _load(monkeypatch, DAGS / "pgdt_load_fit_facilities.py", repo=tmp_path)[1]         # gated too (#1684)
+    assert "ALLOW_DB_WRITE=1 " in tasks["fit_setsubi"].kw["bash_command"] and _run(tasks["fit_setsubi"], tmp_path, param).returncode == 0
+    assert "-m dt.ingest.ingest_fit_setsubi_national --load --fiscal-year 2024\n" in _seen(tmp_path)
 
 
 def test_a_run_that_names_no_year_skips_every_year_loader_before_it_starts(monkeypatch, tmp_path):
-    for family in ("flow", "meti", "egc", "msm"):
+    for family in ("flow", "meti", "egc", "fit_facilities", "msm"):
         tasks = _year_tasks(monkeypatch, tmp_path / family, family)
         for task_id, task in tasks.items():
             if task_id in ("due", "audit", "publish"):                     # audit and publish drain what is staged (test_a_run_whose_...)
@@ -391,7 +394,7 @@ def test_the_templates_read_the_event_extra_and_the_params(loaders):
     assert "params.fiscal_year" in env["PGDT_FISCAL_YEAR"] and "params.utilities" in env["PGDT_UTILITIES"]
     meti = loaders.loader_task(loaders.FAMILIES["meti"].loaders[0])["env"]
     assert meti["PGDT_RELEASE_FISCAL_YEAR"] == "" and "params.fiscal_year" in meti["PGDT_FISCAL_YEAR"]    # not on_release: a Param only
-    for key in ("meti", "egc", "msm"):                                                                  # on_release by `held` (#1581)
+    for key in ("meti", "egc", "fit_facilities", "msm"):                                                # on_release by `held` (#1581, #1684)
         family = loaders.FAMILIES[key]
         assert family.on_release and loaders.loader_task(family.loaders[0], family.on_release)["env"]["PGDT_RELEASE_FISCAL_YEAR"] == loaders.RELEASE_YEAR
 

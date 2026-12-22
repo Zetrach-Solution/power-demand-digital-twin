@@ -315,7 +315,7 @@ loader ran by hand; none was in a DAG, a workflow, a host task or the Makefile.
 | `plateau_buildings.py`, its `main` with `--load` (through dlt, as the holidays: needs a DSN, migrate_202612162100 and PyIceberg's catalogue configuration; reads the lake's `bronze.plateau_building`, which the operator fills by hand with `--catalogue`, pinning `data/plateau/catalogue.json` and its `retrieval.json`, then `--lake`, which reads each city's zip by HTTP range requests) | `public_data.plateau_building_mesh500`, `plateau_building_usage`, `plateau_municipality`; dlt's own tables and the three staging copies `staging.plateau_*` | `pgdt_load_plateau` | irregular |
 | `estat_pop_census_2020.py`, its `main` with `--load` (through dlt, on the economic census loader's helpers: needs a DSN and migrate_202612162200; the zips fetched by hand with `--fetch` under `data/estat/pop_census_2020/` and pinned, with a `retrieval.json` that names the first-level meshes with no file) | `public_data.estat_pop_census_2020_mesh500_households`, `estat_pop_census_2020_mesh500_labour_commuting`, `estat_pop_census_2020_mesh500_housing`, `estat_pop_census_2020_indicator`; dlt's own tables and the four staging copies `staging.estat_pop_census_2020_*` | `pgdt_load_pop_census` | once |
 | `fit_area_tables.py --load` | `public_data.fit_area_pv` | `pgdt_load_fit_area`; starts `pgdt_dbt` | quarterly |
-| `ingest_fit_setsubi_national.py` | `public_data.fit_setsubi_pv` | `pgdt_load_fit_facilities` | irregular |
+| `ingest_fit_setsubi_national.py --load --fiscal-year N` | `public_data.fit_setsubi_pv` | `pgdt_load_fit_facilities` | irregular |
 | `ingest_meti_fy2024.py --fiscal-year N` | `public_data.meti_demand_stats` | `pgdt_load_meti` | monthly |
 | `ingest_egc_voltage.py --load --fiscal-year N` | `public_data.area_demand_by_voltage` | `pgdt_load_egc` | monthly |
 | `ingest_census_mesh_national.py`, `ingest_econ_mesh_national.py`, `ingest_climate_mesh_national.py` | `public_data.census_mesh_1km`, `econ_census_mesh_1km`, `climate_mesh_1km` | `pgdt_load_mesh`; the census and climate tables start `pgdt_dbt` | once |
@@ -336,12 +336,15 @@ To load a family now, whatever its cadence: **Dags → pgdt_load_<family> → Tr
 bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger pgdt_load_jepx'
 ```
 
-The flow, METI, EGC and MSM loaders load one fiscal year per run, and none defaults one (#1418): the year is the release event's, or a manual
-run of `pgdt_load_flow`, `pgdt_load_meti`, `pgdt_load_egc` or `pgdt_load_msm` names it in the Param `fiscal_year` (and, for flow, `utilities`
-if not every loader's own), or its loaders skip. For METI, EGC and MSM, landing a complete year starts its load: both workbooks `6-1-N.xlsx`
-and `6-2-N.xlsx` under `data/meti_demand/`, the twelve monthly workbooks `egc_fyN_<YYYY-MM>.xlsx` of April N to March N+1 under
-`data/electricity_survey/egc/`, or every initial time of April N to March N+1 under `data/msm/grib/` (their `held` rule, "The release
-watcher"). Without `--load`, the EGC loader parses the year and compares it with the stored rows, and writes nothing.
+The flow, METI, EGC, FIT facility and MSM loaders load one fiscal year per run, and none defaults one (#1418): the year is the release
+event's, or a manual run of `pgdt_load_flow`, `pgdt_load_meti`, `pgdt_load_egc`, `pgdt_load_fit_facilities` or `pgdt_load_msm` names it in
+the Param `fiscal_year` (and, for flow, `utilities` if not every loader's own), or its loaders skip. For METI, EGC, the FIT facilities and
+MSM, landing a complete year starts its load: both workbooks `6-1-N.xlsx` and `6-2-N.xlsx` under `data/meti_demand/`, the twelve monthly
+workbooks `egc_fyN_<YYYY-MM>.xlsx` of April N to March N+1 under `data/electricity_survey/egc/`, the year-end edition of the FIT facility
+list under `data/fit_setsubi/` (the 47 workbooks `00.xlsx` to `46.xlsx` in that folder or one subfolder: the first complete edition whose
+newest saved date, `dcterms:modified`, falls in FY N+1), or every initial time of April N to March N+1 under `data/msm/grib/` (their `held`
+rule, "The release watcher"). Without `--load`, the EGC and FIT facility loaders parse the year and compare it with the stored rows, and
+write nothing.
 A manual trigger with a year stays the fallback. FY2024 by hand:
 
 ```bash

@@ -1069,6 +1069,7 @@ TEMPLATES_6B = {
     ("dt.foundation.build_mesh_grid_national", "BAND_COUNT_SQL"): None,
     ("dt.foundation.build_mesh_grid_national", "BAND_INSERT_SQL"): None,
     ("dt.foundation.build_pv_com_mesh", "MESH_SQL"): ("",),
+    ("dt.foundation.build_pv_com_mesh", "YEARS_SQL"): None,                # #1684: the one-year check, no name passed
     ("dt.foundation.build_substation_voronoi", "_CLASSES_SQL"): VORONOI_NAMES,
     ("dt.foundation.build_substation_voronoi", "_ELIGIBLE_SQL"): VORONOI_NAMES,
     ("dt.foundation.build_substation_voronoi", "_REGIONS_SQL"): VORONOI_NAMES,

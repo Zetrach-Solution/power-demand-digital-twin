@@ -392,9 +392,12 @@ sources:
             description: "When the row was loaded: the source's freshness is read from it."
       - name: fit_setsubi_pv
         config:
+          # A person fetches each edition of the 47 prefecture workbooks from the portal and pins it until the fetch slice lands, so no page is
+          # read: a fiscal year is released when its year-end edition (the first complete one saved in the next fiscal year) is held (`held`,
+          # from the loader's own year rule). A year announced again is safe: the loader replaces one year in one transaction.
           meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "fit_facilities",
                  published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/publicinfo",
-                                     release: {none: "the current certifications, revised in place, not by fiscal year"}},
+                                     release: {held: "dt.ingest.ingest_fit_setsubi_national:held_years"}},
                  ingested_by: "pgdt_load_fit_facilities: dt.ingest.ingest_fit_setsubi_national",
                  held: "file saved 9 June 2026, downloaded 10 July 2026", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
         description: "FIT business-plan certifications, one row per facility"

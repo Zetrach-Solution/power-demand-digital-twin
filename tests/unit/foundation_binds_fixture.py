@@ -715,7 +715,8 @@ def _pv_oaza(i):
     return f"Oz{_letters(i)}"
 
 
-PV_COM_YEARS = ["NULL"]  # the fiscal_year values fit_setsubi_pv holds (NULL: the rows stored before it had a year); a test sets two
+# the fiscal_year values fit_setsubi_pv holds (NULL: the rows stored before it had a year); a test sets two
+PV_COM_YEARS = ["NULL"]
 
 
 def pv_com_serve(text):

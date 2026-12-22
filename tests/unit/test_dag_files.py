@@ -395,7 +395,7 @@ def test_a_family_on_release_is_scheduled_on_its_source_asset_or_the_clock(monke
     _load_dag_files(monkeypatch, files=())
     import pgdt_loaders
     on = [f for f in pgdt_loaders.FAMILIES.values() if f.on_release]
-    assert [f.key for f in on] == ["flow", "jepx", "meti", "egc", "msm"]                       # flow from #1418; meti, egc and msm by `held` (#1581)
+    assert [f.key for f in on] == ["flow", "jepx", "fit_facilities", "meti", "egc", "msm"]     # flow from #1418; the rest but jepx by `held` (#1581, #1684)
     for family in pgdt_loaders.FAMILIES.values():
         _Dag.made = []
         tasks, _ = _load_dag_files(monkeypatch, files=(ORCH / "dags" / f"{family.dag_id}.py",))

@@ -130,16 +130,29 @@ def parse(path, seq):
         table = list(wb[SHEET].iter_rows(values_only=True))
     finally:
         wb.close()
-    head = next((i for i, r in enumerate(table) if any(c == HEADER for c in r if isinstance(c, str))), None)
+    head = next(
+        (i for i, r in enumerate(table) if any(c == HEADER for c in r if isinstance(c, str))), None
+    )
     if head is None:
         raise Refused(f"{path.name}: no facility-ID header")
     rows = []
-    for row in table[head + 2 :]:  # one sub-header row (representative address / other parcels) follows the header
+    for row in table[
+        head + 2 :
+    ]:  # one sub-header row (representative address / other parcels) follows the header
         sid, kind, addr = cell(row, 1), cell(row, 6), cell(row, 8)
         if not sid or kind != SOLAR or not addr or not str(addr).strip():
             continue
         nd = cell(row, 11)
-        rows.append((str(sid).strip(), seq, _kw(cell(row, 7)), _kw(cell(row, 10)), str(addr).strip(), str(nd).strip() if nd else ""))
+        rows.append(
+            (
+                str(sid).strip(),
+                seq,
+                _kw(cell(row, 7)),
+                _kw(cell(row, 10)),
+                str(addr).strip(),
+                str(nd).strip() if nd else "",
+            )
+        )
     return rows
 
 
@@ -160,7 +173,10 @@ def read_edition(where):
         seen[sha] = name
         for r in parse(path, seq):
             if r[0] in by_id:
-                if by_id[r[0]][0] != r:
+                first = by_id[r[0]][0]
+                if (
+                    first[:1] + first[2:] != r[:1] + r[2:]
+                ):  # the facility's own values; the first workbook's pref_seq is kept
                     raise Refused(f"facility {r[0]} differs between {by_id[r[0]][1]} and {name}")
                 repeats += 1
                 continue
@@ -184,7 +200,10 @@ def _csv(v):
 def load_script(fy, edition, rows):
     """The year's replacement as one psql script: the DELETE, the COPY and the correction_log row in one transaction."""
     csv_text = "".join(",".join(map(_csv, (*r, int(fy), edition.isoformat()))) + "\n" for r in rows)
-    note = _db.bind(CORRECTION_SQL, [f"FY{int(fy)} loaded from the edition saved {edition.isoformat()}, {len(rows)} rows"])
+    note = _db.bind(
+        CORRECTION_SQL,
+        [f"FY{int(fy)} loaded from the edition saved {edition.isoformat()}, {len(rows)} rows"],
+    )
     return f"BEGIN;\n{delete_sql(fy)}\n{COPY_SQL};\n{csv_text}\\.\n{note}\nCOMMIT;\n"
 
 
@@ -199,6 +218,7 @@ def by_prefecture(rows):
 
 def differing_prefectures(parsed, stored):
     """The pref_seq whose row count or kW (to 0.1 kW) differ between two {pref_seq: (rows, kW)}."""
+
     def key(d, s):
         n, kw = d.get(s, (0, 0.0))
         return n, round(kw, 1)
@@ -212,17 +232,23 @@ def main(argv=None):
     p.add_argument("--load", action="store_true", help="write the year (needs ALLOW_DB_WRITE=1)")
     args = p.parse_args(argv)
     if args.load and os.environ.get("ALLOW_DB_WRITE") != "1":  # before anything is read
-        raise SystemExit("[fit_setsubi] --load writes the database; set ALLOW_DB_WRITE=1 to mean it")
+        raise SystemExit(
+            "[fit_setsubi] --load writes the database; set ALLOW_DB_WRITE=1 to mean it"
+        )
     fy = args.fiscal_year
     try:
         found = year_end_editions().get(fy)
         if found is None:
-            raise Refused(f"no complete edition of {FOLDER} is dated in FY{fy + 1}, so FY{fy} has no year-end edition")
+            raise Refused(
+                f"no complete edition of {FOLDER} is dated in FY{fy + 1}, so FY{fy} has no year-end edition"
+            )
         where, edition = found
         rows, repeats = read_edition(where)
     except Refused as e:
         raise SystemExit(f"[fit_setsubi] refused: {e}") from None
-    print(f"[fit_setsubi] FY{fy}: the edition in {where} saved {edition.isoformat()}, {len(rows)} rows, {repeats} identical repeats kept once")
+    print(
+        f"[fit_setsubi] FY{fy}: the edition in {where} saved {edition.isoformat()}, {len(rows)} rows, {repeats} identical repeats kept once"
+    )
     parsed = by_prefecture(rows)
     for seq, (n, kw) in sorted(parsed.items()):
         print(f"  {seq:02d}  {n:7d} rows  {kw:14.1f} kW")
@@ -230,17 +256,33 @@ def main(argv=None):
         stored = {int(s): (int(n), float(kw)) for s, n, kw in _db.rows(STORED_SQL, params=[fy])}
         differ = differing_prefectures(parsed, stored)
         n_stored = sum(n for n, _ in stored.values())
-        print(f"[fit_setsubi] FY{fy}: {len(rows)} rows parsed, {n_stored} stored; "
-              + ("equal by prefecture" if not differ else "differs in prefectures " + ", ".join(f"{s:02d}" for s in differ)))
+        print(
+            f"[fit_setsubi] FY{fy}: {len(rows)} rows parsed, {n_stored} stored; "
+            + (
+                "equal by prefecture"
+                if not differ
+                else "differs in prefectures " + ", ".join(f"{s:02d}" for s in differ)
+            )
+        )
         return 0
     from dt.db import lock as _dblock
 
     _dblock.acquire_for_process("ingest_fit_setsubi_national")  # held until the process exits
-    out = _db.psql(["-v", "ON_ERROR_STOP=1"], input=load_script(fy, edition, rows).encode("utf-8"), capture_output=True)
+    out = _db.psql(
+        ["-v", "ON_ERROR_STOP=1"],
+        input=load_script(fy, edition, rows).encode("utf-8"),
+        capture_output=True,
+    )
     if out.returncode:
-        print("[fit_setsubi] load failed:", out.stderr.decode("utf-8", "replace")[:400], file=sys.stderr)
+        print(
+            "[fit_setsubi] load failed:",
+            out.stderr.decode("utf-8", "replace")[:400],
+            file=sys.stderr,
+        )
         return 1
-    print(f"[fit_setsubi] FY{fy}: loaded {len(rows)} rows from the edition saved {edition.isoformat()}")
+    print(
+        f"[fit_setsubi] FY{fy}: loaded {len(rows)} rows from the edition saved {edition.isoformat()}"
+    )
     return 0
 
 

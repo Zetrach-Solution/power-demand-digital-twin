@@ -544,6 +544,9 @@ def test_a_release_rule_that_is_not_one_is_named():
                 {"held": "dt.ingest.etl_msm_gpv:held_years", "era": "western"}):
         assert cf._release_problem(bad), bad
     assert cf.held_year("FY2024 (as its notes record)") == 2024 and cf.held_year("not recorded") is None
+    assert cf.held_year("file saved 9 June 2026, downloaded 10 July 2026") is None                     # the FIT list's file date names no year
+    fit = [r for r in cf.releases() if r["inventory"] == "fit_facilities"]                             # #1684: held, no longer `none`
+    assert [r["release"] for r in fit] == [{"held": "dt.ingest.ingest_fit_setsubi_national:held_years"}] and fit[0]["problem"] is None
 
 
 def test_the_inventory_doc_has_one_line_per_row_with_its_page_and_freshness(reg_fresh):
