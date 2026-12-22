@@ -172,6 +172,6 @@ def test_the_front_end_jobs_link_the_locked_environment_without_installing_the_r
     reader = (ROOT / "web" / "scripts" / "publishedCopy.ts").read_text(encoding="utf-8-sig")
     assert reader.count('spawnSync(projectPython(), ["-I", join(ROOT, "web", "scripts", "bundle_rows.py")') == 2
     rows = (ROOT / "web" / "scripts" / "bundle_rows.py").read_text(encoding="utf-8")
-    assert rows.index('sys.path[:0] = [str(ROOT / "db" / "pub"), str(ROOT)]') < rows.index("import load_product_text") < rows.index("from dt.core import")
+    assert rows.index('sys.path[:0] = [str(ROOT)]') < rows.index("from dt.core import") and "db/pub" not in rows and '"db"' not in rows
     test = (ROOT / "web" / "src" / "data" / "publishedCopy.test.ts").read_text(encoding="utf-8-sig")
-    assert "sys.path[:0] = [sys.argv[1] + '/db/pub', sys.argv[1]]" in test and 'spawnSync(projectPython(), ["-I", "-c", code, ROOT]' in test
+    assert "sys.path[:0] = [sys.argv[1]]" in test and 'spawnSync(projectPython(), ["-I", "-c", code, ROOT]' in test

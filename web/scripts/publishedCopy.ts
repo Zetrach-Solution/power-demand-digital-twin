@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// The product copy of this tree, read by the loader's own rule (web/scripts/bundle_rows.py calls db/pub/load_product_text.py rows_of()). The build carries the published rows;
+// The product copy of this tree, read by the one reader's rule (web/scripts/bundle_rows.py calls dt/publish/product_text.py published_rows()). The build carries the published rows;
 // the held-back rows are read only so the bundle can be checked for them. Nothing here decides which rows are published.
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -15,11 +15,11 @@ export interface CopyRow {
   text: string;
 }
 export interface CopyRead {
-  /** The rows rows_of() loads: every published row, after the loader's stops. */
+  /** The rows published_rows() gives: every published row, after the reader's stops. */
   published: CopyRow[];
   /** Every row copy_class() holds back, whole held stems included. Never put into a bundle. */
   held: CopyRow[];
-  /** The held-back count rows_of() reports; the reader has already stopped if `held` differs from it. */
+  /** The held-back count published_rows() reports; the reader has already stopped if `held` differs from it. */
   loaderHeld: number;
 }
 type Nested = Record<string, Record<"en" | "ja", Record<string, string>>>;
@@ -30,11 +30,11 @@ export function projectPython(): string {
   for (const p of [join(ROOT, ".venv", "Scripts", "python.exe"), join(ROOT, ".venv", "bin", "python")])
     if (existsSync(p)) return p;
   throw new Error(
-    `no Python environment at ${join(ROOT, ".venv")} (set PGDT_PYTHON or create it as CLAUDE.md says): the product copy is read by the loader's rule, in Python`,
+    `no Python environment at ${join(ROOT, ".venv")} (set PGDT_PYTHON or create it as CLAUDE.md says): the product copy is read by the reader's rule, in Python`,
   );
 }
 
-/** Reads the copy (this tree's; another folder is for the tests). It throws, with the loader's message, wherever the loader stops. */
+/** Reads the copy (this tree's; another folder is for the tests). It throws, with the reader's message, wherever the reader stops. */
 export function readCopy(copyDir = COPY_DIR): CopyRead {
   const r = spawnSync(projectPython(), ["-I", join(ROOT, "web", "scripts", "bundle_rows.py"), "--copy-dir", copyDir], {
     encoding: "utf8",
@@ -43,7 +43,7 @@ export function readCopy(copyDir = COPY_DIR): CopyRead {
   });
   if (r.status !== 0)
     throw new Error(
-      `the product copy did not pass the loader's rule (web/scripts/bundle_rows.py): ${(r.stderr || r.stdout || String(r.error)).trim()}`,
+      `the product copy did not pass the reader's rule (web/scripts/bundle_rows.py): ${(r.stderr || r.stdout || String(r.error)).trim()}`,
     );
   return JSON.parse(r.stdout) as CopyRead;
 }

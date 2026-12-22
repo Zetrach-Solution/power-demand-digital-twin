@@ -54,8 +54,8 @@ const attach = (app: { use: (path: string, fn: (req: IncomingMessage, res: Serve
   });
 };
 
-// The published product copy ships in the build (issue #323): `virtual:published-copy` is the rows db/pub/load_product_text.py rows_of() would load from this tree's
-// docs/product/copy, read at build time by the loader's own rule, placeholders unresolved. The held-back rows never enter it. Wherever the loader stops, the build stops; and a
+// The published product copy ships in the build (issue #323): `virtual:published-copy` is the rows dt/publish/product_text.py published_rows() gives from this tree's
+// docs/product/copy, read at build time by the one reader's rule, placeholders unresolved. The held-back rows never enter it. Wherever the reader stops, the build stops; and a
 // production build also stops on a copy row the page's code reads that the bundle lacks (scripts/copyReads.ts).
 const PUBLISHED_COPY_ID = "virtual:published-copy";
 const publishedCopy = (): Plugin => {

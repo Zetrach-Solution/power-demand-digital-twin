@@ -2936,22 +2936,25 @@ stay; removing them deletes the lake and is a one-way door.
 
 **Not here**: the lake's backups and monitoring (decision 0060 asks for both), and moving the development account's lake.
 
-## Building pub.key_number with dbt (#1439)
+## Building pub.key_number and pub.product_copy with dbt (#1439, #1483)
 
-dbt's target `pub` (`dbt/profiles.yml`) builds the publication database's read models of `dbt/models/pub_build/`, `pub.key_number` first, for one
-publication run, logged in as `pub_build_w` (`db/pub/migrate_pub_202612212000_build_role.sql`). `dbt/macros/guards.sql` refuses any command but
+dbt's target `pub` (`dbt/profiles.yml`) builds the publication database's read models of `dbt/models/pub_build/`, `pub.key_number` and
+`pub.product_copy`, for one publication run, logged in as `pub_build_w` (`db/pub/migrate_pub_202612212000_build_role.sql`, extended to
+`pub.product_copy` by `migrate_pub_202612221200_product_copy_build.sql`). `dbt/macros/guards.sql` refuses any command but
 `dbt build`, `--full-refresh`, a node not tagged `pub_build`, another login, a run missing from `metadata.build_info` and a sealed run.
-The database holds the last two on its own: the migration's trigger `key_number_build_refuses_sealed_run` refuses `pub_build_w`'s insert or delete
+The database holds the last two on its own: each table's trigger `<table>_build_refuses_sealed_run` refuses `pub_build_w`'s insert or delete
 in a sealed run, and its insert into an unrecorded one, whatever client holds the DSN.
-It is the only fill of `pub.key_number`: the Python loader is retired. No unsealed run is built by it until steps 1 to 3 have run clean.
-The Operator's steps, once, in this order:
+It is the only fill of both tables: their Python loaders are retired. The copy's stage, `stg_pub__product_copy`, is a Python model over the one
+reader (`dt/publish/product_text.py`) and reads the copy order from git, so it runs in a full clone whose HEAD is on `origin/main` with
+`docs/product/copy` committed. No unsealed run is built by it until steps 1 to 3 have run clean for each table.
+The Operator's steps, once per table, in this order:
 
 ```bash
-# 1. Flyway applies the role's migration (Migrations through Flyway); then set pub_build_w's password out of band and write its DSN file (mode 0600)
-# 2. the stage and its tests alone, which write nothing: they read the file and may name the latest sealed run
+# 1. Flyway applies the role's migrations (Migrations through Flyway); then set pub_build_w's password out of band and write its DSN file (mode 0600)
+# 2. the stage and its tests alone, which write nothing: they read the files and may name the latest sealed run
 cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD="$(cat <pub_build_w's DSN file>)" PGDT_PUB_RUN_ID=<the latest sealed run> \
-  .venv/bin/dbt build --target pub --select stg_pub__key_number
-# 3. read-only: the stage's published rows against that run's pub.key_number (symmetric difference, count, and the fingerprint line of that
+  .venv/bin/dbt build --target pub --select stg_pub__key_number stg_pub__product_copy
+# 3. read-only: each stage's rows against that run's table (symmetric difference, count, and the fingerprint line of that
 #    release's expected.tsv). All must match before dbt builds an unsealed run.
 # 4. each run after that, after the build record (load_build_record.py) and before the seal:
 cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> .venv/bin/dbt build --target pub --select tag:pub_build

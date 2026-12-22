@@ -338,7 +338,7 @@ def test_the_needs_db_job_command_answers_true_in_doubt():
 
 def test_front_end_needed_runs_the_front_end_for_what_it_reads_and_in_doubt():
     """`changes.web` (the `web` job and the end-to-end shards): web/, the product copy and the Python that reads it, the API description, the files that define the jobs."""
-    for path in ("web/src/a.tsx", "web/e2e/shell.spec.ts", "docs/product/copy/ui.md", "dt/api/openapi.yaml", "db/pub/load_product_text.py", "dt/core/disclosure_rules.py",
+    for path in ("web/src/a.tsx", "web/e2e/shell.spec.ts", "docs/product/copy/ui.md", "dt/api/openapi.yaml", "dt/core/disclosure_rules.py",
                  "dt/publish/product_text.py", "dt/core/__init__.py", ".github/workflows/gates.yml", ".github/actions/setup-pgdt/action.yml", "requirements_lock.txt",
                  "governance/contract_scope.py"):
         assert cs.front_end_needed(["docs/decisions/0048.md", path]), path
@@ -391,7 +391,8 @@ def test_the_changes_jobs_sparse_checkout_holds_everything_the_front_end_rule_re
     (tmp_path / "web" / "scripts" / "bundle_rows.py").unlink()
     assert cs.front_end_needed(["RUNBOOK.md"], tmp_path)                                          # what the patterns miss is "in doubt", never a skip
     inputs = cs.front_end_inputs()
-    assert {"web/scripts/bundle_rows.py", "db/pub/load_product_text.py", "dt/publish/product_text.py", "dt/core/disclosure_rules.py"} <= inputs
+    assert {"web/scripts/bundle_rows.py", "dt/publish/product_text.py", "dt/core/disclosure_rules.py"} <= inputs
+    assert not [f for f in inputs if f.startswith("db/pub/")]                                     # the one reader is in dt/ (#1483)
 
 
 def test_the_front_ends_python_inputs_are_found_from_the_imports_not_listed(tmp_path):

@@ -2,7 +2,7 @@
 
 Four things are held here, each from the Validator's conditions of 2026-11-17:
 - `_copy` is a META stem of exactly two rows. It is not a published or a held-back stem, a copy file with that name stops the load, and the files' rows never include it.
-- The loader records four reserved rows (two keys, two languages) from git, and its read-back allows those and nothing else.
+- A run holds four reserved rows (two keys, two languages) from git (product_text.meta_rows, which dbt's stg_pub__product_copy adds), and nothing else under the stem.
 - /v1/copy never carries `_copy` in a body, on any language or run path, and sends the order in `X-Copy-Order`; no other reader of pub.product_copy can return it.
 - copy_order() reads git and stops on every state in which the number would not name the copy that is loaded.
 """
@@ -20,9 +20,7 @@ import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
-sys.path.insert(0, str(REPO / "db" / "pub"))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
-import load_product_text as loader  # noqa: E402
 import test_api_store as store_tests  # noqa: E402
 from test_api_disclosure import call, resolve  # noqa: E402
 
@@ -32,6 +30,7 @@ from dt.core import disclosure_rules as rules  # noqa: E402
 from dt.publish import product_text  # noqa: E402
 
 SHA = "a" * 40
+COPY_DIR = REPO / "docs" / "product" / "copy"
 NL = chr(10)
 
 
@@ -51,41 +50,27 @@ def test_an_unlisted_stem_still_stops_and_so_does_a_copy_file_named_copy(tmp_pat
     body = NL.join(["# Copy: a test file", "", "| Key | EN |", "|---|---|", "| order | 9 |", "", "JA UI copy:", "", "```text", "| order | 9 |", "```"]) + NL
     (tmp_path / "_copy.md").write_text(body, encoding="utf-8")
     with pytest.raises(SystemExit, match=r"_copy\.md is in neither"):
-        loader.rows_of(tmp_path)
+        product_text.published_rows(tmp_path, rules)
     (tmp_path / "_copy.md").unlink()
     (tmp_path / "other.md").write_text(body, encoding="utf-8")
     with pytest.raises(SystemExit, match=r"other\.md is in neither"):
-        loader.rows_of(tmp_path)
+        product_text.published_rows(tmp_path, rules)
 
 
 def test_the_files_rows_never_include_a_meta_row():
-    rows, _ = loader.rows_of(loader.COPY_DIR)
+    rows, _ = product_text.published_rows(COPY_DIR, rules)
     assert not [r for r in rows if r["key"].split(".", 1)[0] == rules.COPY_META_STEM]                         # the bundle is built from these rows: it never sees `_copy`
-    assert not [k for k in product_text.nested_all(loader.COPY_DIR) if k == rules.COPY_META_STEM]
+    assert not [k for k in product_text.nested_all(COPY_DIR) if k == rules.COPY_META_STEM]
 
 
-# ---- the loader's reserved rows and its read-back -------------------------------------------------------------------------------------------------------------------------------
+# ---- the reserved rows ---------------------------------------------------------------------------------------------------------------------------------------------------------
 
 def test_the_reserved_rows_are_four_and_an_order_or_a_commit_that_is_not_what_git_gives_is_refused():
-    got = loader.meta_rows(412, SHA)
+    got = product_text.meta_rows(412, SHA, rules)
     assert [(r["key"], r["lang"], r["text"]) for r in got] == [("_copy.order", "en", "412"), ("_copy.order", "ja", "412"), ("_copy.commit", "en", SHA), ("_copy.commit", "ja", SHA)]
     for order, commit in ((0, SHA), (-3, SHA), (True, SHA), ("412", SHA), (4.0, SHA), (412, "A" * 40), (412, "a" * 39), (412, "g" * 40), (412, "")):
         with pytest.raises(SystemExit, match="not a positive integer"):
-            loader.meta_rows(order, commit)
-
-
-def test_the_read_back_allows_the_four_reserved_rows_as_the_only_extras():
-    files = [{"key": "pub.Headline", "lang": "en", "text": "x"}]
-    want = files + loader.meta_rows(7, SHA)
-    stored = {(r["key"], r["lang"]): r["text"] for r in want}
-    assert loader.problems(want, stored) == []
-    stored[("_copy.other", "en")] = "1"                                                                       # a stray stored row under the stem fails
-    assert any("stored but not in the files: _copy.other" in p for p in loader.problems(want, stored))
-    del stored[("_copy.other", "en")]
-    stored[("_copy.order", "en")] = "8"                                                                        # a changed order fails
-    assert any("differs: _copy.order" in p for p in loader.problems(want, stored))
-    del stored[("_copy.commit", "ja")]                                                                        # a missing reserved row fails
-    assert any("not stored: _copy.commit" in p for p in loader.problems(want, stored))
+            product_text.meta_rows(order, commit, rules)
 
 
 # ---- copy_order reads git --------------------------------------------------------------------------------------------------------------------------------------------------------

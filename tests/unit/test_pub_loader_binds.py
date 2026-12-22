@@ -25,7 +25,6 @@ import archive_pub  # noqa: E402
 import hash_fill1 as hf  # noqa: E402
 import load_build_record as lbr  # noqa: E402
 import load_lens as llens  # noqa: E402
-import load_product_text as lpt  # noqa: E402
 import load_station_primary_kv as lkv  # noqa: E402
 import load_station_roster as roster_loader  # noqa: E402
 import make_snapshot as ms  # noqa: E402
@@ -174,31 +173,6 @@ def test_the_legend_scale_statements_are_the_old_text(run, pub, monkeypatch):
     assert p.data == [rls.script(run, "12.3456")]
 
 
-# ---- db/pub/load_product_text.py ----------------------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("run", PUB_RUNS)
-def test_the_product_text_load_is_the_old_text(run, pub, monkeypatch):
-    rows = [{"key": "pub.Headline", "lang": "ja", "text": "it's 5%"}]
-    columns = lpt.COLUMNS
-    readback = f"SELECT 'stored' || chr(9) || key || chr(9) || lang || chr(9) || text FROM pub.product_copy WHERE run_id = '{run}' ORDER BY key COLLATE \"C\", lang;\n"
-    assert lpt.readback_sql(run) == readback
-    for commit in (False, True):
-        assert lpt.script(run, rows, commit) == (
-            "BEGIN;\nSET LOCAL statement_timeout = '5min';\n"
-            "CREATE TEMP TABLE pc_in (key text, lang text, text text NOT NULL, PRIMARY KEY (key, lang)) ON COMMIT DROP;\n"
-            f"COPY pc_in ({', '.join(columns)}) FROM STDIN;\n" + roster_loader.copy_block(rows, columns) + "\\.\n"
-            f"INSERT INTO pub.product_copy (run_id, {', '.join(columns)}) SELECT '{run}', {', '.join(columns)} FROM pc_in\n"
-            " ON CONFLICT (run_id, key, lang) DO UPDATE SET text = EXCLUDED.text;\n"
-            + readback + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
-    p = pub()
-    lpt.main(["--run-id", run, "--rollback"])
-    assert p.data == [f"BEGIN;\nDELETE FROM pub.product_copy WHERE run_id = '{run}';\nCOMMIT;\n"]
-    monkeypatch.setattr(lpt, "expected_rows", lambda copy_dir: (rows, rows, 0, 1, "a" * 40))
-    p = pub("1", "a.stray\ten")
-    with pytest.raises(SystemExit, match="the files do not give"):
-        lpt.main(["--run-id", run])
-    assert p.sql == [f"SELECT count(*) FROM metadata.build_info WHERE run_id = '{run}'", f"SELECT key || chr(9) || lang FROM pub.product_copy WHERE run_id = '{run}'"]
-
-
 # ---- db/pub/load_lens.py -------------------------------------------------------------------------------------------------------------------------
 def old_lens_tail(run_id, frames, units):
     """The statements of the old script after its COPY blocks, verbatim."""
@@ -337,7 +311,3 @@ def test_the_build_record_stray_area_read_is_the_old_text(run, pub, monkeypatch)
         lbr.main(["--run-id", run, "--values", __file__, "--tier-notes", __file__])
     assert p.sql == [f"SELECT utility FROM pub.area WHERE run_id = '{run}'"]
 
-
-def test_a_value_with_an_apostrophe_is_a_quoted_literal_now():
-    """The old text put a value between apostrophes with no escaping; bound, it is one literal that reads back as the value."""
-    assert lpt.readback_sql("it's").endswith("WHERE run_id = 'it''s' ORDER BY key COLLATE \"C\", lang;\n")

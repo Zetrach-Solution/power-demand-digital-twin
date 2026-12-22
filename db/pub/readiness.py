@@ -70,7 +70,7 @@ def check(ro, internal, env=os.environ):
         out.append(("OK" if name in keys else "MISSING", f"key number {name}", "" if name in keys else "regenerate docs/key_numbers.json (dt/publish/gen_key_numbers.py) and build it (dbt build --target pub --select tag:pub_build, from dbt/)"))
     langs = {r[0]: r[1] for r in one(ro, "SELECT lang, count(*) FROM pub.product_copy WHERE run_id = %s AND key NOT IN ('_copy.order', '_copy.commit') GROUP BY lang", (run,))}
     for lang in ("en", "ja"):
-        out.append(("OK" if langs.get(lang) else "MISSING", f"product text ({lang})", f"{langs.get(lang, 0)} rows" if langs.get(lang) else "load it (db/pub/load_product_text.py)"))
+        out.append(("OK" if langs.get(lang) else "MISSING", f"product text ({lang})", f"{langs.get(lang, 0)} rows" if langs.get(lang) else "build it (dbt build --target pub --select tag:pub_build, from dbt/)"))
     for name in GATEWAY_ENV:
         out.append(("OK" if env.get(name) else "MISSING", f"API environment {name}", "" if env.get(name) else "set it in the stack's env file (conf/gateway/env.template)"))
     return out

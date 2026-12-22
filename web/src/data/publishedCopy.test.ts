@@ -9,13 +9,13 @@ import { COPY_DIR, parseCopyTexts, projectPython, readCopy } from "../../scripts
 import { createI18n } from "@/i18n";
 import type { Copy } from "./types";
 
-// The build carries exactly the rows the copy loader would load from this tree (issue #1535; the Validator's ruling of 2026-11-17, point a). rows_of() is called here on its
-// own, not through the build's reader, and the two sets must be the same keys with the same texts.
+// The build carries exactly the rows pub.product_copy holds from this tree (issue #1535; the Validator's ruling of 2026-11-17, point a). dt/publish/product_text.py
+// published_rows() is called here on its own, not through the build's reader, and the two sets must be the same keys with the same texts.
 const ROOT = join(__dirname, "../../..");
-const loaderRows = (): { key: string; lang: string; text: string }[] => {
+const servedRows = (): { key: string; lang: string; text: string }[] => {
   const code =
-    "import sys, json; sys.path[:0] = [sys.argv[1] + '/db/pub', sys.argv[1]]; import load_product_text as l; " +
-    "rows, held = l.rows_of(l.COPY_DIR); sys.stdout.buffer.write(json.dumps(rows, ensure_ascii=False).encode('utf-8'))";
+    "import sys, json; sys.path[:0] = [sys.argv[1]]; from dt.core import disclosure_rules as r; from dt.publish import product_text as p; " +
+    "rows, held = p.published_rows(sys.argv[1] + '/docs/product/copy', r); sys.stdout.buffer.write(json.dumps(rows, ensure_ascii=False).encode('utf-8'))";
   const r = spawnSync(projectPython(), ["-I", "-c", code, ROOT], {
     encoding: "utf8",
     maxBuffer: 1 << 26,
@@ -34,8 +34,8 @@ const flat = (c: Copy) =>
     .sort((a, b) => (a.key === b.key ? a.lang.localeCompare(b.lang) : a.key < b.key ? -1 : 1));
 
 describe("the published copy the build carries", () => {
-  it("is exactly the rows the loader would load from this tree", () => {
-    const want = loaderRows().sort((a, b) => (a.key === b.key ? a.lang.localeCompare(b.lang) : a.key < b.key ? -1 : 1));
+  it("is exactly the rows pub.product_copy holds from this tree", () => {
+    const want = servedRows().sort((a, b) => (a.key === b.key ? a.lang.localeCompare(b.lang) : a.key < b.key ? -1 : 1));
     expect(want.length).toBeGreaterThan(1000);
     expect(flat(PUBLISHED_COPY)).toEqual(want);
   });
@@ -59,7 +59,7 @@ describe("the published copy the build carries", () => {
     expect(held.length).toBeGreaterThan(100);
     for (const r of held) expect(bundled.has(`${r.key} ${r.lang}`), r.key).toBe(false);
   });
-  it("stops the build wherever the loader stops", () => {
+  it("stops the build wherever the reader stops", () => {
     const tree = () => {
       const dir = mkdtempSync(join(tmpdir(), "copy-"));
       cpSync(COPY_DIR, dir, { recursive: true });
