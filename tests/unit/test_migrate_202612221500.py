@@ -17,13 +17,16 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 import migration_engine_reads as mer  # noqa: E402
 
+from dt.db.client import ESTIMATES_SCHEMA  # noqa: E402
+
 ID = "202612221500"
+SERIES = f"{ESTIMATES_SCHEMA}.pv1_totalgen_regional"     # the owner's area-hour series; the schema is dt/db's, named once
 FILE = REPO / "db" / f"migrate_{ID}_dbt_pv_weight_check.sql"
 SQL = FILE.read_text(encoding="utf-8")
 GRANTS = yaml.safe_load((REPO / "dbt" / "grants.yml").read_text(encoding="utf-8"))
 RECORD_ID = "7715257019992313899"          # the warehouse of record on ESI
 VIEW = "canonical.v_pv_weight_check"
-BEHIND = ("grid.pv_station_weight", "grid.pv_weight_report", "grid.v_pv_generation_station", "lab_data.pv1_totalgen_regional")
+BEHIND = ("grid.pv_station_weight", "grid.pv_weight_report", "grid.v_pv_generation_station", SERIES)
 COLUMNS = ["item", "utility", "observed", "n"]
 ITEMS = ["share_sum_pv1", "share_sum_grid", "weight_rows_without_caveat", "view_first_hour_rows_without_caveat", "sampled_gap_mw", "stored_gap_mw"]
 CONTRACT_TEST = "c37_the_factorised_pv_store_holds.sql"
@@ -33,11 +36,11 @@ MOVED = [
     "round(sum(w_pv1)::numeric, 9)",
     "round(sum(w_grid)::numeric, 9)",
     f"FROM grid.pv_station_weight WHERE {CAVEAT}",
-    f"FROM grid.v_pv_generation_station WHERE ts = (SELECT min(ts) FROM lab_data.pv1_totalgen_regional) AND ({CAVEAT})",
+    f"FROM grid.v_pv_generation_station WHERE ts = (SELECT min(ts) FROM {SERIES}) AND ({CAVEAT})",
     "WITH pick AS ( SELECT utility, unnest(ARRAY[min(ts), max(ts), (array_agg(ts ORDER BY totalgen_lowhi_mw DESC, ts))[1]]) AS ts "
-    "FROM lab_data.pv1_totalgen_regional GROUP BY utility)",
+    f"FROM {SERIES} GROUP BY utility)",
     "coalesce(max(abs(s.totalgen_lowhi_mw - v.m)), 1e9)",
-    "FROM pick p JOIN lab_data.pv1_totalgen_regional s USING (utility, ts) JOIN LATERAL (SELECT sum(mw) AS m FROM grid.v_pv_generation_station w "
+    f"FROM pick p JOIN {SERIES} s USING (utility, ts) JOIN LATERAL (SELECT sum(mw) AS m FROM grid.v_pv_generation_station w "
     "WHERE w.utility = p.utility AND w.ts = p.ts AND w.weight_basis = 'pv1') v ON true",
     "(SELECT value FROM grid.pv_weight_report WHERE utility = 'ALL' AND item = 'max_gap_mw_pv1')",
 ]
@@ -138,10 +141,18 @@ def test_the_migration_asserts_the_views_columns_barrier_grants_ci_login_and_cat
     assert "SET LOCAL ROLE dbt_runner" in code and "reads no row of it" in code and code.count(f"SELECT EXISTS (SELECT 1 FROM {VIEW})") == 2
 
 
-def test_the_catalogue_row_is_evaluation_only():
+def _source_table():
+    inputs = yaml.safe_load((REPO / "dbt" / "models" / "sources_inputs.yml").read_text(encoding="utf-8"))["sources"]
+    (owning,) = [s for s in inputs if s["name"] == "canonical_pv_check"]
+    return owning, owning["tables"]
+
+
+def test_the_catalogue_row_is_evaluation_only_and_agrees_with_the_source():
     row = re.search(r"INSERT INTO metadata\.table_catalog[^;]*;", _before_assertions()).group(0)
-    assert "('canonical', 'v_pv_weight_check'," in row and f"'migrate_{ID}', 'lab', 'platform', 'evaluation_only')" in row
-    assert "ON CONFLICT (schema_name, table_name) DO NOTHING" in row
+    assert "('canonical', 'v_pv_weight_check'," in row and "ON CONFLICT (schema_name, table_name) DO NOTHING" in row
+    (sensitivity,) = re.findall(rf"'migrate_{ID}', '(\w+)', 'platform', 'evaluation_only'\)", row)
+    _, (table,) = _source_table()
+    assert sensitivity != "public" and table["config"]["meta"]["sensitivity"] == sensitivity           # fitted inputs: never public
 
 
 def test_the_reset_role_closes_the_file_and_nothing_after_it_depends_on_the_running_role():
@@ -152,12 +163,11 @@ def test_the_reset_role_closes_the_file_and_nothing_after_it_depends_on_the_runn
 
 
 def test_the_source_rides_the_migration_and_the_contract_test_reads_it():
-    inputs = yaml.safe_load((REPO / "dbt" / "models" / "sources_inputs.yml").read_text(encoding="utf-8"))["sources"]
-    (owning,) = [s for s in inputs if s["name"] == "canonical_pv_check"]
+    owning, (table,) = _source_table()
     assert owning["schema"] == "canonical" and owning["meta"] == {"grant_migration": ID}
-    (table,) = owning["tables"]
     assert table["name"] == "v_pv_weight_check" and [c["name"] for c in table["columns"]] == COLUMNS
-    assert table["config"]["meta"] == {"sensitivity": "lab", "usage": "evaluation_only", "owner": "platform", "update_freq": None, "source": f"migrate_{ID}"}
+    meta = table["config"]["meta"]
+    assert {k: meta[k] for k in ("usage", "owner", "update_freq", "source")} == {"usage": "evaluation_only", "owner": "platform", "update_freq": None, "source": f"migrate_{ID}"}
     text = (REPO / "dbt" / "tests" / "contracts" / CONTRACT_TEST).read_text(encoding="utf-8")
     assert "source('canonical_pv_check', 'v_pv_weight_check')" in text
     models = "\n".join(p.read_text(encoding="utf-8") for p in (REPO / "dbt" / "models").rglob("*.sql"))

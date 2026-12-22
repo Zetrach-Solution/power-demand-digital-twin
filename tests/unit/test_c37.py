@@ -7,6 +7,8 @@ canonical.v_pv_weight_check, which migrate_202612221500 and tests/unit/test_migr
 import pathlib
 import re
 
+from dt.db.client import ESTIMATES_SCHEMA
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 TEST = REPO / "dbt" / "tests" / "contracts" / "c37_the_factorised_pv_store_holds.sql"
 TEXT = TEST.read_text(encoding="utf-8")
@@ -22,7 +24,7 @@ def test_the_contract_left_the_runner_for_the_dbt_test():
 def test_it_reads_the_view_and_no_relation_behind_it():
     assert re.findall(r"\{\{\s*(\w+)\(", CODE) == ["source"]                                  # sources only: no ref(), no other macro
     assert CODE.count("{{ source('canonical_pv_check', 'v_pv_weight_check') }}") == 1
-    for behind in ("pv_station_weight", "pv_weight_report", "v_pv_generation_station", "pv1_totalgen_regional", "grid.", "lab_data."):
+    for behind in ("pv_station_weight", "pv_weight_report", "v_pv_generation_station", "pv1_totalgen_regional", "grid.", f"{ESTIMATES_SCHEMA}."):
         assert behind not in CODE, behind
 
 
