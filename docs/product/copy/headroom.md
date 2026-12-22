@@ -555,6 +555,13 @@ first. The rows live here, not in a file of their own, because the tab is part o
   is labelled "What-if, limiting, side" and starts on the limiting hour's side. A cell with days past the margin adds
   "What-if, monthhour, past", read as "What-if, monthhour, past, read". A cell with no hour of value is empty, never
   zero. One substation's year: no best hour, no order.
+- **Scenario report** ([#1667](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1667)): "What-if,
+  report, print", beside the downloads of a succeeded run, prints one A4 page titled "What-if, report": "What-if,
+  report, substation", "What-if, report, area", the weather year, the data date and "What-if, report, printed"; then
+  "What-if, report, parts", "What-if, report, kpis", "What-if, report, limiting", "What-if, report, storage", "What-if,
+  report, monthhour" (`{side}` as in "What-if, monthhour"), "What-if, report, sources" and "What-if, report, caveat",
+  each with the tab's own rows. A section with no input is left out, never shown as zero. Every page carries "What-if,
+  report, footer" (`{built}`, the data date). One run at one substation: no verdict, no order.
 
 | Key | EN |
 |---|---|
@@ -686,6 +693,19 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, assumptions, terms | Terms |
 | What-if, assumptions, copy | Copy as text |
 | What-if, assumptions, copied | Copied |
+| What-if, report, print | Print report |
+| What-if, report | Scenario report, indicative: one run at one substation, neither a pre-application report nor a connection study |
+| What-if, report, substation | Substation |
+| What-if, report, area | Utility area |
+| What-if, report, printed | Printed on |
+| What-if, report, parts | The project as entered (indicative) |
+| What-if, report, kpis | The year without and with the project (indicative) |
+| What-if, report, limiting | Limiting hour (indicative) |
+| What-if, report, storage | Storage sizing hint (indicative) |
+| What-if, report, monthhour | Month-by-hour headroom with the project, {side} (MW, indicative) |
+| What-if, report, sources | Rules and sources (indicative) |
+| What-if, report, caveat | What this value is, and its limits (indicative) |
+| What-if, report, footer | Indicative scenario report, not a connection study · data as of {built} · page {page} of {pages} |
 | What-if, storage hint | Storage sizing hint |
 | What-if, storage hint, intro | The battery that would keep this run's year at or under the operating margin on the load side, sized by one stated rule: it discharges whatever flows above the margin, and in the other hours charges from the grid without lifting the flow above it. A screening figure for this substation and this run. |
 | What-if, storage hint, power | Power (MW) |
@@ -828,6 +848,19 @@ JA UI copy:
 | What-if, assumptions, terms | 利用条件 |
 | What-if, assumptions, copy | テキストとしてコピー |
 | What-if, assumptions, copied | コピーしました |
+| What-if, report, print | レポートを印刷 |
+| What-if, report | 試算レポート(目安):1つの配変での1件の試算です。事前相談の回答でも接続検討でもありません |
+| What-if, report, substation | 配変 |
+| What-if, report, area | エリア |
+| What-if, report, printed | 印刷日 |
+| What-if, report, parts | 入力した事業(目安) |
+| What-if, report, kpis | 事業なしと事業ありの1年間(目安) |
+| What-if, report, limiting | 制約となる時間(目安) |
+| What-if, report, storage | 蓄電池の規模の目安 |
+| What-if, report, monthhour | 事業ありの月×時刻の余地、{side}(MW、目安) |
+| What-if, report, sources | 規則と出典(目安) |
+| What-if, report, caveat | この値が示すものと、その限界(目安) |
+| What-if, report, footer | 試算レポート(目安)、接続検討ではありません・データの時点 {built}・{page}/{pages}ページ |
 | What-if, storage hint | 蓄電池の規模の目安 |
 | What-if, storage hint, intro | この試算の1年間について、順方向のネット潮流を運用マージン以下に保つ蓄電池の規模を、定めた一つの規則で求めた値です。運用マージンを超える分を放電し、それ以外の時間には潮流が運用マージンを超えない範囲で系統から充電します。この配変とこの試算についてのスクリーニングの値です。 |
 | What-if, storage hint, power | 出力(MW) |

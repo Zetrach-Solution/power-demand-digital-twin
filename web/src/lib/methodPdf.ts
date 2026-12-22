@@ -1,9 +1,33 @@
+import { useEffect } from "react";
+
 /**
  * The Method page's versioned PDF (docs/design/spec-method-page.md, "The versioned PDF"). The file is the page printed or saved as PDF by the browser, so the page and the file cannot
  * disagree. Its name is the page and the build date, the pattern every member export uses, and neither the name nor the footer carries a release or a run id. There is no product name
  * yet; the name takes it as a prefix the day one is chosen.
  */
-export const methodPdfName = (asOf: string): string => `method_${asOf.slice(0, 10)}`;
+export const printedName = (page: string, asOf: string): string => `${page}_${asOf.slice(0, 10)}`;
+export const methodPdfName = (asOf: string): string => printedName("method", asOf);
+
+/** While mounted, printing (a button, or the browser's own print) names the document `name` and puts the old title back after. */
+export function usePrintTitle(name: string | undefined): void {
+  useEffect(() => {
+    if (!name) return;
+    let before = document.title;
+    const start = () => {
+      before = document.title;
+      document.title = name;
+    };
+    const end = () => {
+      document.title = before;
+    };
+    window.addEventListener("beforeprint", start);
+    window.addEventListener("afterprint", end);
+    return () => {
+      window.removeEventListener("beforeprint", start);
+      window.removeEventListener("afterprint", end);
+    };
+  }, [name]);
+}
 
 const BACKSLASH = String.fromCharCode(92);
 const QUOTE = String.fromCharCode(34);

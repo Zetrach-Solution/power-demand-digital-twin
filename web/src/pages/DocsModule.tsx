@@ -9,7 +9,7 @@ import { SourcesPage } from "@/pages/SourcesPage";
 import { langFromSearch } from "@/i18n";
 import { reachedShare } from "@/lib/reachedShare";
 import { longDate } from "@/lib/time";
-import { methodPdfName, pageFooterCss } from "@/lib/methodPdf";
+import { methodPdfName, pageFooterCss, usePrintTitle } from "@/lib/methodPdf";
 import { trustFigures, trustRows } from "@/lib/trustFigures";
 import { cn } from "@/lib/utils";
 import { MapColoursSection } from "./MapColoursSection";
@@ -204,23 +204,7 @@ function MethodPage({ sourcesTab }: { sourcesTab: boolean }) {
     built && has("Method, PDF, footer")
       ? t("Method, PDF, footer", { built, page: "{page}", pages: "{pages}" })
       : undefined;
-  useEffect(() => {
-    if (!pdfName) return;
-    let before = document.title;
-    const start = () => {
-      before = document.title;
-      document.title = pdfName;
-    };
-    const end = () => {
-      document.title = before;
-    };
-    window.addEventListener("beforeprint", start);
-    window.addEventListener("afterprint", end);
-    return () => {
-      window.removeEventListener("beforeprint", start);
-      window.removeEventListener("afterprint", end);
-    };
-  }, [pdfName]);
+  usePrintTitle(pdfName);
   return (
     <article className="mx-auto w-full max-w-3xl space-y-6 p-4 md:p-6" data-testid="method-page">
       {footerRow && <style data-testid="method-pdf-footer">{pageFooterCss(footerRow)}</style>}

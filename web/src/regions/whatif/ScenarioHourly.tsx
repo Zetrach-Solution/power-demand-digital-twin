@@ -11,14 +11,16 @@ import { mapRamp } from "@/lib/color";
 import { segment } from "@/lib/controlStyles";
 import { sampleCurve } from "@/lib/curveOption";
 import { windowDuration } from "@/lib/derivedViews";
-import { START, hourParts, nf } from "@/lib/time";
+import { START, nf } from "@/lib/time";
 import { MW } from "@/lib/units";
 import { useMapScale } from "@/regions/MapRegion";
 import { useGrid } from "@/state/store";
 import {
   GRID_SIDE,
+  SIDE_CELL,
   hourlyWithProject,
   limitingHour,
+  limitingRows,
   monthHourHeadroom,
   monthlyExtremes,
   type GridSide,
@@ -145,35 +147,10 @@ function MonthTable({
   );
 }
 
-/** The side as the headroom rows name it: the forward side is added load's, the reverse side added generation's. */
-const SIDE_ROW = { forward: "Headroom, side, load", reverse: "Headroom, side, reverse flow" } as const;
-
-/**
- * The limiting hour (#1625) as a short list: the side of the margin, the date and hour, the flows there, the margin on that side, the distance to it left
- * or past, and the first hour past it or a line that says none is. Never called headroom: one thermal limit, screened.
- */
+/** The limiting hour (#1625) as a short list (`limitingRows`). Never called headroom: one thermal limit, screened. */
 function LimitingHourList({ limit, lang }: { limit: LimitingHour; lang: Lang }) {
   const { t } = useTranslation("headroom");
-  const mw = (v: number) => `${nf(v, lang, 2)} ${MW}`;
-  const at = (hour: number) => t("What-if, limiting, at", hourParts(hour, lang));
-  const signed = limit.side === "forward" ? limit.marginMw : -limit.marginMw;
-  const rows: [string, string][] = [
-    [t("What-if, limiting, side"), t(SIDE_ROW[limit.side])],
-    [t("What-if, limiting, hour"), at(limit.hour)],
-    [t("What-if, limiting, without"), mw(limit.withoutMw)],
-    [t("What-if, limiting, with"), mw(limit.withMw)],
-    [t("What-if, hourly, margin"), mw(signed)],
-    [
-      t("What-if, limiting, distance"),
-      t(limit.slackMw < 0 ? "What-if, limiting, past" : "What-if, limiting, left", {
-        value: mw(Math.abs(limit.slackMw)),
-      }),
-    ],
-    [
-      t("What-if, limiting, first past"),
-      limit.firstPastHour === null ? t("What-if, limiting, never past") : at(limit.firstPastHour),
-    ],
-  ];
+  const rows = limitingRows(limit, t, lang);
   return (
     <div className="space-y-1 text-xs">
       <h5 className="font-medium">{t("What-if, limiting")}</h5>
@@ -190,7 +167,6 @@ function LimitingHourList({ limit, lang }: { limit: LimitingHour; lang: Lang }) 
   );
 }
 
-const SIDE_CELL = { load: "What-if, monthhour, forward", reverse: "What-if, monthhour, reverse" } as const;
 /** A cell's shade: the net-flow map's ramp, see-through enough that the ink on it keeps its contrast. */
 const SHADE_ALPHA = 0.35;
 
