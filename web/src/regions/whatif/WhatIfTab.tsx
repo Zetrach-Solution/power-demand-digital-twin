@@ -617,7 +617,13 @@ function CompareRunsView({
         <p data-testid="whatif-compare-different">{t("What-if, compare, different base case")}</p>
       )}
       {rows && rows.length > 0 && (
-        <div className="overflow-x-auto">
+        // A table wider than the tab scrolls sideways: the scrolling region takes the keyboard focus, so it can be scrolled without a pointer (WCAG 2.1.1).
+        <div
+          role="region"
+          aria-labelledby={heading}
+          tabIndex={0}
+          className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+        >
           <table className="w-full text-left text-xs" data-testid="whatif-compare-runs-table">
             <thead>
               <tr>
