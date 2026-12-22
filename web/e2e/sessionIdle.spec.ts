@@ -51,11 +51,11 @@ async function stubProvider(page: Page) {
   return refreshes;
 }
 
-test.beforeEach(({}, info) => {
-  test.skip(info.project.name !== "desktop", "the session's logic is the same on every layout");
-});
+const desktopOnly = (project: string) =>
+  test.skip(project !== "desktop", "the session's logic is the same on every layout");
 
-test("an idle tab lapses at the inactivity limit, and renews no more after it", async ({ page }) => {
+test("an idle tab lapses at the inactivity limit, and renews no more after it", async ({ page }, info) => {
+  desktopOnly(info.project.name);
   const refreshes = await stubProvider(page);
   await page.goto("/map?lang=en");
   await expect(page.getByTestId("map-region")).toBeVisible();
@@ -69,7 +69,8 @@ test("an idle tab lapses at the inactivity limit, and renews no more after it", 
   expect(refreshes.length, "no renewal after the session lapsed").toBe(after);
 });
 
-test("a member at the keyboard keeps the session: renewals go on and no notice appears", async ({ page }) => {
+test("a member at the keyboard keeps the session: renewals go on and no notice appears", async ({ page }, info) => {
+  desktopOnly(info.project.name);
   const refreshes = await stubProvider(page);
   await page.goto("/map?lang=en");
   await expect(page.getByTestId("map-region")).toBeVisible();

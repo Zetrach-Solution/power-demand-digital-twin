@@ -1,5 +1,5 @@
 import { setupServer } from "msw/node";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApiData, setTokenProvider } from "@/data/api";
 import { leakedIdentifier } from "@/data/identifierGuard";
 import { mockHandlers } from "@/data/mockApi";
@@ -59,6 +59,7 @@ describe("the login settings", () => {
       post_logout_redirect_uri: "https://localhost:18443/",
     });
     expect(s).not.toHaveProperty("client_secret");
+    expect(s.automaticSilentRenew).toBe(false); // renewal is the session's decision: only for a member who is there
   });
 });
 
@@ -120,7 +121,12 @@ describe("signing out", () => {
     vi.doMock("oidc-client-ts", () => ({
       WebStorageStateStore: class {},
       UserManager: class {
-        events = { addUserLoaded() {}, addUserUnloaded() {}, addSilentRenewError() {}, addAccessTokenExpired() {} };
+        events = {
+          addUserLoaded() {},
+          addUserUnloaded() {},
+          addAccessTokenExpiring() {},
+          addAccessTokenExpired() {},
+        };
         getUser = async () => current;
         signoutRedirect = signoutRedirect;
       },
@@ -155,7 +161,7 @@ describe("an expired session", () => {
         events = {
           addUserLoaded() {},
           addUserUnloaded() {},
-          addSilentRenewError() {},
+          addAccessTokenExpiring() {},
           addAccessTokenExpired: (cb: () => void) => void (expire = cb),
         };
         getUser = async () => ({ expired: false, access_token: "a.e30.sig", profile: { name: "Test User" } });
@@ -179,5 +185,84 @@ describe("an expired session", () => {
     });
     vi.doUnmock("oidc-client-ts");
     vi.unstubAllGlobals();
+  });
+});
+
+describe("renewal before the token expires", () => {
+  // A fake UserManager whose stored user holds a refresh token; `expiring()` is oidc-client-ts's accessTokenExpiring. The clock is faked so the idle time is exact.
+  async function sessionAt(idleLimitS: number, signinSilent: () => Promise<unknown>) {
+    vi.resetModules();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(0);
+    const win = Object.assign(new EventTarget(), {
+      location: { pathname: "/map", search: "?lang=en" },
+      history: { replaceState() {} },
+    });
+    vi.stubGlobal("window", win);
+    let expiring = () => undefined as void;
+    const removeUser = vi.fn(async () => undefined);
+    const silent = vi.fn(signinSilent);
+    vi.doMock("oidc-client-ts", () => ({
+      WebStorageStateStore: class {},
+      UserManager: class {
+        events = {
+          addUserLoaded() {},
+          addUserUnloaded() {},
+          addAccessTokenExpiring: (cb: () => void) => void (expiring = cb),
+          addAccessTokenExpired() {},
+        };
+        getUser = async () => ({
+          expired: false,
+          access_token: "a.e30.sig",
+          refresh_token: "r",
+          profile: { name: "Test User" },
+        });
+        signinSilent = silent;
+        removeUser = removeUser;
+      },
+    }));
+    const m = await import("./session");
+    const settings = m.authSettings({ VITE_OIDC_AUTHORITY: "https://idp" }, "https://x", {} as Storage)!;
+    await m.createSession(settings, { idleLimitS }).start("/");
+    expect(m.getSignedIn()).not.toBeNull();
+    return { m, win, expiring: () => expiring(), removeUser, silent };
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  afterEach(() => {
+    vi.doUnmock("oidc-client-ts");
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("renews for a member who gave input within the limit", async () => {
+    const s = await sessionAt(60, async () => ({}));
+    vi.setSystemTime(100_000);
+    s.win.dispatchEvent(new Event("keydown"));
+    vi.setSystemTime(150_000);
+    s.expiring();
+    await settle();
+    expect(s.silent).toHaveBeenCalledTimes(1);
+    expect(s.removeUser).not.toHaveBeenCalled();
+    expect(s.m.sessionExpired()).toBe(false);
+  });
+
+  it("after the limit with no input, removes the user and says the session has expired", async () => {
+    const s = await sessionAt(60, async () => ({}));
+    vi.setSystemTime(61_000);
+    s.expiring();
+    await settle();
+    expect(s.silent).not.toHaveBeenCalled();
+    expect(s.removeUser).toHaveBeenCalledTimes(1);
+    expect(s.m.getSignedIn()).toBeNull();
+    expect(s.m.getExpired()).not.toBeNull();
+  });
+
+  it("a renewal that fails lapses the session", async () => {
+    const s = await sessionAt(60, async () => Promise.reject(new Error("invalid_grant")));
+    s.expiring();
+    await settle();
+    expect(s.silent).toHaveBeenCalledTimes(1);
+    expect(s.m.getSignedIn()).toBeNull();
+    expect(s.m.sessionExpired()).toBe(true);
   });
 });
