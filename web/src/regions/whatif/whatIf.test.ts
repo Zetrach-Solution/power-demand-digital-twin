@@ -24,6 +24,7 @@ import {
   compareRunParts,
   compareRuns,
   focusAfterCompare,
+  focusAfterParts,
   outOfRange,
   partOf,
   partRows,
@@ -562,6 +563,19 @@ describe("the focus when a comparison ends", () => {
   it("is the heading, null, when neither pick has a tick, or there are no picks", () => {
     expect(focusAfterCompare(["a", "b"], [listed("a"), listed("b")], "B/2")).toBeNull();
     expect(focusAfterCompare([], [listed("a")], "A/1")).toBeNull();
+  });
+});
+
+describe("the focus when a part is added or removed (#1698)", () => {
+  it("goes to the new part after an add, from one part and from two", () => {
+    expect(focusAfterParts("add", 1, 1)).toBe(1);
+    expect(focusAfterParts("add", 2, 2)).toBe(2);
+  });
+  it("goes to the part now at the removed position of three, else the one before it", () => {
+    expect([0, 1, 2].map((p) => focusAfterParts("remove", p, 3))).toEqual([0, 1, 1]);
+  });
+  it("goes to the one part left when either of two is removed", () => {
+    expect([0, 1].map((p) => focusAfterParts("remove", p, 2))).toEqual([0, 0]);
   });
 });
 

@@ -32,6 +32,7 @@ import {
   connectionRowsOf,
   figuresOf,
   focusAfterCompare,
+  focusAfterParts,
   loadConnectionsOf,
   outOfRange,
   partOf,
@@ -199,6 +200,14 @@ export function WhatIfTab() {
     const tick = target && runs?.querySelector<HTMLElement>(`[data-testid="whatif-run-select"][data-run="${target}"]`);
     (tick || runs?.querySelector<HTMLElement>("h3"))?.focus();
   }, [picks]);
+  // The part whose kind takes focus once a part is added or removed, its button perhaps gone with it (focusAfterParts); undefined when none was.
+  const partFocus = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    const target = partFocus.current;
+    if (target === undefined) return;
+    partFocus.current = undefined;
+    document.getElementById(`${id}-${target}-kind`)?.focus();
+  }, [parts, id]);
   const mine = <MyScenarios onOpen={reopen} lang={lang} station={focus} picks={picks} onPick={pick} />;
 
   if (!focus)
@@ -262,7 +271,10 @@ export function WhatIfTab() {
             tried={tried}
             lang={lang}
             onChange={(q) => setPart(i, q)}
-            onRemove={() => setParts(parts.filter((_, j) => j !== i))}
+            onRemove={() => {
+              partFocus.current = focusAfterParts("remove", i, parts.length);
+              setParts(parts.filter((_, j) => j !== i));
+            }}
           />
         ))}
         <p className="text-xs text-mute">{t("What-if, order")}</p>
@@ -270,7 +282,10 @@ export function WhatIfTab() {
           <button
             type="button"
             className={button()}
-            onClick={() => setParts([...parts, NEW_PART])}
+            onClick={() => {
+              partFocus.current = focusAfterParts("add", parts.length, parts.length);
+              setParts([...parts, NEW_PART]);
+            }}
             data-testid="whatif-add-part"
           >
             {t("What-if, add part")}

@@ -228,6 +228,14 @@ export function focusAfterCompare(picks: string[], listed: ScenarioRunListed[], 
 }
 
 /**
+ * The part whose kind takes focus when a part is added or removed and the focused button may be gone with it (WCAG 2.4.3, #1698): after an add, the new part,
+ * at `before`, the count of parts before the change; after a remove at `position`, the part now there, else the one before it.
+ */
+export function focusAfterParts(change: "add" | "remove", position: number, before: number): number {
+  return change === "add" ? before : Math.min(position, before - 2);
+}
+
+/**
  * One point of the sensitivity curve: the share of the size entered in percent, that size in kW, and the KPIs there (null where the run serves none): the
  * load's curtailed energy only for a run with a flexible load.
  */
