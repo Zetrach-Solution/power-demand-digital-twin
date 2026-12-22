@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "./base";
 import { createFixtureData } from "../src/data/fixture";
@@ -5,7 +6,8 @@ import { SERVED_COPY } from "../src/data/strings.served";
 import { open, show } from "./helpers";
 
 // The headroom page's What-if tab (#1440) on the fixture's scenario routes: a member whose token names one organisation submits a flat added load at a station, the run
-// reaches succeeded, and the tab shows base, scenario and change beside the station's load headroom. Desktop and phone, English and Japanese; axe finds nothing serious.
+// reaches succeeded, the tab shows base, scenario and change beside the station's load headroom, and the result downloads as CSV and GeoJSON. Desktop and phone, English and
+// Japanese; axe finds nothing serious.
 
 const data = createFixtureData("member");
 /** A station the fixture gives a load headroom value, so the value is drawn beside the result. */
@@ -28,6 +30,7 @@ for (const lang of ["en", "ja"] as const)
     page,
   }) => {
     test.skip(test.info().project.name === "tablet", "desktop and phone carry the tab's two layouts");
+    test.fail(true, "#1467: the succeeded compare view has no Download control yet");
     const rows = SERVED_COPY.headroom![lang]!;
     await open(page, `/map?layer=headroom&lang=${lang}&st=${encodeURIComponent(await stationWithLoad())}`);
     await show(page, "display");
@@ -69,6 +72,16 @@ for (const lang of ["en", "ja"] as const)
     await page.getByTestId("whatif-submit").click();
     await expect(page.getByTestId("whatif-already-run")).toHaveText(rows["What-if, already run"]!);
     await expect(page.getByTestId("whatif-refused")).toHaveCount(0);
+
+    // The result is taken away as a file (#1467): the name the data side gives it, and its first header line, the data date from that name.
+    const [csv] = await Promise.all([page.waitForEvent("download"), page.getByTestId("whatif-download-csv").click()]);
+    const named = /^pddt_whatif_[A-Za-z0-9_-]+_(\d{4}-\d{2}-\d{2})_[0-9a-f]{8}\.csv$/.exec(csv.suggestedFilename());
+    expect(named, csv.suggestedFilename()).not.toBeNull();
+    const first = readFileSync((await csv.path())!, "utf-8").replace(String.fromCharCode(0xfeff), "").split("\r\n")[0];
+    expect(first).toBe(`# ${rows["What-if, file, title"]!.replace("{built}", named![1]!)}`);
+    const [geo] = await Promise.all([page.waitForEvent("download"), page.getByTestId("whatif-download-geojson").click()]);
+    expect(geo.suggestedFilename()).toBe(csv.suggestedFilename().replace(/\.csv$/, ".geojson"));
+    expect(JSON.parse(readFileSync((await geo.path())!, "utf-8")).features.length).toBeGreaterThan(0);
 
     const result = await new AxeBuilder({ page })
       .include('[data-testid="whatif"]')
