@@ -147,9 +147,11 @@ export function WhatIfTab() {
   const [picks, setPicks] = useState(() => picksOf(new URLSearchParams(window.location.search)));
   const listed = useMyScenarioRuns();
   const queries = useQueryClient();
+  // A submit's parts are taken as the shown run's only once it is accepted: a refused one leaves the run shown and its parts as they were.
   const submit = useMutation({
     mutationFn: (spec: ScenarioSpec) => gridData.submitScenario(spec),
-    onSuccess: (a) => {
+    onSuccess: (a, spec) => {
+      setSubmitted(spec.modifications ?? []);
       setRunId(a.run_id);
       setAgain(alreadyRun(a));
       setPicks([]);
@@ -167,6 +169,7 @@ export function WhatIfTab() {
       setParts(projectsAt(r, station).map(partOf));
       if (station !== focus) select(station);
     }
+    submit.reset();
     setAgain(false);
     setPicks([]);
     setRunId(r.run_id);
@@ -175,6 +178,7 @@ export function WhatIfTab() {
   // Ticking a run for a comparison: two ticked set them side by side, the first on ?run= and the second on ?compare=.
   const pick = (r: ScenarioRunListed) => {
     const next = picks.includes(r.run_id) ? picks.filter((x) => x !== r.run_id) : [...picks, r.run_id].slice(-2);
+    submit.reset();
     setPicks(next);
     if (next.length === 2) {
       setAgain(false);
@@ -249,9 +253,7 @@ export function WhatIfTab() {
     }
     if (!base.data) return;
     setTried(false);
-    const spec = specOf(base.data, focus, parts);
-    setSubmitted(spec.modifications ?? []);
-    submit.mutate(spec);
+    submit.mutate(specOf(base.data, focus, parts));
   };
 
   return (
