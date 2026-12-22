@@ -1,4 +1,4 @@
--- migrate_pub_202612222301: the served hours of a scenario run (decision 0081 points 2, 5.3 and 6; issue #1564, epic #1123)
+-- migrate_pub_202612230200: the served hours of a scenario run (decision 0081 points 2, 5.3 and 6; issue #1564, epic #1123)
 --
 -- Hand-written, on migrate_pub_202612211600's model. The DAG scenario_run writes each station's hourly delta to the Iceberg table
 -- scenario.scenario_result_hourly (pddt_scenarios.lake), which nothing read. This table is its governed projection in the publication database: the dbt
@@ -27,16 +27,16 @@
 DO $$
 BEGIN
   IF current_database() <> 'pgdt_pub' THEN
-    RAISE EXCEPTION 'migrate_pub_202612222301 refuses to run in database %: it runs only in pgdt_pub', current_database();
+    RAISE EXCEPTION 'migrate_pub_202612230200 refuses to run in database %: it runs only in pgdt_pub', current_database();
   END IF;
   IF to_regclass('scenario.scenario_result_kpi') IS NULL THEN
-    RAISE EXCEPTION 'migrate_pub_202612222301: scenario.scenario_result_kpi does not exist (migrate_pub_202612211600 has not been applied)';
+    RAISE EXCEPTION 'migrate_pub_202612230200: scenario.scenario_result_kpi does not exist (migrate_pub_202612211600 has not been applied)';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pub_scenario_runner') OR NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pub_scenario_w') THEN
-    RAISE EXCEPTION 'migrate_pub_202612222301: the role pub_scenario_w or pub_scenario_runner does not exist (migrate_pub_202612152230 has not been applied)';
+    RAISE EXCEPTION 'migrate_pub_202612230200: the role pub_scenario_w or pub_scenario_runner does not exist (migrate_pub_202612152230 has not been applied)';
   END IF;
   IF to_regclass('scenario.scenario_result_hourly') IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_pub_202612222301: scenario.scenario_result_hourly already exists';
+    RAISE EXCEPTION 'migrate_pub_202612230200: scenario.scenario_result_hourly already exists';
   END IF;
 END $$;
 
@@ -72,7 +72,7 @@ GRANT SELECT ON scenario.scenario_result_hourly TO pub_scenario_w;
 GRANT SELECT, INSERT ON scenario.scenario_result_hourly TO pub_scenario_runner;
 
 INSERT INTO metadata.table_catalog (schema_name, table_name, description, sensitivity, source)
-VALUES ('scenario', 'scenario_result_hourly', 'internal operational table: each station''s hourly delta of a scenario run, served from the lake by dbt (target lake); one organisation''s succeeded runs per transaction (row-level security); left out of the snapshot', 'lab', 'migrate_pub_202612222301');
+VALUES ('scenario', 'scenario_result_hourly', 'internal operational table: each station''s hourly delta of a scenario run, served from the lake by dbt (target lake); one organisation''s succeeded runs per transaction (row-level security); left out of the snapshot', 'lab', 'migrate_pub_202612230200');
 
 RESET ROLE;
 
@@ -84,22 +84,22 @@ DECLARE
 BEGIN
   IF (SELECT array_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'scenario' AND table_name = 'scenario_result_hourly')
        IS DISTINCT FROM ARRAY['run_id', 'scenario_version', 'station_id', 'hour', 'net_flow_kw', 'demand_kw', 'pv_kw'] THEN
-    RAISE EXCEPTION 'migrate_pub_202612222301: scenario.scenario_result_hourly does not have the columns this migration defines';
+    RAISE EXCEPTION 'migrate_pub_202612230200: scenario.scenario_result_hourly does not have the columns this migration defines';
   END IF;
   IF (SELECT relowner::regrole::text FROM pg_class WHERE oid = 'scenario.scenario_result_hourly'::regclass) <> 'pub_owner' THEN
-    RAISE EXCEPTION 'migrate_pub_202612222301: the table is not owned by pub_owner';
+    RAISE EXCEPTION 'migrate_pub_202612230200: the table is not owned by pub_owner';
   END IF;
   IF NOT (SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = 'scenario.scenario_result_hourly'::regclass) THEN
-    RAISE EXCEPTION 'migrate_pub_202612222301: row-level security is not enabled and forced on scenario.scenario_result_hourly';
+    RAISE EXCEPTION 'migrate_pub_202612230200: row-level security is not enabled and forced on scenario.scenario_result_hourly';
   END IF;
   IF (SELECT array_agg(policyname::text || ':' || cmd || ':' || array_to_string(roles, ',') ORDER BY policyname) FROM pg_policies WHERE schemaname = 'scenario' AND tablename = 'scenario_result_hourly')
        IS DISTINCT FROM ARRAY['scenario_result_hourly_read_own:SELECT:pub_scenario_w', 'scenario_result_hourly_runner_read:SELECT:pub_scenario_runner',
                               'scenario_result_hourly_runner_serve:INSERT:pub_scenario_runner'] THEN
-    RAISE EXCEPTION 'migrate_pub_202612222301: the policies of scenario.scenario_result_hourly are not the reader''s one and the runner''s two';
+    RAISE EXCEPTION 'migrate_pub_202612230200: the policies of scenario.scenario_result_hourly are not the reader''s one and the runner''s two';
   END IF;
   IF NOT (has_table_privilege('pub_scenario_w', 'scenario.scenario_result_hourly', 'SELECT') AND has_table_privilege('pub_scenario_runner', 'scenario.scenario_result_hourly', 'SELECT')
           AND has_table_privilege('pub_scenario_runner', 'scenario.scenario_result_hourly', 'INSERT')) THEN
-    RAISE EXCEPTION 'migrate_pub_202612222301: pub_scenario_w cannot read, or pub_scenario_runner cannot read and append';
+    RAISE EXCEPTION 'migrate_pub_202612230200: pub_scenario_w cannot read, or pub_scenario_runner cannot read and append';
   END IF;
   -- nothing else: the reader inserts nothing, nobody updates, deletes or truncates, and no column grant hides a privilege
   SELECT string_agg(r || ':' || p, ',') INTO bad
@@ -108,16 +108,16 @@ BEGIN
       OR (p IN ('UPDATE', 'REFERENCES') AND has_any_column_privilege(r, 'scenario.scenario_result_hourly', p))
       OR (r = 'pub_scenario_w' AND p = 'INSERT' AND has_any_column_privilege(r, 'scenario.scenario_result_hourly', p));
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_pub_202612222301: a scenario role holds more than it should on scenario.scenario_result_hourly (%)', bad;
+    RAISE EXCEPTION 'migrate_pub_202612230200: a scenario role holds more than it should on scenario.scenario_result_hourly (%)', bad;
   END IF;
   SELECT string_agg(r, ',') INTO bad FROM unnest(ARRAY['pub_api_ro', 'pub_api_internal', 'pub_log_w', 'pub_log_r', 'pub_build_w']) r
    WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r)
      AND has_any_column_privilege(r, 'scenario.scenario_result_hourly', 'SELECT,INSERT,UPDATE,REFERENCES');
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_pub_202612222301: a read, log or build role holds a privilege on scenario.scenario_result_hourly (%)', bad;
+    RAISE EXCEPTION 'migrate_pub_202612230200: a read, log or build role holds a privilege on scenario.scenario_result_hourly (%)', bad;
   END IF;
-  IF (SELECT count(*) FROM metadata.table_catalog WHERE schema_name = 'scenario' AND table_name = 'scenario_result_hourly' AND sensitivity = 'lab' AND source = 'migrate_pub_202612222301') <> 1 THEN
-    RAISE EXCEPTION 'migrate_pub_202612222301: the catalogue row of scenario.scenario_result_hourly is not (scenario, lab) with this source';
+  IF (SELECT count(*) FROM metadata.table_catalog WHERE schema_name = 'scenario' AND table_name = 'scenario_result_hourly' AND sensitivity = 'lab' AND source = 'migrate_pub_202612230200') <> 1 THEN
+    RAISE EXCEPTION 'migrate_pub_202612230200: the catalogue row of scenario.scenario_result_hourly is not (scenario, lab) with this source';
   END IF;
   -- FORCE holds: the owner, which has no policy, cannot append a row (the probe goes with the sub-block's rollback; only row-level security's refusal counts)
   BEGIN
@@ -131,6 +131,6 @@ BEGIN
   END;
   RESET ROLE;
   IF NOT refused THEN
-    RAISE EXCEPTION 'migrate_pub_202612222301: the table owner appended a row: row-level security is not forced';
+    RAISE EXCEPTION 'migrate_pub_202612230200: the table owner appended a row: row-level security is not forced';
   END IF;
 END $$;

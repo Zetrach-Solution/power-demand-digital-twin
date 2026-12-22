@@ -1,4 +1,4 @@
-"""db/pub/migrate_pub_202612222301_scenario_result_hourly.sql: the served hours of a scenario run (#1564). Read as text; nothing runs against a database.
+"""db/pub/migrate_pub_202612230200_scenario_result_hourly.sql: the served hours of a scenario run (#1564). Read as text; nothing runs against a database.
 
 What is held here, on the KPI table's model (test_migrate_pub_202612211600.py): the version sorts last, above every warehouse version; the file refuses any
 database but pgdt_pub and a second run; the table's columns, key and hour bound; row-level security enabled, forced and keyed on the run's row; the grants
@@ -19,7 +19,7 @@ import apply_pub  # noqa: E402
 import migrate  # noqa: E402
 from test_pub_db import end_state  # noqa: E402
 
-FILE = PUB / "migrate_pub_202612222301_scenario_result_hourly.sql"
+FILE = PUB / "migrate_pub_202612230200_scenario_result_hourly.sql"
 SQL = FILE.read_text(encoding="utf-8")
 CODE = "\n".join(re.sub(r"--.*$", "", line) for line in SQL.splitlines())
 FLAT = " ".join(CODE.split())
@@ -30,9 +30,9 @@ RUN = "SELECT 1 FROM scenario.scenario_run r WHERE r.run_id = scenario_result_ho
 
 def test_the_version_is_the_newest_and_flyway_takes_it():
     versions = [apply_pub.version_of(p) for p in apply_pub.files()]
-    assert apply_pub.version_of(FILE) == "pub_202612222301" == versions[-1]
+    assert apply_pub.version_of(FILE) == "pub_202612230200" == versions[-1]
     warehouse = [int(re.match(r"migrate_(\d+)_", p.name)[1]) for p in (REPO / "db").glob("migrate_2026*.sql")]
-    assert max(warehouse) < 202612222301                                                                         # versions are unique across both databases
+    assert max(warehouse) < 202612230200                                                                         # versions are unique across both databases
     above = [p.name for p in migrate.files_above_baseline("pub")]
     assert above[-1] == FILE.name and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
 
@@ -82,7 +82,7 @@ def test_the_grants_are_select_for_the_reader_and_select_and_insert_for_the_runn
 
 
 def test_the_table_is_catalogued_as_internal_and_left_out_of_the_snapshot():
-    row = re.search(r"VALUES \('scenario', 'scenario_result_hourly', '(?:[^']|'')*', '(\w+)', 'migrate_pub_202612222301'\);", FLAT)
+    row = re.search(r"VALUES \('scenario', 'scenario_result_hourly', '(?:[^']|'')*', '(\w+)', 'migrate_pub_202612230200'\);", FLAT)
     assert row and row.group(1) != "public"                                                                    # internal only, never served as content
     import make_snapshot
 

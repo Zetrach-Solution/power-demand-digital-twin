@@ -324,10 +324,10 @@ FUNCTION = "metadata.key_number_build_refuses_sealed_run()"
 
 
 def test_the_migration_is_the_newest_of_both_databases_and_runs_only_in_pgdt_pub_without_transaction_control():
-    # the newest when it was written: pub_202612222301 (#1564) follows it
-    assert apply_pub.version_of(MIGRATION) == "pub_202612222300" == [v for v in map(apply_pub.version_of, apply_pub.files()) if v < "pub_202612222301"][-1]
+    # the newest when it was written: pub_202612230200 (#1564) follows it
+    assert apply_pub.version_of(MIGRATION) == "pub_202612222300" == [v for v in map(apply_pub.version_of, apply_pub.files()) if v < "pub_202612230200"][-1]
     above = [p.name for p in migrate.files_above_baseline("pub")]
-    assert [n for n in above if n < "migrate_pub_202612222301"][-1] == MIGRATION.name and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
+    assert [n for n in above if n < "migrate_pub_202612230200"][-1] == MIGRATION.name and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
     assert max(int(re.match(r"migrate_(\d+)_", p.name)[1]) for p in (REPO / "db").glob("migrate_*.sql")) < 202612222300
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first:first + 300]

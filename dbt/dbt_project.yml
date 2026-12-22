@@ -59,7 +59,7 @@ vars:
   # (migrate_pub_202612211600), for the one run whose id the DAG puts in the environment (`run_id_var`, a UUID: the DAG's RUN_ID_PATTERN). The KPI
   # table is read at the snapshot `kpi_snapshot_var` names when it is set (lake.KPI_SNAPSHOT_PROPERTY of the run's last hourly snapshot).
   # `hourly_stations_max` is a reversible serving bound, not a derived quantity (#1564): a run of more stations serves no hourly rows
-  # (8,760 rows per station into scenario.scenario_result_hourly, migrate_pub_202612222301); its KPIs are served whatever its size.
+  # (8,760 rows per station into scenario.scenario_result_hourly, migrate_pub_202612230200); its KPIs are served whatever its size.
   lake_target: {database: pgdt_pub, schema: scenario, login: pub_scenario_runner, command: build, tag: scenario_lake, dag_id: scenario_run,
                 run_id_var: PGDT_SCENARIO_RUN_ID, kpi_snapshot_var: PGDT_SCENARIO_KPI_SNAPSHOT, hourly_stations_max: 10,
                 run_id_pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}
