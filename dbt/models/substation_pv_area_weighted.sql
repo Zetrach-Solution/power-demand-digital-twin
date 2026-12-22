@@ -5,7 +5,7 @@
 -- A materialized view (models/schema.yml): a build refreshes it with its stored definition, so a change of this SQL ships with
 -- dbt run --full-refresh -s substation_pv_area_weighted+ (dbt/README.md). `cv` is the migration's temp table _cov: the sum of a cell's overlaps over all stations.
 -- The sums are of double precision values grouped by station, so their last digits depend on the order the rows are added in. migrate_067 compared them
--- with the stored table to the strangler macro's relative tolerance of 1e-12 (macros/strangler.sql) before the swap; only a difference above it was a finding.
+-- with the stored table to a relative 1e-12 (the Lead's decision of 2026-11-19, as migrate_063) before the swap; only a difference above it was a finding.
 with cv as (
     select mesh_code, sum(overlap_area_m2) as covered
     from {{ source('grid', 'crosswalk_substation') }}

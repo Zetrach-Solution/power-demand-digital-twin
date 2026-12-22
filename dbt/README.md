@@ -3,7 +3,7 @@
 The move to dbt for the canonical layer (decision 0007 point 5; dbt defines a dataset, decision 0049). Each model was
 built next to the hand-built table it replaced, in a schema of its own, and proved identical before the name its readers
 use became a view over the model. That strangler phase is over: no hand-built table is left to compare with, the last,
-`canonical.substation_pv`, since migrate_070.
+`canonical.substation_pv`, since migrate_070. A comparison of two relations uses dbt_utils' `equality` test.
 
 ## What is here
 
@@ -19,9 +19,8 @@ use became a view over the model. That strangler phase is over: no hand-built ta
 | `seeds/source_catalog.csv` | the documents behind each src_* id of `canonical.haihen_roster`, one row per id; `canonical.source_catalog` is a view over `dbt_prod.source_catalog` (migrate_071), built by dbt as `models/reader_views/reader_source_catalog.sql`. A load truncates and inserts; a change of the seed's columns ships with `dbt build --full-refresh -s source_catalog+`, which rebuilds the view too |
 | `models/exposures.yml`, `api_exposures.py` | the API's read-only routes as dbt exposures: which declared tables of the publication database each route reads, written by `catalogue_facts.py --write` from each route's own `x-reads` |
 | `models/page_exposures.yml` | the web pages as dbt exposures of type `dashboard`: which of those tables each page of `web/src/pages` ends up reading, from the routes its code calls (followed through its imports and the hooks of `web/src/data/hooks.ts` to the API client), written the same way |
-| `tests/` | coverage of the allocation, total-PV conservation, the self-test of the strangler comparison's tolerance, and the checks of the decision layer: `canonical.demand` against the estimate row by row, its single generation, the two products of the station features, the headroom coverage, the published flag and the two views of the estimate (formerly contracts C3, C5 to C7, C9 and C11; their sources ride migrate_065) |
+| `tests/` | coverage of the allocation, total-PV conservation, and the checks of the decision layer: `canonical.demand` against the estimate row by row, its single generation, the two products of the station features, the headroom coverage, the published flag and the two views of the estimate (formerly contracts C3, C5 to C7, C9 and C11; their sources ride migrate_065) |
 | `tests/contracts/` | the data tests that take over contracts (E29): contracts C35 and C36 as seven tests each, `c35_*.sql` and `c36_*.sql`, C10 as two, `c10_*.sql`, and C2, C4, C8, C28 and C30 as one each, `c02_*.sql`, `c04_*.sql`, `c08_*.sql`, `c28_*.sql` and `c30_*.sql`, and C32 as two, `c32_*.sql`, their only form; C14's ladder and tiers, beside the runner's empty-key part; `tests/contracts/README.md` says what each holds and when it fails. The gates workflow's database job runs them beside the contracts, on the same database, as `dbt test --target ci --select path:tests/contracts` (below, "The ci target") |
-| `macros/strangler.sql` | the strangler comparison and its relative tolerance of 1e-12 for floating-point aggregates (the Lead's decision of 2026-11-19), which migrate_063, migrate_067 and migrate_069 wrote out in their own SQL; `tests/strangler_tolerance_selftest.sql` proves it still bites. No proof calls it any more, and the list of known differences went with the last proof (migrate_070) |
 | `macros/guards.sql` | before every model: local host, the port of the warehouse of record (15432), that server's own identity, the target's own schema (`dbt_dev` for dev, `dbt_prod` for prod), and prod only inside the Airflow DAG `pgdt_dbt`, or `dbt test` alone on a read-only session inside `pgdt_verify`; anything else or unknown is refused. `generate_schema_name` there names every node's schema by its target |
 | `macros/scaffold.sql` | `scaffold_model` and `scaffold_source`: the starting files of a new model or a new declared source, printed for pasting (below, "Adding a model or a source") |
 | `grants.yml` | the database role's privileges, kept equal to `sources.yml` by a unit test |
@@ -178,7 +177,7 @@ were the time of the last refresh or insert before. The thirteen strangler proof
 report of the roll-up's proof and the report of known differences: the comparison target was the stored copy that migrate_058,
 migrate_063, migrate_064, migrate_066, migrate_067, migrate_069 and migrate_070 removed, after running the comparison one last
 time (migrate_064, migrate_066, migrate_067, migrate_069 and migrate_070 refuse unless each model and its stored table hold the
-same rows; migrate_067 compares the roll-up's floating-point sums and migrate_069 the cell weights' to the strangler macro's
+same rows; migrate_067 compares the roll-up's floating-point sums and migrate_069 the cell weights' to a
 relative 1e-12, as migrate_063 did its averages; migrate_070 compares the engine's PV input exactly, as text). `pv_mesh_1km`
 carries the stored table's `method` text as a constant, so its readers keep the same four columns.
 

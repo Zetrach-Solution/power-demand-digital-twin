@@ -13,7 +13,7 @@
 -- sum; where there is no row, both forms give 0. Measured read only on pgdt-db (2026-11-27), the correlated form ran for over 16 minutes and the join
 -- form for seconds.
 -- The four capacities are double precision sums over meshes that arrive in no fixed order, so their last digits can differ between two builds of the
--- same rows. migrate_067 compared them with the stored table to the strangler macro's relative tolerance of 1e-12 (macros/strangler.sql) before the swap;
+-- same rows. migrate_067 compared them with the stored table to a relative 1e-12 (the Lead's decision of 2026-11-19, as migrate_063) before the swap;
 -- class and meshes exactly.
 -- The class labels keep the migration's text word for word: in them, "old allocation" is the register allocation, "old station" the substation it chose and
 -- "main station" the children's main substation.

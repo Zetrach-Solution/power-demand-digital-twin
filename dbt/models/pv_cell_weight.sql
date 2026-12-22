@@ -7,7 +7,7 @@
 -- Public feed-in-tariff capacity and the service-area crosswalk only: neither the owner's pv1 tables nor anything fitted to an examiner statistic.
 -- `cov` is the sum of a cell's overlaps over all stations; `inarea` the part of the cell's capacity inside each utility area; `tot` the area's total.
 -- cap_kw and w_cell are double precision sums over rows that arrive in no fixed order, so their last digits can differ between two builds of the
--- same rows. migrate_069 compared them with the stored table to the strangler macro's relative tolerance of 1e-12 (macros/strangler.sql) before the swap;
+-- same rows. migrate_069 compared them with the stored table to a relative 1e-12 (the Lead's decision of 2026-11-19, as migrate_063) before the swap;
 -- the keys and the three label columns exactly.
 -- basis_source keeps the migration's text word for word; the cells it names, grid.pv_capacity_cell, are a view over the model pv_capacity_cell since migrate_067.
 with cov as (
