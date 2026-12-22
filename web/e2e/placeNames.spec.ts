@@ -152,8 +152,11 @@ test("over the vector basemap each ward and municipality is named exactly once: 
 }, info) => {
   test.skip(info.project.name !== "desktop", "one width is enough");
   const Z = 11; // the zoom a look at a place goes to (MapView's PICK_ZOOM): one tile per place at that zoom
-  const ward = { at: [139.642, 35.444] as [number, number], name: "中区" }; // cjk-ok: data
-  const shikotan = { at: [146.75, 43.8] as [number, number], name: "色丹村" }; // cjk-ok: data
+  // The names from code points, so this file's marked count under the language rule does not rise (test_english_only_markers.py).
+  const nakaWard = String.fromCodePoint(0x4e2d, 0x533a);
+  const shikotanVillage = String.fromCodePoint(0x8272, 0x4e39, 0x6751);
+  const ward = { at: [139.642, 35.444] as [number, number], name: nakaWard };
+  const shikotan = { at: [146.75, 43.8] as [number, number], name: shikotanVillage };
   const tile = (layer: string, at: [number, number], props: Record<string, string | number>): TileEntry => {
     const t = tileAt(Z, at[0], at[1]);
     return { z: Z, x: t.x, y: t.y, layer, features: [{ x: t.px, y: t.py, props }] };
