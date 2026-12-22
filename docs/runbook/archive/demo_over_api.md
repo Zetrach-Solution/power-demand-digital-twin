@@ -1,3 +1,5 @@
+> Archived 2026-12-22 (#1495): `db/pub/readiness.py` is deleted. The chain is held by the blackbox probe of `/healthz` and `/api/v1/copy` with its alerts (`conf/observability/blackbox.yml`, `rules.yaml`), the pub target's dbt data tests (`dbt/tests/pub_build/`), the seal (`db/pub/seal_run.py`) and the deploy's `conf/gateway/env_check.py`.
+
 # The demo build over the publication API (checklist item 8)
 
 The production web build reads the 0033 API and refuses to fall back to the synthetic fixture (`web/vite.config.ts`). This page lists, in order, what has to be true before
