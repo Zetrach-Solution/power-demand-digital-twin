@@ -39,6 +39,19 @@ def test_the_scenario_keeps_reverse_flow_within_the_margin_unless_the_base_case_
     assert np.array_equal(scenario.demand_kw, base.demand_kw)
 
 
+@given(base_cases(), _size)
+def test_the_curtailment_profile_sums_to_the_curtailed_energy_and_stays_within_the_added_pv(
+    base: BaseCase, size: float
+):
+    delta = apply(base, AddPV(station_id="S1", size_kw=size))
+    added = size * (base.pv_kw / base.pv_kw.max())  # d1_added_pv's own expression, so the bound is exact
+    curtailed = delta.pv_curtailed_kw
+    assert curtailed.sum() == pytest.approx(delta.kpis["curtailed_energy_kwh"], rel=1e-9, abs=1e-6)
+    assert np.all(curtailed >= 0) and np.all(curtailed <= added)
+    assert np.allclose(delta.pv_kw + curtailed, added, rtol=1e-9, atol=1e-6)
+    assert not np.any(delta.load_curtailed_kw)
+
+
 def _station(demand_kw: float, pv_day: dict[int, float], capacity_kva: float) -> BaseCase:
     """A station whose every day is the same: constant demand, and PV in the hours given (hour of day: kW), zero in the others."""
     pv = tile_day([pv_day.get(h, 0.0) for h in range(24)])

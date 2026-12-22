@@ -142,6 +142,20 @@ def test_a_flexible_load_adds_no_hour_above_the_margin_and_loses_what_the_firm_o
     assert "load_curtailed_energy_kwh" not in firm.kpis
 
 
+@given(base_cases(), _size, _profile)
+def test_the_curtailment_profile_sums_to_the_curtailed_energy_and_stays_within_the_added_load(
+    base: BaseCase, size: float, profile: str
+):
+    assume(profile == "flat" or base.demand_kw.max() > 0)
+    flexible = _flexible(base, size, profile)
+    firm = apply(base, AddLoad(station_id="S1", size_kw=size, profile=profile))
+    curtailed = flexible.load_curtailed_kw
+    assert curtailed.sum() == pytest.approx(flexible.kpis["load_curtailed_energy_kwh"], rel=1e-9, abs=1e-6)
+    assert np.all(curtailed >= 0) and np.all(curtailed <= firm.demand_kw)
+    assert np.allclose(flexible.demand_kw + curtailed, firm.demand_kw, rtol=1e-12, atol=1e-9)
+    assert not np.any(firm.load_curtailed_kw) and not np.any(flexible.pv_curtailed_kw)
+
+
 @given(base_cases())
 def test_a_flexible_load_of_size_0_gives_the_empty_delta(base: BaseCase):
     delta = _flexible(base, 0)

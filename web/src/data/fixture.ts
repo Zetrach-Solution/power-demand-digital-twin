@@ -336,6 +336,24 @@ const SIZE_KW_MAX = BOUNDS.add_load.size_kw.maximum;
 /** The fixture's stand-in for the engine's operating margin, served in its hourly answer: the page reads the margin from there, never from here. */
 const FIXTURE_OPERATING_MARGIN = 0.9;
 
+/** An added load's MW above the stand-in margin, the year's own highest net flow, in each hour: what a flexible connection curtails. */
+const excessOf = (m: Modification & { type: "add_load" }, y: Year) => {
+  const peak = Math.max(...y.net);
+  return Array.from(y.net, (v) => Math.max(0, v + m.size_kw / 1000 - peak));
+};
+
+/**
+ * The curtailment profiles at a station, in kW per hour, as the hourly file gives them (#1704): the flexible loads' excess summed, so it sums to the
+ * KPI rows' `load_curtailed_energy_kwh`; the fixture curtails no added PV (its `curtailed_energy_kwh` is 0).
+ */
+function curtailedAt(mods: Modification[], y: Year) {
+  const load = new Array<number>(HOURS).fill(0);
+  for (const m of mods)
+    if (m.type === "add_load" && m.connection === "flexible")
+      excessOf(m, y).forEach((v, h) => (load[h] = load[h]! + v * 1000));
+  return { pv: new Array<number>(HOURS).fill(0), load };
+}
+
 /** One modification's KPIs with the names its modification type documents (D1 to D3), on synthetic values from the fixture's own series. */
 function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
   const row = (kpi: string, value: number) => ({ station_id: m.station_id, kpi, value });
@@ -350,8 +368,7 @@ function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
     ];
   }
   if (m.type === "add_load") {
-    const peak = Math.max(...y.net);
-    const excess = Array.from(y.net, (v) => Math.max(0, v + m.size_kw / 1000 - peak));
+    const excess = excessOf(m, y);
     const above = excess.reduce((s, v) => s + v, 0) * 1000;
     const hours = excess.filter((v) => v > 0).length;
     const added = m.size_kw * HOURS;
@@ -711,13 +728,25 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
       const title = SERVED_COPY["headroom"]![lang]!["What-if, file, title"]!.replace("{built}", day);
       const eol = String.fromCharCode(13, 10);
       const head =
-        "station_key,hour_jst,net_flow_without_project_kw,net_flow_with_project_kw,net_flow_change_kw,demand_change_kw,pv_change_kw";
+        "station_key,hour_jst,net_flow_without_project_kw,net_flow_with_project_kw,net_flow_change_kw,demand_change_kw,pv_change_kw,pv_curtailed_kw,load_curtailed_kw";
       const lines = hours.flatMap((d) => {
-        const net = years[at(d.station_id)]!.net;
+        const y = years[at(d.station_id)]!;
+        const curtailed = curtailedAt(
+          (r.spec.modifications ?? []).filter((m) => m.station_id === d.station_id),
+          y,
+        );
         return d.net_flow_kw.map((change, h) => {
-          const without = same ? net[h]! * 1000 : null;
+          const without = same ? y.net[h]! * 1000 : null;
           const stamp = `${new Date(Date.UTC(2024, 3, 1, h)).toISOString().slice(0, 19)}+09:00`;
-          const cells = [without, without === null ? null : without + change, change, d.demand_kw[h]!, d.pv_kw[h]!];
+          const cells = [
+            without,
+            without === null ? null : without + change,
+            change,
+            d.demand_kw[h]!,
+            d.pv_kw[h]!,
+            curtailed.pv[h]!,
+            curtailed.load[h]!,
+          ];
           return [d.station_id, stamp, ...cells.map((v) => (v === null ? "" : String(v)))].join(",");
         });
       });

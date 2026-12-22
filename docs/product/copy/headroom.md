@@ -514,7 +514,9 @@ first. The rows live here, not in a file of their own, because the tab is part o
   hash), "What-if, caveat", workbench's "Footer, caveat" and "Series export, terms"; each KPI's label is its "What-if,
   kpi" row. No figure is typed. "What-if, download, hourly" fetches GET /v1/scenarios/runs/{run_id}/hourly/export,
   every served station's hours, for a succeeded run whose hours are served; its header adds workbench's "Series
-  export, sign", and "What-if, hourly, different base case" when the run's base case is not the served one.
+  export, sign", "What-if, hourly, curtailed", which names the two curtailment profile columns
+  ([#1704](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1704)), and "What-if, hourly, different
+  base case" when the run's base case is not the served one.
 - **My scenarios** ([#1478](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1478)): "What-if, my
   scenarios" heads the member's own runs, newest first, from GET /v1/scenarios/runs. Each row is the run's date (the
   page's date format), its "What-if, status" row and "What-if, my scenarios, project" once per modification (`{kind}` a
@@ -677,6 +679,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, hourly, lowest | {side}, lowest |
 | What-if, hourly, margin | Operating margin |
 | What-if, hourly, different base case | This run was screened on an earlier published estimate, so its hours are not added to the current year. Run the project again to see them. |
+| What-if, hourly, curtailed | pv_curtailed_kw is the added PV curtailed in the hour, and load_curtailed_kw the flexible added load curtailed, in kW; the PV and demand changes are after curtailment. Empty where the run was stored before these columns. A screening estimate, not a utility's curtailment estimate or offer. |
 | What-if, hourly, not served | This run holds more substations than hourly results are kept for, so its hours are not shown. Its totals above are. |
 | What-if, limiting | Limiting hour |
 | What-if, limiting, intro | The hour of the year, with the project, that comes nearest the operating margin or goes furthest past it, on either side. Screened against the substation's operating capacity only: line thermal limits, voltage, protection and N-1 are not screened. |
@@ -842,6 +845,7 @@ JA UI copy:
 | What-if, hourly, lowest | {side}の最小 |
 | What-if, hourly, margin | 運用マージン |
 | What-if, hourly, different base case | この試算は以前に公開した推計にもとづくため、その時間別の結果を現在の1年間に加えません。表示するには、事業をもう一度試算してください。 |
+| What-if, hourly, curtailed | pv_curtailed_kw は追加した太陽光のうちその時間に抑制される出力、load_curtailed_kw はノンファーム型接続で追加した負荷のうち抑制される分で、単位はkWです。太陽光と需要の変化は抑制した後の値です。これらの列ができる前に保存した試算では空欄です。試算による推計であり、電力会社の出力抑制の見込みや提示ではありません。 |
 | What-if, hourly, not served | この試算は、時間別の結果を保存する配変の数の上限を超えるため、時間別の結果を表示しません。上の集計は表示しています。 |
 | What-if, limiting | 制約となる時間 |
 | What-if, limiting, intro | 事業ありの1年間のうち、順方向と逆方向のどちらかで運用マージンに最も近づく、または最も大きく超える時間です。配変の運用容量だけと比べた結果であり、線路の熱容量、電圧、保護、N-1は見ていません。 |

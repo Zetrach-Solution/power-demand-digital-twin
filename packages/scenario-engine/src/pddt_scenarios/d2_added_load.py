@@ -94,7 +94,8 @@ def _shape(base_case: BaseCase, spec: AddLoad) -> Series:
 def apply(base_case: BaseCase, spec: AddLoad) -> Delta:
     """The delta of adding a `spec.size_kw` kW load at the base case's station.
 
-    The delta's series, in kW per hour: net flow and demand rise by the added load less what is curtailed, PV is unchanged. Its KPIs:
+    The delta's series, in kW per hour: net flow and demand rise by the added load less what is curtailed, PV is unchanged. Its
+    curtailment profile, `load_curtailed_kw`, is the added load curtailed in each hour, zero with a firm connection. Its KPIs:
 
     - `overload_hours_base`, `overload_hours`: hours whose net flow towards the load is above the operating margin, in the base case and in
       the scenario (a count of hours);
@@ -151,7 +152,7 @@ def apply(base_case: BaseCase, spec: AddLoad) -> Delta:
             "load_curtailed_energy_kwh": energy,
             "load_curtailed_share": energy / added_energy if added_energy > 0 else 0.0,
         }
-    return replace(delta, kpis=kpis)
+    return replace(delta, kpis=kpis, load_curtailed_kw=curtailed)
 
 
 MODIFICATION_TYPE = ModificationType(model=AddLoad, apply=apply, size_field="size_kw")

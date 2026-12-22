@@ -68,3 +68,7 @@ models:
         description: "The change of demand, kW."
       - name: pv_kw
         description: "The change of PV, kW."
+      - name: pv_curtailed_kw
+        description: "The added PV curtailed in the hour, kW (the curtailment profile); null for a run the lake holds from before the column."
+      - name: load_curtailed_kw
+        description: "The flexible added load curtailed in the hour, kW (the curtailment profile); null for a run the lake holds from before the column."

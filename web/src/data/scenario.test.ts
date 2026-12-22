@@ -121,7 +121,7 @@ describe("the scenario routes over the contract mock", () => {
     const file = await api.getScenarioRunHourlyExport(other.run_id, "ja");
     expect(file.filename).toBe(`pddt_whatif_hourly_AREA_A_S02_2024-04-01_${other.spec_hash.slice(0, 8)}.csv`);
     expect(lines(file.text)[1]).toBe(
-      "station_key,hour_jst,net_flow_without_project_kw,net_flow_with_project_kw,net_flow_change_kw,demand_change_kw,pv_change_kw",
+      "station_key,hour_jst,net_flow_without_project_kw,net_flow_with_project_kw,net_flow_change_kw,demand_change_kw,pv_change_kw,pv_curtailed_kw,load_curtailed_kw",
     );
     const first = lines(file.text)[2]!.split(",");
     expect(first.slice(0, 4)).toEqual(["AREA_A/S01", "2024-04-01T00:00:00+09:00", "", ""]); // another base case: no year is added to
@@ -133,6 +133,27 @@ describe("the scenario routes over the contract mock", () => {
     expect(Number(row[3])).toBeCloseTo(Number(row[2]) + Number(row[4]), 6);
     expect(notServed(new ApiError(404, { code: "not_served", message: "x" }))).toBe(true);
     expect(notServed(new ApiError(404, { code: "not_found", message: "x" }))).toBe(false);
+  });
+
+  it("gives a flexible load's curtailment profile in the hourly file, summing to the run's curtailed energy (#1704)", async () => {
+    const flexible: ScenarioSpec = {
+      base_case: spec(0).base_case,
+      modifications: [
+        { type: "add_load", station_id: "AREA_A/S01", size_kw: 3000, profile: "flat", connection: "flexible" },
+      ],
+    };
+    const { run_id } = await api.submitScenario(flexible);
+    for (let i = 0; i < 3; i++) await api.getScenarioRun(run_id);
+    const rows = (await api.getScenarioRunHourlyExport(run_id, "en")).text
+      .split("\r\n")
+      .slice(2)
+      .filter(Boolean)
+      .map((l) => l.split(","));
+    const kpi = (await allKpis(api, run_id))!.find((r) => r.kpi === "load_curtailed_energy_kwh")!.value;
+    const load = rows.reduce((s, r) => s + Number(r[8]), 0);
+    expect(kpi).toBeGreaterThan(0);
+    expect(load).toBeCloseTo(kpi, 3);
+    expect(rows.every((r) => r[7] === "0" && Number(r[8]) >= 0 && Number(r[8]) <= 3000)).toBe(true);
   });
 });
 

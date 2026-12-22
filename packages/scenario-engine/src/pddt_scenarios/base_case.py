@@ -84,6 +84,10 @@ class Delta:
     """What a modification changes at one station: the hourly change of net flow, demand and PV in kW, and the modification's KPIs.
 
     `kpis` maps a KPI's name to its value; each modification type documents its KPIs and their units.
+
+    The curtailment profiles, in kW per hour, zero where nothing is curtailed: `pv_curtailed_kw`, what curtailment takes of an added PV
+    (D1), and `load_curtailed_kw`, of a flexible added load (D2). They are what the change of PV and of demand leave out, not a change of
+    the frame, so `is_empty` and `apply_delta` do not read them.
     """
 
     station_id: str
@@ -91,9 +95,11 @@ class Delta:
     demand_kw: Series
     pv_kw: Series
     kpis: Mapping[str, float] = field(default_factory=dict)
+    pv_curtailed_kw: Series = field(default_factory=lambda: np.zeros(HOURS))
+    load_curtailed_kw: Series = field(default_factory=lambda: np.zeros(HOURS))
 
     def __post_init__(self) -> None:
-        for name in ("net_flow_kw", "demand_kw", "pv_kw"):
+        for name in ("net_flow_kw", "demand_kw", "pv_kw", "pv_curtailed_kw", "load_curtailed_kw"):
             object.__setattr__(self, name, _series(name, getattr(self, name)))
         object.__setattr__(self, "kpis", MappingProxyType(dict(self.kpis)))
 

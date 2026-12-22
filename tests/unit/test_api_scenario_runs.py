@@ -703,7 +703,8 @@ HOURLY_EXPORT = "/v1/scenarios/runs/{run_id}/hourly/export"
 SEALED_VERSION = "pgdt-estimate.7"
 SERVED_BASE = {"model_name": model_name_of(SEALED_VERSION), "alias": "champion", "weather_year": PUBLISHED_WEATHER_YEAR}
 HOURLY_COPY = EXPORT_COPY | {"Series export, sign": "Net flow is demand less PV.",
-                             scenario_export.DIFFERENT_BASE_CASE: "Screened on an earlier estimate: no year without or with the project."}
+                             scenario_export.DIFFERENT_BASE_CASE: "Screened on an earlier estimate: no year without or with the project.",
+                             scenario_export.CURTAILED: "The curtailed columns: what curtailment takes, in kW."}
 SERVED_NET_MW = np.full(8760, 1.5, dtype="<f2")
 SERVED_NET_MW[5] = np.nan                                                            # an hour the served year holds no value for
 
@@ -765,15 +766,18 @@ def test_the_hourly_file_is_every_served_stations_year_in_register_order_with_em
     notes, rows = hourly_file(body)
     assert notes == ["# What-if screening result, data as of 2026-10-22.", "# Project as entered: Added load at A/1, 5000 kW.", "# Connection: Firm",
                      "# Scenario spec h3.",
-                     "# A screening result on an estimate.", "# Net flow is demand less PV.", "# Estimates by this project.", "# For the member's own use."]
+                     "# A screening result on an estimate.", "# Net flow is demand less PV.", "# The curtailed columns: what curtailment takes, in kW.",
+                     "# Estimates by this project.", "# For the member's own use."]
     assert tuple(rows[0]) == scenario_export.HOURLY_COLUMNS and len(rows) == 1 + 3 * 8760
+    assert scenario_export.HOURLY_COLUMNS[5:] == ("demand_change_kw", "pv_change_kw", "pv_curtailed_kw", "load_curtailed_kw")
     assert [r[0] for r in rows[1::8760]] == ["B/1", "A/1", "Z/9"]                         # register order (area B, then A), then a key it lacks
     b1, a1, z9 = rows[1:8761], rows[8761:17521], rows[17521:]
-    assert a1[0] == ["A/1", "2024-04-01T00:00:00+09:00", "1500", "6500", "5000", "5000", "-0"]
-    assert a1[5] == ["A/1", "2024-04-01T05:00:00+09:00", "", "", "5005", "5000", "-2.5"]   # the served year has no value: empty, the change stays
-    assert b1[3] == ["B/1", "2024-04-01T03:00:00+09:00", "", "", "", "", ""]              # a missing hour: every value empty, never zero
+    # HOURLY_ROWS were served before the curtailment profiles: their two cells are empty, never zero, and the others are as before them
+    assert a1[0] == ["A/1", "2024-04-01T00:00:00+09:00", "1500", "6500", "5000", "5000", "-0", "", ""]
+    assert a1[5] == ["A/1", "2024-04-01T05:00:00+09:00", "", "", "5005", "5000", "-2.5", "", ""]   # the served year has no value: empty, the change stays
+    assert b1[3] == ["B/1", "2024-04-01T03:00:00+09:00"] + [""] * 7                      # a missing hour: every value empty, never zero
     assert b1[0][2:4] == ["", ""] and b1[0][4] == "5000"                                  # no served year at the station: no without, no with
-    assert z9[1][2:] == [""] * 5 and z9[-1][1] == "2025-03-31T23:00:00+09:00"
+    assert z9[1][2:] == [""] * 7 and z9[-1][1] == "2025-03-31T23:00:00+09:00"
     [line] = audit()
     assert line["grain"] == "station_hourly" and line["allowed"] and line["actor"] == "u1"
     assert line["what"] == f"scenario hourly export csv: organisation {ORG}, spec h3, {3 * 8760} rows, sha256 {hashlib.sha256(body).hexdigest()}"
@@ -977,15 +981,19 @@ def test_a_firm_runs_files_carry_its_firm_size_alone_and_a_combined_ones_follow_
                                                           "part2.load_curtailed_hours", "part2.load_curtailed_energy_kwh", "part2.load_curtailed_share"]
 
 
-def test_a_flexible_runs_hourly_file_names_its_connection_and_its_demand_change_is_the_served_load_as_stored():
-    # d2_added_load stores served = added - curtailed as the delta: 5000 kW added, 4000 kW served in the hours curtailed.
-    stored = [{"station_id": "A/1", "hour": h, "net_flow_kw": 4000.0, "demand_kw": 5000.0 if h % 24 < 10 else 4000.0, "pv_kw": 0.0} for h in range(8760)]
+def test_a_flexible_runs_hourly_file_names_its_connection_and_carries_its_curtailment_profile_beside_the_served_load():
+    # d2_added_load stores served = added - curtailed as the delta: 5000 kW added, 4000 kW served and 1000 kW curtailed in the hours curtailed.
+    stored = [{"station_id": "A/1", "hour": h, "net_flow_kw": 4000.0, "demand_kw": 5000.0 if h % 24 < 10 else 4000.0, "pv_kw": 0.0,
+               "pv_curtailed_kw": 0.0, "load_curtailed_kw": 0.0 if h % 24 < 10 else 1000.0} for h in range(8760)]
     spec = {"modifications": [{"type": "add_load", "station_id": "A/1", "size_kw": 5000.0, "connection": "flexible"}]}
     body, _ = scenario_export.render_hourly(HOURLY_COPY, spec, built="2026-12-22", digest="h6", hourly_rows=stored, base=None, register=[])
     notes, rows = hourly_file(body)
     assert notes[1:3] == ["# Project as entered: Added load at A/1, 5000 kW.", "# Connection: Flexible"]
-    assert tuple(rows[0]) == scenario_export.HOURLY_COLUMNS                                  # no curtailment column
+    assert tuple(rows[0]) == scenario_export.HOURLY_COLUMNS
     assert [float(r[5]) for r in rows[1:]] == [r["demand_kw"] for r in stored]
+    assert [float(r[8]) for r in rows[1:]] == [r["load_curtailed_kw"] for r in stored] and {r[7] for r in rows[1:]} == {"0"}
+    assert [float(r[5]) + float(r[8]) for r in rows[1:]] == [5000.0] * 8760                # served plus curtailed is the load added
+    assert sum(float(r[8]) for r in rows[1:]) == 14 * 365 * 1000.0                         # the run's load_curtailed_energy_kwh, hour by hour
 
 
 # ---- the base case: GET /v1/scenarios/base-case -------------------------------------------------------------------------------------------------
