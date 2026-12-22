@@ -120,9 +120,7 @@ def newest_year(areas: list[str]) -> int:
     statement = sql.SQL(
         "SELECT max({year}) FROM (SELECT {year} FROM {relation} WHERE {area} = ANY(%s) GROUP BY {year} "
         "HAVING count(DISTINCT {area}) = %s) AS complete"
-    ).format(
-        year=year, area=area, relation=sql.Identifier(model_inputs.prod_schema(), flows.name)
-    )
+    ).format(year=year, area=area, relation=sql.Identifier(model_inputs.prod_schema(), flows.name))
     found = db.text(statement, params=[sorted(set(areas)), len(set(areas))])
     if not found:
         raise Refused(f"no fiscal year has line flows in every area of {', '.join(areas)}")

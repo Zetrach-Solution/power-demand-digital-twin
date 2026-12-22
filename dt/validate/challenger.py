@@ -387,7 +387,7 @@ def score(
             else predict(
                 input_location,
                 scored_areas,
-                fiscal_year=fiscal_year_of(truth.index),  # the evaluation set's year: its truth's hours
+                fiscal_year=fiscal_year_of(truth.index),  # the evaluation set's year
                 alias=alias,
                 run_id=run.info.run_id,
                 model_version=str(version),

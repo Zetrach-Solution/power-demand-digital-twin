@@ -169,7 +169,9 @@ def load_inputs(
     if held is None:
         held = fiscal_year_of(frames["area_pv_potential"].hour)
     if fiscal_year is not None and int(fiscal_year) != held:
-        raise ValueError(f"FY{fiscal_year} was requested, but the input folder {root} holds FY{held}")
+        raise ValueError(
+            f"FY{fiscal_year} was requested, but the input folder {root} holds FY{held}"
+        )
     return RawInputs(
         **frames, line_flows=LineFlows(root / "line_flows", tuple(areas)), fiscal_year=held
     )

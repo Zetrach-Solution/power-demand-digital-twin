@@ -8,7 +8,17 @@ import pytest
 from sklearn.base import clone
 from sklearn.exceptions import NotFittedError
 
-from substation_load import config, inputs, level, line_flows, names, pv, registry, shape, supply_areas
+from substation_load import (
+    config,
+    inputs,
+    level,
+    line_flows,
+    names,
+    pv,
+    registry,
+    shape,
+    supply_areas,
+)
 from substation_load.estimator import SubstationLoadEstimator
 
 HOURS = inputs.hours(2024)
