@@ -14,7 +14,13 @@ import {
   windowRange,
 } from "./stationGrid";
 
-const unit = (key: string, name: string, area: string, municipality: string | null, operatingCapacityMw: number | null): Unit => ({
+const unit = (
+  key: string,
+  name: string,
+  area: string,
+  municipality: string | null,
+  operatingCapacityMw: number | null,
+): Unit => ({
   key,
   name,
   area,

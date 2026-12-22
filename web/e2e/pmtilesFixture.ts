@@ -1,5 +1,5 @@
 // A minimal PMTiles v3 archive for the place-name tests: one directory entry that stands for every tile from zoom 4 to zoom 7, each the same vector tile with one `Anno` point
-// (a prefecture name). Built by hand so a test does not depend on the network: header, one root directory, one tile, no compression.
+// (a prefecture name), or one entry per given tile. Built by hand so a test does not depend on the network: header, one root directory, the tiles, no compression.
 
 const varint = (n: number): number[] => {
   const out: number[] = [];
@@ -46,9 +46,82 @@ const u64 = (n: number) => {
   return b;
 };
 
-/** The archive's bytes. */
-export function pmtilesArchive(text: string): Buffer {
-  const tile = Buffer.from(vectorTile(text));
+/** A point of a tile, at (x, y) of its 4096-unit extent, with its properties (strings, or non-negative integers). */
+export type TilePoint = { x: number; y: number; props: Record<string, string | number> };
+/** One tile of a per-tile archive: its address, its one layer's name and the layer's points. */
+export type TileEntry = { z: number; x: number; y: number; layer: string; features: TilePoint[] };
+
+/** One vector tile with one layer of points. */
+export function pointTile(layer: string, features: TilePoint[]): number[] {
+  const keys: string[] = [];
+  const values: (string | number)[] = [];
+  const at = <T>(list: T[], v: T) => (list.includes(v) ? list.indexOf(v) : list.push(v) - 1);
+  const encoded = features.map((f) => {
+    const tags = Object.entries(f.props).flatMap(([k, v]) => [at(keys, k), at(values, v)]);
+    return bytesField(2, [
+      ...bytesField(2, tags.flatMap(varint)),
+      ...field(3, 0),
+      ...varint(1), // point
+      ...bytesField(4, [9, ...varint(zigzag(f.x)), ...varint(zigzag(f.y))]),
+    ]);
+  });
+  const body = [
+    ...field(15, 0),
+    ...varint(2),
+    ...bytesField(1, str(layer)),
+    ...encoded.flat(),
+    ...keys.flatMap((k) => bytesField(3, str(k))),
+    ...values.flatMap((v) =>
+      bytesField(4, typeof v === "string" ? bytesField(1, str(v)) : [...field(4, 0), ...varint(v)]),
+    ),
+    ...field(5, 0),
+    ...varint(4096),
+  ];
+  return bytesField(3, body);
+}
+
+/** The tile at zoom `z` that holds a longitude and latitude, and the point's place in it (Web Mercator, 4096 units). */
+export function tileAt(z: number, lng: number, lat: number): { x: number; y: number; px: number; py: number } {
+  const n = 2 ** z;
+  const fx = ((lng + 180) / 360) * n;
+  const r = (lat * Math.PI) / 180;
+  const fy = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n;
+  return {
+    x: Math.floor(fx),
+    y: Math.floor(fy),
+    px: Math.floor((fx % 1) * 4096),
+    py: Math.floor((fy % 1) * 4096),
+  };
+}
+
+/** PMTiles v3's tile id: the tiles of every lower zoom, then the tile's place on the zoom's Hilbert curve. */
+export function tileId(z: number, x: number, y: number): number {
+  let acc = 0;
+  for (let a = 0; a < z; a++) acc += 4 ** a;
+  const xy = [x, y] as [number, number];
+  let d = 0;
+  for (let s = 2 ** (z - 1); s >= 1; s = s >> 1) {
+    const rx = (xy[0] & s) > 0 ? 1 : 0;
+    const ry = (xy[1] & s) > 0 ? 1 : 0;
+    d += s * s * ((3 * rx) ^ ry);
+    if (ry === 0) {
+      if (rx === 1) {
+        xy[0] = s - 1 - xy[0];
+        xy[1] = s - 1 - xy[1];
+      }
+      [xy[0], xy[1]] = [xy[1], xy[0]];
+    }
+  }
+  return acc + d;
+}
+
+/**
+ * The archive's bytes. Given a text, one directory entry stands for every tile from zoom 4 to zoom 9, each the same `Anno` tile. Given tiles, each is an entry of its own and
+ * every other address is empty, so a point is placed in its one tile, never in every tile on the screen.
+ */
+export function pmtilesArchive(content: string | TileEntry[]): Buffer {
+  if (typeof content !== "string") return perTileArchive(content);
+  const tile = Buffer.from(vectorTile(content));
   const FIRST = 85; // the first tile id of zoom 4
   const LAST = 349524; // the last tile id of zoom 9: the map frames the area between zoom 7 and 9, whatever the canvas size
   const dir = Buffer.from([
@@ -58,20 +131,67 @@ export function pmtilesArchive(text: string): Buffer {
     ...varint(tile.length), // length
     ...varint(1), // offset + 1 (the first tile's own offset is 0)
   ]);
+  return assemble(dir, tile, LAST - FIRST + 1, 1, 4, 9);
+}
+
+/** One directory entry per tile, in tile id order, each tile's bytes after the one before. */
+function perTileArchive(tiles: TileEntry[]): Buffer {
+  const sorted = tiles
+    .map((t) => ({ id: tileId(t.z, t.x, t.y), z: t.z, bytes: Buffer.from(pointTile(t.layer, t.features)) }))
+    .sort((a, b) => a.id - b.id);
+  let offset = 0;
+  const offsets = sorted.map((t) => {
+    const o = offset;
+    offset += t.bytes.length;
+    return o;
+  });
+  const dir = Buffer.from([
+    ...varint(sorted.length),
+    ...sorted.flatMap((t, i) => varint(t.id - (i > 0 ? sorted[i - 1]!.id : 0))), // tile ids, as deltas
+    ...sorted.flatMap(() => varint(1)), // run lengths
+    ...sorted.flatMap((t) => varint(t.bytes.length)), // lengths
+    ...offsets.flatMap((o) => varint(o + 1)), // offset + 1
+  ]);
+  const zooms = sorted.map((t) => t.z);
+  return assemble(
+    dir,
+    Buffer.concat(sorted.map((t) => t.bytes)),
+    sorted.length,
+    sorted.length,
+    Math.min(...zooms),
+    Math.max(...zooms),
+  );
+}
+
+/** The header, the root directory and the tile data, with no metadata and no leaf directories. */
+function assemble(dir: Buffer, data: Buffer, addressed: number, contents: number, minZoom: number, maxZoom: number) {
   const rootOffset = 127;
   const jsonOffset = rootOffset + dir.length;
   const tileOffset = jsonOffset;
   const header = Buffer.alloc(127);
   header.write("PMTiles", 0, "latin1");
   header[7] = 3;
-  const nums = [rootOffset, dir.length, jsonOffset, 0, tileOffset, 0, tileOffset, tile.length, LAST - FIRST + 1, 1, 1];
+  // One directory entry per distinct tile in both forms: the entry count equals the content count.
+  const nums = [
+    rootOffset,
+    dir.length,
+    jsonOffset,
+    0,
+    tileOffset,
+    0,
+    tileOffset,
+    data.length,
+    addressed,
+    contents,
+    contents,
+  ];
   nums.forEach((n, i) => u64(n).copy(header, 8 + i * 8));
   header[96] = 1; // clustered
   header[97] = 1; // internal compression: none
   header[98] = 1; // tile compression: none
   header[99] = 1; // tile type: MVT
-  header[100] = 4; // min zoom
-  header[101] = 9; // max zoom
+  header[100] = minZoom;
+  header[101] = maxZoom;
   header.writeInt32LE(1200000000, 102); // min lon 120 e7
   header.writeInt32LE(240000000, 106); // min lat 24 e7
   header.writeInt32LE(1500000000, 110); // max lon 150 e7
@@ -79,7 +199,7 @@ export function pmtilesArchive(text: string): Buffer {
   header[118] = 6;
   header.writeInt32LE(1360000000, 119);
   header.writeInt32LE(344000000, 123);
-  return Buffer.concat([header, dir, tile]);
+  return Buffer.concat([header, dir, data]);
 }
 
 /** Answers a range request on the archive the way a static file server does. */

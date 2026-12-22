@@ -155,11 +155,22 @@ async function glyphRange(params: { url: string }): Promise<{ data: ArrayBuffer 
 
 /**
  * Starts the name layer in a layer of its own over `main`'s canvases (above the overlay's), which takes no pointer events and is hidden from assistive technology
- * (the names are decoration; the station card names the station), and keeps it on the same camera as `main`. Returns what removes it. A failure of any kind
- * leaves nothing behind and says nothing.
+ * (the names are decoration; the station card names the station), and keeps it on the same camera as `main`. Returns what removes it, and what lists the names it has placed
+ * on the screen now (for the end-to-end tests). A failure of any kind leaves nothing behind and says nothing.
  */
-export function attachPlaceNames(main: maplibregl.Map, tileUrl: string, allMunicipalities = false): () => void {
+export function attachPlaceNames(
+  main: maplibregl.Map,
+  tileUrl: string,
+  allMunicipalities = false,
+): { remove: () => void; placed: () => string[] } {
   let names: maplibregl.Map | null = null;
+  // Placed symbols only (queryRenderedFeatures reads the collision index); a layer the style does not have yet is not asked for, since asking reports an error, and an error removes the layer.
+  const placed = () => {
+    const layers = ["names-water", "names-municipality", "names-prefecture"].filter((id) => names?.getLayer(id));
+    return names && layers.length
+      ? names.queryRenderedFeatures({ layers }).map((f) => String(f.properties?.vt_text ?? ""))
+      : [];
+  };
   const container = document.createElement("div");
   container.setAttribute("aria-hidden", "true");
   container.setAttribute("data-testid", "place-names");
@@ -215,10 +226,11 @@ export function attachPlaceNames(main: maplibregl.Map, tileUrl: string, allMunic
     main.on("move", follow);
     main.on("resize", resize);
     follow();
-    return drop;
+    return { remove: drop, placed };
   } catch {
     names?.remove();
+    names = null;
     container.remove();
-    return () => undefined;
+    return { remove: () => undefined, placed };
   }
 }

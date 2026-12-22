@@ -718,7 +718,9 @@ export function Table({
               </td>
               <td className="px-3">{areaName(r.unit.area)}</td>
               <td className="px-3">{r.unit.municipality ?? ""}</td>
-              <td className="px-3 tabular-nums">{r.unit.operatingCapacityMw !== null ? nf(r.unit.operatingCapacityMw, lang, 1) : ""}</td>
+              <td className="px-3 tabular-nums">
+                {r.unit.operatingCapacityMw !== null ? nf(r.unit.operatingCapacityMw, lang, 1) : ""}
+              </td>
               <td className="px-3 tabular-nums">
                 <Value v={r.load} lang={lang} t={t} />
               </td>

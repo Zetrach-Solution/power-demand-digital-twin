@@ -22,11 +22,8 @@ describe("the place-name style", () => {
     expect(codes("names-prefecture")).toContain("140");
   });
 
-  it("takes municipality names from this source only inside the Northern Territories, where the basemap names nothing, so each place is named once", () => {
-    const f = JSON.stringify((style.layers.find((l) => l.id === "names-municipality") as { filter: unknown }).filter);
-    expect(f).toContain('"within"');
-    expect(f).toContain("1301");
-    // Over the raster fallback, which names nothing, the municipalities are this source's everywhere.
+  // Over the vector basemap each place is named once, by one of the two maps: e2e/placeNames.spec.ts counts the labels both maps place.
+  it("over the raster fallback, which names nothing, takes the municipality names from this source everywhere", () => {
     const all = placeNameStyle("g", "t", "#141c27", "#f3f5f8", "#767b81", true).layers.find(
       (l) => l.id === "names-municipality",
     );
