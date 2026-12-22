@@ -122,6 +122,20 @@ const mapFileData: GridData = playedMapFile
     }
   : exportData;
 
+// A development build can play a What-if submit refused: ?scenarioSubmit=429-after-first answers a page load's first submit and refuses every later one for the organisation's quota.
+const playedSubmit = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("scenarioSubmit") : null;
+let submits = 0;
+const submitData: GridData =
+  playedSubmit === "429-after-first"
+    ? {
+        ...mapFileData,
+        submitScenario: async (spec) => {
+          if (submits++ > 0) throw new ApiError(429, { code: "quota", message: "x" });
+          return mapFileData.submitScenario(spec);
+        },
+      }
+    : mapFileData;
+
 // A development build can play a station's headroom call failing or held: ?stationHeadroom=500 (every call fails), 500-once (the tab's first page load fails, the query's retry with it,
 // and a reload is answered: the tab's sessionStorage remembers the load that failed) or slow (each call waits 1.5 s).
 const playedHeadroom = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("stationHeadroom") : null;
@@ -131,14 +145,14 @@ const headroomFailsHere =
 if (playedHeadroom === "500-once") window.sessionStorage.setItem(ONCE_KEY, "played");
 const headroomData: GridData = playedHeadroom
   ? {
-      ...mapFileData,
+      ...submitData,
       getHeadroom: async (unitKey, kind) => {
         if (playedHeadroom === "slow") await new Promise((done) => setTimeout(done, 1500));
         if (headroomFailsHere) throw new ApiError(500, { code: "error", message: "x" });
-        return mapFileData.getHeadroom(unitKey, kind);
+        return submitData.getHeadroom(unitKey, kind);
       },
     }
-  : mapFileData;
+  : submitData;
 
 // A development build can play a caller the register-sources route gives no rows (?registerSources=none), to see that no tab, chip or pointer is drawn for it.
 const registerData: GridData =
