@@ -150,7 +150,7 @@ def test_each_loader_dag_runs_due_then_its_loaders_in_order(monkeypatch, dag_fil
     assert "loader" in kw["tags"] and kw["doc_md"]
     assert tasks["due"].kw["skip_on_exit_code"] == 99 and "pool" not in tasks["due"].kw              # due only reads; its 99 skips the loaders
     assert "dt.ingest.cadence import main" in tasks["due"].kw["bash_command"]
-    assert tasks["due"].kw["bash_command"].endswith(f'--run-id "${{AIRFLOW_CTX_DAG_RUN_ID:-}}" {" ".join(family.tables)}')
+    assert tasks["due"].kw["bash_command"].endswith(f'--run-id "${{AIRFLOW_CTX_DAG_RUN_ID:-}}" {" ".join(family.source_tables)}')
 
 
 @pytest.mark.parametrize("dag_file", sorted(p.name for p in DAGS.glob("pgdt_load_*.py")))
@@ -161,7 +161,8 @@ def test_each_loader_declares_its_tables_as_outlets_and_its_source_as_inlet_and_
         t = tasks[loader.task_id]
         database = sys.modules["pgdt_pins"].DBT_ENV["DBT_DBNAME"]                                  # the dbt profile's database: one dataset with dbt's source
         writes = (loaders.AUDIT_TABLE,) if family.wap else loader.writes                            # a wap family's loaders stage (#1460)
-        assert [(a.name, a.uri) for a in t.kw["outlets"]] == [(n, f"postgres://pgdt-db:5432/{database}/{n.replace('.', '/')}") for n in writes]
+        names = [loaders.asset_name(n) for n in writes]                                             # the estimates schema as the warehouse names it
+        assert [(a.name, a.uri) for a in t.kw["outlets"]] == [(n, f"postgres://pgdt-db:5432/{database}/{n.replace('.', '/')}") for n in names]
         assert [(a.name, a.uri) for a in t.kw["inlets"]] == [(f"source.{family.key}", f"pgdt-source://{family.key}")]
         assert t.kw["pool"] == loaders.POOL and t.kw["skip_on_exit_code"] == (99 if loader.fiscal_year else None)
         cmd = t.kw["bash_command"]
@@ -187,7 +188,7 @@ def test_every_loader_is_a_module_of_the_checkout_that_runs_with_dash_m_or_a_cal
             else:
                 assert 'if __name__ == "__main__"' in text, loader.run
             if loader.gated:
-                assert "ALLOW_DB_WRITE" in text and loader.args == "--load", loader.run    # the three loaders whose write is gated by it
+                assert "ALLOW_DB_WRITE" in text and loader.args in ("--load", "--apply"), loader.run    # the loaders whose write is gated by it
 
 
 def test_every_writing_ingest_module_is_a_loader_here_or_named_with_its_reason(loaders):
@@ -207,10 +208,10 @@ def test_every_writing_ingest_module_is_a_loader_here_or_named_with_its_reason(l
 def test_every_table_a_loader_writes_has_one_cadence_in_migrate_076(loaders):
     """That the cadence reader reads each word is tests/unit/test_cadence.py's."""
     cadences = _cadences()
-    tables = {t for f in loaders.FAMILIES.values() for t in f.tables}
+    tables = {t for f in loaders.FAMILIES.values() for t in f.source_tables}                 # a derived table follows its family's sources
     assert set(cadences) == tables
     for family in loaders.FAMILIES.values():
-        assert len({cadences[t] for t in family.tables}) == 1, family.key                     # one DAG loads on one cadence
+        assert len({cadences[t] for t in family.source_tables}) == 1, family.key              # one DAG loads on one cadence
 
 
 def test_no_cadence_is_typed_in_a_dag_file_or_in_the_declarations(loaders):
@@ -260,7 +261,18 @@ def test_the_flow_family_never_runs_the_kansai_apply_or_the_project_leads_syscap
     runs = {loader.run: loader.args for f in loaders.FAMILIES.values() for loader in f.loaders}
     assert runs["dt.ingest.ingest_kansai_official_roster"] == ""                               # without `apply`: the station register untouched
     assert "dt.ingest.ingest_official_syscapa" not in runs
-    assert all(t.startswith("public_data.") for f in loaders.FAMILIES.values() for t in f.tables)   # public data only
+    assert all(t.startswith("public_data.") for f in loaders.FAMILIES.values() for t in f.source_tables)   # public data only
+    derived = {t for f in loaders.FAMILIES.values() for loader in f.loaders if loader.derived for t in loader.writes}
+    assert derived == {"estimates.pv_regional_gen"}                                             # and the one partition built from it (#1522)
+
+
+def test_the_msm_family_builds_the_years_potential_pv_after_its_weather(loaders):
+    msm = loaders.FAMILIES["msm"]
+    assert [loader.task_id for loader in msm.loaders] == ["msm_weather", "pv_potential"]
+    pv = msm.loaders[1]
+    assert (pv.run, pv.args, pv.gated, pv.fiscal_year, pv.derived) == ("dt.foundation.pv_potential:main", "--apply", True, True, True)
+    assert pv.writes == ("estimates.pv_regional_gen",) and "--replace" not in pv.args       # no task replaces a stored year
+    assert msm.source_tables == ("public_data.msm_weather",) and msm.tables == ("public_data.msm_weather", "estimates.pv_regional_gen")
 
 
 # ---- the commands, run in bash against a stand-in Python ---------------------------------------------------------------------------------------

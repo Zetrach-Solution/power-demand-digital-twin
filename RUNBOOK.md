@@ -384,8 +384,8 @@ That does not remove the file; a stale file is still cleared with `--break-stale
 
 Reading needs no lock. The tests and checkers that touch the database are isolated by construction: each
 uses a name carrying a per-process token, inside a transaction it rolls back, so two copies running at once
-both pass. Tools that take the lock: the flow loaders and `ingest_official_syscapa.py --apply`. Four writers belong to the estimation scientist and the validator
-(`build_canonical_roster.py`, `compute_pv_regional_fy2024.py`, `persist_stage2_fy2024.py` and
+both pass. Tools that take the lock: the flow loaders, `ingest_official_syscapa.py --apply` and `dt/foundation/pv_potential.py --apply`. Three writers belong to the estimation scientist and the validator
+(`build_canonical_roster.py`, `persist_stage2_fy2024.py` and
 `apply_h0_registry.py`) and do not take it yet, so a run of one of them is not excluded by the lock: check
 the lock by hand first. A scan in `tests/unit/test_db_lock_writers.py` fails if any other script guards a
 write with `ALLOW_DB_WRITE` and does not take the lock.

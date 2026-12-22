@@ -150,7 +150,6 @@ vars:
         estimated_demand_fy2024_ub: estimation
         gpn_state: estimation
         latest_ingestion: platform
-        pv_regional_gen: estimation
         run_input: platform
         run_registration: platform
         uncertainty_band: estimation

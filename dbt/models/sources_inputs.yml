@@ -569,6 +569,11 @@ sources:
         config:
           meta: {catalogue_only: true, sensitivity: "internal", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_033"}
         description: "The PV run register. Its metrics carry hourly R2 and k means against the potential output, and a truth-table caveat; its params a k_fit_truth: the fit to the examiner basis is recorded here (decision 0013)."
+      - name: pv_regional_gen
+        config:
+          meta: {catalogue_only: true, sensitivity: "internal", usage: null, owner: "PI", update_freq: "per fiscal year", source: "derived (FIT municipal capacity and MSM weather)",
+                 notes: "Written by dt/foundation/pv_potential.py, the msm family's pv_potential task, one fiscal year per run (fy = 'FY<N>'). dbt reads it through canonical.v_pv_regional_gen."}
+        description: "The hourly potential PV of each utility area, one row per area, hour and fiscal year: the zero-fit JIS curve on FIT capacity and MSM weather, in MW, before curtailment."
       - name: transmission_line
         config:
           meta: {catalogue_only: true, sensitivity: "internal", usage: null, owner: "PI", update_freq: "as needed", source: "utilities' KML / National Land Numerical Information"}
@@ -808,7 +813,7 @@ sources:
             owner: null
             update_freq: null
             source: null
-        description: "Every row of the hourly potential PV per area (the estimates schema's pv_regional_gen, written by dt/foundation/compute_pv_regional_fy2024.py) with its four columns. A view the database owner holds (migrate_202612151030); dbt_runner reads this view and has no access to the table itself (dbt/grants.yml, views_by_migration)."
+        description: "Every row of the hourly potential PV per area (the estimates schema's pv_regional_gen, written by dt/foundation/pv_potential.py, one fiscal year per run) with its four columns. A view the database owner holds (migrate_202612151030); dbt_runner reads this view and has no access to the table itself (dbt/grants.yml, views_by_migration)."
         columns:
           - name: utility
             description: "The utility area, as an upper-case code."
