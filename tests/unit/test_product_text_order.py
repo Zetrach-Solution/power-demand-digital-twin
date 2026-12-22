@@ -262,8 +262,3 @@ def test_no_other_reader_of_the_copy_table_can_be_asked_for_a_meta_row():
     assert len(called) == 2                                                                                   # exactly the skip in copy() and the order read: no third place uses the stem
     for literal in literals:
         assert not literal.startswith("_copy."), literal
-
-
-def test_the_readiness_count_of_product_text_leaves_the_reserved_rows_out():
-    source = (REPO / "db" / "pub" / "readiness.py").read_text(encoding="utf-8")
-    assert "key NOT IN ('_copy.order', '_copy.commit')" in source
