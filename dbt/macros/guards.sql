@@ -272,8 +272,10 @@
         public_data, staging), as it is: the view its readers read under its own name, which dbt owns. On every target the folder is on (not dev,
         dbt_project.yml), so contract C43 sees the same name declared on ci as on prod; only prod builds it. Any other schema, and the same schema on a
         model of another folder or package, is refused;
-      * on the pub target, a model of models/pub_build/ may name pgdt_pub's schema pub_internal (var pub_target.internal_schema; #1524, the
-        station roster's internal table), whose grants are the database's line; on any other target, or folder, it is refused;
+      * a model of models/pub_build/ may name pgdt_pub's schema pub_internal (var pub_target.internal_schema; #1524, the station roster's internal
+        table), whose grants are the database's line; any other folder is refused. The folder is on for the pub target alone (dbt_project.yml), and
+        dbt names the schema of a disabled node too when it parses, so the clause asks the folder, not the target: a parse of dev, prod or ci
+        meets it and builds nothing there;
       * the elementary package's own models (dbt_project.yml, models.elementary) land in the target's schema with the suffix _elementary (dbt's
         default naming of a custom schema), so its run history never mixes with the models production reads. -#}
 {% macro generate_schema_name(custom_schema_name, node) -%}
@@ -281,7 +283,7 @@
   {%- set is_elementary = custom_schema_name == 'elementary' and node.package_name == 'elementary' and node.resource_type != 'test' -%}
   {%- set is_reader_view = custom_schema_name in var('reader_schemas') and node.package_name == 'pgdt' and node.resource_type == 'model'
                            and (node.fqn | length) > 2 and node.fqn[1] == 'reader_views' -%}
-  {%- set is_pub_internal = target.name == 'pub' and custom_schema_name == var('pub_target').internal_schema and node.package_name == 'pgdt'
+  {%- set is_pub_internal = custom_schema_name == var('pub_target').internal_schema and node.package_name == 'pgdt'
                             and node.resource_type == 'model' and (node.fqn | length) > 2 and node.fqn[1] == 'pub_build' -%}
   {%- if custom_schema_name is not none and node.resource_type != 'test' and not is_elementary and not is_reader_view and not is_pub_internal -%}
     {{ exceptions.raise_compiler_error("custom schema '" ~ custom_schema_name ~ "' on " ~ node.name ~ ": a model writes only its target's schema") }}
