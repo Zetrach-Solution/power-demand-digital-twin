@@ -95,7 +95,9 @@ def step(task_id, script, minutes, role=None, shell=False):
     inlets (pgdt_loaders.SCRIPTS). `shell`: `script` is a shell command line, run as it is, not a Python script."""
     path = script.split()[0]
     lineage = pgdt_loaders.lineage(Asset, path) if path in pgdt_loaders.SCRIPTS else {}
-    run = script if shell else f'DT_DB_ROLE={role} "{PYTHON}" {script}' if role else f'"{PYTHON}" {script}'
+    run = f'DT_DB_ROLE={role} "{PYTHON}" {script}' if role else f'"{PYTHON}" {script}'
+    if shell:
+        run = script
     if REFUSED:
         return BashOperator(
             task_id=task_id,
@@ -152,6 +154,7 @@ with DAG(
         **dbt_task("dbt_contracts", "test --select path:tests/contracts", 30, read_only=True)
     )
     # the host against the release tag's declared state (#1390), beside the chain; it reads only
-    step("host_drift", "bash orchestration/host/install_user_env.sh --role svc --check", 15, shell=True)
+    drift = "bash orchestration/host/install_user_env.sh --role svc --check"
+    step("host_drift", drift, 15, shell=True)
     contracts >> golden >> verify
     enable(dag)
