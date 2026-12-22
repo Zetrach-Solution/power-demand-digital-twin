@@ -11,6 +11,11 @@ route is a line of the disclosure audit (`dt.disclosure.record_write`), refused 
 it answers 503 and writes nothing. Only the spec model enters this API: the engine, the lake and the tracking never do (decision 0081 point 5.2).
 The base case a spec names comes from GET /v1/scenarios/base-case: the model of the newest sealed build, parsed by the spec module's `model_name_of`.
 
+The submit is the API's one resource-demanding write (ASVS 5.0 V15.1.3). Its defences, outermost first: the gateway's write zone rate limit; the
+byte bound read on the wire (dt/api/body.py, `read_bounded` with `SPEC_JSON_BYTES_MAX`: a `Content-Length` over it, or the first chunk past it, is
+the 422 with no more read, and the body is never buffered whole); the model's bounds and cost cap (`pddt_scenarios.limits`); the organisation's
+quota of open runs (429); and the asynchronous run, so the request itself only validates, inserts and triggers.
+
 The organisation is the one the verified token names (dt/api/tokens.py, `organisation_from_claims`), never a header, a parameter or the path. The
 store (dt/api/store.py, `ScenarioRuns`) reads as pub_scenario_w with the organisation set for the transaction, and the database's row-level security
 is the only filter: no organisation `WHERE` is written here. So another organisation's run, an unknown run and a run id that is not a UUID read alike,
@@ -39,6 +44,7 @@ from starlette.concurrency import run_in_threadpool
 from dt import disclosure
 from dt.api import app as api
 from dt.api import scenario_export
+from dt.api.body import read_bounded
 from dt.api.store import QuotaSpent
 from pddt_scenarios.base_case import OPERATING_MARGIN
 from pddt_scenarios.spec import (
@@ -175,9 +181,9 @@ def add_routes(
         if not isinstance(organisation, str) or not organisation:
             audit("no-organisation")
             return JSONResponse(status_code=403, content=NO_ORGANISATION)
-        raw = await request.body()
         try:
-            if len(raw) > SPEC_JSON_BYTES_MAX:
+            raw = await read_bounded(request, SPEC_JSON_BYTES_MAX)
+            if raw is None:
                 raise ValueError("the body is over SPEC_JSON_BYTES_MAX")
             spec = ScenarioSpec.model_validate_json(raw)
         except (ValidationError, ValueError):
