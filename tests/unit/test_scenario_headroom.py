@@ -1,9 +1,10 @@
 """The base case's headroom in the lake (decision 0081 point 7): `pddt_scenarios.lake.write_headroom` and `read_headroom` on PyIceberg's SQL
 catalog over SQLite in a temporary folder, against the plan of `dt.publish.headroom.plan_rows`.
 
-The parity test is the parallel run before the cut-over: the rows read back from the table, rendered by the loader's own `copy_rows`, are
-the COPY text db/pub/load_headroom.py sends to pub.station_headroom, pub.headroom_load and pub.headroom_flags, byte for byte. The mutant
-it catches: any value of the read-back off by one ulp, a null where the plan has a value, a load row where the plan has none.
+The parity test: the rows read back from the table, rendered by the retired loader's own `copy_rows` (LOADER at BASE, read
+through git show; dbt's stg_pub__headroom serves the table since #1671, held to the loader in test_pub_headroom.py), are the COPY text it sent to
+pub.station_headroom, pub.headroom_load and pub.headroom_flags, byte for byte. The mutant it catches: any value of the read-back off by one ulp, a
+null where the plan has a value, a load row where the plan has none. A clone without BASE skips it.
 
 The step of tier 1, `dt.publish.base_case_headroom.main`, is tested below on a stand-in for the build's inputs: it writes the plan once per
 build, and refuses what the loader refuses before anything is written.
@@ -11,7 +12,9 @@ build, and refuses what the loader refuses before anything is written.
 
 from __future__ import annotations
 
+import importlib.util
 import pathlib
+import subprocess
 import sys
 from pathlib import Path
 
@@ -26,10 +29,26 @@ from pyiceberg.catalog.sql import SqlCatalog  # noqa: E402
 from dt.publish import base_case_headroom, headroom  # noqa: E402
 from pddt_scenarios import lake  # noqa: E402
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "db" / "pub"))
-import load_headroom  # noqa: E402
+REPO = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "db" / "pub"))
+BASE = "fc2e38a5653266a2d9e6f3d481a7f6eb1975efa6"  # main before #1671 retired the loader
+LOADER = "db/pub/load_headroom.py"                  # the retired loader, read at BASE through git show
 
 HOURS = headroom.HOURS
+
+
+@pytest.fixture(scope="module")
+def loader(tmp_path_factory):
+    """The retired loader as it was at BASE, imported from a copy."""
+    got = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE}:{LOADER}"], capture_output=True, text=True, encoding="utf-8")
+    if got.returncode != 0:
+        pytest.skip(f"this clone does not hold {BASE}")
+    path = tmp_path_factory.mktemp("base") / "loader_at_base.py"
+    path.write_text(got.stdout, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("loader_at_base", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 @pytest.fixture
@@ -100,7 +119,7 @@ def tables(plan):
     )
 
 
-def test_the_table_holds_the_loaders_rows_byte_for_byte(catalog: SqlCatalog):
+def test_the_table_holds_the_loaders_rows_byte_for_byte(catalog: SqlCatalog, loader):
     plan = the_plan()
     pubs = [e["pub"] for e in plan.values()]
     assert any(p["exceeds_capacity"] for p in pubs) and any(p["reached90"] is None for p in pubs)
@@ -115,7 +134,7 @@ def test_the_table_holds_the_loaders_rows_byte_for_byte(catalog: SqlCatalog):
     back = lake.read_headroom(catalog, "r1")
     assert list(back) == list(plan)
     for (got, columns), (want, _) in zip(tables(back), tables(plan), strict=True):
-        assert load_headroom.copy_rows(got, columns) == load_headroom.copy_rows(want, columns)
+        assert loader.copy_rows(got, columns) == loader.copy_rows(want, columns)
     assert back == plan
     assert all(back[k]["pub"]["duration_curve"] == plan[k]["pub"]["duration_curve"] for k in plan)
     assert lake.read_headroom(catalog, "no-such-run") == {}

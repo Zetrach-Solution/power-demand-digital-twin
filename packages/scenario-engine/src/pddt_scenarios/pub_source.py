@@ -46,7 +46,7 @@ class PubBaseCaseSource:
     )
 
     # The headroom's inputs of one published build (decision 0081 point 7; migrate_pub_202612211300 grants the reads), in the shape
-    # dt.publish.headroom.plan_rows takes. The real capacity is read as its text, as db/pub/load_headroom.py reads it, so the plan's
+    # dt.publish.headroom.plan_rows takes. The real capacity is read as its text, as the retired headroom loader read it, so the plan's
     # arithmetic starts from the same double.
     BUILD_INFO = (
         "SELECT estimate_version, to_char(built_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD') AS as_of "

@@ -100,10 +100,11 @@ class Db:
             return (self.existing or "") + "\n"
         if "information_schema.columns" in sql:
             own = ("" if "AND table_name NOT IN ('area', 'service_area', 'frames', 'finding', 'lens_frame', 'lens_unit', 'station_rank', 'station_rank_strict',"
-                   " 'station_typical', 'station_mean', 'station_series')" in sql                                     # the rollback deletes these itself
-                   else "pub\tarea\npub\tfinding\npub\tframes\npub\tlens_frame\npub\tlens_unit\npub\tservice_area\npub_internal\tfinding\n"  # (#1549 to #1613)
-                        "pub\tstation_mean\npub\tstation_rank\npub\tstation_series\npub\tstation_typical\npub_internal\tstation_rank_strict\n")
-            return own + "pub\tstation\npub\tstation_headroom\n"
+                   " 'station_typical', 'station_mean', 'station_series', 'station_headroom', 'headroom_load', 'headroom_flags')" in sql   # the rollback deletes
+                   else "pub\tarea\npub\tfinding\npub\tframes\npub\tlens_frame\npub\tlens_unit\npub\tservice_area\npub_internal\tfinding\n"  # these itself (#1549 to #1671)
+                        "pub\tstation_mean\npub\tstation_rank\npub\tstation_series\npub\tstation_typical\npub_internal\tstation_rank_strict\n"
+                        "pub\tstation_headroom\npub\theadroom_load\npub\theadroom_flags\n")
+            return own + "pub\tstation\n"
         if sql.startswith("SELECT count(*)"):
             return ("1" if any('"' + b.replace(".", '"."') + '"' in sql for b in self.busy) else "0") + "\n"      # the table as a quoted identifier
         raise AssertionError(sql)
@@ -201,20 +202,24 @@ def test_writing_modes_need_the_opt_in_the_container_and_a_strict_run_id(files, 
 def test_the_rollback_is_refused_while_any_other_table_of_the_run_holds_rows(monkeypatch):
     monkeypatch.setenv("DT_PUB_CONTAINER", "pgdt_pub_rehearsal")
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    busy = Db([], busy=["pub.station_headroom"])                                  # the headroom is not dbt's yet: its rows hold the rollback
+    busy = Db([], busy=["pub.station"])                                           # the roster's rows hold the rollback
     monkeypatch.setattr(apply_pub, "psql", busy)
-    with pytest.raises(SystemExit, match=r"pub\.station_headroom.*removes the record, the run's areas \(pub\.area\), its service areas \(pub\.service_area\), its frames "
+    with pytest.raises(SystemExit, match=r"\(pub\.station\).*removes the record, the run's headroom \(pub\.station_headroom, pub\.headroom_load, pub\.headroom_flags\), "
+                                         r"its areas \(pub\.area\), its service areas \(pub\.service_area\), its frames "
                                          r"\(pub\.frames\), its findings \(pub\.finding, pub_internal\.finding\), its lenses \(pub\.lens_frame, pub\.lens_unit\), its ranks "
                                          r"\(pub\.station_rank, pub_internal\.station_rank_strict\), its typical days \(pub\.station_typical\) and its series "
                                          r"\(pub\.station_mean, pub\.station_series\)"):
         loader.main(["--run-id", "r1", "--rollback"])
     assert not busy.scripts
     free = Db([], busy=["pub.area", "pub.service_area", "pub.frames", "pub.finding", "pub_internal.finding", "pub.lens_frame", "pub.lens_unit", "pub.station_rank",
-                        "pub_internal.station_rank_strict", "pub.station_typical", "pub.station_mean", "pub.station_series"])   # not busy: pub_build_w deletes none,
-    monkeypatch.setattr(apply_pub, "psql", free)                                  # so this rollback removes them (#1549, #1580, #1591, #1605, #1609, #1613)
+                        "pub_internal.station_rank_strict", "pub.station_typical", "pub.station_mean", "pub.station_series", "pub.station_headroom",
+                        "pub.headroom_load", "pub.headroom_flags"])               # not busy: pub_build_w deletes none, so this rollback removes them
+    monkeypatch.setattr(apply_pub, "psql", free)                                  # (#1549, #1580, #1591, #1605, #1609, #1613, #1671)
     assert loader.main(["--run-id", "r1", "--rollback"]) == 0
     (script,) = free.scripts
     assert script.startswith("BEGIN;") and script.rstrip().endswith("COMMIT;") and "DELETE FROM metadata.build_info WHERE run_id = 'r1'" in script
+    assert (script.index("DELETE FROM pub.station_headroom WHERE run_id = 'r1'") < script.index("DELETE FROM pub.headroom_load WHERE run_id = 'r1'")  # built on the
+            < script.index("DELETE FROM pub.headroom_flags WHERE run_id = 'r1'") < script.index("DELETE FROM pub.station_rank "))                         # roster: first
     assert (script.index("DELETE FROM pub.station_rank WHERE run_id = 'r1'") < script.index("DELETE FROM pub_internal.station_rank_strict WHERE run_id = 'r1'")  # built on
             < script.index("DELETE FROM pub.station_typical WHERE run_id = 'r1'") < script.index("DELETE FROM pub.station_mean WHERE run_id = 'r1'")     # the series,
             < script.index("DELETE FROM pub.station_series WHERE run_id = 'r1'") < script.index("DELETE FROM pub.lens_frame "))                          # so first

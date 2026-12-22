@@ -23,7 +23,7 @@ def run(capacity, layer, net, kind):
 
 
 # ---- the formulas and the statistics, worked by hand ----------------------------------------------------------------------------------------------
-def test_load_headroom_is_c_minus_net_and_reverse_is_c_plus_net_with_no_factor():
+def test_the_load_side_is_c_minus_net_and_reverse_is_c_plus_net_with_no_factor():
     load = run(10, "z1", flat(3), "load")
     rev = run(10, "z2", flat(-3), "reverse")
     for got in (load, rev):
@@ -91,7 +91,7 @@ def test_mutants_of_the_rule_are_not_the_answer():
 
 
 # ---- who carries a value (section 4 and addendum A) ----------------------------------------------------------------------------------------------
-def test_load_headroom_exists_on_z1_only_and_reverse_on_every_layer():
+def test_the_load_side_exists_on_z1_only_and_reverse_on_every_layer():
     assert run(10, "z1s", flat(1), "load") is None and run(10, "z2", flat(1), "load") is None and run(10, "z1", flat(1), "load") is not None
     assert all(run(10, layer, flat(1), "reverse") is not None for layer in hr.LAYERS)
 

@@ -2,7 +2,7 @@
 # from). Declared so the routes that read them have their exposure (dbt/models/exposures.yml). Each description is read from the migration that creates
 # the table (db/pub/migrate_pub_001 and 011) and the loader that fills it. The source is pgdt_pub's, in schema metadata: the warehouse database has a schema
 # of that name too, which is why only a model of the pub target, which attaches pgdt_pub as its database, may name this source (stg_pub__finding reads
-# build_info and build_definition; stg_pub__lens and stg_pub__station_series read build_info). Contract C43 reads the publish schema `pub` only, so
+# build_info and build_definition; stg_pub__lens, stg_pub__station_series and stg_pub__headroom read build_info). Contract C43 reads the publish schema `pub` only, so
 # these three are outside its catalogue and on no baseline. No `meta.dataset`: dt/api/datasets.py lists no table of this file.
 version: 2
 
@@ -23,7 +23,7 @@ sources:
           - {name: key_numbers_sha256, data_type: text, description: "The SHA-256 hash of docs/key_numbers.json at build time."}
           - {name: built_at, data_type: timestamp with time zone, description: "When the build was made."}
       - name: build_definition
-        description: "The named definitions a build records with its run, such as a simplification tolerance or a radius: a definition, never a result. Written by the build record's loader (db/pub/load_build_record.py) and by dbt (target pub, pub_build_definition: the legend scale, the service areas, the frames and the lenses)."
+        description: "The named definitions a build records with its run, such as a simplification tolerance or a radius: a definition, never a result. Written by the build record's loader (db/pub/load_build_record.py) and by dbt (target pub, pub_build_definition: the legend scale, the service areas, the frames, the lenses and the headroom map)."
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the definition belongs to."}
           - {name: name, data_type: text, description: "The definition's name."}

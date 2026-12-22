@@ -140,7 +140,7 @@ def main(argv=None):
         sys.exit(f"not sealed: the database holds no rows of run {run} in {missing}")
     absent = definitions_missing(name, run)
     if absent:
-        sys.exit(f"not sealed: run {run} has stations and records no {', '.join(absent)}; the API would answer 500 on the headroom map. Load the headroom (load_headroom.py) or record them first.")
+        sys.exit(f"not sealed: run {run} has stations and records no {', '.join(absent)}; the API would answer 500 on the headroom map. Build the headroom (dbt's step 6, tag pub_after_headroom) or record them first.")
     if history_count(name, run):
         if not args.snapshot or not pathlib.Path(args.snapshot).is_file():
             sys.exit(f"run {run} has been unsealed before: --snapshot with the file written at the rollback is required, and it must exist")

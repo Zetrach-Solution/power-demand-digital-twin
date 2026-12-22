@@ -15,8 +15,8 @@ All arithmetic is explicit about its precision: the headroom series is rounded t
 from that float32 series.
 
 The plan of a base case's rows is here too (`plan_rows`): from the roster, the stations' float16 net series and the long-feeder flags, the rows of pub.station_headroom,
-pub.headroom_load and pub.headroom_flags for every station. The loader (db/pub/load_headroom.py) and the scenario job's Iceberg table (`pddt_scenarios.lake`, decision 0081 point 7)
-both take their rows from it. `plan_base_case` plans a published build's rows for that job's step of tier 1, `dt.publish.base_case_headroom.main`,
+pub.headroom_load and pub.headroom_flags for every station. The scenario job's Iceberg table (`pddt_scenarios.lake`, decision 0081 point 7) takes its rows
+from it, and dbt's stage stg_pub__headroom serves them (#1671). `plan_base_case` plans a published build's rows for that job's step of tier 1, `dt.publish.base_case_headroom.main`,
 which is kept out of this module because the API imports it.
 """
 
@@ -408,7 +408,7 @@ def long_feeder_flags(roster, threshold, flagged):
 
 def plan_base_case(inputs):
     """(plan, counts) of a published build from its inputs (`pddt_scenarios.pub_source.PubBaseCaseSource.headroom_inputs`), refusing as
-    db/pub/load_headroom.py does: a missing or malformed definition, a roster with no station, a radius missing or other than the build's
+    the retired headroom loader did: a missing or malformed definition, a roster with no station, a radius missing or other than the build's
     flagged count, a member station that is reverse-eligible and has no series, a roster the rule disagrees with (plan_rows), a station with no
     value and no member reason, and rows whose map scale cannot be derived or does not cover the load side (map_definitions)."""
     d = definitions(inputs["definitions"])

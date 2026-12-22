@@ -1172,7 +1172,10 @@ def test_the_lake_target_names_its_own_schema_and_its_models_are_off_on_every_ot
     folder = yaml.safe_load(_text("dbt_project.yml"))["models"]["pgdt"]["scenario"]
     assert folder == {"+tags": ["scenario_lake"], "+enabled": "{{ (target.name == 'lake') | as_bool }}"}
     source = yaml.safe_load(_text("models/scenario/scenario.yml"))["sources"][0]
-    assert source["config"]["enabled"] == folder["+enabled"] and source["database"] == "lakehouse"
+    # the source is the lake's and the pub target's, which reads base_case_headroom (#1671); the models stay the lake target's
+    assert source["config"]["enabled"] == "{{ (target.name in ['lake', 'pub']) | as_bool }}" and source["database"] == "lakehouse"
+    assert "base_case_headroom" in [t["name"] for t in source["tables"]]
+    assert 'dbt.source("scenario_lake", "base_case_headroom")' in _text("models/pub_build/stg_pub__headroom.py")
     for model in ("scenario_result_kpi", "scenario_result_hourly"):                                         # #1564: the hourly delta beside the KPIs
         sql = _text(f"models/scenario/{model}.sql")
         assert "materialized='incremental', incremental_strategy='append', full_refresh=false" in sql      # appends; dbt never replaces it
@@ -1213,18 +1216,33 @@ def _render_pub(which="build", full_refresh=False, run="r1", database="pgdt_pub"
     return asked
 
 
-def test_the_pub_target_is_duckdb_attaching_pgdt_pub_alone_and_builds_its_tag_for_a_recorded_unsealed_run():
-    pub = yaml.safe_load(_text("profiles.yml"))["pgdt"]["outputs"]["pub"]
+def test_the_pub_target_is_duckdb_attaching_the_lake_read_only_and_pgdt_pub_and_builds_its_tag_for_a_recorded_unsealed_run():
+    outputs = yaml.safe_load(_text("profiles.yml"))["pgdt"]["outputs"]
+    pub, lake = outputs["pub"], outputs["lake"]
     pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]["pub_target"]
     assert pub["type"] == "duckdb" and pub["path"] == ":memory:" and (pub["database"], pub["schema"]) == (pins["database"], pins["schema"])
-    assert [(a["alias"], a["type"]) for a in pub["attach"]] == [("pgdt_pub", "postgres")] and "DBT_ENV_SECRET_PUB_DSN_BUILD" in pub["attach"][0]["path"]
-    assert pub["extensions"] == ["postgres"] and "password" not in pub and "secrets" not in pub
+    assert [(a["alias"], a["type"]) for a in pub["attach"]] == [("lakehouse", "iceberg"), ("pgdt_pub", "postgres")]
+    assert "DBT_ENV_SECRET_PUB_DSN_BUILD" in pub["attach"][1]["path"] and "read_only" not in pub["attach"][1]
+    # the lake as the lake target attaches it (#1671): the same catalog, read only, the same secret from PyIceberg's settings; no second credential
+    assert pub["attach"][0] == lake["attach"][0] and pub["attach"][0]["read_only"] is True and pub["secrets"] == lake["secrets"]
+    assert pub["extensions"] == ["iceberg", "postgres"] and "password" not in pub and "settings" not in pub
     (asked,) = _render_pub()
     assert asked.startswith("select * from postgres_query('pgdt_pub', 'select current_user::text, ") and "''run_sealed''" in asked and "''r1''" in asked
     assert _render_pub(execute=False, session=None) == []                                                     # a parse asks nothing
     assert _render_pub(selected=(PUB_STAGE,), session=("pub_build_w", 1, 1))                                 # the stage alone writes nothing: a sealed run may be read
     assert _schema_for("pub") == "pub" and yaml.safe_load(_text("dbt_project.yml"))["models"]["pgdt"]["pub_build"] == {
         "+tags": ["pub_build"], "+enabled": "{{ (target.name == 'pub') | as_bool }}"}
+
+
+def test_every_runbook_build_on_the_pub_target_sets_the_lake_settings_its_every_connection_attaches():
+    # the pub target creates the lake's secret and attaches `lakehouse` on every connection, so a step that reads no lake opens it too
+    lines = (REPO / "RUNBOOK.md").read_text(encoding="utf-8").splitlines()
+    builds = [i for i, line in enumerate(lines) if "dbt build --target pub" in line]
+    assert len(builds) >= 4                                                                     # steps 2, 4, 5 and 6 of the publication fill
+    for i in builds:
+        start = max(j for j in range(i + 1) if lines[j].lstrip().startswith("cd dbt && "))
+        command = "\n".join(lines[start:i + 1])
+        assert "PYICEBERG_CATALOG__DEFAULT__URI=" in command and "PYICEBERG_CATALOG__DEFAULT__CREDENTIAL=" in command, lines[i]
 
 
 @pytest.mark.parametrize("kw, refusal", [

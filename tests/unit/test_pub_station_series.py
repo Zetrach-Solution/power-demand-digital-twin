@@ -30,6 +30,7 @@ sys.path.insert(0, str(REPO / "db" / "flyway"))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
 import apply_pub  # noqa: E402
 import migrate  # noqa: E402
+from pub_build_role import before_headroom  # noqa: E402
 from test_pub_station_roster import VARS, CompilerError, compiled, merge_sql  # noqa: E402
 
 import dt.publish  # noqa: E402
@@ -430,7 +431,7 @@ def test_the_runbook_builds_the_series_in_step_4_and_the_build_records_rollback_
     order = ["DELETE FROM pub.station_rank ", "DELETE FROM pub_internal.station_rank_strict ", "DELETE FROM pub.station_typical ", "DELETE FROM pub.station_mean ",
              "DELETE FROM pub.station_series ", "DELETE FROM pub.lens_frame ", "DELETE FROM metadata.build_info "]
     assert [record.index(d) for d in order] == sorted(record.index(d) for d in order)
-    assert "'station_typical', 'station_mean', 'station_series') ORDER BY 1" in record and "'station_headroom'" not in record
+    assert "'station_typical', 'station_mean', 'station_series', 'station_headroom', 'headroom_load'," in record      # the headroom's too (#1671)
 
 
 # ---- the migration, as text ---------------------------------------------------------------------------------------------------------------------
@@ -443,9 +444,10 @@ SERIES = ("pub.station_series", "pub.station_mean")
 
 
 def test_the_migration_is_the_newest_of_both_databases_and_runs_only_in_pgdt_pub_without_transaction_control():
-    assert apply_pub.version_of(MIGRATION) == "pub_202612230900" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
+    # a later migration's pull request bounds this to the versions below its own: pub_202612231301 (#1671) came after it
+    assert apply_pub.version_of(MIGRATION) == "pub_202612230900" == [v for v in (apply_pub.version_of(p) for p in apply_pub.files()) if v < "pub_202612231301"][-1]
     above = [p.name for p in migrate.files_above_baseline("pub")]
-    assert above[-1] == MIGRATION.name and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
+    assert [n for n in above if n < "migrate_pub_202612231301"][-1] == MIGRATION.name and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
     assert max(n for p in (REPO / "db").glob("migrate_*.sql") if (n := int(re.match(r"migrate_(\d+)_", p.name)[1])) < 202612231100) < 202612230900  # migrate_202612231100 (#1629) came after it
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first:first + 300]
@@ -466,7 +468,7 @@ def test_it_grants_select_insert_and_the_value_columns_never_a_key_nor_delete_an
 
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_seventeen_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
-    role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
+    role = before_headroom()                                                    # grants.yml less what migrate_pub_202612231301 (#1671) added
     held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]}
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
     updated = tail[:tail.index("may not update a column")]

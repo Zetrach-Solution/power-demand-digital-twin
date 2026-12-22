@@ -118,7 +118,7 @@ def test_a_member_gets_the_two_word_reason_and_the_full_reason_and_none_of_the_f
     assert internal["reason"] == "no-capacity" and internal["memberReason"] == "noOwnSeries"
 
 
-def test_a_member_may_ask_for_load_headroom_and_gets_the_record_with_the_basis_marker_and_no_layer():
+def test_a_member_may_ask_for_the_load_side_of_headroom_and_gets_the_record_with_the_basis_marker_and_no_layer():
     app = make()
     r = call(app, f"/v1/stations/{Z1}/headroom", audience="authenticated", query="kind=load")
     body = json.loads(r["body"])

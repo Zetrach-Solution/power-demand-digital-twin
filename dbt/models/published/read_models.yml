@@ -74,7 +74,7 @@ sources:
           - {name: gross, data_type: "real[]", meta: {unit: MW}, description: "The mean gross demand of each hour of the day, 24 values in MW."}
           - {name: pv, data_type: "real[]", meta: {unit: MW}, description: "The mean PV generation of each hour of the day, 24 values in MW."}
       - name: headroom_load
-        description: "Indicative headroom for added load: the operating capacity less the estimated hourly net flow, for each substation that shows a load value. A screening bound, not a connection study. Filled by db/pub/load_headroom.py; a signed-in member reads it (decision 0038 point 2)."
+        description: "Indicative headroom for added load: the operating capacity less the estimated hourly net flow, for each substation that shows a load value. A screening bound, not a connection study. Built by dbt's model pub_headroom_load from the base case's Iceberg table (#1671); a signed-in member reads it (decision 0038 point 2)."
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the row was built from."}
           - {name: station_key, data_type: text, description: "The substation's register key: its utility area and its identifier in the register, joined by a slash."}
@@ -91,7 +91,7 @@ sources:
           - {name: as_of, data_type: date, description: "The date the value is as of: the Japan date the build was made."}
           - {name: claim_id, data_type: text, description: "The identifier of the statement this value is published under."}
       - name: headroom_flags
-        description: "The basis marker and the full reason of each register substation, for each side of headroom (reverse flow and load). Filled by db/pub/load_headroom.py; a signed-in member reads it (decision 0038 point 2)."
+        description: "The basis marker and the full reason of each register substation, for each side of headroom (reverse flow and load). Built by dbt's model pub_headroom_flags from the base case's Iceberg table (#1671); a signed-in member reads it (decision 0038 point 2)."
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the row was built from."}
           - {name: station_key, data_type: text, description: "The substation's register key: its utility area and its identifier in the register, joined by a slash."}

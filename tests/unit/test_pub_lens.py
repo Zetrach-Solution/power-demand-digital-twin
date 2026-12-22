@@ -270,7 +270,8 @@ def database(tmp_path, case=FIXTURE, build=True):
     con.execute("""insert into pgdt_pub.pub.lens_unit values ('r0', 'prefecture', 0, '99', 'Z', null, 'hourly', 1.0, 1.0, 1.0, 2.0,
                    '{"type": "Point", "coordinates": [1.0, 2.0]}')""")
     con.execute("insert into pgdt_pub.pub.lens_frame values ('r0', 'prefecture', 'net', from_hex('00ff'))")
-    for name in ("stg_pub__legend_scale", "stg_pub__service_area_definition", "stg_pub__frames_definition"):    # the other definitions: their own tests'
+    for name in ("stg_pub__legend_scale", "stg_pub__service_area_definition", "stg_pub__frames_definition",    # the other definitions: their own tests'
+                 "stg_pub__headroom_definition"):
         con.execute(f"create table {name} (name varchar, value varchar, unit varchar)")
     write(tmp_path, case)
     return con
@@ -395,7 +396,7 @@ def test_the_python_model_its_config_and_its_columns(tmp_path):
 
 REFS = {"stg_pub__lens": "stg_pub__lens", "stg_pub__lens_frame": "stg_pub__lens_frame", "stg_pub__lens_definition": "stg_pub__lens_definition",
         "pub_lens_unit": "pgdt_pub.pub.lens_unit", "pub_lens_frame": "pgdt_pub.pub.lens_frame", "pub_build_definition": "pgdt_pub.metadata.build_definition",
-        **{n: n for n in ("stg_pub__legend_scale", "stg_pub__service_area_definition", "stg_pub__frames_definition")}}
+        **{n: n for n in ("stg_pub__legend_scale", "stg_pub__service_area_definition", "stg_pub__frames_definition", "stg_pub__headroom_definition")}}
 MODELS = {"pub_lens_unit": (UNIT_MODEL, "pgdt_pub.pub.lens_unit"), "pub_lens_frame": (FRAME_MODEL, "pgdt_pub.pub.lens_frame")}
 
 
@@ -498,8 +499,9 @@ def test_the_models_merge_on_their_keys_after_the_series_and_never_create_their_
         with pytest.raises(CompilerError, match="not a publication run id"):
             compiled(path, REFS, run="r1'; drop")
     assert "ref('stg_pub__lens_definition')" in DEFINITION_MODEL.read_text(encoding="utf-8")
-    for test in (STOPS, SERVED, DEFINITIONS_SERVED):
+    for test in (STOPS, SERVED):
         assert "config(tags=['pub_after_series'])" in test.read_text(encoding="utf-8"), test.name
+    assert "config(tags=['pub_after_headroom'])" in DEFINITIONS_SERVED.read_text(encoding="utf-8")       # with pub_build_definition, step 6 (#1671)
 
 
 def test_the_runbook_builds_the_lenses_in_step_5_from_the_two_files_and_the_build_records_rollback_removes_them():

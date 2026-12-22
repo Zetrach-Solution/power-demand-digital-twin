@@ -1,7 +1,8 @@
 -- Each frame pub.frames serves for the run being built has the sha256 the run records (#1591): frames_sha256 for net, frames_<variable>_sha256 for pv
 -- and demand, the names the API reads (dt/api/store.py). pub_build_definition inserts a definition and never overwrites one, so a frame rebuilt from
--- other series under a hash recorded before is caught here, and the build stops until the run is rolled back and built again.
-{{ config(tags=['pub_after_series']) }}
+-- other series under a hash recorded before is caught here, and the build stops until the run is rolled back and built again. It reads what
+-- pub_build_definition records, so it runs with that model in step 6 (tag pub_after_headroom, #1671), after step 5 has served the frames.
+{{ config(tags=['pub_after_headroom']) }}
 {%- set run_id = env_var(var('pub_target').run_id_var, '') %}
 
 with served as (
