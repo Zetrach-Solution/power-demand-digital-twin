@@ -161,12 +161,12 @@ CASES = {
         ("tools/deck.js", "const d = new deck.DeckGL({layers: []});\n", True),
         ("tools/pool.py", "out = pool.map(f, xs)\n", False),
         ("web/src/MapView.tsx", "const m = new maplibregl.Map({container: el});\n", False),
-        ("dt/publish/grid_platform.template.html", "<script>new maplibregl.Map({});</script>\n", False),
+        ("dt/publish/archive/old_page.html", "<script>new maplibregl.Map({});</script>\n", False),
     ],
     "concern-map-front-end-files": [
         ("tools/vendor/maplibre-gl.css", "x\n", True),
         ("tools/leaflet.min.js", "x\n", True),
-        ("output/vendor/maplibre-gl.js", "x\n", False),
+        ("web/node_modules/maplibre-gl/dist/maplibre-gl.js", "x\n", False),
         ("docs/slides/deck.js", "x\n", False),
     ],
 }

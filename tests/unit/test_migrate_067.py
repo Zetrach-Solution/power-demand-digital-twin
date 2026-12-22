@@ -125,7 +125,7 @@ def test_the_code_that_names_the_four_only_reads_them():
                 assert not write.search(text), f
                 if query.search(text):
                     readers.append(f.relative_to(REPO).as_posix())
-    assert sorted(readers) == ["dt/publish/grid_platform.py"], readers
+    assert readers == [], readers                                     # the header's one reader, the grid page builder, was deleted in #1677
     for f in (REPO / "db").glob("migrate_*.sql"):
         if f.name in (FILE.name, "migrate_031_grid_pv_capacity.sql") + REBUILD:
             continue

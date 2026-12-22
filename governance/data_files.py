@@ -65,7 +65,6 @@ REQUIRED = (
     "artifacts/out/national_verdict_v5.csv",
     "artifacts/out/monthly_factor_tepco.json", "artifacts/out/hourshape_factor_tepco.json",
     "artifacts/out/examiner_harmonized_fy2024.csv",
-    "output/vendor/deckgl.min.js", "output/vendor/maplibre.js", "output/vendor/maplibre.css",
 )
 
 # The private data root: path -> its pin (sha256 under the "lf" rule), GOLDEN for the golden reference's pin, or None for a file kept but not

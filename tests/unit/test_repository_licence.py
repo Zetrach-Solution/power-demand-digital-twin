@@ -42,22 +42,14 @@ def test_notice_names_the_project_the_licensor_the_contact_the_fallback_and_the_
     assert "PolyForm Shield License 1.0.0" in text and "Licensor Line of Business:" in text
     assert "ten consecutive years" in text and "Apache License, Version 2.0" in text
     for vendored in (
-        "MapLibre GL JS 3.6.2, BSD-3-Clause",
-        "deck.gl 8.9.35, MIT",
         "contracts/odcs/standard/odcs-json-schema.json",
         "Open Data Contract Standard JSON Schema v3.0.2, Apache-2.0",
     ):
         assert vendored in text
-    # each vendored library's licence is reproduced whole, with its copyright line, as both licences require of a redistribution
-    assert "LICENSE.txt of github.com/maplibre/maplibre-gl-js at tag v3.6.2, verbatim:" in text
-    assert "Copyright (c) 2023, MapLibre contributors" in text and "Copyright (c) 2020, Mapbox" in text
-    assert "LICENSE of github.com/visgl/deck.gl at tag v8.9.35, verbatim:" in text and "Copyright Vis.gl contributors." in text
-    assert "The above copyright notice and this permission notice shall be included in" in text
-    # NOTICE names exactly the vendored files that are tracked: a library that leaves takes its entry with it
+    # the browser map libraries come from npm under web/package-lock.json, never vendored by hand (#1677)
     listed = subprocess.run(["git", "ls-files", "output/vendor"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    vendor = {line.rsplit("/", 1)[-1] for line in listed.split()}
-    assert vendor == {"maplibre.js", "maplibre.css", "deckgl.min.js"}, vendor
-    assert all(f"output/vendor/{name}" in text for name in vendor) and "Leaflet" not in text
+    assert listed == "", listed
+    assert "Leaflet" not in text
     # one address only: the licensing contact the project lead chose (decision 0057), written in NOTICE and nowhere else here
     assert len(re.findall(r"[\w.+-]+@[\w.-]+\.\w+", text)) == 1
 

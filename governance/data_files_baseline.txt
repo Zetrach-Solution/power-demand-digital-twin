@@ -9,9 +9,10 @@
 # marked files are the known set; a per-station file anywhere in the repository that carries no mark here fails, and so does a mark on a
 # file the sniff no longer finds, or a mark the first committed version did not carry.
 #
-# as of 2026-12-03: 37 files, 1 marked per-station (134 and 31 at origin/main 952a8314; B5 untracked 59 third-party files, 7 of them
+# as of 2026-12-22: 34 files, 1 marked per-station (134 and 31 at origin/main 952a8314; B5 untracked 59 third-party files, 7 of them
 # marked; pull request 2 moved 11 to the private data root, 8 of them marked; pull request 3 moved 24, 15 of them marked; pull request 8
-# removed the 2 Leaflet files, which nothing read; P12 deleted output/_scratch/.gitkeep, which nothing read).
+# removed the 2 Leaflet files, which nothing read; P12 deleted output/_scratch/.gitkeep, which nothing read; #1677 deleted the 3 vendored
+# map library files, which the web app takes from npm).
 artifacts/calibration/v6_5.json
 artifacts/fit/fit_device_regional_2024.csv
 artifacts/fit/fit_jika_kensu_2024.csv
@@ -46,6 +47,3 @@ data/MANIFEST.yaml
 data/flow_fy2024_manifest.csv
 data/flow_retrievals.csv
 data/flow_sources.yaml
-output/vendor/deckgl.min.js
-output/vendor/maplibre.css
-output/vendor/maplibre.js
