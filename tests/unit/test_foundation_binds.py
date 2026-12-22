@@ -803,9 +803,18 @@ def test_pv_com_mesh_on_the_fixture_gives_what_main_gave(monkeypatch):
     db = F.FakeDB(F.pv_com_serve).install(monkeypatch)
     assert not isinstance(run_script(monkeypatch, PV_COM), SystemExit)
     _pin("pv_com_inputs", F.sha("\n;;\n".join(db.inputs)))  # the table, the two INSERT batches and the correction_log row
-    _pin("pv_com_sent", F.sha("\n;;\n".join(db.sent)))
+    assert "fiscal_year" in db.sent[0]                      # the one-year check (#1684) is read first; the rest is main's
+    _pin("pv_com_sent", F.sha("\n;;\n".join(db.sent[1:])))
     inserts = [s for s in db.inputs if s.startswith("INSERT INTO public_data.pv_com_mesh_1km")]
     assert len(inserts) == 2 and len(db.inputs) == 4
+
+
+def test_pv_com_mesh_refuses_a_table_of_two_fiscal_years_before_it_reads_anything_else(monkeypatch):
+    monkeypatch.setattr(F, "PV_COM_YEARS", ["2025", "NULL"])
+    db = F.FakeDB(F.pv_com_serve).install(monkeypatch)
+    got = run_script(monkeypatch, PV_COM)
+    assert isinstance(got, SystemExit) and "2025, NULL" in str(got.code)       # names the values; never picks one
+    assert len(db.sent) == 1 and "fiscal_year" in db.sent[0] and db.inputs == []
 
 
 # ── dt/foundation/build_mesh_allocation_v2.py ─────────────────────────────────────────────────────────────────────────────────────────────────

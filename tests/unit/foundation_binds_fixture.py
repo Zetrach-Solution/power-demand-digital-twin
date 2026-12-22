@@ -715,9 +715,14 @@ def _pv_oaza(i):
     return f"Oz{_letters(i)}"
 
 
+PV_COM_YEARS = ["NULL"]  # the fiscal_year values fit_setsubi_pv holds (NULL: the rows stored before it had a year); a test sets two
+
+
 def pv_com_serve(text):
     if text is None:
         return ""
+    if "fiscal_year" in text:
+        return tsv((y,) for y in PV_COM_YEARS)
     if "SELECT DISTINCT pref" in text:
         return tsv([("Kita-ken",), ("O'Minami-fu",)])
     if "FROM public_data.isj_chomoku" in text:
