@@ -3,7 +3,7 @@ what needs no database.
 
 The database side is not run here. These tests keep the refusal, the lock timeout and every precondition before the first DROP, the bound on the difference
 from the tables migrate_027 and migrate_033 built (the keys both ways, the same row count, the utility areas exactly on both columns, the cell weights exactly
-but for their two floating-point values, which take the strangler macro's relative 1e-12), pin the two views the swap creates to those migrations' columns
+but for their two floating-point values, which take migrate_063's relative 1e-12), pin the two views the swap creates to those migrations' columns
 and types over dbt_prod, keep the readers' grants and the closing assertions, keep the rollback equal to the two
 migrations' tables, keep the two strangler proofs retired and the near-tie test of the model in place, and hold what the file says of its readers: no engine
 query names the two, and no code queries or writes them.
@@ -205,10 +205,8 @@ def test_the_bound_is_zero_rows_the_utility_areas_exactly_and_only_the_two_float
     assert "expected_" not in code and "max_" not in code
 
 
-def test_the_tolerance_is_the_strangler_macros():
-    macro = (REPO / "dbt" / "macros" / "strangler.sql").read_text(encoding="utf-8")
-    assert "{%- set tol = '1e-12' -%}" in macro
-    assert "dbt/macros/strangler.sql" in SQL and "migrate_063" in SQL and "migrate_067" in SQL
+def test_the_tolerance_is_the_literal_of_migrate_063():
+    assert "> 1e-12 * greatest(" in SQL and "migrate_063" in SQL and "migrate_067" in SQL
 
 
 def test_the_swap_drops_two_tables_and_creates_two_views_with_the_readers_grants():

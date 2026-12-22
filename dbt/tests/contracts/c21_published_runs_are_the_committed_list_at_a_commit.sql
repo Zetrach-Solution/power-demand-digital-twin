@@ -8,7 +8,7 @@
 -- The runs are read through the view v_published_run_commit (migrate_089: run_id and git_commit of the published rows of the run register), so an
 -- unpublished run never reaches this test; that filter is pinned by the migration and tests/unit/test_migrate_089.py. This test and that unit test
 -- are C21's only form (#492).
--- The same predicate judges inline VALUES rows first, as strangler_tolerance_selftest.sql does, so a predicate that stops biting fails the test: a
+-- The same predicate judges inline VALUES rows first, so a predicate that stops biting fails the test: a
 -- NULL commit, a name with a letter beyond f, one of 6 characters, one in upper case and one of 41 are each one violation; an abbreviated and a full
 -- name none.
 -- Returns one row per failed self-test case, one per published run with no well-formed commit, one per published run the list does not hold at its

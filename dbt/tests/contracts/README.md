@@ -160,7 +160,7 @@ Only a transformer has two sides, so a secondary voltage on a measured row typed
 the Kansai retype). One direction only: a transformer with no secondary voltage is allowed. A device is `(utility, fiscal_year, equipment_id)`. The
 test reads the view `canonical.v_flow_secondary_voltage` (migrate_085: `utility`, `fiscal_year`, `equipment_id` and `equipment_type` of the rows of
 `public_data.flow_measured` whose `voltage_kv_sec` is not null), so a row with no secondary voltage never reaches it; the migration and
-`tests/unit/test_migrate_085.py` pin that filter. Inline VALUES rows go through the same grouping first, as in `strangler_tolerance_selftest.sql`, so a
+`tests/unit/test_migrate_085.py` pin that filter. Inline VALUES rows go through the same grouping first, so a
 predicate that stops biting fails the test. C30 is not in `governance/check_contracts.py`: this test is its only form (#492).
 
 | what holds | test file | fails (returns a row) when |

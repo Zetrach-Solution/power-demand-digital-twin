@@ -221,6 +221,47 @@ models:
       - {name: run_id, description: "The run the definition was recorded for."}
       - {name: name, description: "The definition's name."}
 
+  - name: stg_pub__station_typical
+    description: >-
+      The run's typical days: dt/publish/station_typical.py rows, over dt/publish/hourly_export.py, both loaded by file path, applied to the float16
+      net, gross and pv of pub.station_series for every station of the run, read in key order. 24 rows per station (each calendar month, weekday and
+      weekend). A Python model: a stop of the rule fails the build here. It reads the series, so it runs after they are loaded (tag pub_after_series).
+      A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub.
+    config:
+      tags: [pub_after_series]
+      run_id: "{{ env_var(var('pub_target').run_id_var, '') }}"
+      hourly_export_file: "{{ var('pub_target').hourly_export_file }}"
+      station_typical_file: "{{ var('pub_target').station_typical_file }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: station_key, description: "The station's register key."}
+      - {name: month, description: "The calendar month, 1 to 12."}
+      - {name: daytype, description: "weekday or weekend; holidays count as weekdays."}
+      - {name: net, description: "The 24 hourly means of the net flow, MW, as float32."}
+      - {name: gross, description: "The 24 hourly means of the gross demand, MW, as float32."}
+      - {name: pv, description: "The 24 hourly means of the PV output, MW, as float32."}
+
+  - name: pub_station_typical
+    description: >-
+      A run's typical days in pub.station_typical: the rows of stg_pub__station_typical, merged on (run_id, station_key, month, daytype). A matched
+      row takes the stage's three arrays, a new one is inserted, and no row is deleted. Built by dbt (target pub), after the run's series are loaded
+      (tag pub_after_series).
+    config:
+      tags: [pub_after_series]
+      merge_clauses:
+        when_matched:
+          - action: update
+            mode: explicit
+            update: {net: DBT_INTERNAL_SOURCE.net, gross: DBT_INTERNAL_SOURCE.gross, pv: DBT_INTERNAL_SOURCE.pv}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      # every reader grants.yml gives pub.station_typical: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the typical days were built for."}
+      - {name: station_key, description: "The station's register key."}
+
 sources:
   - name: pub_inputs
     description: "The Operator's exports the pub target reads, each a file named in the environment. The pub target alone: off on every other target."

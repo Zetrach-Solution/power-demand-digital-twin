@@ -3,7 +3,7 @@
 
     python db/pub/load_station_series.py --run-id R --export <export folder> --tier-notes tier_notes.json              # dry run: every file checked, the first and last chunk rehearsed
     ALLOW_DB_WRITE=1 python db/pub/load_station_series.py ... --apply                                           # one transaction per chunk, each verified inside the database
-    ALLOW_DB_WRITE=1 python db/pub/load_station_series.py --run-id R --rollback                                # removes the run's series and means (refused while later tables hold rows)
+    ALLOW_DB_WRITE=1 python db/pub/load_station_series.py --run-id R --rollback                                # removes the run's typical days, series and means (refused while later tables hold rows)
 
 The source is the export folder written by dt/publish/hourly_export.py (manifest.json and one .f16 file per engine id); the tier file must be the one the export was built with
 (its sha256 is in the manifest). A register station is given the file its card links, exactly where the card draws a line (dt/publish/station_series.py). The station key is the
@@ -36,8 +36,7 @@ from dt.publish import station_card as sc  # noqa: E402
 from dt.publish import station_series  # noqa: E402
 
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
-LATER = (("pub", "station_typical"), ("pub", "station_rank"), ("pub", "station_headroom"), ("pub_internal", "station_rank_strict"), ("pub", "headroom_load"),
-         ("pub", "headroom_flags"))
+LATER = (("pub", "station_rank"), ("pub", "station_headroom"), ("pub_internal", "station_rank_strict"), ("pub", "headroom_load"), ("pub", "headroom_flags"))
 
 
 def hex_field(data):
@@ -120,8 +119,9 @@ def main(argv=None):
         busy = [f"{s}.{t}" for s, t in LATER if count(name, f"SELECT count(*) FROM {s}.{t} WHERE run_id = %s", [run]) != "0"]  # noqa: S608 (LATER)
         if busy:
             sys.exit("refusing the rollback: later tables hold rows for this run (" + ", ".join(busy) + "). Remove those first, in the reverse of the load order.")
-        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.station_mean WHERE run_id = %(run)s;\nDELETE FROM pub.station_series WHERE run_id = %(run)s;\nCOMMIT;\n", {"run": run}).encode())
-        print(f"run {run}: the series and the means removed")
+        apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.station_typical WHERE run_id = %(run)s;\nDELETE FROM pub.station_mean WHERE run_id = %(run)s;\n"
+                                          "DELETE FROM pub.station_series WHERE run_id = %(run)s;\nCOMMIT;\n", {"run": run}).encode())
+        print(f"run {run}: the typical days (dbt's pub_station_typical), the series and the means removed")
         return 0
     if not (args.export and args.tier_notes):
         sys.exit("--export and --tier-notes are required")

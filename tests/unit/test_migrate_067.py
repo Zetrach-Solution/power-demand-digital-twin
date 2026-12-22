@@ -3,7 +3,7 @@ target's builds of their dbt models) and its rollback file: what needs no databa
 
 The database side is not run here. These tests keep the refusal, the lock timeout and every precondition before the first DROP, the bound on the difference
 from the tables migrate_031 built (the keys both ways, the same row count, the cells exactly on every column, the three others exactly but for their
-floating-point sums, which take the strangler macro's relative 1e-12), pin the four views the swap creates to migrate_031's columns and types over dbt_prod
+floating-point sums, which take migrate_063's relative 1e-12), pin the four views the swap creates to migrate_031's columns and types over dbt_prod
 in dependency order, keep the readers' grants and the closing assertions, keep the rollback equal to migrate_031's tables,
 keep the four strangler proofs retired, and hold what the file says of its readers: no engine query names the four,
 and no code that names them writes them.
@@ -196,10 +196,8 @@ def test_the_bound_is_zero_rows_the_cells_exactly_and_only_the_floating_point_su
     assert "expected_" not in code and "max_" not in code
 
 
-def test_the_tolerance_is_the_strangler_macros():
-    macro = (REPO / "dbt" / "macros" / "strangler.sql").read_text(encoding="utf-8")
-    assert "{%- set tol = '1e-12' -%}" in macro
-    assert "dbt/macros/strangler.sql" in SQL and "migrate_063" in SQL
+def test_the_tolerance_is_the_literal_of_migrate_063():
+    assert "> 1e-12 * greatest(" in SQL and "migrate_063" in SQL
 
 
 def test_the_swap_drops_four_tables_in_dependency_order_and_creates_four_views_with_the_readers_grants():
