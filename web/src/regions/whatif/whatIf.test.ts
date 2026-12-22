@@ -12,23 +12,38 @@ import {
   HEADROOM_KINDS,
   KINDS,
   KPIS,
+  NEW_PART,
+  PARTS_MAX,
+  type PartRow,
   alreadyRun,
   boundOf,
   compareRows,
+  compareRunParts,
   compareRuns,
   outOfRange,
+  partOf,
+  partRows,
+  partsValid,
   projectOf,
+  projectsAt,
   refusalRow,
   specOf,
+  type Kind,
+  type Profile,
   type Values,
 } from "./whatIf";
 
 const values: Values = { size_kw: "5000", power_kw: "2000", duration_h: "4", round_trip_efficiency: "0.9" };
+const part = (kind: Kind, profile: Profile = "flat") => ({ kind, values, profile });
 
 describe("a listed run's project", () => {
   it("names the kind, the station and the size the form took for that kind: a store's power", () => {
     const base = { model_name: "m", alias: "champion" as const, weather_year: 2024 };
-    const named = KINDS.map((k) => projectOf(specOf(base, "AREA_A/S01", k, values, "flat").modifications![0]!));
+    const named = specOf(
+      base,
+      "AREA_A/S01",
+      KINDS.map((k) => part(k)),
+    ).modifications!.map(projectOf);
     expect(named).toEqual([
       { kind: "add_load", station: "AREA_A/S01", size: 5000 },
       { kind: "add_storage", station: "AREA_A/S01", size: 2000 },
@@ -65,16 +80,39 @@ describe("the What-if form's bounds", () => {
 describe("the spec the tab submits", () => {
   it("names the served base case, the selected station and one modification of the chosen kind", async () => {
     const base = await createFixtureData("member").getScenarioBaseCase();
-    expect(specOf(base, "A/1", "add_load", values, "flat")).toEqual({
+    expect(specOf(base, "A/1", [part("add_load")])).toEqual({
       base_case: base,
       modifications: [{ type: "add_load", station_id: "A/1", size_kw: 5000, profile: "flat" }],
     });
-    expect(specOf(base, "A/1", "add_storage", values, "flat").modifications).toEqual([
+    expect(specOf(base, "A/1", [part("add_storage")]).modifications).toEqual([
       { type: "add_storage", station_id: "A/1", power_kw: 2000, duration_h: 4, round_trip_efficiency: 0.9 },
     ]);
-    expect(specOf(base, "A/1", "add_pv", values, "demand").modifications).toEqual([
+    expect(specOf(base, "A/1", [part("add_pv", "demand")]).modifications).toEqual([
       { type: "add_pv", station_id: "A/1", size_kw: 5000 },
     ]);
+  });
+  it("carries a combined project's parts at the one station in the order shown, and a re-opened run gives the parts back", async () => {
+    const base = await createFixtureData("member").getScenarioBaseCase();
+    const parts = [part("add_pv"), part("add_storage"), part("add_load", "demand")];
+    const spec = specOf(base, "A/1", parts);
+    expect(spec.modifications!.map((m) => [m.type, m.station_id])).toEqual([
+      ["add_pv", "A/1"],
+      ["add_storage", "A/1"],
+      ["add_load", "A/1"],
+    ]);
+    expect(
+      spec.modifications!.map(partOf).map((p) => [p.kind, p.profile, FIELDS[p.kind].map((f) => p.values[f])]),
+    ).toEqual(
+      parts.map((p) => [p.kind, p.kind === "add_load" ? p.profile : "flat", FIELDS[p.kind].map((f) => values[f])]),
+    );
+    expect(projectsAt({ modifications: spec.modifications }, "A/1")).toHaveLength(3);
+    expect(projectsAt({ modifications: spec.modifications }, "B/2")).toEqual([]);
+  });
+  it("is blocked by one part out of range, and takes at most PARTS_MAX parts, within the API's bound", () => {
+    expect(partsValid([part("add_pv"), part("add_storage")])).toBe(true);
+    expect(partsValid([part("add_pv"), { ...part("add_storage"), values: { ...values, power_kw: "-1" } }])).toBe(false);
+    expect(partsValid([part("add_pv"), NEW_PART])).toBe(false); // a new part's fields are empty until typed
+    expect(PARTS_MAX).toBeGreaterThan(1);
   });
   it("reads each kind against the headroom it bears on", () => {
     expect(HEADROOM_KINDS).toEqual({ add_load: ["load"], add_storage: ["load", "reverse"], add_pv: ["reverse"] });
@@ -100,7 +138,7 @@ describe("a refusal and a repeat", () => {
   });
   it("the same spec again answers the same run, which the tab shows as already run, not as an error", async () => {
     const data = createFixtureData("member");
-    const spec = specOf(await data.getScenarioBaseCase(), "A/1", "add_load", values, "flat");
+    const spec = specOf(await data.getScenarioBaseCase(), "A/1", [part("add_load")]);
     const first = await data.submitScenario(spec);
     expect(alreadyRun(first)).toBe(false);
     await data.getScenarioRun(first.run_id);
@@ -158,6 +196,28 @@ describe("a scenario comparison's rows (#1488)", () => {
   it("have no rows at a station neither run names", () => {
     expect(compareRuns({ kpis: pv, base_case: base }, { kpis: bigger, base_case: base }, "B/2")).toEqual([]);
   });
+  it("pair a combined project's parts by position, kind and KPI, a part one run lacks null on that side, never zero", () => {
+    const combined = kpis([
+      ["reverse_flow_hours_base", 100],
+      ["reverse_flow_hours", 280],
+      ["0.add_pv.added_energy_kwh", 5000],
+      ["1.add_storage.charged_energy_kwh", 700],
+    ]);
+    const other = kpis([
+      ["reverse_flow_hours_base", 100],
+      ["reverse_flow_hours", 260],
+      ["0.add_pv.added_energy_kwh", 6000],
+      ["1.add_load.added_energy_kwh", 900],
+    ]);
+    expect(compareRunParts({ kpis: combined, base_case: base }, { kpis: other, base_case: base }, "A/1")).toEqual([
+      { position: 0, type: "add_pv", kpi: "added_energy_kwh", first: 5000, second: 6000, difference: 1000 },
+      { position: 1, type: "add_load", kpi: "added_energy_kwh", first: null, second: 900, difference: null },
+      { position: 1, type: "add_storage", kpi: "charged_energy_kwh", first: 700, second: null, difference: null },
+    ]);
+    // A run of one part has no part rows: its own KPIs are its compare rows.
+    expect(compareRunParts({ kpis: pv, base_case: base }, { kpis: bigger, base_case: base }, "A/1")).toEqual([]);
+    expect(compareRunParts({ kpis: combined, base_case: base }, { kpis: other, base_case: null }, "A/1")).toBeNull();
+  });
   it("are no table on different base cases, or when a run names none", () => {
     const other = [
       { ...base, weather_year: 2023 },
@@ -174,13 +234,40 @@ describe("the compare view's rows", () => {
   // The case table the result file is held to as well (tests/unit/test_api_scenario_runs.py), so the tab and the file pair the KPIs alike.
   const { cases } = JSON.parse(
     readFileSync(join(__dirname, "../../../../tests/fixtures/scenario_compare_cases.json"), "utf8"),
-  ) as { cases: { name: string; station: string; rows: [string, string, number][]; want: CompareRow[] }[] };
+  ) as {
+    cases: { name: string; station: string; rows: [string, string, number][]; want: CompareRow[]; parts: PartRow[] }[];
+  };
+  const rowsOf = (c: (typeof cases)[number]): ScenarioKpiRow[] =>
+    c.rows.map(([station_id, kpi, value]) => ({ station_id, kpi, value }));
   it("pair a KPI with its base, show one without a base alone, read a modification's own KPI by its name, and keep the station's rows only", () => {
     expect(cases.length).toBeGreaterThan(0);
     for (const c of cases) {
-      const rows: ScenarioKpiRow[] = c.rows.map(([station_id, kpi, value]) => ({ station_id, kpi, value }));
-      expect(compareRows(rows, c.station), c.name).toEqual(c.want);
+      expect(compareRows(rowsOf(c), c.station), c.name).toEqual(c.want);
+      expect(partRows(rowsOf(c), c.station), c.name).toEqual(c.parts);
     }
+  });
+  it("leave a run of one part's rows as they were, and show each part's own KPIs for two parts", () => {
+    expect(cases.filter((c) => c.parts.length === 0).length).toBeGreaterThan(0);
+    for (const c of cases.filter((c) => c.parts.length > 0)) {
+      expect(
+        c.want.every((r) => !["added_energy_kwh", "charged_energy_kwh"].includes(r.kpi)),
+        c.name,
+      ).toBe(true);
+      expect(
+        c.parts.some((p) => p.position > 0),
+        c.name,
+      ).toBe(true);
+    }
+  });
+  it("change the curtailed energy with the order, as the composition rule says: a store listed before the PV lowers it", () => {
+    const curtailed = (start: string) => {
+      const c = cases.find((x) => x.name.startsWith(start))!;
+      const scenario = compareRows(rowsOf(c), c.station).find((r) => r.kpi === "curtailed_energy_kwh")!.scenario;
+      const own = partRows(rowsOf(c), c.station).find((p) => p.type === "add_pv" && p.kpi === "curtailed_energy_kwh")!;
+      expect(own.scenario).toBe(scenario); // the PV is the only part that curtails: the scenario's sum is its own
+      return scenario;
+    };
+    expect(curtailed("the same two parts, storage then PV")).toBeLessThan(curtailed("two parts, PV then storage"));
   });
   it("label and unit every KPI from a copy row in both languages", () => {
     for (const lang of ["en", "ja"] as const) {
@@ -195,6 +282,11 @@ describe("the compare view's rows", () => {
         "What-if, download, csv",
         "What-if, download, geojson",
         "What-if, file, title",
+        "What-if, part",
+        "What-if, add part",
+        "What-if, remove part",
+        "What-if, order",
+        "What-if, file, part",
       ])
         expect(i18n.exists(key, { ns: "headroom" }), `${key} ${lang}`).toBe(true);
       expect(i18n.exists("Inspector, tab, whatif", { ns: "workbench" })).toBe(true);

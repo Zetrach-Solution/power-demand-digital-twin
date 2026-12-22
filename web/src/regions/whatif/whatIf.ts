@@ -44,29 +44,76 @@ export function outOfRange(text: string, b: Bound): { row: string; min: number; 
 
 export type Values = Record<Field, string>;
 export type Profile = "flat" | "demand";
-
-/** The spec of one modification at one station on the served base case. The member names no alias: the base case is the API's. */
-export function specOf(
-  base: ScenarioBaseCase,
-  station_id: string,
-  kind: Kind,
-  v: Values,
-  profile: Profile,
-): ScenarioSpec {
-  const m: Modification =
-    kind === "add_load"
-      ? { type: kind, station_id, size_kw: Number(v.size_kw), profile }
-      : kind === "add_pv"
-        ? { type: kind, station_id, size_kw: Number(v.size_kw) }
-        : {
-            type: kind,
-            station_id,
-            power_kw: Number(v.power_kw),
-            duration_h: Number(v.duration_h),
-            round_trip_efficiency: Number(v.round_trip_efficiency),
-          };
-  return { base_case: base, modifications: [m] };
+/** One part of the project as the form holds it: its kind, its fields as typed and, for added load, its shape over the year. */
+export interface Part {
+  kind: Kind;
+  values: Values;
+  profile: Profile;
 }
+
+/**
+ * The most parts the form takes (#1493): PV, storage and load, one of each, the hybrid projects the tab is for. A reversible bound of the form only, kept short
+ * so the result stays readable on a phone; the API's MODIFICATIONS_MAX stays the authority and its 422 is shown as any refusal.
+ */
+export const PARTS_MAX = 3;
+
+const efficiency = boundOf("add_storage", "round_trip_efficiency").default;
+/** A new part: added load, flat, every field empty but the store's efficiency, at the API's default. */
+export const NEW_PART: Part = {
+  kind: "add_load",
+  values: {
+    size_kw: "",
+    power_kw: "",
+    duration_h: "",
+    round_trip_efficiency: efficiency === undefined ? "" : String(efficiency),
+  },
+  profile: "flat",
+};
+
+/** A listed run's modification back as the form's part, so a re-opened run shows the parts it ran. */
+export function partOf(m: Modification): Part {
+  if (m.type === "add_storage")
+    return {
+      ...NEW_PART,
+      kind: m.type,
+      values: {
+        ...NEW_PART.values,
+        power_kw: String(m.power_kw),
+        duration_h: String(m.duration_h),
+        round_trip_efficiency: String(m.round_trip_efficiency),
+      },
+    };
+  return {
+    kind: m.type,
+    values: { ...NEW_PART.values, size_kw: String(m.size_kw) },
+    profile: m.type === "add_load" ? m.profile : "flat",
+  };
+}
+
+/** A part as the modification the spec carries, at the station. */
+function modificationOf(station_id: string, { kind, values: v, profile }: Part): Modification {
+  if (kind === "add_load") return { type: kind, station_id, size_kw: Number(v.size_kw), profile };
+  if (kind === "add_pv") return { type: kind, station_id, size_kw: Number(v.size_kw) };
+  return {
+    type: kind,
+    station_id,
+    power_kw: Number(v.power_kw),
+    duration_h: Number(v.duration_h),
+    round_trip_efficiency: Number(v.round_trip_efficiency),
+  };
+}
+
+/**
+ * The spec of the parts at one station on the served base case, in the order shown: the engine applies each to the year the parts before it leave (decision
+ * 0081 point 1). The member names no alias: the base case is the API's.
+ */
+export function specOf(base: ScenarioBaseCase, station_id: string, parts: Part[]): ScenarioSpec {
+  return { base_case: base, modifications: parts.map((p) => modificationOf(station_id, p)) };
+}
+
+/** True when every field of every part is a number within its bound: a part out of range blocks the run. */
+export const partsValid = (parts: Part[]) =>
+  parts.every((p) => FIELDS[p.kind].every((f) => outOfRange(p.values[f], boundOf(p.kind, f)) === null));
 
 /** The project's size in kW, the figure set against the headroom: a store's power. */
 export const sizeKw = (kind: Kind, v: Values) => Number(kind === "add_storage" ? v.power_kw : v.size_kw);
@@ -99,4 +146,20 @@ export function refusalRow(e: unknown): string {
   return "What-if, refused, other";
 }
 
-export { KPIS, compareRows, compareRuns, sameBaseCase, type CompareRow, type CompareRunsRow } from "./compare";
+/** A listed run's modifications at the station, in the order entered: the parts a re-opened run or a comparison reads there. */
+export const projectsAt = (r: { modifications?: Modification[] | null }, station: string | null) =>
+  (r.modifications ?? []).filter((m) => m.station_id === station);
+
+export {
+  KPIS,
+  PART_KPIS,
+  compareRows,
+  compareRunParts,
+  compareRuns,
+  partRows,
+  sameBaseCase,
+  type CompareRow,
+  type CompareRunsPartRow,
+  type CompareRunsRow,
+  type PartRow,
+} from "./compare";

@@ -1,4 +1,4 @@
-import type { ScenarioKpiRow, ScenarioRunListed } from "@/data/types";
+import type { ScenarioKpiRow, ScenarioRunListed, ScenarioSpec } from "@/data/types";
 
 // How a run's KPI rows pair into the compare view's rows. A module of its own, without the form's bounds, so the fixture's result file (src/data/fixture.ts) pairs
 // them with the same function under the end-to-end runner too; dt/api/scenario_export.py pairs them alike (tests/fixtures/scenario_compare_cases.json).
@@ -14,31 +14,67 @@ export const KPIS = [
   "discharged_energy_kwh",
 ] as const;
 
+type Kpi = (typeof KPIS)[number];
+type Kind = NonNullable<ScenarioSpec["modifications"]>[number]["type"];
+
+/** A part's own KPIs a combined project shows: the flow KPIs are the scenario's, one connection's, so a part's own flow KPIs are not drawn. */
+export const PART_KPIS: readonly Kpi[] = KPIS.slice(3);
+
 export interface CompareRow {
-  kpi: (typeof KPIS)[number];
+  kpi: Kpi;
   base: number | null;
   scenario: number;
 }
 
-/**
- * One station's compare rows from a run's KPI rows. A modification's own KPI is named `<position>.<type>.<kpi>` (pddt_scenarios.engine): it is read under its
- * bare name unless the scenario serves that name itself.
- */
-export function compareRows(rows: ScenarioKpiRow[], station: string): CompareRow[] {
-  const own = new Map<string, number>();
+/** One part's own KPI in a combined project (#1493): its position in the order entered (from 0), its kind, the KPI and its value. */
+export interface PartRow {
+  position: number;
+  type: Kind;
+  kpi: Kpi;
+  scenario: number;
+}
+
+interface Own {
+  position: number;
+  type: Kind;
+  kpi: string;
+  value: number;
+}
+
+/** The station's scenario-level KPIs by name and its parts' own, named `<position>.<type>.<kpi>` (pddt_scenarios.engine); combined when a part past the first has one. */
+function split(rows: ScenarioKpiRow[], station: string) {
   const bare = new Map<string, number>();
+  const own: Own[] = [];
   for (const r of rows) {
     if (r.station_id !== station) continue;
-    const m = /^\d+\.[a-z_]+\.(.+)$/.exec(r.kpi);
-    if (m) {
-      if (!own.has(m[1]!)) own.set(m[1]!, r.value);
-    } else bare.set(r.kpi, r.value);
+    const m = /^(\d+)\.([a-z_]+)\.(.+)$/.exec(r.kpi);
+    if (m) own.push({ position: Number(m[1]), type: m[2] as Kind, kpi: m[3]!, value: r.value });
+    else bare.set(r.kpi, r.value);
   }
-  const value = (k: string) => bare.get(k) ?? own.get(k);
+  return { bare, own, combined: own.some((o) => o.position > 0) };
+}
+
+/**
+ * One station's compare rows from a run's KPI rows. A run of one part reads that part's own KPI under its bare name unless the scenario serves that name itself;
+ * a combined project (two or more parts) keeps the scenario's KPIs alone here, and its parts' own are its part rows (`partRows`).
+ */
+export function compareRows(rows: ScenarioKpiRow[], station: string): CompareRow[] {
+  const { bare, own, combined } = split(rows, station);
+  if (!combined) for (const o of own) if (!bare.has(o.kpi)) bare.set(o.kpi, o.value);
   return KPIS.flatMap((kpi) => {
-    const scenario = value(kpi);
-    return scenario === undefined ? [] : [{ kpi, base: value(`${kpi}_base`) ?? null, scenario }];
+    const scenario = bare.get(kpi);
+    return scenario === undefined ? [] : [{ kpi, base: bare.get(`${kpi}_base`) ?? null, scenario }];
   });
+}
+
+/** A combined project's part rows at the station, by position and then the KPI order; none for a run of one part, whose own KPIs are its compare rows. */
+export function partRows(rows: ScenarioKpiRow[], station: string): PartRow[] {
+  const { own, combined } = split(rows, station);
+  if (!combined) return [];
+  return own
+    .flatMap((o) => (PART_KPIS.includes(o.kpi as Kpi) ? [{ ...o, kpi: o.kpi as Kpi }] : []))
+    .sort((a, b) => a.position - b.position || KPIS.indexOf(a.kpi) - KPIS.indexOf(b.kpi))
+    .map(({ position, type, kpi, value }) => ({ position, type, kpi, scenario: value }));
 }
 
 /** The base case a listed run's spec names, as GET /v1/scenarios/runs serves it; null when it names none. */
@@ -54,6 +90,16 @@ export interface ComparedRun {
 export interface CompareRunsRow {
   kpi: (typeof KPIS)[number];
   base: number | null;
+  first: number | null;
+  second: number | null;
+  difference: number | null;
+}
+
+/** One part's own KPI of a scenario comparison (#1493), the parts paired by position, kind and KPI. A part one run lacks is null on that side, never zero. */
+export interface CompareRunsPartRow {
+  position: number;
+  type: Kind;
+  kpi: Kpi;
   first: number | null;
   second: number | null;
   difference: number | null;
@@ -86,4 +132,21 @@ export function compareRuns(first: ComparedRun, second: ComparedRun, station: st
       { kpi, base: a.get(kpi)?.base ?? null, first: x, second: y, difference: x === null || y === null ? null : y - x },
     ];
   });
+}
+
+/** The part rows of two runs at one station side by side, by position, kind and the KPI order; null on different base cases, as `compareRuns`. */
+export function compareRunParts(first: ComparedRun, second: ComparedRun, station: string): CompareRunsPartRow[] | null {
+  if (!sameBaseCase(first.base_case, second.base_case)) return null;
+  const key = (p: Omit<PartRow, "scenario">) => `${p.position}\u0000${p.type}\u0000${p.kpi}`;
+  const a = new Map(partRows(first.kpis, station).map((p) => [key(p), p]));
+  const b = new Map(partRows(second.kpis, station).map((p) => [key(p), p]));
+  return [...new Map([...a, ...b]).values()]
+    .sort(
+      (p, q) => p.position - q.position || p.type.localeCompare(q.type) || KPIS.indexOf(p.kpi) - KPIS.indexOf(q.kpi),
+    )
+    .map(({ position, type, kpi }) => {
+      const x = a.get(key({ position, type, kpi }))?.scenario ?? null;
+      const y = b.get(key({ position, type, kpi }))?.scenario ?? null;
+      return { position, type, kpi, first: x, second: y, difference: x === null || y === null ? null : y - x };
+    });
 }

@@ -194,10 +194,6 @@ for (const lang of ["en", "ja"] as const)
   test(`a member runs added PV then storage at one station and reads the scenario and each part's own rows: ${lang}`, async ({
     page,
   }) => {
-    test.fail(
-      true,
-      "#1493: the form submits one modification and the result reads a part's KPIs under their bare names",
-    );
     test.skip(test.info().project.name === "tablet", "desktop and phone carry the tab's two layouts");
     const rows = SERVED_COPY.headroom![lang]!;
     await open(page, `/map?layer=headroom&lang=${lang}&st=${encodeURIComponent(await stationWithLoad())}`);
