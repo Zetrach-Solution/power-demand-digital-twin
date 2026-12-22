@@ -756,7 +756,6 @@ repos:
             dt/publish/register_municipality\.py$|
             dt/publish/register_page\.py$|
             dt/publish/register_sources_json\.py$|
-            dt/publish/serve_map\.py$|
             dt/validate/accuracy_panel\.py$|
             dt/validate/apply_h0_registry\.py$|
             dt/validate/coverage_reconcile\.py$|
