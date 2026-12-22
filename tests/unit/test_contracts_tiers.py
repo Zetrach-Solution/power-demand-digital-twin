@@ -152,6 +152,7 @@ def test_the_gate_runs_every_manual_hook_but_pytest_and_web_and_lints_the_whole_
                                                              "english-only", "no-version-in-file-name", "retired-names", "retired-names-in-paths",
                                                              "psql-shell-out", "no-new-entry-point", "no-host-path",
                                                              "zizmor", "actionlint", "squawk", "migration-not-in-a-transaction",
+                                                             "check-useless-excludes",   # pre-commit's own meta hook (#1464)
                                                              # the concern registry's hooks (#876; tests/unit/test_concern_hooks.py)
                                                              "concern-backups", "concern-scheduling", "concern-scheduling-files",
                                                              "concern-alerting", "concern-stack-definitions", "concern-python-envs",
