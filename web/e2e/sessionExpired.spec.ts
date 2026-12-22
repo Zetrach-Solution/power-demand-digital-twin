@@ -10,7 +10,10 @@ async function startExpiringSession(page: Page) {
     const path = "/src/auth/session.ts";
     const m = await import(/* @vite-ignore */ path);
     const authority = `${location.origin}/idp-stub`;
-    const settings = { ...m.authSettings({ VITE_OIDC_AUTHORITY: authority }, location.origin), automaticSilentRenew: false };
+    const settings = {
+      ...m.authSettings({ VITE_OIDC_AUTHORITY: authority }, location.origin),
+      automaticSilentRenew: false,
+    };
     sessionStorage.setItem(
       `oidc.user:${authority}:${settings.client_id}`,
       JSON.stringify({
@@ -43,14 +46,23 @@ for (const lang of ["en", "ja"] as const)
     });
     await page.goto(DEEP(lang));
     await expect(page.getByTestId("map-region")).toBeVisible();
-    const deepLink = await page.evaluate(() => location.pathname + location.search);
     await startExpiringSession(page);
     await expect(page.getByTestId("signed-in")).toBeVisible();
 
     await expect(page.getByTestId("session-expired")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("signed-in")).toHaveCount(0);
     await expect(page.getByTestId("session-sign-in")).toBeVisible();
+    // Nothing is clipped: on a phone the notice and its control are whole inside the window, as on a wide screen.
+    const width = page.viewportSize()!.width;
+    for (const id of ["session-expired", "session-sign-in"]) {
+      const box = (await page.getByTestId(id).boundingBox())!;
+      expect(box.x, id).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, id).toBeLessThanOrEqual(width + 0.5);
+    }
 
+    // The deep link is the address as it stands when the member signs in again: the page adds the hour and the tab to the one it was opened on.
+    const deepLink = await page.evaluate(() => location.pathname + location.search);
+    expect(deepLink).toMatch(/^\/map\?layer=headroom&lang=(en|ja)&.*st=AREA_A%2FS01/);
     await page.getByTestId("session-sign-in").click();
     await expect.poll(() => authRequests.length).toBeGreaterThan(0);
     const auth = new URL(authRequests[0]!);
@@ -58,5 +70,4 @@ for (const lang of ["en", "ja"] as const)
     const id = auth.searchParams.get("state")!;
     const stored = await page.evaluate((k) => localStorage.getItem(`oidc.${k}`), id);
     expect(JSON.parse(stored ?? "{}").data).toBe(deepLink);
-    expect(deepLink).toBe(DEEP(lang));
   });

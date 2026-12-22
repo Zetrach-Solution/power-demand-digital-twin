@@ -2,7 +2,7 @@ import { Activity, BookOpen, ChevronRight, Database, House, ListChecks, Map } fr
 import { useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
-import { getSignedIn, sessionExpired, subscribeExpired, subscribeSignedIn } from "@/auth/session";
+import { getExpired, getSignedIn, subscribeExpired, subscribeSignedIn } from "@/auth/session";
 import { useBuild, useBundle } from "@/data/hooks";
 import { useGrid } from "@/state/store";
 import { CommandSearch } from "./CommandSearch";
@@ -158,7 +158,7 @@ export function ControlTopBar({ title, map = false }: { title: string; map?: boo
   const navigate = useNavigate();
   const lang = langFromSearch(search);
   const signedIn = useSyncExternalStore(subscribeSignedIn, getSignedIn);
-  const expired = useSyncExternalStore(subscribeExpired, sessionExpired);
+  const expired = useSyncExternalStore(subscribeExpired, getExpired);
   const internal = useBundle().data?.audience === "internal";
   const build = useBuild().data;
   const switchTo = () => {
@@ -188,9 +188,22 @@ export function ControlTopBar({ title, map = false }: { title: string; map?: boo
         </span>
       )}
       <span className={map ? "flex shrink-0 items-center gap-1" : "ml-auto flex shrink-0 items-center gap-1"}>
+        {/* Under md the bar has no room for the sentence: the notice and its control take a strip of their own under the 46 px bar, where the sentence wraps. */}
         {expired && (
-          <span className="font-medium" role="alert" data-testid="session-expired">
-            {ta("Session expired")}
+          <span
+            className="flex items-center gap-1 max-md:fixed max-md:inset-x-0 max-md:top-[46px] max-md:z-50 max-md:justify-between max-md:border-b max-md:border-line max-md:bg-surface max-md:pl-3"
+            data-testid="session-expired-strip"
+          >
+            <span className="font-medium" role="alert" data-testid="session-expired">
+              {ta("Session expired")}
+            </span>
+            <button
+              className="inline-flex min-h-11 shrink-0 items-center px-2 font-medium text-ink desk:min-h-10"
+              onClick={() => void expired.signIn()}
+              data-testid="session-sign-in"
+            >
+              {ta("Header, sign in again")}
+            </button>
           </span>
         )}
         {signedIn && (

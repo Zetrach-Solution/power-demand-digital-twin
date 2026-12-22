@@ -141,3 +141,43 @@ describe("signing out", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("an expired session", () => {
+  it("clears who is signed in, says it has expired, and signs in again to the page the address names", async () => {
+    vi.resetModules();
+    const location = { pathname: "/map", search: "?layer=headroom&lang=en&st=AREA_A%2FS01" };
+    vi.stubGlobal("window", { location, history: { replaceState() {} } });
+    const signinRedirect = vi.fn(async () => undefined);
+    let expire = () => undefined as void;
+    vi.doMock("oidc-client-ts", () => ({
+      WebStorageStateStore: class {},
+      UserManager: class {
+        events = {
+          addUserLoaded() {},
+          addUserUnloaded() {},
+          addSilentRenewError() {},
+          addAccessTokenExpired: (cb: () => void) => void (expire = cb),
+        };
+        getUser = async () => ({ expired: false, access_token: partner, profile: { name: "Test User" } });
+        signinRedirect = signinRedirect;
+      },
+    }));
+    const m = await import("./session");
+    const s = m.createSession(m.authSettings({ VITE_OIDC_AUTHORITY: "https://idp" }, "https://x", {} as Storage)!);
+    await s.start("/");
+    expect(m.getSignedIn()).not.toBeNull();
+    expect(m.sessionExpired()).toBe(false);
+    // The address moves on after sign-in; signing in again returns to where it stands when the member asks.
+    location.search = "?layer=headroom&lang=en&st=AREA_A%2FS01&t=12";
+    expire();
+    expect(m.getSignedIn()).toBeNull();
+    expect(m.sessionExpired()).toBe(true);
+    await m.getExpired()!.signIn();
+    expect(signinRedirect).toHaveBeenCalledWith({
+      state: "/map?layer=headroom&lang=en&st=AREA_A%2FS01&t=12",
+      ui_locales: "en",
+    });
+    vi.doUnmock("oidc-client-ts");
+    vi.unstubAllGlobals();
+  });
+});

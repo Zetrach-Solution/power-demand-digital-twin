@@ -84,10 +84,16 @@ export function setSignedIn(v: SignedIn | null) {
   signedInListeners.forEach((l) => l());
 }
 
-/** True once the session could not be renewed: the header says so and the person signs in again. Read with useSyncExternalStore. */
-let expired = false;
+/**
+ * Set once the session could not be renewed: the header says so and offers `signIn`, which goes to the identity provider and comes back to the page the address names.
+ * Read with useSyncExternalStore.
+ */
+export interface Expired {
+  signIn: () => Promise<void>;
+}
+let expired: Expired | null = null;
 const listeners = new Set<() => void>();
-const setExpired = (v: boolean) => {
+const setExpired = (v: Expired | null) => {
   expired = v;
   listeners.forEach((l) => l());
 };
@@ -95,7 +101,8 @@ export const subscribeExpired = (l: () => void) => {
   listeners.add(l);
   return () => void listeners.delete(l);
 };
-export const sessionExpired = () => expired;
+export const sessionExpired = () => expired !== null;
+export const getExpired = () => expired;
 
 /**
  * What the redirect to the identity provider carries: where to return to, and the language the person is reading the page in (`ui_locales`, which the provider uses for
@@ -147,14 +154,19 @@ export function createSession(settings: UserManagerSettings): Session {
   const hold = (token: string | null) => setTokenProvider(() => token);
   manager.events.addUserLoaded((u) => hold(u.access_token));
   manager.events.addUserUnloaded(() => hold(null));
-  manager.events.addSilentRenewError(() => {
+  // Re-authentication in place: the signed-in line goes, and signing in again returns to the deep link (station, layer, hour) the address carries at that moment.
+  const lapse = () => {
     hold(null);
-    setExpired(true);
-  });
-  manager.events.addAccessTokenExpired(() => {
-    hold(null);
-    setExpired(true);
-  });
+    setSignedIn(null);
+    setExpired({
+      signIn: () => {
+        const { pathname, search } = window.location;
+        return manager.signinRedirect(signinArgs(pathname + search, search));
+      },
+    });
+  };
+  manager.events.addSilentRenewError(lapse);
+  manager.events.addAccessTokenExpired(lapse);
   const session: Session = {
     async start(returnTo) {
       const returning = window.location.pathname === "/oidc/callback";
