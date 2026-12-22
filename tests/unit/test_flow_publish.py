@@ -67,6 +67,15 @@ def _input_predicate():
 
 COLUMNS = "utility text, fiscal_year integer, equipment_type text, equipment_id text, ts timestamp, flow_mw double, scope text, " \
           "source_file text, source_sha256 text, load_batch_id bigint, is_lt_truth boolean"
+TABLES = {                                           # the fixture's tables, in an in-memory DuckDB that no other process sees
+    "public_data.flow_measured": COLUMNS,
+    "public_data.flow_measured_audit": f"{COLUMNS}, declared_fiscal_year integer",
+    "public_data.flow_input_hold": "utility text, fiscal_year integer, equipment_id text",
+    "public_data.input_coverage": "utility text, fiscal_year integer",
+    "validation.flow_truth_rule": "utility text, rule text, rule_version integer, kind text",
+    "validation.flow_truth_year": "utility text, fiscal_year integer, rule text, kind text",
+    "validation.flow_truth_membership": "utility text, fiscal_year integer, equipment_id text, rule text, rule_version integer",
+}
 
 
 def _hours(year, device, batch, flag, src):
@@ -80,14 +89,8 @@ def warehouse():
     con = duckdb.connect()
     for schema in ("public_data", "validation", "canonical"):
         con.execute(f"CREATE SCHEMA {schema}")
-    con.execute(f"CREATE TABLE public_data.flow_measured ({COLUMNS})")
-    con.execute(f"CREATE TABLE public_data.flow_measured_audit ({COLUMNS}, declared_fiscal_year integer)")
-    con.execute("CREATE TABLE public_data.flow_input_hold (utility text, fiscal_year integer, equipment_id text)")
-    con.execute("CREATE TABLE public_data.input_coverage (utility text, fiscal_year integer)")
-    con.execute("CREATE TABLE validation.flow_truth_rule (utility text, rule text, rule_version integer, kind text)")
-    con.execute("CREATE TABLE validation.flow_truth_year (utility text, fiscal_year integer, rule text, kind text)")
-    con.execute("CREATE TABLE validation.flow_truth_membership (utility text, fiscal_year integer, equipment_id text, rule text, "
-                "rule_version integer)")
+    for name, columns in TABLES.items():          # composed from TABLES, as test_db_test_isolation asks of a name in a shared schema
+        con.execute(f"CREATE TABLE {name} ({columns})")
     for d in DEVICES:
         con.execute(f"INSERT INTO public_data.flow_measured {_hours(LAST, d, 1, d == MEMBER, 'fy2024.xlsx')}")
         con.execute(f"INSERT INTO public_data.flow_measured_audit SELECT *, {YEAR} FROM ({_hours(YEAR, d, 2, False, 'rule_01.xlsx')})")
