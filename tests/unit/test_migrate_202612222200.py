@@ -41,7 +41,10 @@ def test_its_version_is_unique_and_after_every_migration_of_both_databases():
     # Flyway runs with outOfOrder off: a version below one already applied is skipped and fails validation. A later migration's pull request bounds
     # this to the versions below its own.
     numbers = [int(re.match(r"migrate_(?:pub_)?(\d+)_", p.name)[1]) for p in [*(REPO / "db").glob("migrate_*.sql"), *(REPO / "db" / "pub").glob("migrate_pub_*.sql")]]
-    assert numbers.count(int(ID)) == 1 and max(n for n in numbers if n < int(ID)) == 202612222100
+    # Unique within its own database, as test_migrate_202612222100 counts it: each database has its own Flyway history, and the
+    # pgdt_pub migration of the same minute (#1552) is no collision.
+    warehouse = [int(re.match(r"migrate_(\d+)_", p.name)[1]) for p in (REPO / "db").glob("migrate_*.sql")]
+    assert warehouse.count(int(ID)) == 1 and max(n for n in numbers if n < int(ID)) == 202612222100
 
 
 def test_the_committed_file_is_lf_and_names_its_reversal():
