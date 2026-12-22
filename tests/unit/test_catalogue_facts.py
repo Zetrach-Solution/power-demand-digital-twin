@@ -474,7 +474,7 @@ def test_every_family_and_every_unloaded_publisher_has_exactly_one_inventory_row
             continue
         dag, _, loaders = by.partition(": ")
         assert dag == family.dag_id and dag in dags, relation                     # the DAG id names a file of orchestration/dags
-        modules = [loader.run.split(":")[0] for loader in family.loaders]
+        modules = [loader.run.split(":")[0] for loader in family.loaders if not loader.derived]   # a derived task ingests no publisher's files (#1522)
         if m["inventory"] == "flow":
             assert not any(mod in str(t) for mod in modules), relation             # the served file names no flow loader module (NEVER_NAMED)
         else:
