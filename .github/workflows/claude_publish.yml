@@ -223,8 +223,10 @@ jobs:
             title="$(jq -r '.title // empty' "$A/result.json" 2>/dev/null | head -c 200)"; [ -n "$title" ] || title="$(git log -1 --format=%s "$HEAD_SHA")"
             {
               jq -r '.body // empty' "$A/result.json" 2>/dev/null | head -c 20000
-              # An issue that names later slices stays open when one slice merges (#788): "Part of" links without closing.
+              # An issue that names later slices stays open when one slice merges (#788): "Part of" links without closing. So does an issue
+              # whose job stopped short: the title says "(partial)" or the body has a "Not done" heading (#1431, #1434, #1439 and #1440 closed early).
               kw=Closes; gh issue view "$N" --repo "$GITHUB_REPOSITORY" --json body --jq .body | grep -qiE '^#+ *later slices' && kw='Part of'
+              grep -qiE '\(partial\)|^#+ *not done' <<< "${title}"$'\n'"$(jq -r '.body // empty' "$A/result.json" 2>/dev/null)" && kw='Part of'
               printf '\n\n%s #%s\n' "$kw" "$N"
             } > "$RUNNER_TEMP/body.md"
             pr="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md")"
