@@ -386,6 +386,9 @@ def test_the_templates_read_the_event_extra_and_the_params(loaders):
     assert "params.fiscal_year" in env["PGDT_FISCAL_YEAR"] and "params.utilities" in env["PGDT_UTILITIES"]
     meti = loaders.loader_task(loaders.FAMILIES["meti"].loaders[0])["env"]
     assert meti["PGDT_RELEASE_FISCAL_YEAR"] == "" and "params.fiscal_year" in meti["PGDT_FISCAL_YEAR"]    # not on_release: a Param only
+    for key in ("meti", "msm"):                                                                         # on_release by `held` (#1581)
+        family = loaders.FAMILIES[key]
+        assert family.on_release and loaders.loader_task(family.loaders[0], family.on_release)["env"]["PGDT_RELEASE_FISCAL_YEAR"] == loaders.RELEASE_YEAR
 
 
 def test_each_flow_loader_records_the_utilities_its_module_loads(loaders):

@@ -335,9 +335,11 @@ To load a family now, whatever its cadence: **Dags → pgdt_load_<family> → Tr
 bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger pgdt_load_jepx'
 ```
 
-The flow, METI and MSM loaders load one fiscal year per run, and none defaults one (#1418): a run of `pgdt_load_flow`, `pgdt_load_meti`
-or `pgdt_load_msm` names it in the Param `fiscal_year` (and, for flow, `utilities` if not every loader's own), or its loaders skip. FY2024
-by hand:
+The flow, METI and MSM loaders load one fiscal year per run, and none defaults one (#1418): the year is the release event's, or a manual
+run of `pgdt_load_flow`, `pgdt_load_meti` or `pgdt_load_msm` names it in the Param `fiscal_year` (and, for flow, `utilities` if not every
+loader's own), or its loaders skip. For METI and MSM, landing a complete year starts its load: both workbooks `6-1-N.xlsx` and `6-2-N.xlsx`
+under `data/meti_demand/`, or every initial time of April N to March N+1 under `data/msm/grib/` (their `held` rule, "The release watcher").
+A manual trigger with a year stays the fallback. FY2024 by hand:
 
 ```bash
 bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger pgdt_load_meti --conf "{\"fiscal_year\": 2024}"'
@@ -372,7 +374,10 @@ target), fix the file or the parser, and run the DAG again for the year; the nex
 ## The release watcher, `pgdt_release_check`
 
 Daily at 06:00 Tokyo time, no catch-up (#1408). `check` runs `dt/ingest/release_check.py`, which reads each publisher page whose
-inventory row in the dbt sources has a `release` pattern and prints one JSON row per page; it writes nothing, so it takes no lock
+inventory row in the dbt sources has a `release` pattern and prints one JSON row per page. A row whose page a machine may not read can name
+instead its loader's own test of its held files, `held: "dt.ingest.<module>:<function>"` (METI and MSM, #1581): no request is made, the
+function lists the local folder the loader reads, and the row's year is the newest fiscal year whose files are all held (`no_match` when none
+is). `check` writes nothing, so it takes no lock
 and no pool, and it is green whenever it ran. `announce` adds an event of the family's source asset (`source.<family>`, through the
 alias `source-release`) for each page whose fiscal year is above both the year held and the year last announced for that page, with
 the row as the event's `extra`; each year is announced once. `refused` is red when a page answered other than 200, was unreachable or
@@ -380,7 +385,7 @@ matched nothing: look at its log, then at the page, and fix the row's `release` 
 A red run opens `[ticket] PgdtAirflowDagRunFailed on pgdt_release_check`, and no success within its 25-hour window (a day plus its task
 limits, `conf/observability/rules.yaml`) opens `[ticket] PgdtAirflowDagStale on pgdt_release_check` (RUNBOOK, "Airflow's DAGs").
 
-**Assets → source.<family>** lists the releases found. A family with `on_release` in `orchestration/pgdt_loaders.py` (today `flow` and `jepx`)
+**Assets → source.<family>** lists the releases found. A family with `on_release` in `orchestration/pgdt_loaders.py` (today `flow`, `jepx`, `meti` and `msm`)
 is scheduled on 15:00 or an event of its source asset, whichever comes first; a run an event started is due whatever the cadence, and
 its loaders get the year as `PGDT_RELEASE_FISCAL_YEAR`. A flow event loads its `utility` and `fiscal_year` in the loader that owns the
 utility, and the other two skip; the year is staged, audited and published ("Write-Audit-Publish, `pgdt_load_flow`"). The loaders still read the files pinned under `data/`: fetch and pin the new

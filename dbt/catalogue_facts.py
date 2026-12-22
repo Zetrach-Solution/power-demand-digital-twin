@@ -20,9 +20,11 @@ code calls.
 
 dbt/models/catalogue_inputs.md ends with the doc block `source_inventory` (#1401): one line per public source, from the inventory rows that
 `config.meta` of the source tables carry (`inventory`, `published_through`, `ingested_by`, `held`, `no_freshness`) and their freshness blocks.
-Each row's `release` says how the release watcher reads its page for the latest fiscal year (releases(); #1408), and --check refuses a row without one.
+Each row's `release` says how the release watcher finds the latest fiscal year (releases(); #1408): a pattern read on its page, or, for a page a
+machine may not read, the loader's own test of its held files (`held`), and --check refuses a row without one.
 """
 import argparse
+import ast
 import json
 import pathlib
 import re
@@ -235,14 +237,26 @@ def _held(text):
 ERAS = ("western", "reiwa")
 
 
+HELD = re.compile(r"dt\.ingest\.[a-z_][a-z0-9_]*:[a-z_][a-z0-9_]*")
+
+
 def _release_problem(rule):
-    """Why `rule` is not a release rule, or None: `{pattern: <regex with one group, the year>, era: western | reiwa}` or `{none: <reason>}`."""
+    """Why `rule` is not a release rule, or None: `{pattern: <regex with one group, the year>, era: western | reiwa}` (a page read for its
+    years), `{held: "dt.ingest.<module>:<function>"}` (the loader's own test of which fiscal years its held files complete, for a page a
+    machine may not read) or `{none: <reason>}`."""
     if not isinstance(rule, dict):
         return f"no `release` rule (got {rule!r})"
     if set(rule) == {"none"}:
         return None if isinstance(rule["none"], str) and rule["none"].strip() else "`none` needs its reason"
+    if set(rule) == {"held"}:
+        if not (isinstance(rule["held"], str) and HELD.fullmatch(rule["held"])):
+            return f"`held` names a function of a dt.ingest module as \"dt.ingest.<module>:<function>\", got {rule['held']!r}"
+        module, function = rule["held"].split(":")
+        path = REPO.joinpath(*module.split(".")).with_suffix(".py")
+        defined = {n.name for n in ast.parse(path.read_text(encoding="utf-8")).body if isinstance(n, ast.FunctionDef)} if path.is_file() else set()
+        return None if function in defined else f"`held` names {rule['held']!r}, which is not a function defined in {module}"
     if set(rule) != {"pattern", "era"} or rule["era"] not in ERAS:
-        return f"a release rule is {{pattern, era: {' | '.join(ERAS)}}} or {{none: <reason>}}, got {rule!r}"
+        return f"a release rule is {{pattern, era: {' | '.join(ERAS)}}}, {{held: <module>:<function>}} or {{none: <reason>}}, got {rule!r}"
     try:
         groups = re.compile(rule["pattern"]).groups
     except (re.error, TypeError) as e:

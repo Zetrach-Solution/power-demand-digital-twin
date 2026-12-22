@@ -1,8 +1,14 @@
 """pgdt_load_msm: JMA MSM-GPV files held from the RISH archive, loaded into public_data.msm_weather on the cadence the catalogue records (issue #743).
 
 Loader: dt/ingest/etl_msm_gpv.py --fiscal-year N, as it runs by hand: April to March of N, from the held GRIB2 files only, and rows already loaded
-are kept. N is the Param `fiscal_year` of a manual run; with none the loader skips (#1418). It does not take the database lock, so the task's lock
-check alone keeps it from meeting another writer. The catalogue's cadence is `irregular` (migrate_076): only a manual run of this DAG loads.
+are kept. N is the year of the release event that started the run, else the Param `fiscal_year` of a manual run; with none the loader skips
+(#1418). It does not take the database lock, so the task's lock check alone keeps it from meeting another writer. The catalogue's cadence is
+`irregular` (migrate_076): a clock run does not load.
+
+The family runs on a release (`on_release`, #1581): RISH's archive is not read (ARCH_REFUSED), so pgdt_release_check reads data/msm/grib
+instead, and a fiscal year whose every initial time is held (the `held` rule, etl_msm_gpv.held_years) is an event of the source asset
+source.msm, which starts a run that is due whatever the cadence. Landing the year's files is all a person does; a manual run with a year
+stays the fallback.
 
 The family, its loader and its table are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
 15:00 Tokyo time, `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the

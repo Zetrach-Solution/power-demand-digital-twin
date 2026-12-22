@@ -83,6 +83,58 @@ def test_main_prints_the_json_list_as_its_last_line_and_exits_0_whatever_the_pag
 def test_the_rules_are_the_dbt_sources_own():
     rows = rc.rules()
     assert rows and all(r["problem"] is None for r in rows) and any("pattern" in r["release"] for r in rows)
+    held = {r["family"]: r["release"]["held"] for r in rows if "held" in r["release"]}
+    assert held == {"meti": "dt.ingest.ingest_meti_fy2024:held_years", "msm": "dt.ingest.etl_msm_gpv:held_years"}
+
+
+# ---- a `held` rule (#1581): the loader's own folder, listed; no request -------------------------------------------------------------------
+
+METI = "dt.ingest.ingest_meti_fy2024:held_years"
+
+
+def _never(url):
+    raise AssertionError(f"a held row made a request: {url}")
+
+
+def _held_row(rule=METI, family="meti", held=2024):
+    return {"inventory": family, "family": family, "utility": None, "page": "not recorded", "release": {"held": rule}, "held": held,
+            "problem": None}
+
+
+def _files(tmp_path, *names):
+    for n in names:
+        (tmp_path / n).write_bytes(b"")
+    return lambda folder: list(tmp_path.iterdir())
+
+
+def test_a_meti_year_needs_both_workbooks_and_the_row_names_the_folder(tmp_path):
+    listing = _files(tmp_path, "6-1-2024.xlsx", "6-2-2024.xlsx", "6-1-2025.xlsx", "notes.txt")
+    [got] = rc.check([_held_row()], get=_never, today=TODAY, listing=listing)
+    assert got["status"] == rc.FOUND and got["fiscal_year"] == 2024 and got["page"] == "data/meti_demand"   # FY2025 lacks 6-2
+    assert set(got) == {"inventory", "family", "utility", "page", "status", "fiscal_year", "held", "etag", "last_modified", "checked"}
+    [got] = rc.check([_held_row()], get=_never, today=TODAY, listing=_files(tmp_path, "6-2-2025.xlsx"))
+    assert got["fiscal_year"] == 2025
+    [got] = rc.check([_held_row()], get=_never, today=TODAY, listing=lambda folder: [])
+    assert got["status"] == rc.NO_MATCH and got["fiscal_year"] is None
+
+
+def test_an_msm_row_is_read_from_its_folder_with_no_request(tmp_path):
+    from dt.ingest import etl_msm_gpv as etl
+
+    for y, m in etl.fiscal_months(2025):
+        for _, utc in etl._iter_inits(y, m):
+            with open(tmp_path / etl._fname(utc), "wb") as f:
+                f.truncate(etl.HELD_BYTES + 1)
+    [got] = rc.check([_held_row("dt.ingest.etl_msm_gpv:held_years", "msm")], get=_never, today=TODAY,
+                     listing=lambda folder: list(tmp_path.iterdir()))
+    assert got["status"] == rc.FOUND and got["fiscal_year"] == 2025 and got["page"] == "data/msm/grib"
+
+
+def test_a_meti_year_announced_again_replaces_that_year_in_one_transaction():
+    from dt.ingest import ingest_meti_fy2024 as meti
+
+    script = meti.load_script(2025, "")
+    assert script.startswith("BEGIN;\n" + meti.delete_sql(2025)) and script.endswith("COMMIT;\n") and "'2025-04-01'" in script
 
 
 # ---- announce: a year above the held year and the last announced one, once -------------------------------------------------------------------
@@ -154,6 +206,17 @@ def test_a_page_of_a_family_is_compared_with_its_own_last_event(dag):
     events = [_Event({"utility": "TOHOKU", "fiscal_year": 2025}), _Event({"utility": "KYUSHU", "fiscal_year": 2024})]
     rows = [_found(2025, "flow", "TOHOKU", 2024), _found(2025, "flow", "KYUSHU", 2024)]
     assert [r["utility"] for r in dag.releases(rows, lambda family: events)] == ["KYUSHU"]
+
+
+def test_a_held_year_is_announced_once_and_the_next_morning_announces_nothing(dag, tmp_path):
+    listing = _files(tmp_path, "6-1-2025.xlsx", "6-2-2025.xlsx")
+    events = {"meti": []}
+    morning = rc.check([_held_row()], get=_never, today=TODAY, listing=listing)
+    first = dag.releases(morning, lambda family: events[family])
+    assert [(r["family"], r["fiscal_year"]) for r in first] == [("meti", 2025)]
+    events["meti"].extend(_Event(r) for r in first)
+    again = rc.check([_held_row()], get=_never, today=TODAY + datetime.timedelta(days=1), listing=listing)
+    assert dag.releases(again, lambda family: events[family]) == []
 
 
 def test_a_failed_row_or_a_publisher_no_family_loads_is_never_announced(dag):

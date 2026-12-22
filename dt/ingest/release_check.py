@@ -1,4 +1,5 @@
-"""The release watcher's check: each public source's publisher page, read for the latest fiscal year it lists. It reads web pages only; no database.
+"""The release watcher's check: each public source's publisher page, read for the latest fiscal year it lists, or, for a `held` rule, the
+local folder of the files its loader reads. It reads web pages and local folders; no database.
 
 Layer: source/ingest. Single source: the `release` rule of each source-inventory row in the dbt sources (dbt/catalogue_facts.py releases();
 decision 0049: a catalogue fact is written once). Run by the DAG pgdt_release_check (orchestration/dags/pgdt_release_check.py) as
@@ -11,11 +12,19 @@ The last line printed is one JSON list, a row per page read:
 {inventory, family, utility, page, status, fiscal_year, held, etag, last_modified, checked}. `status` is FOUND, NO_MATCH, `http_<code>` for a
 page that did not answer 200, or UNREACHABLE; only FOUND carries a year. A page that refuses or fails is a row, never a crash: the exit code is 0
 whenever the check ran, and the DAG's `announce` decides what a row means. A row whose rule is `none` (a page a machine does not read) is not
-listed. The fetch is an argument, so the tests pass recorded responses and never reach the web.
+listed. A row whose rule is `held` ("dt.ingest.<module>:<function>", for a page a machine may not read) makes no request: the named function,
+the loader's own, lists its folder and returns the fiscal years its held files complete; the row is FOUND with the newest, else NO_MATCH, and
+its `page` is the folder read. The fetch and the listing are arguments, so the tests pass recorded responses and folders and never reach the web.
+
+Product: Airflow 3.3 data-aware scheduling (the DAG's `source-release` AssetAlias events). Airflow's FileSensor, FileTrigger and an
+AssetWatcher were searched and none fits: a file sensor or trigger fires when a path appears, not when a fiscal year is complete, and it
+carries no year. An AssetWatcher needs an event trigger (a message queue) that local folders do not have.
 """
 
 import datetime as dt
+import importlib
 import importlib.util
+import inspect
 import json
 import pathlib
 import re
@@ -105,6 +114,34 @@ def check_row(row: Mapping[str, Any], get: Callable[[str], Page], checked: str) 
     return out
 
 
+def list_folder(folder: pathlib.Path) -> list[pathlib.Path]:
+    """The files of `folder`, as a `held` rule's function lists it; none when the folder is not there."""
+    return list(folder.iterdir()) if folder.is_dir() else []
+
+
+def check_held(
+    row: Mapping[str, Any],
+    listing: Callable[[pathlib.Path], Iterable[pathlib.Path]],
+    checked: str,
+) -> dict[str, Any]:
+    """The JSON row of one inventory row whose rule is `held`: the named function's newest complete fiscal year, and no request."""
+    module, name = row["release"]["held"].split(":")
+    function = getattr(importlib.import_module(module), name)
+    folder = pathlib.Path(inspect.signature(function).parameters["folder"].default)
+    years = function(folder, listing=listing)
+    out = {k: row[k] for k in ("inventory", "family", "utility", "held")}
+    page = folder.relative_to(REPO).as_posix() if folder.is_relative_to(REPO) else str(folder)
+    out.update(
+        page=page,
+        status=FOUND if years else NO_MATCH,
+        fiscal_year=max(years) if years else None,
+        checked=checked,
+        etag=None,
+        last_modified=None,
+    )
+    return out
+
+
 def rules() -> list[dict[str, Any]]:
     """dbt/catalogue_facts.py's releases(), by its file (dbt/ is not a package): each inventory row with its rule."""
     sys.path.insert(0, str(REPO / "dbt"))
@@ -122,8 +159,10 @@ def check(
     rows: Iterable[Mapping[str, Any]],
     get: Callable[[str], Page] = fetch,
     today: dt.date | None = None,
+    listing: Callable[[pathlib.Path], Iterable[pathlib.Path]] = list_folder,
 ) -> list[dict[str, Any]]:
-    """The JSON rows of every row whose rule is a pattern. A row whose rule is not one (dbt/catalogue_facts.py --check refuses it) is an error."""
+    """The JSON rows of every row whose rule is a pattern or `held`. A row whose rule is not one (dbt/catalogue_facts.py --check refuses it)
+    is an error."""
     checked = (today or dt.datetime.now(ZoneInfo("Asia/Tokyo")).date()).isoformat()
     rows = list(rows)
     bad = [r for r in rows if r.get("problem")]
@@ -131,7 +170,11 @@ def check(
         raise ValueError(
             f"inventory rows without a release rule: {', '.join(str(r['inventory']) for r in bad)}; run dbt/catalogue_facts.py --check"
         )
-    return [check_row(r, get, checked) for r in rows if "pattern" in r["release"]]
+    return [
+        check_row(r, get, checked) if "pattern" in r["release"] else check_held(r, listing, checked)
+        for r in rows
+        if "pattern" in r["release"] or "held" in r["release"]
+    ]
 
 
 def main(argv: list[str] | None = None) -> int:
