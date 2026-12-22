@@ -74,7 +74,7 @@ def source(conn: FakePub) -> PubBaseCaseSource:
 
 
 def test_a_base_case_is_the_builds_float16_megawatts_in_kilowatts():
-    row = {**series(1), "capacity_mw": 12.5}
+    row = {**series(1), "operating_capacity_mw": 12.5}
     conn = FakePub(stations={"TEPCO/A1": row})
     case = source(conn).base_case(resolved(), "TEPCO/A1")
     for attr, name in (("net_flow_kw", "net"), ("demand_kw", "gross"), ("pv_kw", "pv")):
@@ -86,7 +86,7 @@ def test_a_base_case_is_the_builds_float16_megawatts_in_kilowatts():
 def test_the_build_is_looked_up_once_per_resolved_version_and_every_value_is_bound():
     conn = FakePub(
         builds={"estimate.3": BUILD_RUN, "estimate.4": BUILD_RUN},
-        stations={k: {**series(i), "capacity_mw": 10.0} for i, k in enumerate(("KYUSHU/1", "KYUSHU/2"))},
+        stations={k: {**series(i), "operating_capacity_mw": 10.0} for i, k in enumerate(("KYUSHU/1", "KYUSHU/2"))},
     )
     src = source(conn)
     for version in ("3", "3", "4"):
@@ -109,7 +109,7 @@ def test_a_station_with_no_series_raises_lookup_error():
 
 
 def test_a_station_with_no_capacity_raises_value_error_naming_it():
-    conn = FakePub(stations={"TEPCO/A1": {**series(2), "capacity_mw": None}})
+    conn = FakePub(stations={"TEPCO/A1": {**series(2), "operating_capacity_mw": None}})
     with pytest.raises(ValueError, match="TEPCO/A1: no operating capacity"):
         source(conn).base_case(resolved(), "TEPCO/A1")
 

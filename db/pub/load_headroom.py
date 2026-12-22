@@ -8,7 +8,7 @@ pub.headroom_flags (the basis marker and the full reason, both kinds, a row per 
 
 The rule is dt/publish/headroom.py's (the Validator's headroom ruling, 2026-10-22, with the addenda): load = C - net on layer z1, reverse = C + net on every layer, the 90-percent
 value floored at zero, the median, the hours below zero, the lowest hour, the sorted-hours duration curve stored as float16. C is the register's operating capacity (opcap_mva read as MW),
-which the roster holds as pub.station.capacity_mw. The series come from the export's files; the layer, the capacity, the sets and the radius from the roster (the radius is
+which the roster holds as pub.station.operating_capacity_mw. The series come from the export's files; the layer, the capacity, the sets and the radius from the roster (the radius is
 pub_internal.station_internal.radius_km, from db/pub/station_roster_input.sql); the threshold, the flagged count and the claim id from the run's named build definitions (long_feeder_radius_km, long_feeder_flagged,
 headroom_claim_id, headroom_claim). `as_of` is the JST date of metadata.build_info.built_at.
 
@@ -57,7 +57,7 @@ from dt.publish.headroom import (  # noqa: E402,F401  (the plan of the rows is t
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 DEFINITIONS = ("long_feeder_radius_km", "long_feeder_flagged", "headroom_claim_id", "headroom_claim")
 TABLES, MAP_NAMES = ("pub.station_headroom", "pub.headroom_load", "pub.headroom_flags"), [headroom.MAP_SCALE_NAME, headroom.GRIDLINES_NAME]
-TYPES = {"capacity_mw": float, "reached90": float, "median": float, "lowest_value": float, "hours_above": int, "lowest_hour": int, "exceeds_capacity": bool, "long_feeder_likely": bool}
+TYPES = {"operating_capacity_mw": float, "reached90": float, "median": float, "lowest_value": float, "hours_above": int, "lowest_hour": int, "exceeds_capacity": bool, "long_feeder_likely": bool}
 
 
 def hex_field(data):
@@ -102,7 +102,7 @@ def copy_rows(rows, columns):
             v = row[c]
             if c == "duration_curve":
                 cells.append(hex_field(v))
-            elif c in ("reached90", "median", "lowest_value", "capacity_mw") and v is not None:
+            elif c in ("reached90", "median", "lowest_value", "operating_capacity_mw") and v is not None:
                 cells.append(roster_loader.format_real(v))
             else:
                 cells.append(roster_loader.copy_field(v))
@@ -205,14 +205,14 @@ def keys_of(name, sql, params=None):
 
 
 def read_roster(name, run):
-    text = apply_pub.psql(name, "SELECT s.station_key || chr(9) || s.utility || chr(9) || coalesce(s.capacity_mw::text, '') || chr(9) || coalesce(s.capacity_source, '') || chr(9) || s.rank_eligible_member::int\n"
+    text = apply_pub.psql(name, "SELECT s.station_key || chr(9) || s.utility || chr(9) || coalesce(s.operating_capacity_mw::text, '') || chr(9) || coalesce(s.operating_capacity_source, '') || chr(9) || s.rank_eligible_member::int\n"
                           " || chr(9) || s.reverse_eligible::int || chr(9) || i.load_eligible::int || chr(9) || coalesce(i.layer, '') || chr(9) || coalesce(i.series_basis, '') || chr(9) || coalesce(i.ineligible_reason, '') || chr(9) || coalesce(i.radius_km::text, '')\n"
                           " FROM pub.station s JOIN pub_internal.station_internal i ON i.run_id = s.run_id AND i.station_key = s.station_key WHERE s.run_id = %s", params=[run])
     out = []
     for line in text.splitlines():
         p = line.split(chr(9))
         if len(p) == 11:
-            out.append({"key": p[0], "area": p[1], "capacity_mw": float(p[2]) if p[2] else None, "capacity_source": p[3] or None, "member": p[4] == "1", "reverse_eligible": p[5] == "1",
+            out.append({"key": p[0], "area": p[1], "operating_capacity_mw": float(p[2]) if p[2] else None, "operating_capacity_source": p[3] or None, "member": p[4] == "1", "reverse_eligible": p[5] == "1",
                         "load_eligible": p[6] == "1", "layer": p[7] or None, "series_basis": p[8] or None, "ineligible_reason": p[9] or None, "radius_km": float(p[10]) if p[10] else None})
     return out
 

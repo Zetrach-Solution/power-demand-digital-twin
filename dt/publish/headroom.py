@@ -173,8 +173,8 @@ def build(capacity, layer, series_own, neg_gross, net, kind, series_fallback=Fal
 PUB_COLUMNS = (
     "station_key",
     "kind",
-    "capacity_mw",
-    "capacity_source",
+    "operating_capacity_mw",
+    "operating_capacity_source",
     "reached90",
     "exceeds_capacity",
     "long_feeder_likely",
@@ -228,9 +228,9 @@ def plan_rows(roster, nets, long_feeder, as_of, claim_id):
         if r["layer"] not in LAYERS:
             raise HeadroomStop(f"stop: {r['key']} has layer {r['layer']!r}, not one of {LAYERS}")
         facts = station_facts(r)
-        inputs.append({"capacity": r["capacity_mw"], "layer": r["layer"], **facts})
+        inputs.append({"capacity": r["operating_capacity_mw"], "layer": r["layer"], **facts})
         e = eligibility(
-            r["capacity_mw"],
+            r["operating_capacity_mw"],
             r["layer"],
             facts["series_own"],
             facts["neg_gross"],
@@ -242,8 +242,8 @@ def plan_rows(roster, nets, long_feeder, as_of, claim_id):
             )
         base = {
             "station_key": r["key"],
-            "capacity_mw": r["capacity_mw"],
-            "capacity_source": r["capacity_source"],
+            "operating_capacity_mw": r["operating_capacity_mw"],
+            "operating_capacity_source": r["operating_capacity_source"],
             "long_feeder_likely": long_feeder[r["key"]],
             "as_of": as_of,
             "claim_id": claim_id,
@@ -256,7 +256,7 @@ def plan_rows(roster, nets, long_feeder, as_of, claim_id):
                 else None
             )
             record, reason = build(
-                r["capacity_mw"],
+                r["operating_capacity_mw"],
                 r["layer"],
                 facts["series_own"],
                 facts["neg_gross"],

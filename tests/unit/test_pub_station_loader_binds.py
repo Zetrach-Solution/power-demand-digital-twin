@@ -238,7 +238,7 @@ def old_headroom_chunk(run_id, rows, commit):
 
 
 def headroom_entry(key, with_load):
-    base = {"station_key": key, "capacity_mw": 12.5, "capacity_source": "opcap_mva", "long_feeder_likely": False, "as_of": "2026-10-23", "claim_id": "it's indicative"}
+    base = {"station_key": key, "operating_capacity_mw": 12.5, "operating_capacity_source": "opcap_mva", "long_feeder_likely": False, "as_of": "2026-10-23", "claim_id": "it's indicative"}
     values = lh.value_columns(None)
     return {"pub": {**base, "kind": "reverse", "member_reason": "noOwnSeries", **values}, "load": {**base, **values} if with_load else None,
             "flags": [{"station_key": key, "kind": kind, "basis": "z1", "reason": None} for kind in ("reverse", "load")]}
@@ -261,7 +261,7 @@ def test_the_headroom_statements_are_the_old_text_with_the_station_keys_and_map_
     lh.main(["--run-id", run, "--rollback"])
     assert p.sql == [(f"SELECT name || chr(9) || value || chr(9) || coalesce(unit, '') FROM metadata.build_definition WHERE run_id = '{run}' AND name {in_list(names)} "
                       'ORDER BY name COLLATE "C"').replace(in_list(names), any_of(names)),
-                     "SELECT s.station_key || chr(9) || s.utility || chr(9) || coalesce(s.capacity_mw::text, '') || chr(9) || coalesce(s.capacity_source, '') || chr(9) || s.rank_eligible_member::int\n"
+                     "SELECT s.station_key || chr(9) || s.utility || chr(9) || coalesce(s.operating_capacity_mw::text, '') || chr(9) || coalesce(s.operating_capacity_source, '') || chr(9) || s.rank_eligible_member::int\n"
                      " || chr(9) || s.reverse_eligible::int || chr(9) || i.load_eligible::int || chr(9) || coalesce(i.layer, '') || chr(9) || coalesce(i.series_basis, '') || chr(9) || coalesce(i.ineligible_reason, '')"
                      " || chr(9) || coalesce(i.radius_km::text, '')\n"
                      f" FROM pub.station s JOIN pub_internal.station_internal i ON i.run_id = s.run_id AND i.station_key = s.station_key WHERE s.run_id = '{run}'"]
@@ -386,8 +386,8 @@ def test_the_rank_statements_are_the_old_text_with_the_station_keys_as_an_array(
 # ---- db/pub/load_station_roster.py ---------------------------------------------------------------------------------------------------------------
 def old_roster_readback(run_id):
     tab = "chr(9)"
-    station = (f"SELECT 'station' || {tab} || concat_ws({tab}, station_key, utility, name, coalesce(municipality, '\\N'), coalesce(municipality_code, '\\N'), coalesce(capacity_mw::text, '\\N'),"
-               f" coalesce(capacity_source, '\\N'), rank_eligible_member::text, reverse_eligible::text) FROM pub.station WHERE run_id = '{run_id}' ORDER BY station_key COLLATE \"C\";\n")
+    station = (f"SELECT 'station' || {tab} || concat_ws({tab}, station_key, utility, name, coalesce(municipality, '\\N'), coalesce(municipality_code, '\\N'), coalesce(operating_capacity_mw::text, '\\N'),"
+               f" coalesce(operating_capacity_source, '\\N'), rank_eligible_member::text, reverse_eligible::text) FROM pub.station WHERE run_id = '{run_id}' ORDER BY station_key COLLATE \"C\";\n")
     internal = (f"SELECT 'internal' || {tab} || concat_ws({tab}, station_key, coalesce(validation_tier, '\\N'), coalesce(layer, '\\N'), coalesce(series_basis, '\\N'),"
                 f" coalesce(ineligible_reason, '\\N'), rank_eligible_strict::text, load_eligible::text, coalesce(radius_km::text, '\\N')) FROM pub_internal.station_internal WHERE run_id = '{run_id}'"
                 " ORDER BY station_key COLLATE \"C\";\n")
@@ -398,7 +398,7 @@ def old_roster_script(run_id, stations, internals, commit):
     sc_, ic_ = lro.STATION_COLUMNS, lro.INTERNAL_COLUMNS
     return (
         "BEGIN;\nSET LOCAL statement_timeout = '10min';\n"
-        "CREATE TEMP TABLE st_in (station_key text PRIMARY KEY, utility text, name text, municipality text, municipality_code text, capacity_mw real, capacity_source text,"
+        "CREATE TEMP TABLE st_in (station_key text PRIMARY KEY, utility text, name text, municipality text, municipality_code text, operating_capacity_mw real, operating_capacity_source text,"
         " rank_eligible_member boolean, reverse_eligible boolean) ON COMMIT DROP;\n"
         "CREATE TEMP TABLE si_in (station_key text PRIMARY KEY, validation_tier text, layer text, series_basis text, ineligible_reason text,"
         " rank_eligible_strict boolean, load_eligible boolean, radius_km double precision) ON COMMIT DROP;\n"
@@ -406,7 +406,7 @@ def old_roster_script(run_id, stations, internals, commit):
         f"COPY si_in ({', '.join(ic_)}) FROM STDIN;\n" + lro.copy_block(internals, ic_) + "\\.\n"
         f"INSERT INTO pub.station (run_id, {', '.join(sc_)}) SELECT '{run_id}', {', '.join(sc_)} FROM st_in\n"
         " ON CONFLICT (run_id, station_key) DO UPDATE SET utility = EXCLUDED.utility, name = EXCLUDED.name, municipality = EXCLUDED.municipality, municipality_code = EXCLUDED.municipality_code,"
-        " capacity_mw = EXCLUDED.capacity_mw, capacity_source = EXCLUDED.capacity_source, rank_eligible_member = EXCLUDED.rank_eligible_member,"
+        " operating_capacity_mw = EXCLUDED.operating_capacity_mw, operating_capacity_source = EXCLUDED.operating_capacity_source, rank_eligible_member = EXCLUDED.rank_eligible_member,"
         " reverse_eligible = EXCLUDED.reverse_eligible;\n"
         f"INSERT INTO pub_internal.station_internal (run_id, {', '.join(ic_)}) SELECT '{run_id}', {', '.join(ic_)} FROM si_in\n"
         " ON CONFLICT (run_id, station_key) DO UPDATE SET validation_tier = EXCLUDED.validation_tier, layer = EXCLUDED.layer, series_basis = EXCLUDED.series_basis,"
@@ -416,7 +416,7 @@ def old_roster_script(run_id, stations, internals, commit):
 
 @pytest.mark.parametrize("run", PUB_RUNS)
 def test_the_roster_statements_are_the_old_text(run, db):
-    stations = [dict.fromkeys(lro.STATION_COLUMNS) | {"station_key": k, "utility": k.split("/")[0], "name": "it's a station", "capacity_mw": 12.5, "rank_eligible_member": True,
+    stations = [dict.fromkeys(lro.STATION_COLUMNS) | {"station_key": k, "utility": k.split("/")[0], "name": "it's a station", "operating_capacity_mw": 12.5, "rank_eligible_member": True,
                                                       "reverse_eligible": False} for k in KEYS]
     internals = [dict.fromkeys(lro.INTERNAL_COLUMNS) | {"station_key": k, "layer": "z1", "rank_eligible_strict": False, "load_eligible": True} for k in KEYS]
     assert lro.readback_sql(run) == old_roster_readback(run)

@@ -126,6 +126,12 @@ _HEADROOM_VALUES: tuple[tuple[str, IcebergType], ...] = (
     ("as_of", StringType()),
     ("claim_id", StringType()),
 )
+# The plan's name of a lake column where the two differ: pub's tables say operating_capacity_mw and operating_capacity_source (migrate_pub_202612212359);
+# the lake's columns keep their names until an Iceberg schema change renames them (#1452).
+_PLAN_NAME = {
+    "capacity_mw": "operating_capacity_mw",
+    "capacity_source": "operating_capacity_source",
+}
 _HEADROOM_KINDS = ("load", "reverse")  # the planner's order of a station's two flag rows
 
 HEADROOM_SCHEMA = Schema(
@@ -433,7 +439,10 @@ def write_headroom(
                     "model_version": model_version,
                     "station_key": key,
                     "kind": kind,
-                    **{name: values.get(name) for name, _ in _HEADROOM_VALUES},
+                    **{
+                        name: values.get(_PLAN_NAME.get(name, name))
+                        for name, _ in _HEADROOM_VALUES
+                    },
                     "basis": flags[kind]["basis"],
                     "reason": flags[kind]["reason"],
                 }
@@ -457,7 +466,10 @@ def read_headroom(catalog: Catalog, base_run: str) -> dict[str, dict[str, Any]]:
     for r in rows:
         key = r["station_key"]
         entry = out.setdefault(key, {"pub": None, "load": None, "flags": []})
-        values = {"station_key": key, **{name: r[name] for name, _ in _HEADROOM_VALUES}}
+        values = {
+            "station_key": key,
+            **{_PLAN_NAME.get(name, name): r[name] for name, _ in _HEADROOM_VALUES},
+        }
         if r["kind"] == "reverse":
             entry["pub"] = {**values, "kind": "reverse"}
         elif (

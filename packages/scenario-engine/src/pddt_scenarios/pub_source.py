@@ -5,7 +5,7 @@ build is the newest `metadata.build_info` row whose `estimate_version` is `<mode
 `dt/publish/build_record.py` writes (`champion_provenance`); a version that was never published, a challenger among them, has no base case.
 
 The station's hourly net flow, demand and PV are the build's `pub.station_series` (`net`, `gross`, `pv`: float16 MW, net below zero
-as export), widened to float64 kW; its operating capacity is `pub.station.capacity_mw`, read as kVA at unity power factor. Float16 keeps
+as export), widened to float64 kW; its operating capacity is `pub.station.operating_capacity_mw`, read as kVA at unity power factor. Float16 keeps
 about three significant digits, enough for a screening delta.
 
 It logs in as `pub_scenario_runner` over the run store's DSN file (`job.runner_dsn`) and refuses any other role
@@ -39,7 +39,7 @@ class PubBaseCaseSource:
         "ORDER BY built_at DESC, run_id DESC LIMIT 1"
     )
     SERIES = (
-        "SELECT q.net, q.gross, q.pv, s.capacity_mw FROM pub.station_series q "
+        "SELECT q.net, q.gross, q.pv, s.operating_capacity_mw FROM pub.station_series q "
         "LEFT JOIN pub.station s ON s.run_id = q.run_id AND s.station_key = q.station_key "
         "WHERE q.run_id = %s AND q.station_key = %s"
     )
@@ -92,14 +92,14 @@ class PubBaseCaseSource:
         if not rows or any(rows[0][c] is None for c in ("net", "gross", "pv")):
             raise LookupError(f"station {station_id}: no published series in build {run_id}")
         r = rows[0]
-        if r["capacity_mw"] is None:
+        if r["operating_capacity_mw"] is None:
             raise ValueError(f"station {station_id}: no operating capacity in build {run_id}")
         return BaseCase(
             station_id=station_id,
             net_flow_kw=_kw(r["net"]),
             demand_kw=_kw(r["gross"]),
             pv_kw=_kw(r["pv"]),
-            capacity_kva=float(r["capacity_mw"]) * KW_PER_MW,
+            capacity_kva=float(r["operating_capacity_mw"]) * KW_PER_MW,
         )
 
 

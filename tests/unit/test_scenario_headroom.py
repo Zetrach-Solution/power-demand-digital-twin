@@ -44,8 +44,8 @@ def roster_row(key, capacity, layer, basis, member, reason):
     return {
         "key": key,
         "area": key.split("/")[0],
-        "capacity_mw": capacity,
-        "capacity_source": "opcap_mva" if capacity is not None else None,
+        "operating_capacity_mw": capacity,
+        "operating_capacity_source": "opcap_mva" if capacity is not None else None,
         "member": member,
         "reverse_eligible": member and capacity is not None,
         "load_eligible": member and layer == "z1",

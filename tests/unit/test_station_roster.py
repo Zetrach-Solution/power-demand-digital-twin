@@ -31,7 +31,7 @@ def derive(**kw):
 def test_a_station_with_its_own_series_no_negative_demand_and_no_measurement_is_eligible_for_both_sets():
     st, si = derive()
     assert st["rank_eligible_member"] is True and si["rank_eligible_strict"] is True and si["ineligible_reason"] is None
-    assert st["capacity_mw"] == 40.0 and st["capacity_source"] == "opcap_mva" and si["validation_tier"] == "T3" and si["layer"] == "z1"
+    assert st["operating_capacity_mw"] == 40.0 and st["operating_capacity_source"] == "opcap_mva" and si["validation_tier"] == "T3" and si["layer"] == "z1"
 
 
 def test_a_validated_station_stays_in_the_member_set_and_leaves_the_strict_set_with_its_reason():
@@ -76,8 +76,8 @@ def test_headroom_eligibility_is_the_member_filter_plus_a_capacity_and_load_adds
     assert derive(layer="z1")[1]["load_eligible"] is True and derive(layer="z1s")[1]["load_eligible"] is False and derive(layer="z2")[1]["load_eligible"] is False
     assert all(derive(layer=layer)[0]["reverse_eligible"] for layer in ("z1", "z1s", "z2"))
     st, si = derive(opcap=None)
-    assert st["capacity_mw"] is None and st["capacity_source"] is None and st["reverse_eligible"] is False and si["load_eligible"] is False
-    assert derive(opcap=0)[0]["capacity_mw"] is None and derive(opcap=-3)[0]["capacity_mw"] is None
+    assert st["operating_capacity_mw"] is None and st["operating_capacity_source"] is None and st["reverse_eligible"] is False and si["load_eligible"] is False
+    assert derive(opcap=0)[0]["operating_capacity_mw"] is None and derive(opcap=-3)[0]["operating_capacity_mw"] is None
     assert derive(layer="z9")[0]["reverse_eligible"] is True and derive(layer="z9")[1]["layer"] is None               # a layer outside z1, z1s, z2 is stored as none; reverse does not read it
     # not the member set: no own series, or an hour of negative total demand, means no headroom record, whatever the capacity and layer
     for kw in ({"series": "shared"}, {"series": "not_available"}, {"neg": True}):
@@ -200,7 +200,7 @@ class Db:
         def text(value, column=None):
             if value is None:
                 return chr(92) + "N"
-            if column in ("capacity_mw", "radius_km"):                                         # a real or a double prints as the shortest text that reads back
+            if column in ("operating_capacity_mw", "radius_km"):                                         # a real or a double prints as the shortest text that reads back
                 return loader.format_real(float(value), column == "radius_km")
             return {"t": "true", "f": "false"}.get(value, value)
         return (["station" + chr(9) + chr(9).join(text(r[c], c) for c in loader.STATION_COLUMNS) for r in block("st_in", loader.STATION_COLUMNS)]
@@ -287,7 +287,7 @@ def test_a_municipality_entry_whose_code_is_not_five_digits_stops_before_anythin
 
 
 def test_values_go_as_escaped_copy_blocks_and_never_as_sql_text():
-    rows = [{"station_key": "A/1", "utility": "A", "name": "a\\b\tc\nd\re", "municipality": None, "municipality_code": None, "capacity_mw": 1.5, "capacity_source": "opcap_mva",
+    rows = [{"station_key": "A/1", "utility": "A", "name": "a\\b\tc\nd\re", "municipality": None, "municipality_code": None, "operating_capacity_mw": 1.5, "operating_capacity_source": "opcap_mva",
              "rank_eligible_member": True, "reverse_eligible": False}]
     block = loader.copy_block(rows, loader.STATION_COLUMNS)
     assert block == "A/1\tA\ta\\\\b\\tc\\nd\\re\t\\N\t\\N\t1.5\topcap_mva\tt\tf\n"

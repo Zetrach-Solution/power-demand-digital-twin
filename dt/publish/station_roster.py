@@ -72,8 +72,8 @@ def derive(fact, tier_entry, municipality, municipality_code):
         "name": fact["name"],
         "municipality": municipality or None,
         "municipality_code": municipality_code,
-        "capacity_mw": capacity,
-        "capacity_source": CAPACITY_SOURCE if capacity is not None else None,
+        "operating_capacity_mw": capacity,
+        "operating_capacity_source": CAPACITY_SOURCE if capacity is not None else None,
         "rank_eligible_member": member,
         # member filter plus a capacity (Validator, addendum A): a station with no series of its own, or with an hour of negative total demand, has no record
         "reverse_eligible": member and capacity is not None,
