@@ -512,7 +512,9 @@ first. The rows live here, not in a file of their own, because the tab is part o
   file, title" (`{built}`, the data date), "What-if, file, project" once per modification (`{kind}` a "What-if, kind"
   row, `{station}` and `{size}` as entered, `{unit}` "What-if, unit, power"), "What-if, file, spec" (`{hash}`, the spec
   hash), "What-if, caveat", workbench's "Footer, caveat" and "Series export, terms"; each KPI's label is its "What-if,
-  kpi" row. No figure is typed.
+  kpi" row. No figure is typed. "What-if, download, hourly" fetches GET /v1/scenarios/runs/{run_id}/hourly/export,
+  every served station's hours, for a succeeded run whose hours are served; its header adds workbench's "Series
+  export, sign", and "What-if, hourly, different base case" when the run's base case is not the served one.
 - **My scenarios** ([#1478](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1478)): "What-if, my
   scenarios" heads the member's own runs, newest first, from GET /v1/scenarios/runs. Each row is the run's date (the
   page's date format), its "What-if, status" row and "What-if, my scenarios, project" once per modification (`{kind}` a
@@ -600,6 +602,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, share | The project's size is {share} of this value. |
 | What-if, download, csv | Download the result (CSV) |
 | What-if, download, geojson | Download the result (GeoJSON) |
+| What-if, download, hourly | Download the hours (CSV) |
 | What-if, file, title | What-if screening result. Data as of {built}. |
 | What-if, file, project | Project as entered: {kind} at {station}, {size} {unit}. |
 | What-if, file, spec | Scenario spec {hash}. |
@@ -735,6 +738,7 @@ JA UI copy:
 | What-if, share | 事業の規模は、この値の{share}に当たります。 |
 | What-if, download, csv | 結果をダウンロード(CSV) |
 | What-if, download, geojson | 結果をダウンロード(GeoJSON) |
+| What-if, download, hourly | 1時間ごとの値をダウンロード(CSV) |
 | What-if, file, title | 事業の試算結果です。{built}時点のデータによります。 |
 | What-if, file, project | 入力した事業:{station}の{kind}、{size} {unit}。 |
 | What-if, file, spec | 試算の条件:{hash}。 |
