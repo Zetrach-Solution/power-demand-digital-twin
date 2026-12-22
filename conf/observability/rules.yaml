@@ -243,6 +243,8 @@ groups:
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_railway}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(93600), labels: {dag_id: pgdt_load_registers}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(104400), labels: {dag_id: pgdt_load_zoning}}
+      # #1668: the DAG ids git declares, one per file of orchestration/dags/ (one bundle, examples off); the test derives it from the files.
+      - {record: "pgdt:airflow_dags_declared:count", expr: vector(23)}
       - alert: PgdtAirflowMetricsUnseen
         expr: |
           (
@@ -282,3 +284,21 @@ groups:
         labels: {severity: ticket, team: data-platform, service: "{{ $labels.dag_id }}"}
         annotations:
           summary: "the Airflow DAG {{ $labels.dag_id }} has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+      - alert: PgdtAirflowDagImportErrors
+        expr: max(airflow_dag_processing_import_errors{job="airflow"}) > 0
+        for: 15m
+        labels: {severity: ticket, team: data-platform, service: airflow}
+        annotations:
+          summary: "{{ $value }} DAG file(s) of orchestration/dags/ fail to import on pgdt-svc; the Airflow UI's import errors name the file and the error. Fix it in git and deploy, never by hand on the host"
+      - alert: PgdtAirflowDagsOutOfSync
+        expr: |
+          max(airflow_dagbag_size{job="airflow"}) != on () pgdt:airflow_dags_declared:count
+          unless on () (max(airflow_dag_processing_import_errors{job="airflow"}) > 0)
+          unless on () (
+            increase(airflow_scheduler_heartbeat_total{job="airflow"}[16m]) == 0
+            or absent_over_time(airflow_scheduler_heartbeat_total{job="airflow"}[15m])
+          )
+        for: 30m
+        labels: {severity: ticket, team: data-platform, service: airflow}
+        annotations:
+          summary: "Airflow on pgdt-svc has loaded {{ $value }} DAGs, not the number orchestration/dags/ declares: deploy main, or change git, never the host by hand"
