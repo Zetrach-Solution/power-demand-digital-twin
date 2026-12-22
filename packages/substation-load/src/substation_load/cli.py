@@ -1,6 +1,6 @@
 """The command line (batch.py does the work): `python -m substation_load` or `substation-load`.
 
-python -m substation_load score     --inputs DIR --area AREA --out DIR [--fiscal-year 2024]
+python -m substation_load score     --inputs DIR --area AREA --out DIR --fiscal-year YEAR
                                      --truth DIR [--model-uri URI] [--run-id ID]
                                      [--model-version V]
     writes hourly_<AREA>.parquet and derived_<AREA>.json to --out; prints the hourly file's path last
@@ -28,7 +28,9 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("score", help="estimate one area and fiscal year")
     p.add_argument("--inputs", required=True)
     p.add_argument("--area", required=True)
-    p.add_argument("--fiscal-year", type=int, default=2024)
+    p.add_argument(
+        "--fiscal-year", type=int, required=True, help="refused unless the input folder holds it"
+    )
     p.add_argument("--out", required=True)
     p.add_argument("--model-uri", default=None)
     p.add_argument("--truth", required=True, help="Lambda_T is recomputed on every run")

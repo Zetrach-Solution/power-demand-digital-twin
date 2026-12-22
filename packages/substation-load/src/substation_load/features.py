@@ -41,13 +41,15 @@ class AreaFeatures:
     residuals: hours x substations, the nodal residuals R_i(t) (MW) that decide Class 1.
     reference_profiles: hours x substations, the measured profiles lent as reference shapes: in the
         calibration area the sums of the lines metered at each substation, elsewhere the residuals.
-    pv_profile: V_k(t), MW, the area's visible PV output on the FY2024 hour grid.
+    pv_profile: V_k(t), MW, the area's visible PV output on the hour grid.
+    hours: the hour grid of the inputs' fiscal year (inputs.hours), the index of the three.
     """
 
     area: str
     residuals: pd.DataFrame
     reference_profiles: pd.DataFrame
     pv_profile: pd.Series
+    hours: pd.DatetimeIndex
 
 
 @dataclass(frozen=True)
@@ -126,12 +128,15 @@ def area_hourly(
 ) -> AreaFeatures:
     """The nodal residuals, reference profiles and PV output of one area."""
     c = {**cfg.balance.model_dump(), **cfg.implementation.model_dump()}
+    grid = raw.hours
     if area == CALIBRATION_AREA:
         # Tokyo's reference profiles are the sums of the lines metered at each substation; its
         # nodal residuals decide Class 1.
-        R, reference = line_flows.residuals_from_endpoint_table(lines, raw.tokyo_line_endpoints, c)
+        R, reference = line_flows.residuals_from_endpoint_table(
+            lines, raw.tokyo_line_endpoints, c, grid
+        )
     else:
-        R = line_flows.residuals_from_direction_labels(lines, c)
+        R = line_flows.residuals_from_direction_labels(lines, c, grid)
         reference = R
     potential = raw.area_pv_potential[raw.area_pv_potential.utility == area]
     curtailment = raw.area_pv_curtailment[raw.area_pv_curtailment.utility == area]
@@ -139,12 +144,14 @@ def area_hourly(
         potential.set_index("hour")["pv_potential_mw"].sort_index(),
         curtailment.set_index("hour")["pv_curtail_mw"].sort_index(),
         float(areas.at[area, "visible_share"]),
+        grid,
     )
     return AreaFeatures(
         area=area,
         residuals=schemas.HOURLY_BY_SUBSTATION.validate(R),
         reference_profiles=schemas.HOURLY_BY_SUBSTATION.validate(reference),
         pv_profile=pd.Series(profile, index=R.index, name="pv_mw"),
+        hours=grid,
     )
 
 
@@ -157,6 +164,7 @@ def circuit_frame(lines: pd.DataFrame, raw: RawInputs, cfg: Constants) -> pd.Dat
         raw.tokyo_circuit_connections,
         set(raw.tokyo_duplicate_line_series.equipment_id),
         {**cfg.level.model_dump(), **cfg.implementation.model_dump()},
+        raw.hours,
     )
 
 

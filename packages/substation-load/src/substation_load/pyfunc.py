@@ -10,9 +10,10 @@ ground-truth folder of the calibration area as well, because scoring recomputes 
 The model version's parameters are frozen, but the calibration-area load factor Lambda_T is a
 quantity derived from the data: every `predict` recomputes it from the scoring inputs (the public
 inputs and the calibration area's metered flows), exactly as the in-process path does
-(`SubstationLoadEstimator.check_load_factor`), and refuses to score when the recomputed value does
+(`SubstationLoadEstimator.check_load_factor_on`), and refuses to score when the recomputed value does
 not round to the one the version stores. A stored factor that was edited, or inputs that moved, fail
-the request loudly instead of producing an estimate.
+the request loudly instead of producing an estimate. The truth is of one fiscal year; a request for
+another year skips the recompute, records why in `fit_report_` and uses the version's value.
 
 The model is logged as "models from code" (model_code.py): no pickle. Its artefacts are the
 parameter file (constants.toml) and the fitted coefficients (calibration.json, the estimator's
@@ -35,7 +36,7 @@ from mlflow.pyfunc import PythonModel
 from mlflow.types import ColSpec, ParamSchema, ParamSpec, Schema
 
 from . import config, features, inputs
-from .config import AREAS, FISCAL_YEAR, Calibration
+from .config import AREAS, Calibration
 from .estimator import SubstationLoadEstimator
 
 PACKAGE_DIR = pathlib.Path(__file__).resolve().parent
@@ -65,16 +66,17 @@ PARAMS_SCHEMA = ParamSchema(
 SIGNATURE = ModelSignature(inputs=INPUT_SCHEMA, outputs=OUTPUT_SCHEMA, params=PARAMS_SCHEMA)
 
 
-def selection(model_input: pd.DataFrame) -> tuple[str, ...]:
-    """The areas a request asks for, in its order, after checking each row."""
+def selection(model_input: pd.DataFrame) -> tuple[tuple[str, ...], int]:
+    """The areas a request asks for, in its order, and its one fiscal year, after checking each row. Any year is taken here;
+    the input folder refuses a year it does not hold (inputs.load_inputs)."""
     rows = model_input[["area", "fiscal_year"]].drop_duplicates()
     bad_area = sorted(set(rows.area) - set(AREAS))
     if bad_area:
         raise ValueError(f"unknown areas {bad_area}; the areas are {list(AREAS)}")
-    bad_year = sorted({int(y) for y in rows.fiscal_year} - {FISCAL_YEAR})
-    if bad_year:
-        raise ValueError(f"fiscal years {bad_year} are not estimated; the estimator covers FY2024")
-    return tuple(dict.fromkeys(rows.area))
+    years = sorted({int(y) for y in rows.fiscal_year})
+    if len(years) != 1:
+        raise ValueError(f"fiscal years {years}: a request scores one fiscal year")
+    return tuple(dict.fromkeys(rows.area)), years[0]
 
 
 class SubstationLoadModel(PythonModel):
@@ -107,14 +109,14 @@ class SubstationLoadModel(PythonModel):
                 "the input location must name the ground-truth folder ('truth')"
             )
         params = {**{p.name: p.default for p in PARAMS_SCHEMA.params}, **(params or {})}
-        areas = selection(model_input)
-        raw = inputs.load_inputs(self.location, areas)
+        areas, year = selection(model_input)
+        raw = inputs.load_inputs(self.location, areas, year)
         X = features.build_features(raw, self.constants, areas)
-        y = features.calibration_target(inputs.load_truth(self.location))
-        # A fresh estimator per request: the stored coefficients, Lambda_T checked on these inputs.
+        # A fresh estimator per request: the stored coefficients, Lambda_T checked on these inputs
+        # when the truth is of the year scored.
         estimator = SubstationLoadEstimator.from_calibration(
             self.calibration, self.constants
-        ).check_load_factor(X, y)
+        ).check_load_factor_on(X, inputs.load_truth(self.location), year)
         self.fit_report_ = estimator.fit_report_
         out = estimator.predict(X)
         return out.assign(run_id=str(params["run_id"]), model_version=str(params["model_version"]))

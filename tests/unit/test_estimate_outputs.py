@@ -130,10 +130,10 @@ def test_net_flow_is_demand_less_pv_within_the_rounding_of_three_values():
 
 def test_the_pins_are_the_engines_rounding_and_year():
     from substation_load.estimator import OUTPUT_DECIMALS
-    from substation_load.inputs import HOURS as ENGINE_HOURS
+    from substation_load.inputs import hours
 
     pins = _pins()["estimate_target"]
-    assert pins["output_decimals"] == OUTPUT_DECIMALS and pins["hours_per_station"] == len(ENGINE_HOURS)
+    assert pins["output_decimals"] == OUTPUT_DECIMALS and pins["hours_per_station"] == len(hours(2024))
 
 
 def test_there_is_one_pv_shape_test_per_area_of_the_engine_each_named_for_its_area_and_of_severity_error():

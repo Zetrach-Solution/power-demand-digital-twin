@@ -1,6 +1,7 @@
 """Batch jobs: score one area, run the whole estimate with its records, fit the coefficients.
 
-`score` is the image's entry point: one area and fiscal year per call (the national estimate is
+`score` is the image's entry point: one area and fiscal year per call, the year named by the caller
+and refused unless the input folder holds it (the national estimate is
 about 52 million rows, so a caller runs the areas one at a time), through the MLflow model when a
 model URI is given, or in process with the manuscript's frozen model version otherwise; either way
 the ground truth is read, because the calibration-area load factor is recomputed from the inputs on
@@ -22,7 +23,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from . import config, features, inputs
-from .config import AREAS, FISCAL_YEAR, Calibration
+from .config import AREAS, Calibration
 from .estimator import SubstationLoadEstimator, hourly_frame
 
 
@@ -61,12 +62,13 @@ def derived(report: dict) -> dict[str, float]:
 def estimate(
     location: inputs.InputLocation,
     area: str,
-    fiscal_year: int = FISCAL_YEAR,
+    fiscal_year: int,
     model_uri: str | None = None,
     run_id: str = "",
     model_version: str = "",
 ) -> tuple[pd.DataFrame, dict[str, float]]:
-    """Estimate one area, writing nothing: (the hourly frame, with the run id and model version on every row; its derived quantities)."""
+    """Estimate one area of `fiscal_year`, writing nothing: (the hourly frame, with the run id and model version on every row; its
+    derived quantities)."""
     request = pd.DataFrame({"area": [area], "fiscal_year": [fiscal_year]})
     params = {"run_id": run_id, "model_version": model_version}
     _require_truth(location)
@@ -81,10 +83,12 @@ def estimate(
     else:
         from .pyfunc import selection
 
-        areas = selection(request)
+        areas, year = selection(request)
         cfg = config.load()
-        X = features.build_features(inputs.load_inputs(location, areas), cfg, areas)
-        est = SubstationLoadEstimator.from_published(X, _target(location), cfg)
+        X = features.build_features(inputs.load_inputs(location, areas, year), cfg, areas)
+        est = SubstationLoadEstimator.published(cfg).check_load_factor_on(
+            X, inputs.load_truth(location), year
+        )
         frame = est.predict(X).assign(**params)
         report = est.fit_report_
     return frame, derived(report)
@@ -94,7 +98,7 @@ def score(
     location: inputs.InputLocation,
     area: str,
     out: pathlib.Path,
-    fiscal_year: int = FISCAL_YEAR,
+    fiscal_year: int,
     model_uri: str | None = None,
     run_id: str = "",
     model_version: str = "",
@@ -129,19 +133,14 @@ def _require_truth(location: inputs.InputLocation) -> None:
         )
 
 
-def _target(location: inputs.InputLocation):
-    """The calibration area's metered annual means, from the ground-truth folder."""
-    _require_truth(location)
-    return features.calibration_target(inputs.load_truth(location))
-
-
 def run(
     location: inputs.InputLocation,
     out: pathlib.Path,
     calibration: Calibration | None = None,
     areas: tuple[str, ...] = AREAS,
 ) -> SubstationLoadEstimator:
-    """Every area, as the clean-room repository writes it: hourly files and the records.
+    """Every area of the folder's fiscal year, as the clean-room repository writes it: hourly files
+    and the records.
 
     With no `calibration` the manuscript's frozen model version is used; either way Lambda_T is
     recomputed from the inputs, checked against the version's and written to fit_report.json.
@@ -151,13 +150,12 @@ def run(
     raw = inputs.load_inputs(location, areas)
     t0 = time.time()
     base = features.base_features(raw, cfg)
-    y = _target(location)
-    if calibration is None:
-        estimator = SubstationLoadEstimator.from_published(base, y, cfg)
-    else:
-        estimator = SubstationLoadEstimator.from_calibration(calibration, cfg).check_load_factor(
-            base, y
-        )
+    _require_truth(location)
+    estimator = (
+        SubstationLoadEstimator.published(cfg)
+        if calibration is None
+        else SubstationLoadEstimator.from_calibration(calibration, cfg)
+    ).check_load_factor_on(base, inputs.load_truth(location), raw.fiscal_year)
     (out / "fit_report.json").write_text(json.dumps(estimator.fit_report_, indent=1), "utf-8")
     tables: list[pd.DataFrame] = []
     infos: list[dict] = []

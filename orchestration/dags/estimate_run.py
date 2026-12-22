@@ -1,20 +1,22 @@
 """estimate_run: the one generic batch inference DAG (decision 0081 point 3). It runs a registered model version's image by digest, area by
 area, as one tracked shadow run whose output only MLflow holds (decision 0080 point 2, decision 0082 point 2, the glossary's "shadow run").
 
-A run is triggered with four Params: `model` (a key of MODELS), `alias` (`challenger` by default, or `champion`), `areas` (the areas to
-score, all ten by default) and `kpi_run` (the evaluation run whose KPIs the run records; empty: the version's newest).
+A run is triggered with five Params: `model` (a key of MODELS), `alias` (`challenger` by default, or `champion`), `areas` (the areas to
+score, all ten by default), `kpi_run` (the evaluation run whose KPIs the run records; empty: the version's newest) and `fiscal_year` (the
+year to score; null: the newest in which every area has line flows, which plan resolves once and passes to every area).
 
 **How it runs.**
 
 1. **plan**: `dt.registry.estimate_job:plan_main`, the checkout's code (pgdt_pins.task): resolves `<model>@<alias>` once, exports the inputs
    to the scratch folder `<state>/estimate_run/current/inputs`, opens the MLflow run tagged `estimate_outputs=pending` and prints a JSON
-   object, its last line of output, which Airflow keeps: `run_id`, `model_uri`, `model_version`, `image_digest`, `areas`. Its asset inlets are
+   object, its last line of output, which Airflow keeps: `run_id`, `model_uri`, `model_version`, `image_digest`, `areas`, `fiscal_year`.
+   Its asset inlets are
    the contracted engine input models it exports (pgdt_loaders.engine_inputs, from dbt's YAML), so the MLflow run's `openlineage_run_id`
    leads in Marquez to those inputs and to the clone's commit.
 2. **areas**: a TaskFlow task that only parses that JSON into one set of DockerOperator arguments per area: the image, the model's
    repository (MODELS, never read from MLflow) at the digest plan read, refused unless it is `sha256:<64 hex>`; and the arguments of the
-   image's entry point (`substation-load score --inputs /data/inputs`, packages/substation-load/Dockerfile). It imports nothing of the
-   repository.
+   image's entry point (`substation-load score --inputs /data/inputs`, packages/substation-load/Dockerfile), with plan's year as
+   `--fiscal-year`. It imports nothing of the repository.
 3. **score_area**, mapped over those arguments (Airflow's dynamic task mapping, `expand_kwargs`): the provider's DockerOperator runs the
    image, one area at a time (`max_active_tis_per_dagrun=1`: the package's own rule, batch.py), and writes `hourly_<AREA>.parquet` and
    `derived_<AREA>.json` to the scratch folder's `out/`. `@task.docker`, the same provider's TaskFlow form, would replace the entry point
@@ -95,18 +97,19 @@ AREAS = (
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 # The Params, each a variable of plan's environment (pinned, and listed in WSLENV); and plan's output, in record's and fail's.
-MODEL_VAR, ALIAS_VAR, AREAS_VAR, KPI_RUN_VAR, PLAN_VAR = (
+MODEL_VAR, ALIAS_VAR, AREAS_VAR, KPI_RUN_VAR, YEAR_VAR, PLAN_VAR = (
     "PGDT_ESTIMATE_MODEL",
     "PGDT_ESTIMATE_ALIAS",
     "PGDT_ESTIMATE_AREAS",
     "PGDT_ESTIMATE_KPI_RUN",
+    "PGDT_ESTIMATE_FISCAL_YEAR",
     "PGDT_ESTIMATE_PLAN",
 )
 PINNED = tuple(
     dict.fromkeys(
         PINS_PINNED
         + tuple(ENGINE_RUN_ENV)
-        + (MODEL_VAR, ALIAS_VAR, AREAS_VAR, KPI_RUN_VAR, PLAN_VAR)
+        + (MODEL_VAR, ALIAS_VAR, AREAS_VAR, KPI_RUN_VAR, YEAR_VAR, PLAN_VAR)
     )
 )
 ENV = {
@@ -121,11 +124,13 @@ PLAN_ENV = {
     ALIAS_VAR: "{{ params.alias }}",
     AREAS_VAR: "{{ params.areas | join(',') }}",
     KPI_RUN_VAR: "{{ params.kpi_run }}",
+    YEAR_VAR: "{{ '' if params.fiscal_year is none else params.fiscal_year }}",
 }
 RUN_ENV = {**ENV, PLAN_VAR: "{{ ti.xcom_pull(task_ids='plan') or '' }}"}
 PLAN_ARGS = (
     f'--model "${MODEL_VAR}" --alias "${ALIAS_VAR}" --areas "${AREAS_VAR}" '
-    f'${{{KPI_RUN_VAR}:+--kpi-run "${KPI_RUN_VAR}"}}'
+    f'${{{KPI_RUN_VAR}:+--kpi-run "${KPI_RUN_VAR}"}} '
+    f'${{{YEAR_VAR}:+--fiscal-year "${YEAR_VAR}"}}'
 )
 # The MLflow run id (32 hex) out of plan's JSON line into `run`; bash's own regex match, so nothing of that line is shell source.
 RUN_FROM_PLAN = (
@@ -204,6 +209,12 @@ with (
                 title="KPI run",
                 description="The evaluation run whose KPIs the run records; empty: the version's newest.",
             ),
+            "fiscal_year": Param(
+                None,
+                type=["null", "integer"],
+                title="fiscal year",
+                description="The fiscal year to score; empty: the newest in which every area has line flows.",
+            ),
         },
         default_args={"owner": OWNER},
         tags=["pgdt", "model"],
@@ -224,6 +235,8 @@ with (
             raise ValueError(
                 f"plan's image digest {p.get('image_digest')!r} is not sha256:<64 hex>"
             )
+        if type(p.get("fiscal_year")) is not int:
+            raise ValueError(f"plan's fiscal year {p.get('fiscal_year')!r} is not an integer")
         image = f"{MODELS[model]}@{p['image_digest']}"
         return [
             {
@@ -231,6 +244,8 @@ with (
                 "command": [
                     "--area",
                     area,
+                    "--fiscal-year",
+                    str(p["fiscal_year"]),
                     "--truth",
                     "/data/truth",
                     "--out",

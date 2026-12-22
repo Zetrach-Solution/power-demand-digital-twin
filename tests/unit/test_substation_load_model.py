@@ -5,6 +5,7 @@ The synthetic world: two areas, a calibration area (TEPCO) of three substations 
 1 km cell of a small grid, every cell with households and employment, no PV capacity, and KANSAI's line flows published from one source
 node to each substation, so every KANSAI substation has a nodal residual. Nothing here is real data.
 """
+import hashlib
 import json
 import pathlib
 import re
@@ -21,7 +22,7 @@ from substation_load.estimator import SubstationLoadEstimator
 REPO = pathlib.Path(__file__).resolve().parents[2]
 PACKAGE = REPO / "packages" / "substation-load"
 ARROW = chr(0x2192)
-HOURS_MS = inputs.HOURS.astype("datetime64[ms]")
+HOURS_MS = inputs.hours(2024).astype("datetime64[ms]")
 AREAS = {"TEPCO": (53, 39, 3), "KANSAI": (52, 35, 12)}     # first-level cell (p, u) and the number of substations
 
 
@@ -33,11 +34,12 @@ def _strings(values):
     return pd.Series(values, dtype="str")
 
 
-def write_world(root):
+def write_world(root, world=AREAS, pv=False, fiscal_year=2024):
+    HOURS_MS = inputs.hours(fiscal_year).astype("datetime64[ms]")   # the world's hours: every hourly file is of one fiscal year
     root.mkdir(parents=True, exist_ok=True)
     (root / "line_flows").mkdir()
     rows, locs, cells = [], [], []
-    for area, (p, u, n) in AREAS.items():
+    for area, (p, u, n) in world.items():
         codes = _cells(p, u)
         cells += [(c, area) for c in codes]
         for i in range(n):
@@ -60,37 +62,45 @@ def write_world(root):
     emp = rng.uniform(500, 5000, len(codes))
     pd.DataFrame({"mesh_code": codes, "employees": emp, "manufacturing_employees": emp * 0.2,
                   "establishments": rng.uniform(20, 200, len(codes))}).to_parquet(root / "economic_census_cells.parquet")
-    for band in ("residential", "commercial"):
-        pd.DataFrame({"mesh_code": pd.Series([], dtype="int64"), "pv_kw": pd.Series([], dtype=float)}).to_parquet(
-            root / f"pv_capacity_{band}_cells.parquet")
+    for band, kw in (("residential", 30.0 * pv), ("commercial", 20.0 * pv)):   # with `pv`, every cell has PV capacity
+        pd.DataFrame({"mesh_code": codes if pv else pd.Series([], dtype="int64"),
+                      "pv_kw": kw if pv else pd.Series([], dtype=float)}).to_parquet(root / f"pv_capacity_{band}_cells.parquet")
     areas = _strings(list(AREAS))
     pd.DataFrame({"utility": areas, "below_10kw_mw": 10.0, "from_10_to_50kw_mw": 10.0, "from_50kw_to_2mw_mw": 20.0,
                   "from_2mw_mw": 10.0}).to_parquet(root / "pv_registry_size_bands.parquet")
     hourly = pd.DataFrame({"utility": _strings(np.repeat(list(AREAS), len(HOURS_MS))), "hour": np.tile(HOURS_MS, len(AREAS))})
-    solar = np.clip(np.sin(np.pi * (inputs.HOURS.hour.to_numpy() - 6) / 12), 0, None) * 100.0
+    solar = np.clip(np.sin(np.pi * (HOURS_MS.hour.to_numpy() - 6) / 12), 0, None) * 100.0
     hourly.assign(pv_potential_mw=np.tile(solar, len(AREAS))).to_parquet(root / "area_pv_potential.parquet")
-    hourly.assign(pv_curtail_mw=0.0).to_parquet(root / "area_pv_curtailment.parquet")
+    hourly.assign(pv_curtail_mw=np.tile(0.1 * solar * pv, len(AREAS))).to_parquet(root / "area_pv_curtailment.parquet")
     pd.DataFrame({"utility": areas, "manufacturing_share": 0.2, "households_per_mw": 300.0}).to_parquet(root / "area_aggregates.parquet")
-    pd.DataFrame({"equipment_id": _strings([]), "header": _strings([]), "metering_station": _strings([]), "is_line": pd.Series([], dtype=bool),
-                  "far_end": _strings([]), "far_end_resolved": pd.Series([], dtype=bool)}).to_parquet(root / "tokyo_line_endpoints.parquet")
-    pd.DataFrame({"region": _strings([]), "busbar": _strings([]), "circuit": _strings([]), "substation": _strings([])}).to_parquet(
+    tepco = range(world["TEPCO"][2])
+    pd.DataFrame({"equipment_id": _strings([f"M{i:02d}" for i in tepco]), "header": _strings(["line"] * len(tepco)),
+                  "metering_station": _strings([f"T{i:02d}" for i in tepco]), "is_line": pd.Series([True] * len(tepco), dtype=bool),
+                  "far_end": _strings([""] * len(tepco)), "far_end_resolved": pd.Series([False] * len(tepco), dtype=bool),
+                  }).to_parquet(root / "tokyo_line_endpoints.parquet")
+    # one usable 66 kV circuit: line M00, metered at T00, supplies T01
+    pd.DataFrame({"region": _strings(["r"]), "busbar": _strings(["T00"]), "circuit": _strings(["M00"]), "substation": _strings(["T01"])}).to_parquet(
         root / "tokyo_circuit_members.parquet")
-    pd.DataFrame({"busbar": _strings([]), "circuit": _strings([]), "kind": _strings([]), "grade": _strings([])}).to_parquet(
-        root / "tokyo_circuit_grades.parquet")
-    pd.DataFrame({"busbar": _strings([]), "circuit": _strings([]), "direct_customers": pd.Series([], dtype=float),
-                  "generators": pd.Series([], dtype=float)}).to_parquet(root / "tokyo_circuit_connections.parquet")
+    pd.DataFrame({"busbar": _strings(["T00"]), "circuit": _strings(["M00"]), "kind": _strings(["to_substations"]),
+                  "grade": _strings(["confirmed"])}).to_parquet(root / "tokyo_circuit_grades.parquet")
+    pd.DataFrame({"busbar": _strings(["T00"]), "circuit": _strings(["M00"]), "direct_customers": pd.Series([0.0]),
+                  "generators": pd.Series([0.0])}).to_parquet(root / "tokyo_circuit_connections.parquet")
     pd.DataFrame({"equipment_id": _strings([])}).to_parquet(root / "tokyo_duplicate_line_series.parquet")
-    # KANSAI: one line from the source node to each substation, a daily cycle around 0.35 of capacity, larger for later substations
+    # KANSAI: one line from the source node to each substation, a daily cycle around 0.35 of capacity, larger for later substations.
+    # TEPCO: one line metered at each substation (its name), the same cycle, so its own-line sums are the reference profiles.
     t = np.arange(len(HOURS_MS))
-    lines = []
-    for i in range(AREAS["KANSAI"][2]):
-        mw = 0.35 * 20.0 * (1 + 0.05 * i) * (1 + 0.2 * np.cos(2 * np.pi * (t % 24 - 12) / 24))
-        lines.append(pd.DataFrame({"utility": "KANSAI", "equipment_id": f"L{i:02d}", "equipment_no": f"L{i:02d}", "equipment_name": "Src",
-                                   "flow_positive_dir": f"Src{ARROW}K{i:02d}", "scope": "66kV/synthetic", "hour": HOURS_MS, "flow_mw": mw}))
-    lf = pd.concat(lines, ignore_index=True)
-    for c in ("utility", "equipment_id", "equipment_no", "equipment_name", "flow_positive_dir", "scope"):
-        lf[c] = _strings(lf[c])
-    lf.to_parquet(root / "line_flows" / "KANSAI.parquet")
+    for area, prefix in (("KANSAI", "L"), ("TEPCO", "M")):
+        lines = []
+        for i in range(world[area][2]):
+            mw = 0.35 * 20.0 * (1 + 0.05 * i) * (1 + 0.2 * np.cos(2 * np.pi * (t % 24 - 12) / 24))
+            name, direction = ("Src", f"Src{ARROW}K{i:02d}") if area == "KANSAI" else (f"T{i:02d}", None)
+            lines.append(pd.DataFrame({"utility": area, "equipment_id": f"{prefix}{i:02d}", "equipment_no": f"{prefix}{i:02d}",
+                                       "equipment_name": name, "flow_positive_dir": direction, "scope": "66kV/synthetic",
+                                       "hour": HOURS_MS, "flow_mw": mw}))
+        lf = pd.concat(lines, ignore_index=True)
+        for c in ("utility", "equipment_id", "equipment_no", "equipment_name", "flow_positive_dir", "scope"):
+            lf[c] = _strings(lf[c])
+        lf.to_parquet(root / "line_flows" / f"{area}.parquet")
     return inputs.InputLocation(inputs=root)
 
 
@@ -184,6 +194,34 @@ def test_predict_returns_the_hourly_frame_of_both_classes(X, cfg):
     assert (out.net_load_mw.round(3) == out.net_load_mw).all()     # MW at 1 kW
 
 
+GOLDEN = REPO / "tests" / "fixtures" / "substation_load_fy2024" / "golden.json"
+GOLDEN_AREAS = {"TEPCO": (53, 39, 12), "KANSAI": (52, 35, 12)}   # twelve in Tokyo too: an area needs ten admissible references
+
+
+def fingerprint(frame):
+    """Each column of an area's hourly frame as its dtype and the SHA-256 of its values' bytes (text: one value per line)."""
+    out = {"rows": len(frame)}
+    for c in frame.columns:
+        v = frame[c].to_numpy()
+        data = np.ascontiguousarray(v).tobytes() if v.dtype.kind in "biufM" else "\n".join(map(str, v)).encode("utf-8")
+        out[c] = f"{v.dtype}:{hashlib.sha256(data).hexdigest()}"
+    return out
+
+
+def golden_estimate(root, cfg):
+    """The FY2024 estimate of the golden world's two areas, fingerprinted per area: the manuscript's version, Lambda_T at 0.35012."""
+    location = write_world(root, GOLDEN_AREAS, pv=True)
+    areas = ("TEPCO", "KANSAI")
+    X = features.build_features(inputs.load_inputs(location, areas), cfg, areas)
+    out = SubstationLoadEstimator.from_published(X, metered(X, 0.35012), cfg).predict(X)
+    return {a: fingerprint(out[out.utility == a].reset_index(drop=True)) for a in areas}
+
+
+def test_the_fy2024_estimate_is_bit_identical_to_the_golden_record(tmp_path, cfg):
+    """#1510 step 1: recorded before the year became a parameter; any moved value, hour or dtype changes a hash."""
+    assert golden_estimate(tmp_path / "inputs", cfg) == json.loads(GOLDEN.read_text(encoding="utf-8"))
+
+
 def test_fit_estimates_and_records_the_calibration_area_coefficients(X, cfg):
     tepco = X.substations[X.substations.utility == "TEPCO"]
     y = pd.Series(0.3 * tepco.capacity_mw.to_numpy() * np.array([0.9, 1.0, 1.1]), index=tepco.substation.to_numpy(), name="metered_mw")
@@ -208,11 +246,42 @@ def test_the_published_version_recomputes_the_load_factor_and_refuses_a_disagree
 def test_the_selection_is_checked():
     from substation_load.pyfunc import selection
 
-    assert selection(pd.DataFrame({"area": ["KANSAI", "TEPCO", "KANSAI"], "fiscal_year": [2024] * 3})) == ("KANSAI", "TEPCO")
-    with pytest.raises(ValueError, match="fiscal years"):
-        selection(pd.DataFrame({"area": ["KANSAI"], "fiscal_year": [2023]}))
+    assert selection(pd.DataFrame({"area": ["KANSAI", "TEPCO", "KANSAI"], "fiscal_year": [2024] * 3})) == (("KANSAI", "TEPCO"), 2024)
+    assert selection(pd.DataFrame({"area": ["KANSAI"], "fiscal_year": [2027]})) == (("KANSAI",), 2027)   # any year: the folder decides
+    with pytest.raises(ValueError, match="one fiscal year"):
+        selection(pd.DataFrame({"area": ["KANSAI", "TEPCO"], "fiscal_year": [2024, 2025]}))
     with pytest.raises(ValueError, match="unknown areas"):
         selection(pd.DataFrame({"area": ["KANTO"], "fiscal_year": [2024]}))
+
+
+def test_a_folder_holds_one_year_and_refuses_another(world, tmp_path):
+    """The year of a folder is its manifest's, else its PV potential's hours'; a request for another year names both."""
+    assert inputs.load_inputs(world, ("KANSAI",)).fiscal_year == 2024                    # no manifest: derived from the hours
+    with pytest.raises(ValueError, match=r"FY2025 was requested, but the input folder .* holds FY2024"):
+        inputs.load_inputs(world, ("KANSAI",), 2025)
+    stated = tmp_path / "inputs"
+    shutil.copytree(world.inputs, stated)
+    (stated / "MANIFEST.json").write_text(json.dumps({"fiscal_year": 2024}), encoding="utf-8")
+    with pytest.raises(ValueError, match="FY2025 was requested.*holds FY2024"):
+        inputs.load_inputs(inputs.InputLocation(inputs=stated), ("KANSAI",), 2025)
+
+
+def test_a_fy2025_folder_scores_end_to_end_and_records_the_skipped_recompute(scoring, published, tmp_path):
+    """#1510: a synthetic FY2025 folder through the pyfunc, with the calibration area's FY2024 truth: the rows are on FY2025's grid,
+    and the load factor is not recomputed from a truth of another year; the version's value is used and the reason recorded."""
+    pytest.importorskip("mlflow")
+    root = tmp_path / "fy2025"
+    write_world(root, fiscal_year=2025)
+    (root / "MANIFEST.json").write_text(json.dumps({"fiscal_year": 2025}), encoding="utf-8")
+    model = pyfunc_model(inputs.InputLocation(inputs=root, truth=scoring.truth), published, tmp_path)
+    out = model.predict(None, pd.DataFrame({"area": ["KANSAI"], "fiscal_year": [2025]}), {"run_id": "r1", "model_version": "7"})
+    assert len(out) == 12 * 8760 and out.hour.min() == pd.Timestamp("2025-04-01") and out.hour.max() == pd.Timestamp("2026-03-31 23:00")
+    assert set(out["class"]) == {1, 2}
+    r = model.fit_report_["calibration_area_load_factor"]
+    assert r["used"] == published.calibration_area_load_factor and "recomputed" not in r
+    assert r["skipped"].startswith("the ground truth is FY2024 and the inputs FY2025")
+    with pytest.raises(ValueError, match="FY2024 was requested.*holds FY2025"):
+        model.predict(None, REQUEST, {"run_id": "r1", "model_version": "7"})
 
 
 def test_the_pyfunc_predicts_the_signatures_columns_with_lineage(scoring, published, tmp_path):

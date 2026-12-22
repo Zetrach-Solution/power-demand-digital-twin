@@ -4,10 +4,19 @@ The engine (packages/substation-load) reads Parquet files from a folder (`substa
 those inputs as dbt models with enforced contracts, `dbt/models/engine_inputs/substation_load/`. This module turns the models into the
 folder, so the engine stays a reader of files:
 
-    python -m dt model-inputs export --out DIR
+    python -m dt model-inputs export --out DIR --fiscal-year N
 
-As a task, `pgdt_pins.task(..., "dt.registry.model_inputs:main", args="export --out DIR")`: the module has no `__main__` guard (the
-entry-point hook of .pre-commit-config.yaml), so `main` is the callable a DAG runs and `python -m dt` the verb a person types.
+As a task, `pgdt_pins.task(..., "dt.registry.model_inputs:main", args="export --out DIR --fiscal-year N")`: the module has no `__main__`
+guard (the entry-point hook of .pre-commit-config.yaml), so `main` is the callable a DAG runs and `python -m dt` the verb a person types.
+
+One folder is one fiscal year. A model with the column `fiscal_year` is year-bearing: its query adds `fiscal_year = %s`, bound to N, and
+the column is left out of the file, so each file's columns are the engine's (and its key, without the year, its row order). The line
+flows must carry the year. An area with no line flows for the year is not exported ("no line flows for FY<N>"), nor is a PV potential
+with no rows for the year ("no rows of <model> for FY<N>"): the engine would read it as zero PV. Only these two are `ROWS_REQUIRED`;
+any other year-bearing file is written as it is, empty included (an empty Tokyo duplicate-series list means no duplicate that year).
+
+`--areas A,B` (default: every area) exports the line flows of those areas only; the other areas' files are listed under `not_requested`,
+since the engine reads an area's flows only when it estimates that area.
 
 The models come from `_substation_load__models.yml` and nowhere else: every model with `meta.engine_input` is exported to that file, its
 columns in contract order, its rows in the order of its key (the columns of its `dbt_utils.unique_combination_of_columns` test, or of
@@ -35,7 +44,8 @@ single value ever holds a whole table:
 The text is the same whatever the chunk size, so the hash is too. `content_hash(path)` reads an exported file back and gives the same
 hash, so any copy of the folder can be checked later.
 
-`MANIFEST.json` in the folder records, for each file written, its model, key, row count and hash, with the git commit; and every engine
+`MANIFEST.json` in the folder records the fiscal year and each area's line-flow row count; for each file written, its model, key, row
+count and hash, with the git commit; and every engine
 input file not written, with the reason: no contracted model yet (the design note's open rows), or the model's failure. The command
 exits non-zero when any built model failed. The DAG slice logs the manifest to the MLflow run (docs/proposals/2026-12-15_engine_input_contracts.md,
 "Inputs from the warehouse").
@@ -53,7 +63,7 @@ import pathlib
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import pandas as pd
@@ -74,6 +84,9 @@ DESIGN_NOTE = "docs/proposals/2026-12-15_engine_input_contracts.md"
 MANIFEST = "MANIFEST.json"
 LINE_FLOWS = "line_flows/<AREA>.parquet"
 AREA_COLUMN = "utility"
+YEAR_COLUMN = "fiscal_year"
+# the year-bearing inputs where no rows means "not computed for the year", never "none that year"
+ROWS_REQUIRED = frozenset({LINE_FLOWS, "area_pv_potential.parquet"})
 CHUNK_ROWS = 200_000
 # The reader of the prod target's schema is a ruling of the project lead's (the design note, "For the Lead", step 4).
 READER_ROLE = "the model platform's reader role for the prod target's schema"
@@ -117,6 +130,18 @@ class Model:
     @property
     def names(self) -> list[str]:
         return [c for c, _ in self.columns]
+
+    @property
+    def by_year(self) -> bool:
+        return YEAR_COLUMN in self.names
+
+    def in_file(self) -> Model:
+        """The model as the engine's file holds it: without the year column, which the export binds."""
+        return replace(
+            self,
+            key=tuple(k for k in self.key if k != YEAR_COLUMN),
+            columns=tuple(c for c in self.columns if c[0] != YEAR_COLUMN),
+        )
 
 
 def _tests(node: dict[str, Any]) -> list[Any]:
@@ -174,19 +199,21 @@ def engine_files() -> dict[str, Any]:
 
 
 def query(model: Model, schema: str, area: str | None = None) -> Any:
-    """SELECT <contract columns> FROM <schema>.<model> [WHERE utility = %s] ORDER BY <key>, composed with dt.db.sql."""
+    """SELECT <the file's columns> FROM <schema>.<model> [WHERE utility = %s [AND fiscal_year = %s]] ORDER BY <the file's key>, composed
+    with dt.db.sql: the area when one is given, the year when the model is year-bearing."""
     from dt.db import sql
 
-    where = (
-        sql.SQL(" WHERE {} = %s").format(sql.Identifier(AREA_COLUMN))
-        if area is not None
-        else sql.SQL("")
+    bound = [AREA_COLUMN] * (area is not None) + [YEAR_COLUMN] * model.by_year
+    where = sql.SQL("").join(
+        sql.SQL(" WHERE " if i == 0 else " AND ") + sql.SQL("{} = %s").format(sql.Identifier(c))
+        for i, c in enumerate(bound)
     )
+    file = model.in_file()
     return sql.SQL("SELECT {columns} FROM {relation}{where} ORDER BY {key}").format(
-        columns=sql.SQL(", ").join(map(sql.Identifier, model.names)),
+        columns=sql.SQL(", ").join(map(sql.Identifier, file.names)),
         relation=sql.Identifier(schema, model.name),
         where=where,
-        key=sql.SQL(", ").join(map(sql.Identifier, model.key)),
+        key=sql.SQL(", ").join(map(sql.Identifier, file.key)),
     )
 
 
@@ -299,10 +326,10 @@ def _write(
     return rows, str(digest.hexdigest())
 
 
-def _files(model: Model) -> list[tuple[str, str | None]]:
-    """(file, area) for each file the model stands for: one per area for the line flows, else its own file."""
+def _files(model: Model, areas: Sequence[str] = AREAS) -> list[tuple[str, str | None]]:
+    """(file, area) for each file the model stands for: one per requested area for the line flows, else its own file."""
     if model.engine_input == LINE_FLOWS:
-        return [(LINE_FLOWS.replace("<AREA>", a), a) for a in AREAS]
+        return [(LINE_FLOWS.replace("<AREA>", a), a) for a in AREAS if a in areas]
     return [(model.engine_input, None)]
 
 
@@ -320,8 +347,10 @@ def _refusal(model: Model, expected: dict[str, Any]) -> str | None:
         return "refused: no uniqueness test names its key, so it has no row order"
     if model.engine_input == LINE_FLOWS and AREA_COLUMN not in model.names:
         return f"refused: the line flows have no column {AREA_COLUMN} to split by area"
+    if model.engine_input == LINE_FLOWS and not model.by_year:
+        return f"refused: the line flows have no column {YEAR_COLUMN} to bind the year"
     try:
-        _arrow_schema(model)
+        _arrow_schema(model.in_file())
     except ValueError as e:
         return f"refused: {e}"
     return None
@@ -343,25 +372,35 @@ def code_state() -> dict[str, Any]:
 def export(
     out_dir: pathlib.Path | str,
     *,
+    fiscal_year: int,
+    areas: Sequence[str] = AREAS,
     read: Read = read_warehouse,
     models_file: pathlib.Path = MODELS_FILE,
     project_file: pathlib.Path = PROJECT_FILE,
     chunk_rows: int = CHUNK_ROWS,
     commit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Export every contracted model to `out_dir/<engine_input>`, write `out_dir/MANIFEST.json` and return the manifest."""
+    """Export every contracted model, for `fiscal_year` and the line flows of `areas`, to `out_dir/<engine_input>`, write
+    `out_dir/MANIFEST.json` and return the manifest."""
+    unknown = [a for a in areas if a not in AREAS]
+    if unknown or not areas:
+        raise ValueError(f"unknown or no areas {unknown}; the areas are {list(AREAS)}")
+    not_requested = [LINE_FLOWS.replace("<AREA>", a) for a in AREAS if a not in areas]
     out = pathlib.Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     schema = prod_schema(project_file)
     expected = engine_files()
     exported: list[dict[str, Any]] = []
     failed: list[dict[str, Any]] = []
+    absent: list[dict[str, Any]] = []
+    line_flow_rows: dict[str, int] = {}
     for model in models(models_file):
-        files = _files(model)
+        files = _files(model, areas)
         reason = _refusal(model, expected)
+        file_model = model.in_file()
         if reason is None:
             try:
-                _check(_frame(_arrow_schema(model).empty_table()), expected[files[0][0]])
+                _check(_frame(_arrow_schema(file_model).empty_table()), expected[files[0][0]])
             except Mismatch as e:
                 reason = f"schema mismatch with the engine's schema: {e}"
         if reason is not None:
@@ -369,9 +408,11 @@ def export(
             continue
         for file, area in files:
             statement = query(model, schema, area)
-            batches = read(statement, model.names, [area] if area is not None else [])
+            params: list[Any] = [area] if area is not None else []
+            params += [fiscal_year] if model.by_year else []
+            batches = read(statement, file_model.names, params)
             try:
-                rows, digest = _write(out / file, model, expected[file], batches, chunk_rows)
+                rows, digest = _write(out / file, file_model, expected[file], batches, chunk_rows)
             except (Mismatch, ValueError, TypeError, KeyError) as e:
                 failed.append(
                     {
@@ -381,18 +422,26 @@ def export(
                     }
                 )
                 continue
+            if area is not None:
+                line_flow_rows[area] = rows
+            if model.by_year and rows == 0 and model.engine_input in ROWS_REQUIRED:
+                (out / file).unlink()
+                what = "line flows" if area is not None else f"rows of {model.name}"
+                reason = f"no {what} for FY{fiscal_year}"
+                absent.append({"file": file, "model": model.name, "reason": reason})
+                continue
             exported.append(
                 {
                     "file": file,
                     "model": model.name,
                     "relation": f"{schema}.{model.name}",
-                    "key": list(model.key),
+                    "key": list(file_model.key),
                     **({"area": area} if area is not None else {}),
                     "rows": rows,
                     "sha256": digest,
                 }
             )
-    covered = {e["file"] for e in exported} | {e["file"] for e in failed}
+    covered = {e["file"] for e in exported + failed + absent} | set(not_requested)
     not_built = [
         {
             "file": f,
@@ -406,14 +455,18 @@ def export(
         commit = code_state()
     manifest = {
         "engine": "substation_load",
+        "fiscal_year": fiscal_year,
+        "areas": [a for a in AREAS if a in areas],
         "schema": schema,
         "commit": commit,
         "hash": {
             "algorithm": "sha256",
             "rows": "a header line of the column names, then CSV rows in key order (dt/registry/model_inputs.py)",
         },
+        "line_flow_rows": line_flow_rows,
         "exported": exported,
-        "not_exported": failed + not_built,
+        "not_exported": failed + absent + not_built,
+        "not_requested": not_requested,
         "failed": len(failed),
     }
     (out / MANIFEST).write_text(
@@ -447,14 +500,25 @@ def main(
         "export", help="export the engine's input folder from the contracted models"
     )
     run.add_argument("--out", required=True, type=pathlib.Path, help="the folder to write")
+    run.add_argument(
+        "--fiscal-year", required=True, type=int, help="the one fiscal year the folder holds"
+    )
+    run.add_argument(
+        "--areas",
+        default=",".join(AREAS),
+        help="comma-separated areas whose line flows to export (default: every area)",
+    )
     args = parser.parse_args(argv)
+    areas = [a for a in args.areas.split(",") if a]
+    if not areas or any(a not in AREAS for a in areas):
+        parser.error(f"--areas {args.areas!r}: the areas are {','.join(AREAS)}")
     schema = prod_schema()
     if not reader(schema):
         sys.exit(
             f"[model_inputs] this connection cannot read {schema}: it needs {READER_ROLE}, which does not exist yet "
             f"({DESIGN_NOTE}, For the Lead, step 4); not falling back to another role."
         )
-    manifest = export(args.out, read=read)
+    manifest = export(args.out, fiscal_year=args.fiscal_year, areas=areas, read=read)
     for e in manifest["exported"]:
         print(f"exported {e['file']}: {e['rows']} rows, sha256 {e['sha256']}")
     for e in manifest["not_exported"]:

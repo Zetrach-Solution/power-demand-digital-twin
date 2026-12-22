@@ -20,14 +20,13 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .inputs import HOURS
 from .names import circuit_key
 
 
-def _circuit_series(lines: pd.DataFrame, duplicates: set[str], c: dict):
+def _circuit_series(lines: pd.DataFrame, duplicates: set[str], c: dict, grid: pd.DatetimeIndex):
     d = lines[lines.scope.astype(str).str.split("/").str[0] == c["circuit_voltage_scope"]]
     d = d[~d.equipment_id.isin(duplicates)]
-    W = d.pivot(index="hour", columns="equipment_id", values="flow_mw").reindex(HOURS)
+    W = d.pivot(index="hour", columns="equipment_id", values="flow_mw").reindex(grid)
     W = W.reindex(columns=sorted(W.columns))
     meta = d.drop_duplicates("equipment_id").set_index("equipment_id")
     meta["circuit"] = meta.equipment_no.map(circuit_key)
@@ -41,9 +40,10 @@ def circuit_values(
     connections: pd.DataFrame,
     duplicates: set[str],
     c: dict,
+    grid: pd.DatetimeIndex,
 ) -> pd.DataFrame:
     """One row per circuit read in the records: its annual mean flow and whether it is usable."""
-    W, meta = _circuit_series(lines, duplicates, c)
+    W, meta = _circuit_series(lines, duplicates, c, grid)
     grade = {(r.busbar, r.circuit): (r.kind, r.grade) for r in grades.itertuples()}
 
     def counted(col):

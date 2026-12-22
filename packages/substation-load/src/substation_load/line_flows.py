@@ -27,21 +27,20 @@ import re
 import numpy as np
 import pandas as pd
 
-from .inputs import HOURS
 from .names import substation_key
 
 _LINE_NAME_END = re.compile(r"\u7dda(No\.?\d*)?$")  # a trailing "line", or "line No. n"
 
 
-def flow_matrix(lines: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Hours x line series (MW, missing = 0) and the per-series labels."""
+def flow_matrix(lines: pd.DataFrame, grid: pd.DatetimeIndex) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Hours of the grid x line series (MW, missing = 0) and the per-series labels."""
     meta = lines[["equipment_id", "equipment_name", "flow_positive_dir"]].drop_duplicates()
     if meta.equipment_id.duplicated().any():
         raise ValueError("a line series carries more than one name or direction")
     if lines.duplicated(["equipment_id", "hour"]).any():
         raise ValueError("a line series has the same hour twice")
     wide = lines.pivot(index="hour", columns="equipment_id", values="flow_mw")
-    wide = wide.reindex(index=HOURS).fillna(0.0)
+    wide = wide.reindex(index=grid).fillna(0.0)
     wide = wide.reindex(columns=sorted(wide.columns))
     return wide, meta.set_index("equipment_id")
 
@@ -60,9 +59,11 @@ def _assemble(wide: pd.DataFrame, into: dict, out_of: dict, c: dict) -> pd.DataF
     return R.loc[:, R.mean() > c["min_mean_residual_mw"]]
 
 
-def residuals_from_direction_labels(lines: pd.DataFrame, c: dict) -> pd.DataFrame:
+def residuals_from_direction_labels(
+    lines: pd.DataFrame, c: dict, grid: pd.DatetimeIndex
+) -> pd.DataFrame:
     """Nodal residuals of an area whose series carry a direction label 'A→B'."""
-    wide, meta = flow_matrix(lines)
+    wide, meta = flow_matrix(lines, grid)
     gen, tie = re.compile(c["generator_pattern"]), re.compile(c["tie_pattern"])
     into: dict[str, list[str]] = {}
     out_of: dict[str, list[str]] = {}
@@ -82,14 +83,14 @@ def residuals_from_direction_labels(lines: pd.DataFrame, c: dict) -> pd.DataFram
 
 
 def residuals_from_endpoint_table(
-    lines: pd.DataFrame, endpoints: pd.DataFrame, c: dict
+    lines: pd.DataFrame, endpoints: pd.DataFrame, c: dict, grid: pd.DatetimeIndex
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Tokyo: nodal residuals from the decoded line endpoints, and the own-line sums.
 
     Returns (R, own): R is the nodal residual; own is, for each substation, the sum of the line
     series metered at it (by the series name), without the far-end subtraction.
     """
-    wide, meta = flow_matrix(lines)
+    wide, meta = flow_matrix(lines, grid)
     gen, tie = re.compile(c["generator_pattern"]), re.compile(c["tie_pattern"])
     into: dict[str, list[str]] = {}
     out_of: dict[str, list[str]] = {}

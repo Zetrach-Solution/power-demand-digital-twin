@@ -34,8 +34,8 @@ from sklearn.utils.validation import check_is_fitted
 
 from . import circuits, config, level, line_flows, pv, schemas, shape
 from .config import CALIBRATION_AREA, Calibration, Constants
-from .features import COVARIATES, AreaFeatures, Features
-from .inputs import HOURS
+from .features import COVARIATES, AreaFeatures, Features, calibration_target
+from .inputs import RawTruth, fiscal_year_of
 
 # The output's precision: MW at 1 kW.
 OUTPUT_DECIMALS = 3
@@ -93,10 +93,34 @@ class SubstationLoadEstimator(BaseEstimator):
         value is the one used, so the run reproduces the manuscript. A recomputed value that does
         not round to the frozen one at the configured decimals is refused.
         """
+        return cls.published(constants, path).check_load_factor(X, y)
+
+    @classmethod
+    def published(cls, constants: Constants | None = None, path=None) -> SubstationLoadEstimator:
+        """The frozen model version, its calibration-area load factor not yet checked on any inputs."""
         published = config.published_calibration(path)
         est = cls.from_calibration(published.calibration, constants, source="published")
         est.fit_report_ = {"provenance": dict(published.provenance)}
-        return est.check_load_factor(X, y)
+        return est
+
+    def check_load_factor_on(
+        self, X: Features, truth: RawTruth, fiscal_year: int
+    ) -> SubstationLoadEstimator:
+        """`check_load_factor` against the truth's metered means when the truth is of the scoring
+        year. The truth is the calibration area's own fiscal year (truth.py); for another year
+        nothing pairs it with the scoring inputs: the recompute is skipped and recorded with its
+        reason in `fit_report_`, and the version's value is used."""
+        truth_year = fiscal_year_of(truth.tokyo_transformer_flows.hour)
+        if truth_year == fiscal_year:
+            return self.check_load_factor(X, calibration_target(truth))
+        check_is_fitted(self, "calibration_")
+        record = {
+            "used": self.calibration_.calibration_area_load_factor,
+            "skipped": f"the ground truth is FY{truth_year} and the inputs FY{fiscal_year}: "
+            "the load factor is recomputed only from the truth of the scoring year",
+        }
+        self.fit_report_ = {**self.fit_report_, "calibration_area_load_factor": record}
+        return self
 
     def check_load_factor(self, X: Features, y: pd.Series) -> SubstationLoadEstimator:
         """Recompute Lambda_T from the inputs for a stored model version, record it beside the
@@ -268,7 +292,7 @@ class SubstationLoadEstimator(BaseEstimator):
 
         # Class 1: the nodal balance closes
         lo, hi = b["class1_ratio"]
-        basis = covered if covered.any() else np.ones(len(HOURS), dtype=bool)
+        basis = covered if covered.any() else np.ones(len(covered), dtype=bool)
         klass = np.full(len(keys), 2, dtype=np.int8)
         rbar = np.full(len(keys), np.nan)
         neg = np.full(len(keys), np.nan)
@@ -319,7 +343,16 @@ class SubstationLoadEstimator(BaseEstimator):
             effective_pv_mw=float(p_eff.sum()),
             area_pv_mean_mw=float(profile.mean()),
         )
-        return dict(keys=keys, net=net, gross=gross, pv=PV, table=table, chosen=chosen, info=info)
+        return dict(
+            keys=keys,
+            hours=h.hours,
+            net=net,
+            gross=gross,
+            pv=PV,
+            table=table,
+            chosen=chosen,
+            info=info,
+        )
 
     def predict(self, X: Features) -> pd.DataFrame:
         """The hourly estimate of every area in `X.hourly` (schemas.HOURLY_ESTIMATE)."""
@@ -330,16 +363,16 @@ class SubstationLoadEstimator(BaseEstimator):
 
 
 def hourly_frame(area: str, r: dict) -> pd.DataFrame:
-    """One area's hourly rows, substations in key order, MW rounded to 1 kW."""
-    keys = r["keys"]
+    """One area's hourly rows on its hour grid, substations in key order, MW rounded to 1 kW."""
+    keys, grid = r["keys"], r["hours"]
     order = np.argsort(np.array(keys, dtype=object), kind="mergesort")
-    n, H = len(keys), len(HOURS)
+    n, H = len(keys), len(grid)
     klass = r["table"].klass.to_numpy()[order]
     return pd.DataFrame(
         {
             "utility": np.full(n * H, area, dtype=object),
             "substation": np.repeat(np.array(keys, dtype=object)[order], H),
-            "hour": np.tile(HOURS.to_numpy(), n),
+            "hour": np.tile(grid.to_numpy(), n),
             "net_load_mw": np.round(r["net"][order], OUTPUT_DECIMALS).ravel(),
             "gross_demand_mw": np.round(r["gross"][order], OUTPUT_DECIMALS).ravel(),
             "pv_mw": np.round(r["pv"][order], OUTPUT_DECIMALS).ravel(),

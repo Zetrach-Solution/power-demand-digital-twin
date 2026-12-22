@@ -45,8 +45,6 @@ AREA_NAMES = {
     "KYUSHU": "Kyushu",
     "OKINAWA": "Okinawa",
 }
-# The fiscal year the estimator covers: 1 April 2024 to 31 March 2025, Japan time (inputs.HOURS).
-FISCAL_YEAR = 2024
 
 Pair = tuple[float, float]
 

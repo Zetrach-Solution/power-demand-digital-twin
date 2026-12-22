@@ -215,6 +215,7 @@ paths:
   tests/fixtures/estat_pop_census_2020/:  {owner: data_engineer, tier: routine}   # synthetic e-Stat half-mesh files of tests/unit/test_estat_pop_census_2020.py (#1223)
   tests/fixtures/release_check/:          {owner: data_engineer, tier: routine}   # hand-made publisher pages of tests/unit/test_release_check.py (#1408)
   tests/fixtures/scenario_compare_cases.json: {owner: platform, tier: light}   # the KPI pairing cases dt/api/scenario_export.py and the What-if tab are both held to (#1467)
+  tests/fixtures/substation_load_fy2024/: {owner: estimation, tier: full}   # the engine's FY2024 golden output and export hashes, recorded before the year became a parameter (#1510): a changed hash moves the estimate
   tests/unit/test_db_client.py:           {owner: platform, tier: light}
   tests/unit/test_disclosure.py:          {owner: platform, tier: light}
   tests/unit/test_hash_rule.py:           {owner: platform, tier: light}

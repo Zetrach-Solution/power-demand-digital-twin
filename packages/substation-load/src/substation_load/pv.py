@@ -15,7 +15,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .inputs import HOURS, hourly
+from .inputs import hourly
 
 
 def visible_share(size_bands: pd.DataFrame) -> pd.Series:
@@ -26,10 +26,12 @@ def visible_share(size_bands: pd.DataFrame) -> pd.Series:
     return below / (below + size_bands.from_2mw_mw)
 
 
-def area_profile(potential: pd.Series, curtailment: pd.Series, visible: float) -> np.ndarray:
-    """V_k(t), MW: max(potential - curtailment, 0) times the visible share; 0 where not published."""
-    p = hourly(potential)
-    c = hourly(curtailment).reindex(HOURS).fillna(0.0)
+def area_profile(
+    potential: pd.Series, curtailment: pd.Series, visible: float, grid: pd.DatetimeIndex
+) -> np.ndarray:
+    """V_k(t), MW, on the hour grid: max(potential - curtailment, 0) times the visible share; 0 where not published."""
+    p = hourly(potential, grid)
+    c = hourly(curtailment, grid).fillna(0.0)
     v = (p - c).clip(lower=0.0).fillna(0.0)
     return v.to_numpy() * visible
 

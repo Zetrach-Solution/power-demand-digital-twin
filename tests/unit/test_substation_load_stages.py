@@ -8,9 +8,20 @@ import pytest
 from sklearn.base import clone
 from sklearn.exceptions import NotFittedError
 
-from substation_load import config, level, line_flows, names, pv, registry, shape, supply_areas
+from substation_load import (
+    config,
+    inputs,
+    level,
+    line_flows,
+    names,
+    pv,
+    registry,
+    shape,
+    supply_areas,
+)
 from substation_load.estimator import SubstationLoadEstimator
-from substation_load.inputs import HOURS
+
+HOURS = inputs.hours(2024)
 
 SUBSTATION = chr(0x5909) + chr(0x96FB) + chr(0x6240)          # the word "substation"
 SMALL_KE, KE = chr(0x30F6), chr(0x30B1)
@@ -124,12 +135,36 @@ def _lines(rows):
 def test_a_residual_is_inflow_minus_measured_outflow_and_small_balances_drop(cfg):
     c = {**cfg.balance.model_dump(), **cfg.implementation.model_dump()}
     lines = _lines([("e1", "Src" + ARROW + "A", 10.0), ("e2", "A" + ARROW + "B", 4.0), ("e3", "Src" + ARROW + "C", 0.2)])
-    R = line_flows.residuals_from_direction_labels(lines, c)
+    R = line_flows.residuals_from_direction_labels(lines, c, HOURS)
     assert R["A"].mean() == pytest.approx(6.0) and R["B"].mean() == pytest.approx(4.0)
     assert R["Src"].mean() == pytest.approx(10.2)                  # an outflow-only node: its sign flipped
     assert "C" not in R.columns                                    # not above 0.5 MW
     covered = line_flows.covered_hours(R, ["A", "B"], c)
     assert covered.all() and len(covered) == 8760
+
+
+# ---- the hour grid --------------------------------------------------------------------------------
+
+def test_the_hour_grid_follows_the_fiscal_year():
+    """#1510: FY2024's grid is the one the engine always had; FY2025 starts on 1 April 2025; FY2027 holds 29 February 2028."""
+    assert inputs.hours(2024).equals(pd.date_range("2024-04-01", periods=8760, freq="h"))
+    assert str(inputs.hours(2024).dtype) == "datetime64[us]"
+    g = inputs.hours(2025)
+    assert len(g) == 8760 and g[0] == pd.Timestamp("2025-04-01 00:00") and g[-1] == pd.Timestamp("2026-03-31 23:00")
+    g = inputs.hours(2027)
+    assert len(g) == 8784 and pd.Timestamp("2028-02-29 12:00") in g and g[-1] == pd.Timestamp("2028-03-31 23:00")
+    assert inputs.fiscal_year_of(g) == 2027 and inputs.fiscal_year_of(HOURS[:24]) == 2024
+    with pytest.raises(ValueError, match="fiscal years \\[2024, 2025\\]"):
+        inputs.fiscal_year_of(pd.DatetimeIndex(["2025-03-31 23:00", "2025-04-01 00:00"]))
+
+
+def test_a_fy2025_line_series_lands_on_the_fy2025_grid(cfg):
+    c = {**cfg.balance.model_dump(), **cfg.implementation.model_dump()}
+    grid = inputs.hours(2025)
+    lines = _lines([("e1", "Src" + ARROW + "A", 10.0)]).assign(hour=lambda d: np.tile(grid, len(d) // len(grid)))
+    R = line_flows.residuals_from_direction_labels(lines, c, grid)
+    assert R.index.equals(grid) and R["A"].mean() == pytest.approx(10.0)
+    assert "A" not in line_flows.residuals_from_direction_labels(lines, c, HOURS).columns   # no FY2025 hour is on FY2024's grid
 
 
 # ---- level ----------------------------------------------------------------------------------------

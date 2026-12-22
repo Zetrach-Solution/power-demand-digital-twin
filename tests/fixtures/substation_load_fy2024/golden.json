@@ -1,0 +1,22 @@
+{
+ "KANSAI": {
+  "class": "int8:bb1b4729e398be1c886db70d59e2893114c5e3e8e239d1994e891b41a13c1da6",
+  "gross_demand_mw": "float64:abd6af5da61accd378a2443f951faa24e3d292a830ff48fdfcc95e361a8fbf75",
+  "hour": "datetime64[us]:6aeff9cd60d14ab4badccf7c3641ebb1d507d86439dff3057d3d66a8b8e6431e",
+  "net_load_mw": "float64:39bd0f57f2e269eb59902898119b5b7eb0d7292e804ffcd536c6448dccbdc987",
+  "pv_mw": "float64:b7bcc72e3702f55379b354e88c19a6ed25ad345a675315698533ae9d616787aa",
+  "rows": 105120,
+  "substation": "object:3e8afc3a82daf2b87f922b90f95775e0aa9579d603480379cb1f1a4fc8b8a1fc",
+  "utility": "object:aa95d420f02f82bf31e2c4a88c9030bc9c04671119dbe4c9646d1b0c0b0f61d8"
+ },
+ "TEPCO": {
+  "class": "int8:5e486ba3feee89ab5e227d4830b60a8236d168898ea6063e69be86df85d513a5",
+  "gross_demand_mw": "float64:1dd7e33b1419c71e5878b43e553c78a533bc0d79fb5a22b4ea1e36e91cdf46ee",
+  "hour": "datetime64[us]:6aeff9cd60d14ab4badccf7c3641ebb1d507d86439dff3057d3d66a8b8e6431e",
+  "net_load_mw": "float64:852d80c202fe28b17d21109c175afbe6d8dcced749a1cb5e130155bde0dc2a36",
+  "pv_mw": "float64:b7bcc72e3702f55379b354e88c19a6ed25ad345a675315698533ae9d616787aa",
+  "rows": 105120,
+  "substation": "object:750538c9893ea8dde3168bad8938dbff3b0051f984667f4fa99ae5d1a2a3fd9e",
+  "utility": "object:ce0d1a10bac700dde2b2a0e5175ccaf94531cb8df7efeef897e713137c5fe249"
+ }
+}

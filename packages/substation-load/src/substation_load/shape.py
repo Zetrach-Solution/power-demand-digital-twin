@@ -25,21 +25,19 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .inputs import HOURS
-
 
 def reference_pool(
     R: pd.DataFrame, level: pd.Series, pv: dict, per_mw: np.ndarray, covered: np.ndarray, s: dict
 ) -> tuple[list[str], np.ndarray]:
     """The admissible references and their normalized gross profiles.
 
-    R: residual (hours x substations); level: L_j; pv: effective PV capacity P_eff_j;
+    R: residual (hours of the grid x substations); level: L_j; pv: effective PV capacity P_eff_j;
     per_mw: area PV output per MW of effective capacity; covered: balance-measured hours.
     """
-    hour = HOURS.hour.to_numpy()
+    hour = pd.DatetimeIndex(R.index).hour.to_numpy()
     mid = np.isin(hour, s["midday_hours"]) & covered
     sho = np.isin(hour, s["shoulder_hours"]) & covered
-    basis = covered if covered.any() else np.ones(len(HOURS), dtype=bool)
+    basis = covered if covered.any() else np.ones(len(R), dtype=bool)
     lo, hi = s["reference_ratio"]
     keys, shapes = [], []
     for k in sorted(R.columns):
@@ -63,7 +61,7 @@ def reference_pool(
             continue
         keys.append(k)
         shapes.append(g / gbar)
-    return keys, (np.vstack(shapes) if shapes else np.empty((0, len(HOURS))))
+    return keys, (np.vstack(shapes) if shapes else np.empty((0, len(R))))
 
 
 def features(cov: pd.DataFrame, level: pd.Series, impl: dict) -> np.ndarray:

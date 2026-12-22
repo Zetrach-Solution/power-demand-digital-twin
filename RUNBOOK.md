@@ -3960,7 +3960,8 @@ gate run and clears only on promotion. `--byte-identical` compares the golden sa
 `first_difference`.
 
 **The substation load engine as @challenger** (decision 0080 phase 2, `dt/validate/challenger.py`): an operator's step on ESI, never
-CI, once the baseline is pinned. As `pgdt-svc`, with the engine's input folder (`python -m dt model-inputs export`), its ground-truth
+CI, once the baseline is pinned. As `pgdt-svc`, with the engine's input folder of the evaluation set's year (`python -m dt model-inputs
+export --fiscal-year N`: the version scores the year of the truth's hours), its ground-truth
 folder, the truth and substations files the baseline was pinned with, and dbt's run results as for the pin, take the image's record
 from the publish run of the deployed commit and check the image's build provenance (the digest is read from the record, never typed):
 `gh run download <the publish run of the deployed commit> -n image-digests`, then `gh attestation verify
@@ -4010,6 +4011,17 @@ area's `hourly_<AREA>.parquet` and `derived_<AREA>.json` under the run's `hourly
 `estimate_outputs=complete`. A run that is not recorded (a task failed, or an area was skipped and so nothing was tested) is tagged
 `failed` and ended by `fail` or `close_skipped`, which then fail, so the DAG run fails and its alert fires. That output stays in MLflow: only `challenger compare --estimate-run` (above)
 reads it, no table is written and the DAG has no outlets.
+
+**The year a shadow run scores** (#1510): the Param `fiscal_year` names it; left empty, plan asks the warehouse once for the newest fiscal
+year in which every requested area has line flows in `substation_load_line_flows`, and refuses when there is none. Either way plan exports
+that year and the requested areas' line flows only (`python -m dt model-inputs export --out DIR --fiscal-year N --areas A,B`, which
+writes `fiscal_year`, the areas and each one's line-flow rows into `MANIFEST.json`, and lists the other areas' files under
+`not_requested`), names the run `<model>-<alias>-fy<N>` with `fiscal_year` among its params, and gives every area's container
+`--fiscal-year N`; the engine refuses a folder of another year. A requested area with no line flows for the year is not exported ("no
+line flows for FY<N>"), nor is a PV potential with no rows for the year ("no rows of <model> for FY<N>"); either way plan refuses the
+run: drop the area from `areas`, or score another year. Any other year-bearing file is exported even when empty: an empty Tokyo
+duplicate-series list means no duplicate series that year. The calibration area's truth is one fiscal year;
+for another year the engine skips the load-factor recompute, uses the version's value and records why in the run's fit report.
 
 **Retire condition** of the research lane's WSL MLflow (`orchestration/wsl/mlflow_env.sh`, `start_mlflow.sh`, `status_mlflow.sh`,
 `stop_mlflow.sh`, `check_mlflow_listener.sh`): when this server has served the research lane for a week. They go in one change.

@@ -247,12 +247,12 @@ def test_the_substation_load_caller_records_the_run_before_the_package_writes(st
 
     client, evaluation = store
     (tmp_path / "in").mkdir()
-    manifest = {"exported": [{"file": "s.parquet", "relation": "dbt_prod.s", "sha256": "ab" * 32}]}
+    manifest = {"fiscal_year": 2025, "exported": [{"file": "s.parquet", "relation": "dbt_prod.s", "sha256": "ab" * 32}]}
     (tmp_path / "in" / "MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
     seen, written = {}, []
 
     def estimate(location, area, year, model_uri, run_id, model_version):
-        seen.update(area=area, run_id=run_id)
+        seen.update(area=area, run_id=run_id, year=year)
         return "frame", {"calibration_area_load_factor_recomputed": 0.41}
 
     monkeypatch.setattr(batch, "estimate", estimate)
@@ -261,6 +261,7 @@ def test_the_substation_load_caller_records_the_run_before_the_package_writes(st
     assert path.name == "hourly_TEPCO.parquet" and written == [("TEPCO", "frame")] and seen["run_id"] == run_id
     run = client.get_run(run_id)
     assert run.data.metrics["calibration_area_load_factor_recomputed"] == 0.41 and run.data.params["area"] == "TEPCO"
+    assert seen["year"] == 2025 and run.data.params["fiscal_year"] == "2025"     # the year the manifest names (#1510)
     assert client.get_experiment(run.info.experiment_id).name == S.ENGINE
     no_kpis = client.create_run(client.get_experiment_by_name("national_estimate").experiment_id).info.run_id
     with pytest.raises(T.MissingField, match="KPIs"):
@@ -279,7 +280,7 @@ def test_the_package_estimates_and_writes_in_two_steps_and_score_is_both(monkeyp
     assert batch.derived({}) == {}
     monkeypatch.setattr(batch, "estimate", lambda *a: ("frame", {}))
     monkeypatch.setattr(batch, "write_area", lambda out, area, frame: (out, area, frame))
-    assert batch.score(None, "TEPCO", tmp_path) == (tmp_path, "TEPCO", "frame")
+    assert batch.score(None, "TEPCO", tmp_path, 2024) == (tmp_path, "TEPCO", "frame")
     assert json.loads((tmp_path / "derived_TEPCO.json").read_text(encoding="utf-8")) == {}
 
 
@@ -295,7 +296,7 @@ def test_score_writes_the_derived_quantities_beside_the_hourly_file(monkeypatch,
                           "gross_demand_mw": [1.5], "pv_mw": [0.5], "class": [1], "run_id": ["r"], "model_version": ["1"]})
     monkeypatch.setattr(batch, "estimate", lambda *a: (frame, batch.derived(report)))
     out = tmp_path / "out"
-    assert batch.score(None, "TEPCO", out) == out / "hourly_TEPCO.parquet"
+    assert batch.score(None, "TEPCO", out, 2024) == out / "hourly_TEPCO.parquet"
     assert (out / "hourly_TEPCO.parquet").is_file()
     text = (out / "derived_TEPCO.json").read_text(encoding="utf-8")
     assert json.loads(text) == batch.derived(report) and list(json.loads(text)) == sorted(batch.derived(report))

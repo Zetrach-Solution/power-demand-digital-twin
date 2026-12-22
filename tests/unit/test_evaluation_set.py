@@ -185,10 +185,11 @@ def test_the_model_is_versioned_and_contracted_with_every_column_described():
 
 
 def test_version_1_is_a_rule_over_the_tier_view_not_a_list_of_substations():
-    from substation_load.config import CALIBRATION_AREA, FISCAL_YEAR
+    from substation_load.config import CALIBRATION_AREA
 
+    year = 2024  # version 1 is the calibration area's FY2024 truth
     sql = _query(1)
     assert "source('canonical_tier', 'v_demand_tier')" in sql and "'T1_measured'" in sql
     assert f"'{CALIBRATION_AREA}'" in sql and "ref(" not in sql
-    assert f"{FISCAL_YEAR}-04-01 00:00:00+09" in sql and f"{FISCAL_YEAR + 1}-03-31 23:00:00+09" in sql
+    assert f"{year}-04-01 00:00:00+09" in sql and f"{year + 1}-03-31 23:00:00+09" in sql
     assert not re.search(r"'[A-Z]+:[^']+'", sql), "no substation id is committed (decision 0057)"
