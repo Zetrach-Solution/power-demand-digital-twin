@@ -2,10 +2,9 @@
 
 The database side is not run here: the rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests
 keep the file in the form both run, keep the refusal and the preconditions before the change, set the cadence on the one row and no other, end on the
-assertion that the row holds it, name the reversal, and hold the cadence equal to the dbt declaration's and to a word dt/ingest/cadence.py reads.
+assertion that the row holds it, name the reversal, and hold the cadence equal to the dbt declaration's.
 """
 
-import datetime
 import pathlib
 import re
 import sys
@@ -78,10 +77,8 @@ def test_the_reversal_is_named_in_the_header():
     assert f"-- Reversal: UPDATE metadata.table_catalog SET update_freq = NULL, updated_at = now() WHERE {ROW}; and Flyway's history row for {VERSION}." in header
 
 
-def test_the_cadence_is_the_dbt_declarations_and_one_the_due_task_reads():
-    from dt.ingest import cadence
-
+def test_the_cadence_is_the_dbt_declarations():
+    # that the due task reads the word is tests/unit/test_cadence.py's
     sources = yaml.safe_load((REPO / "dbt" / "models" / "sources.yml").read_text(encoding="utf-8"))["sources"]
     [table] = [t for s in sources if s["name"] == "public_data" for t in s.get("tables") or [] if t["name"] == "area_demand_by_voltage"]
-    assert table["config"]["meta"]["update_freq"] == "monthly" and "monthly" in cadence.CADENCES
-    assert cadence.is_due("monthly", datetime.date(2026, 4, 1)) and not cadence.is_due("monthly", datetime.date(2026, 4, 2))
+    assert table["config"]["meta"]["update_freq"] == "monthly"

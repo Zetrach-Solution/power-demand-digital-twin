@@ -32,7 +32,8 @@ def test_the_version_is_the_newest_and_flyway_takes_it():
     # a later migration's pull request bounds this to the versions below its own: pub_202612230300 (#1580) came after it
     versions = [v for v in (apply_pub.version_of(p) for p in apply_pub.files()) if v < "pub_202612230300"]
     assert apply_pub.version_of(FILE) == "pub_202612230200" == versions[-1]
-    warehouse = [int(re.match(r"migrate_(\d+)_", p.name)[1]) for p in (REPO / "db").glob("migrate_2026*.sql")]
+    # bounded to the warehouse versions below a later one: 202612231100 (#1629) came after it
+    warehouse = [n for p in (REPO / "db").glob("migrate_2026*.sql") if (n := int(re.match(r"migrate_(\d+)_", p.name)[1])) < 202612231100]
     assert max(warehouse) < 202612230200                                                                         # versions are unique across both databases
     above = [p.name for p in migrate.files_above_baseline("pub")]
     assert above[above.index(FILE.name) + 1] == "migrate_pub_202612230300_service_area_build.sql" and migrate.TARGETS["pub"]["pattern"].match(FILE.name)

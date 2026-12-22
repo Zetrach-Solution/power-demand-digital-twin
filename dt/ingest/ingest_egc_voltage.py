@@ -231,6 +231,9 @@ def main(argv=None):
             )
         )
         return 0
+    from dt.db import lock as _dblock
+
+    _dblock.acquire_for_process("ingest_egc_voltage")  # held until the process exits
     out = _db.psql(
         ["-v", "ON_ERROR_STOP=1"], input=load_script(fy, rows).encode("utf-8"), capture_output=True
     )
