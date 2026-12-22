@@ -15,7 +15,9 @@ import yaml
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
+sys.path.insert(0, str(REPO / "dbt"))
 import c43_repository as c43  # noqa: E402
+import catalogue_facts as cf  # noqa: E402
 import migration_engine_reads as mer  # noqa: E402
 
 FILE = REPO / "db" / "migrate_065_dbt_check_inputs.sql"
@@ -175,7 +177,7 @@ def test_the_sources_ride_065_as_internal_inputs_and_the_declared_table_left_the
     assert len(owning) == 1 and owning[0]["schema"] == "canonical" and owning[0]["meta"] == {"grant_migration": "065"}
     tables = {t["name"]: [c["name"] for c in t.get("columns") or []] for t in owning[0]["tables"]}
     assert tables == {"hosting_capacity": ["node_id"], "v_demand_values": ["node_id", "run_id", "ts", "demand_mw"], "v_estimation_run_published": ["run_id", "is_published"]}
-    declared = {f"{s['schema']}.{t['name']}" for s in inputs if (s.get("meta") or {}).get("catalogue_only") is not True for t in s["tables"]}
+    declared = {f"{s['schema']}.{t['name']}" for s in inputs for t in s["tables"] if not cf.catalogue_only(s, t)}
     assert not set(BEHIND) & declared                                                       # the tables behind the views are not declared for dbt to read (a catalogue_only declaration, #1172, is not read): dbt names only the views
     baseline = c43.baseline()
     assert "warehouse.canonical.hosting_capacity" not in baseline                       # C43: a declared relation leaves the list in the same change

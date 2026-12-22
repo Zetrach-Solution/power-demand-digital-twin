@@ -4,7 +4,7 @@
 -- enforced contract in _catalogue__models.yml holds them, and tests/unit/test_dbt_project.py holds that list equal to the DDL.
 --
 -- A relation is its schema and its name in the target: a source's schema and identifier, a model's schema (generate_schema_name) and alias. A relation
--- declared more than once (the register, under two source names; a reader view's name, declared as a source for C43 and built as a model)
+-- declared more than once (a reader view's name, declared as a source for C43 and built as a model)
 -- is one row: a source's declaration before a model's, and among sources the first by unique_id, so the row is the same on every target. Its
 -- declarations must name the same facts, or the build stops.
 --
