@@ -597,7 +597,6 @@ repos:
             db/pub/load_station_typical\.py$|
             db/pub/make_snapshot\.py$|
             db/pub/pub-restore\.sh$|
-            db/pub/record_legend_scale\.py$|
             db/pub/restore_check\.py$|
             db/pub/restore_drill\.py$|
             db/pub/seal_run\.py$|
@@ -706,7 +705,6 @@ repos:
             db/pub/load_station_series\.py$|
             db/pub/load_station_typical\.py$|
             db/pub/make_snapshot\.py$|
-            db/pub/record_legend_scale\.py$|
             db/pub/restore_check\.py$|
             db/pub/restore_drill\.py$|
             db/pub/seal_run\.py$|
