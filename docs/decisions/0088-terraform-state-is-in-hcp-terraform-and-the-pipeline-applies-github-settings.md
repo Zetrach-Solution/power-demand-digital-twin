@@ -1,8 +1,12 @@
 # 0088. Terraform state is in HCP Terraform, and GitHub settings are applied by the pipeline after merge
 
 - Date: 2026-12-22
-- Decided by: the project lead (2026-12-22: the state moves to HCP Terraform, on its free plan); the Lead, on the project lead's standing
-  ruling of 2026-12-21, for the pipeline apply; the project lead creates the HCP Terraform organization and places the credentials
+- Decided by: the project lead (2026-12-21: the pipeline apply; 2026-12-22: the state moves to HCP Terraform, on its free plan), in the
+  Lead session; drafted by the Lead; the project lead creates the HCP Terraform organization and places the credentials
+- Approval: the project lead, 2026-12-21, the pipeline apply (GitOps apply), recorded on #1415
+  ([issuecomment-7904686310](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1415#issuecomment-7904686310)); the
+  project lead, 2026-12-22, HCP Terraform, recorded on #1415
+  ([issuecomment-7931005505](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1415#issuecomment-7931005505))
 - Status: accepted
 - Amends: 0085. It supersedes 0085's backend: the state of every Terraform configuration is in HCP Terraform, not in a PostgreSQL
   database on `pgdt-db`. It also replaces 0085's sentence "CI never applies" for `infra/terraform/github` alone.
@@ -28,8 +32,9 @@ a write token for the repository's settings.
 3. `infra/terraform/github` is applied by the workflow `terraform.yml` after merge, on a GitHub-hosted runner: on a push to main that
    changes it, or on a dispatch (the first apply, a re-apply after a drift ruling, a destroy). This is GitOps apply, also called pipeline
    apply. The job runs in the environment `terraform-apply`, which only `main` may deploy to and which has no required reviewer: the
-   merged pull request is the approval, and `.github/CODEOWNERS` lists `infra/terraform/` and `terraform.yml`, so a code owner's review
-   is part of it (decision 0048's pattern). The job plans with `-out`, refuses any delete or replace that the dispatch input
+   merged pull request is the approval, and `.github/CODEOWNERS` lists every file the apply runs or reads (`infra/terraform/`,
+   `terraform.yml`, `.github/scripts/terraform_github.sh` and the `github_rest.sh` it sources), so a code owner's review is part of it
+   (decision 0048's pattern). The job plans with `-out`, refuses any delete or replace that the dispatch input
    `allow_destroy` does not name by its exact address, and applies that saved plan. Two applies never overlap: a concurrency group, and
    the workspace's lock.
 4. The same workflow runs a drift plan daily in the environment `terraform-drift`, with `-lock=false` and `-detailed-exitcode`. Drift

@@ -1,7 +1,9 @@
 # Kept by hand; GitHub's own CODEOWNERS check validates it (gh api repos/{owner}/{repo}/codeowners/errors).
 # The files the project lead reviews before they merge (decision 0048): the repository ruleset's
 # require_code_owner_review asks for that review. A change to this file needs it too. A merge that changes
-# infra/terraform/github is applied by terraform.yml (decision 0088), so the code owner's review is that apply's approval.
+# infra/terraform/github is applied by terraform.yml (decision 0088), so the code owner's review is that apply's approval. Every
+# file that apply runs or reads is listed: the workflow, the script it runs (the destroy guard is there), the script that one
+# sources, and the configuration with its lock.
 
 **/.gitattributes @Zhihua-Zhong
 *.pyc @Zhihua-Zhong
@@ -9,6 +11,8 @@
 *.pyo @Zhihua-Zhong
 *.so @Zhihua-Zhong
 /.github/CODEOWNERS @Zhihua-Zhong
+/.github/scripts/github_rest.sh @Zhihua-Zhong
+/.github/scripts/terraform_github.sh @Zhihua-Zhong
 /.github/workflows/terraform.yml @Zhihua-Zhong
 __pycache__/ @Zhihua-Zhong
 /conf/model/engines/ @Zhihua-Zhong

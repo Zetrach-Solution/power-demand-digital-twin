@@ -1514,7 +1514,8 @@ plan's limit is 500 managed resources; the two configurations manage about 30.
 - **Trigger.** A push to main that changes `infra/terraform/github/**`, or `workflow_dispatch` with `run: apply` (the first apply, or a
   re-apply after a drift ruling): `python governance/as_app.py -- gh workflow run terraform.yml -f run=apply`.
 - **Environment.** `terraform-apply`: main only, no required reviewer. The merged pull request, with the code owner's review that
-  `.github/CODEOWNERS` asks for on `infra/terraform/`, is the approval. The job's GitHub token is minted from the agents App for the run,
+  `.github/CODEOWNERS` asks for on every file the apply runs or reads (`infra/terraform/`, `terraform.yml`,
+  `.github/scripts/terraform_github.sh` and `github_rest.sh`), is the approval. The job's GitHub token is minted from the agents App for the run,
   with Actions read, Administration write, Issues write and the organisation's Self-hosted runners write, and nothing else.
 - **Where.** A GitHub-hosted runner (`ubuntu-latest`), with the Terraform CLI from `hashicorp/setup-terraform`. Until the repository
   variable `TERRAFORM_APPLY_ENABLED` is `true`, a push starts no apply (and the schedule no drift plan); a dispatch always runs.

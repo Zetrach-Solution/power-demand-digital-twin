@@ -300,6 +300,23 @@ def test_terraform_yml_runs_on_github_hosted_runners_behind_the_gate():
     assert script.count("tf init -input=false -lockfile=readonly") == 2
 
 
+def test_every_file_the_apply_runs_or_reads_is_code_owned():
+    """Decision 0088: the code owner's review is the apply's approval, so the workflow, every script it runs, every script those source,
+    and the configuration are in .github/CODEOWNERS. A file left out could change the apply (the destroy guard, say) with no such review."""
+    rules = [ln.split()[0].lstrip("/") for ln in (ROOT / ".github" / "CODEOWNERS").read_text(encoding="utf-8").splitlines()
+             if ln.strip() and not ln.startswith("#")]
+
+    def owned(path: str) -> bool:
+        return any(path == r or (r.endswith("/") and path.startswith(r)) for r in rules)
+
+    files = {".github/workflows/terraform.yml", "infra/terraform/github/.terraform.lock.hcl"}
+    files |= set(re.findall(r"\bbash (\.github/scripts/\S+\.sh)", WORKFLOW.read_text(encoding="utf-8")))
+    for script in sorted(f for f in files if f.endswith(".sh")):
+        files |= set(re.findall(r"^\s*(?:\.|source) (\.github/scripts/\S+\.sh)", (ROOT / script).read_text(encoding="utf-8"), re.M))
+    assert ".github/scripts/terraform_github.sh" in files and ".github/scripts/github_rest.sh" in files, files
+    assert [f for f in sorted(files) if not owned(f)] == []
+
+
 def test_no_credential_is_in_a_terraform_file():
     for path in TF_FILES:
         text = path.read_text(encoding="utf-8")
