@@ -40,6 +40,8 @@ import {
   monthlyExtremes,
   specOf,
   storageHintOf,
+  typed,
+  flagsKept,
   DISPATCHES,
   CONNECTIONS,
   LOAD_CURTAILED,
@@ -49,6 +51,7 @@ import {
   type Connection,
   type Dispatch,
   type Kind,
+  type Part,
   type Profile,
   type Values,
   type Assumption,
@@ -65,9 +68,10 @@ const part = (
   profile: Profile = "flat",
   dispatch: Dispatch = "reverse_flow",
   connection: Connection = "firm",
-) => ({
+): Part => ({
   kind,
   values,
+  unreadable: {},
   profile,
   dispatch,
   connection,
@@ -111,6 +115,52 @@ describe("the What-if form's bounds", () => {
     const eff = boundOf("add_storage", "round_trip_efficiency");
     expect(outOfRange("0", eff)?.row).toBe("What-if, range, above");
     expect(outOfRange("0.5", eff)).toBeNull();
+  });
+  it("say 'not a number' for text the browser cannot read, which it reports as empty (#1710)", () => {
+    const size = boundOf("add_load", "size_kw");
+    expect(outOfRange("", size, true)?.row).toBe("What-if, not a number");
+    expect(outOfRange("", size, false)?.row).toBe("What-if, range");
+    for (const lang of ["en", "ja"] as const)
+      expect(SERVED_COPY.headroom![lang]!["What-if, not a number"], lang).toBeTruthy();
+  });
+});
+
+describe("a field the browser cannot read as a number (#1710)", () => {
+  const bad = { value: "", validity: { badInput: true } };
+  const good = { value: "12", validity: { badInput: false } };
+  it("is flagged on the part, never as a value, and cleared once its text reads again", () => {
+    const flagged = { ...NEW_PART, ...typed(NEW_PART, "size_kw", bad) };
+    expect(flagged.unreadable).toEqual({ size_kw: true });
+    expect(flagged.values.size_kw).toBe("");
+    const fixed = { ...flagged, ...typed(flagged, "size_kw", good) };
+    expect(fixed.unreadable).toEqual({});
+    expect(fixed.values.size_kw).toBe("12");
+  });
+  it("blocks the run and is named, so no spec carries it", () => {
+    const p = { ...part("add_load"), unreadable: { size_kw: true as const } };
+    expect(blockers([part("add_pv"), p])).toEqual([{ position: 1, field: "size_kw" }]);
+    expect(partsValid([p])).toBe(false);
+  });
+  it("keeps its flag only where the new kind still draws the field", () => {
+    const p = { ...part("add_load"), unreadable: { size_kw: true as const } };
+    expect(flagsKept(p, "add_pv")).toEqual({ size_kw: true });
+    expect(flagsKept(p, "add_storage")).toEqual({});
+  });
+  it("is not flagged on a new part or a re-opened run", () => {
+    expect(NEW_PART.unreadable).toEqual({});
+    expect(
+      partOf({ type: "add_load", station_id: "A/1", size_kw: 5000, profile: "flat", connection: "firm" }).unreadable,
+    ).toEqual({});
+    expect(
+      partOf({
+        type: "add_storage",
+        station_id: "A/1",
+        power_kw: 1,
+        duration_h: 1,
+        round_trip_efficiency: 0.9,
+        dispatch: "reverse_flow",
+      }).unreadable,
+    ).toEqual({});
   });
 });
 

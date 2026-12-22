@@ -31,6 +31,7 @@ import {
   compareRuns,
   connectionRowsOf,
   figuresOf,
+  flagsKept,
   focusAfterCompare,
   focusAfterParts,
   loadConnectionsOf,
@@ -43,6 +44,7 @@ import {
   sameBaseCase,
   specOf,
   tickable,
+  typed,
   type CompareRow,
   type CompareRunsPartRow,
   type CompareRunsRow,
@@ -403,7 +405,7 @@ function PartFields({
   onRemove: () => void;
 }) {
   const { t } = useTranslation("headroom");
-  const { kind, values, profile, dispatch, connection } = part;
+  const { kind, values, unreadable, profile, dispatch, connection } = part;
   const select = "min-h-7 w-full rounded-ctl border border-line bg-surface px-2 max-desk:min-h-11";
   return (
     <fieldset className="space-y-2" data-testid="whatif-part" data-position={position}>
@@ -415,7 +417,9 @@ function PartFields({
         id={`${id}-kind`}
         className={select}
         value={kind}
-        onChange={(e) => onChange({ kind: e.target.value as Kind })}
+        onChange={(e) =>
+          onChange({ kind: e.target.value as Kind, unreadable: flagsKept(part, e.target.value as Kind) })
+        }
         data-testid="whatif-kind"
       >
         {KINDS.map((k) => (
@@ -426,9 +430,10 @@ function PartFields({
       </select>
       {FIELDS[kind].map((f: Field) => {
         const b = boundOf(kind, f);
-        const problem = outOfRange(values[f], b);
-        // A value out of range says so as typed; an empty one once Run has been tried.
-        const shown = problem !== null && (tried || values[f] !== "");
+        const problem = outOfRange(values[f], b, unreadable[f]);
+        // A value out of range, or text that is not a number, says so as typed; an empty one once Run has been tried.
+        const shown = problem !== null && (tried || values[f] !== "" || unreadable[f] === true);
+        const read = (e: { currentTarget: HTMLInputElement }) => onChange(typed(part, f, e.currentTarget));
         return (
           <div key={f}>
             <label className="block" htmlFor={`${id}-${f}`}>
@@ -443,7 +448,9 @@ function PartFields({
               max={b.maximum}
               className={select}
               value={values[f]}
-              onChange={(e) => onChange({ values: { ...values, [f]: e.target.value } })}
+              onChange={read}
+              onInput={read}
+              onBlur={read}
               aria-invalid={shown}
               aria-describedby={shown ? `${id}-${f}-range` : undefined}
               data-testid={`whatif-${f}`}

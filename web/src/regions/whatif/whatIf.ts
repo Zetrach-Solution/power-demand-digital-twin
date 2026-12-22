@@ -50,8 +50,17 @@ interface Bound {
 export const boundOf = (kind: Kind, field: Field): Bound =>
   ((BOUNDS as Record<Kind, Record<string, Bound>>)[kind] ?? {})[field] ?? {};
 
-/** Null when the text is a number within the bound; otherwise the copy row that says the range, and its {min} and {max}. */
-export function outOfRange(text: string, b: Bound): { row: string; min: number; max: number } | null {
+/**
+ * Null when the text is a number within the bound; otherwise the copy row that says what is wrong, and the bound's {min} and {max}. `badInput` is the field's
+ * `validity.badInput`: text the browser cannot read as a number, which it reports as an empty value (#1710).
+ */
+export function outOfRange(text: string, b: Bound, badInput = false): { row: string; min: number; max: number } | null {
+  if (badInput)
+    return {
+      row: "What-if, not a number",
+      min: b.minimum ?? b.exclusiveMinimum ?? 0,
+      max: b.maximum ?? Number.POSITIVE_INFINITY,
+    };
   const v = text.trim() === "" ? Number.NaN : Number(text);
   const ok =
     Number.isFinite(v) &&
@@ -76,12 +85,13 @@ export const DISPATCHES: [Dispatch, ...Dispatch[]] = ["reverse_flow", "peak_shav
 export type Connection = Extract<Modification, { type: "add_load" }>["connection"];
 export const CONNECTIONS: [Connection, ...Connection[]] = ["firm", "flexible"];
 /**
- * One part of the project as the form holds it: its kind, its fields as typed, for added load its shape over the year and its connection, for storage its
- * dispatch.
+ * One part of the project as the form holds it: its kind, its fields as typed, the fields whose text the browser cannot read as a number, for added load its
+ * shape over the year and its connection, for storage its dispatch.
  */
 export interface Part {
   kind: Kind;
   values: Values;
+  unreadable: Partial<Record<Field, true>>;
   profile: Profile;
   dispatch: Dispatch;
   connection: Connection;
@@ -103,10 +113,26 @@ export const NEW_PART: Part = {
     duration_h: "",
     round_trip_efficiency: efficiency === undefined ? "" : String(efficiency),
   },
+  unreadable: {},
   profile: "flat",
   dispatch: DISPATCHES[0],
   connection: CONNECTIONS[0],
 };
+
+/**
+ * A field's input as the part's change: its value and whether the browser can read its text (#1710). The input's `onChange`, `onInput` and `onBlur` all call
+ * it, because React skips `onChange` while the value it tracks stays empty; within one event each call gives the same change.
+ */
+export function typed(part: Part, f: Field, el: { value: string; validity: { badInput: boolean } }): Partial<Part> {
+  const unreadable = { ...part.unreadable };
+  if (el.validity.badInput) unreadable[f] = true;
+  else delete unreadable[f];
+  return { values: { ...part.values, [f]: el.value }, unreadable };
+}
+
+/** The part's unreadable flags of the fields a new kind still draws: a field the form stops drawing loses its text. */
+export const flagsKept = (part: Part, kind: Kind): Part["unreadable"] =>
+  Object.fromEntries(Object.entries(part.unreadable).filter(([f]) => (FIELDS[kind] as readonly string[]).includes(f)));
 
 /** A listed run's modification back as the form's part, so a re-opened run shows the parts it ran. */
 export function partOf(m: Modification): Part {
@@ -168,11 +194,11 @@ export interface Blocker {
   field: Field;
 }
 
-/** Every field of every part that `outOfRange` refuses, an empty one included, in the order the form draws them (#1632). */
+/** Every field of every part that `outOfRange` refuses, an empty or unreadable one included, in the order the form draws them (#1632, #1710). */
 export const blockers = (parts: Part[]): Blocker[] =>
   parts.flatMap((p, position) =>
     FIELDS[p.kind]
-      .filter((f) => outOfRange(p.values[f], boundOf(p.kind, f)) !== null)
+      .filter((f) => outOfRange(p.values[f], boundOf(p.kind, f), p.unreadable[f]) !== null)
       .map((field) => ({ position, field })),
   );
 
