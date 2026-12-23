@@ -23,8 +23,13 @@ export function render() {
   for (const name of ["AddLoad", "AddPV", "AddStorage"]) {
     const props = defs[name].properties;
     const fields = {};
-    for (const [field, p] of Object.entries(props))
-      if (p.type === "number") fields[field] = Object.fromEntries(KEYS.filter((k) => k in p).map((k) => [k, p[k]]));
+    const pick = (p) => Object.fromEntries(KEYS.filter((k) => k in p).map((k) => [k, p[k]]));
+    for (const [field, p] of Object.entries(props)) {
+      // A list of numbers, such as added load's custom profile (shape_kw, #1910): its items' bounds and its longest length.
+      const list = (p.anyOf ?? [p]).find((s) => s.type === "array" && s.items?.type === "number");
+      if (p.type === "number") fields[field] = pick(p);
+      else if (list) fields[field] = { ...pick(list.items), maxItems: list.maxItems };
+    }
     out[props.type.const] = fields;
   }
   return `${JSON.stringify(out, null, 2)}\n`;

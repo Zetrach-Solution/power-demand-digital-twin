@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import { ApiError } from "@/data/api";
 import BOUNDS from "@/data/scenarioBounds.json";
 import { orderProblems, type OrderProblem, type OrderRule } from "@/data/scenarioOrder";
+import type { ProfileProblem } from "./customProfile";
 import type {
   HeadroomKind,
   Lang,
@@ -95,6 +96,13 @@ export function outOfRange(text: string, b: Bound, badInput = false): { row: str
 }
 
 export type Values = Record<Field, string>;
+export interface ProfileUpload {
+  name: string;
+  header: boolean;
+  rows: number;
+  problems: ProfileProblem[];
+  peakHour: number | null;
+}
 export type Profile = "flat" | "demand" | "custom";
 /** Added storage's dispatch modes, as the API names them; the first is its default. */
 export type Dispatch = Extract<Modification, { type: "add_storage" }>["dispatch"];
@@ -124,8 +132,10 @@ export interface Part {
   values: Values;
   unreadable: Partial<Record<Field, true>>;
   profile: Profile;
-  /** The custom profile's hourly values, as a listed run carries them (#1910); the form has no upload, so only a re-opened run has one. */
+  /** The custom profile's hourly values (#1910): from the member's file, or as a re-opened run carries them. */
   shape_kw?: number[];
+  /** The member's file for the custom profile as read (#1930): its name, whether its first line was a header, its rows, and its problems or peak hour. */
+  upload?: ProfileUpload;
   dispatch: Dispatch;
   connection: Connection;
 }
@@ -241,23 +251,35 @@ export function specOf(base: ScenarioBaseCase, station_id: string, parts: Part[]
   return { base_case: base, modifications: parts.map((p) => modificationOf(station_id, p)) };
 }
 
-/** What blocks the run: its part's place in the order (from 0) and either a field or a rule of the order of parts the API refuses (`orderProblems`). */
-export type Blocker = { position: number; field: Field } | OrderProblem;
+/** The custom profile's file input, as a blocker names it: the spec's own field. */
+export const PROFILE_FILE = "shape_kw" as const;
+/**
+ * What blocks the run: its part's place in the order (from 0) and either a field, the custom profile's file, or a rule of the order of parts the API refuses
+ * (`orderProblems`).
+ */
+export type Blocker =
+  { position: number; field: Field } | { position: number; file: typeof PROFILE_FILE } | OrderProblem;
+
+/** True when the part sends a custom profile it has no hours for: no file and none carried, or a file with problems (#1930). */
+export const profileBlocked = (p: Part) =>
+  p.kind === "add_load" && p.profile === "custom" && (!p.shape_kw || (p.upload?.problems.length ?? 0) > 0);
 
 /** The order of the parts as the spec carries it: each kind, and a store's dispatch. */
 const orderOf = (parts: Part[]) =>
   parts.map((p) => ({ type: p.kind, dispatch: p.kind === "add_storage" ? p.dispatch : undefined }));
 
 /**
- * Every field of every part that `outOfRange` refuses, an empty or unreadable one included, in the order the form draws them (#1632, #1710); then every
- * problem of the parts' order (`orderProblems`), so the form spares a member the API's refusal (#1857).
+ * Every field of every part that `outOfRange` refuses, an empty or unreadable one included, in the order the form draws them (#1632, #1710), and a custom
+ * profile with no hours to send (`profileBlocked`, #1930); then every problem of the parts' order (`orderProblems`), so the form spares a member the API's
+ * refusal (#1857).
  */
 export const blockers = (parts: Part[]): Blocker[] => [
-  ...parts.flatMap((p, position) =>
-    fieldsOf(p)
+  ...parts.flatMap((p, position): Blocker[] => [
+    ...fieldsOf(p)
       .filter((f) => outOfRange(p.values[f], boundOf(p.kind, f), p.unreadable[f]) !== null)
       .map((field) => ({ position, field })),
-  ),
+    ...(profileBlocked(p) ? [{ position, file: PROFILE_FILE }] : []),
+  ]),
   ...orderProblems(orderOf(parts)),
 ];
 

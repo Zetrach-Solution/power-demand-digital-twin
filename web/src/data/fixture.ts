@@ -13,6 +13,7 @@ import {
   sameBaseCase,
   type ComparedRun,
 } from "../regions/whatif/compare";
+import { PROBLEMS_MAX, SHAPE_BOUNDS, fiscalYearHours } from "../regions/whatif/customProfile";
 import { ApiError } from "./api";
 import { fixtureDatasets } from "./fixtureDatasets";
 import BOUNDS from "./scenarioBounds.json" with { type: "json" };
@@ -364,6 +365,21 @@ type Modification = NonNullable<ScenarioSpec["modifications"]>[number];
 const countBelow = (a: ArrayLike<number>, v: number) => Array.from(a).filter((x) => x < v).length;
 /** The API's bound on one modification's size in kW, the same for every type (src/data/scenarioBounds.json). */
 const SIZE_KW_MAX = BOUNDS.add_load.size_kw.maximum;
+/** The errors the API gives a custom profile (d2_added_load.ShapeValue, spec.py): each hour not a number within the bounds, then a length off the year's. */
+function shapeErrors(mods: NonNullable<ScenarioSpec["modifications"]>, year: number) {
+  return mods.flatMap((m, i) => {
+    const shape = m.type === "add_load" && m.profile === "custom" ? ((m.shape_kw ?? []) as unknown[]) : null;
+    if (!shape) return [];
+    const bad = shape.flatMap((v, h) =>
+      typeof v === "number" && v >= SHAPE_BOUNDS.minimum && v <= SHAPE_BOUNDS.maximum
+        ? []
+        : [{ pointer: `/modifications/${i}/shape_kw/${h}`, detail: "Input should be a valid number" }],
+    );
+    return bad.length > 0 || shape.length === fiscalYearHours(year)
+      ? bad
+      : [{ pointer: "", detail: "Value error, the custom profile does not span the weather year" }];
+  });
+}
 /** The fixture's stand-in for the engine's operating margin, served in its hourly answer: the page reads the margin from there, never from here. */
 const FIXTURE_OPERATING_MARGIN = 0.9;
 
@@ -843,6 +859,17 @@ export function createFixtureData(
       // The API refuses an order of parts its spec refuses (spec.py), and so does the fixture.
       if (orderProblems(spec.modifications ?? []).length > 0)
         throw new ApiError(422, { code: "invalid", message: "the order of the modifications is refused" });
+      // A refused custom profile (#1911): the API's problem, one pointer per refused hour, `""` for a length not the weather year's, at most 20.
+      const shapes = shapeErrors(spec.modifications ?? [], spec.base_case?.weather_year ?? baseCase.weather_year);
+      if (shapes.length > 0)
+        throw new ApiError(422, {
+          code: "invalid",
+          message: "the body is not a valid scenario spec",
+          type: "about:blank",
+          title: "Unprocessable Content",
+          status: 422,
+          errors: shapes.slice(0, PROBLEMS_MAX),
+        });
       const spec_hash = hashOf(JSON.stringify(spec));
       const old = [...runs.values()].find(
         (r) =>

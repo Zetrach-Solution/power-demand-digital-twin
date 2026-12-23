@@ -4,6 +4,11 @@
       "minimum": 0,
       "maximum": 300000
     },
+    "shape_kw": {
+      "minimum": 0,
+      "maximum": 300000,
+      "maxItems": 8784
+    },
     "non_firm_share": {
       "exclusiveMinimum": 0,
       "maximum": 1,
