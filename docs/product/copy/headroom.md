@@ -522,7 +522,9 @@ first. The rows live here, not in a file of their own, because the tab is part o
   kpi" row. No figure is typed. "What-if, download, hourly" fetches GET /v1/scenarios/runs/{run_id}/hourly/export,
   every served station's hours, for a succeeded run whose hours are served; its header adds workbench's "Series
   export, sign", "What-if, hourly, curtailed", which names the two curtailment profile columns
-  ([#1704](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1704)), and "What-if, hourly, different
+  ([#1704](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1704)), "What-if, hourly, storage",
+  which names the two storage operating profile columns
+  ([#1832](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1832)), and "What-if, hourly, different
   base case" when the run's base case is not the served one.
 - **My scenarios** ([#1478](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1478)): "What-if, my
   scenarios" heads the member's own runs, newest first, from GET /v1/scenarios/runs. Each row is the run's date (the
@@ -793,6 +795,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, hourly, different base case | This run was screened on an earlier published estimate, so its hours are not added to the current year. Run the project again to see them. |
 | What-if, base case refreshed | This run was screened on the estimate published on {screened}. A newer estimate was published on {built}, so this run's hours are not added to the current year. Run the project to screen it on the current estimate. |
 | What-if, hourly, curtailed | pv_curtailed_kw is the added PV curtailed in the hour, and load_curtailed_kw the flexible added load curtailed, in kW; the PV and demand changes are after curtailment. Empty where the run was stored before these columns. A screening estimate, not a utility's curtailment estimate or offer. |
+| What-if, hourly, storage | storage_kw is the added storage's flow from the grid in the hour, in kW: positive while it charges, negative while it discharges. storage_soc_kwh is the energy it holds at the end of the hour, in kWh. Both come from the run's rule-based screening dispatch, not an optimised dispatch. Empty where the run was stored before these columns. |
 | What-if, hourly, not served | This run holds more substations than hourly results are kept for, so its hours are not shown. Its totals above are. |
 | What-if, limiting | Limiting hour |
 | What-if, limiting, intro | The hour of the year, with the project, that comes nearest the operating margin or goes furthest past it, on either side. Screened against the substation's operating capacity only: line thermal limits, voltage, protection and N-1 are not screened. |
@@ -1011,6 +1014,7 @@ JA UI copy:
 | What-if, hourly, different base case | この試算は以前に公開した推計にもとづくため、その時間別の結果を現在の1年間に加えません。表示するには、事業をもう一度試算してください。 |
 | What-if, base case refreshed | この試算は{screened}に公開した推計にもとづきます。{built}に新しい推計を公開したため、この試算の時間別の結果を現在の1年間に加えません。現在の推計で試算するには、事業を試算してください。 |
 | What-if, hourly, curtailed | pv_curtailed_kw は追加した太陽光のうちその時間に抑制される出力、load_curtailed_kw はノンファーム型接続で追加した負荷のうち抑制される分で、単位はkWです。太陽光と需要の変化は抑制した後の値です。これらの列ができる前に保存した試算では空欄です。試算による推計であり、電力会社の出力抑制の見込みや提示ではありません。 |
+| What-if, hourly, storage | storage_kw は追加した蓄電池がその時間に系統から受ける電力で、単位はkWです。充電中は正、放電中は負の値になります。storage_soc_kwh はその時間の終わりに蓄電池にたまっている電力量で、単位はkWhです。どちらも試算の簡易な運転ルールによる値で、最適化した運転計画ではありません。これらの列ができる前に保存した試算では空欄です。 |
 | What-if, hourly, not served | この試算は、時間別の結果を保存する配変の数の上限を超えるため、時間別の結果を表示しません。上の集計は表示しています。 |
 | What-if, limiting | 制約となる時間 |
 | What-if, limiting, intro | 事業ありの1年間のうち、順方向と逆方向のどちらかで運用マージンに最も近づく、または最も大きく超える時間です。配変の運用容量だけと比べた結果であり、線路の熱容量、電圧、保護、N-1は見ていません。 |
