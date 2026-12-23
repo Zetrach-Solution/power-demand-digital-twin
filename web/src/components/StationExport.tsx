@@ -34,7 +34,7 @@ export interface ExportList {
 
 /**
  * The substation export (docs/design/spec-station-grid.md, Export): one button, one panel with three scopes (this list, one area, one substation) and two contents (the list as
- * shown, in CSV or GeoJSON; the FY2024 hourly series), the count before the click, the terms and the caveat above the one action, and a line under the button for what is happening
+ * shown, in CSV or GeoJSON; the hourly series of the served fiscal year), the count before the click, the terms and the caveat above the one action, and a line under the button for what is happening
  * or why there is no file. The file is the data side's and is saved as it is. Every word is a PM row and a row that is not served is not drawn: with no button row the component
  * draws nothing. A failure keeps no partial file and offers one retry; "not available" is a state with no retry. The panel names no station and no rule that refused a request.
  */

@@ -59,7 +59,7 @@ export function useHeadroomCell(): HeadroomCell | undefined {
 }
 
 /**
- * The side and the statistic a headroom MW figure rests on, as visible text (the Validator's condition, 2026-11-17): the side in view and "reached or exceeded in at least {share}% of FY2024 hours (MW)".
+ * The side and the statistic a headroom MW figure rests on, as visible text (the Validator's condition, 2026-11-17): the side in view and "reached or exceeded in at least {share}% of FY{fy} hours (MW)", {fy} the served fiscal year.
  * Null where the rows are not served, and then the cell shows no MW.
  */
 export function useHeadroomStatistic(): ReactNode | null {
