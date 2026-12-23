@@ -76,15 +76,20 @@ def test_the_columns_route_gives_the_order_and_what_a_range_needs_and_is_the_sam
 
 def test_a_fy2027_run_serves_its_8784_hours_and_its_last_hour_and_a_frame_of_the_other_years_length_fails_loudly():
     """#1924: the hours are the run's own (its build record's year), never FY2024's: the columns route says 8,784 and the file holds them all. The contract's
-    hour parameters still stop at 8759 (dt/api/openapi.yaml, unchanged here), so the store's frame of the last leap hour is read directly."""
+    hour parameters reach 8783 (dt/api/openapi.yaml) and the route bounds them by the run's own last hour, so hour 8783 is served and 8784 is the one 400."""
     leap = fiscal_year_hours(2027)
     frame = (np.arange(leap * len(COLUMNS)) % 251).astype("<u2").tobytes()
     db, app = make(frame=frame, fiscal_year=2027)
     assert leap == 8784 and json.loads(get(app, "/v1/frames/columns")["body"])["hours"] == leap
     assert get(app, "/v1/frames/file")["body"] == frame
     last = np.frombuffer(frame, dtype="<f2").reshape(leap, len(COLUMNS))[leap - 1].astype(np.float64)
+    want = [None if not np.isfinite(v) else round(float(v), 4) for v in last]
     got, run, _ = pubstore.PubStore(db, "0.4.1").frame(leap - 1, leap - 1, None)
-    assert run == "r1" and got["values"] == [None if not np.isfinite(v) else round(float(v), 4) for v in last]
+    assert run == "r1" and got["values"] == want
+    served = get(app, "/v1/frames", query=f"hour={leap - 1}")                            # the last leap hour through the route and its contract
+    assert served["status"] == 200 and [None if v is None else round(v, 4) for v in json.loads(served["body"])["values"]] == want
+    assert get(app, "/v1/frames", query=f"from={leap - 24}&to={leap - 1}")["status"] == 200
+    assert get(app, "/v1/frames", query=f"hour={leap}")["status"] == 400                 # past the contract's bound
     _, short = make(frame=FRAME, fiscal_year=2027)                                       # FY2024's length under a FY2027 record: an incomplete build
     assert get(short, "/v1/frames/columns")["status"] == 500
     _, app = make()

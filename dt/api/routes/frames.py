@@ -65,7 +65,7 @@ def add_hour_routes(router: APIRouter, store: Any) -> None:
                 status_code=400,
                 content={
                     "code": "bad-request",
-                    "message": "give hour, or from and to, as whole hours 0 to the year's last (8759, 8783 in a leap year) with from not after to",
+                    "message": "give hour, or from and to, as whole hours 0 to the run's last hour (8759, or 8783 in a fiscal year that holds 29 February) with from not after to",
                 },
             )
         got = store.frame(first, last, run_id, view, variable)
