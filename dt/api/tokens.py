@@ -12,17 +12,22 @@ The caller's organisation (decision 0081, the scenario runs' tenancy) is read fr
 Administration Guide, "Managing organizations", "Mapping organization claims"): by default a list of the organisations' aliases, `["acme"]`; with
 "Add organization attributes" or "Add organization id" on, a map keyed by alias, `{"acme": {"id": "..."}}`. Both are read; exactly one organisation
 is an organisation, and none or several is none. The organisation comes from the verified token only, never from a header, a parameter or the path.
+
+A token of a session the identity provider has ended (Back-Channel Logout, dt/api/sessions.py) is refused with the word `session-ended`.
 """
 
 import logging
 import ssl
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import jwt
 from starlette.types import Scope
 
 from dt.api import audience as claim_audience
+
+if TYPE_CHECKING:
+    from dt.api.sessions import EndedSessions
 
 ALGORITHMS = ["RS256"]
 REQUIRED = ["exp", "iss", "aud"]
@@ -76,8 +81,10 @@ class Verifier:
         key_for: Callable[[str], Any],
         audience: str = claim_audience.API_AUDIENCE,
         leeway: float = LEEWAY_SECONDS,
+        ended: "EndedSessions | None" = None,
     ) -> None:
         self.issuer, self.key_for, self.audience, self.leeway = issuer, key_for, audience, leeway
+        self.ended = ended
 
     def claims(self, token: str) -> dict[str, Any] | None:
         """The verified claims, or None for anything wrong with the token (signature, algorithm, issuer, audience, expiry, a missing required claim)."""
@@ -109,6 +116,9 @@ class Verifier:
         ):  # an ID or refresh token carrying aud pgdt-api is not an access token
             log.info("token refused: not-access")
             return None, "not-access"
+        if self.ended is not None and self.ended.holds(claims):
+            log.info("token refused: session-ended")
+            return None, "session-ended"
         return claims, None
 
 

@@ -196,3 +196,19 @@ def test_the_subject_is_the_sub_claim_only_and_never_an_email_or_a_name():
     app, conn = client()
     get(app, "/v1/version", token(sub="3f2a-uuid", email="someone@example.com", name="Some One"))
     assert conn.log.inserts[0][5] == "3f2a-uuid" and "someone@example.com" not in repr(conn.log.inserts)
+
+
+def test_the_back_channel_logout_and_the_verifier_share_one_list_of_ended_sessions():
+    from urllib.parse import urlencode
+
+    from dt.api import app as api
+    from dt.api import sessions
+    app, _ = client()
+    member = token(sid="s1")
+    assert get(app, "/v1/version", member)["status"] == 200
+    logout = jwt.encode({"iss": ISSUER, "aud": sessions.LOGOUT_AUDIENCE, "iat": int(time.time()), "jti": "j1", "sid": "s1",
+                         "events": {sessions.LOGOUT_EVENT: {}}}, KEY, algorithm="RS256", headers={"kid": "k1"})
+    got = call(app, api.BACKCHANNEL_LOGOUT_PATH, method="POST", headers={"content-type": "application/x-www-form-urlencoded"},
+               body=urlencode({"logout_token": logout}).encode())
+    assert got["status"] == 200
+    assert get(app, "/v1/version", member)["status"] == 401 and get(app, "/v1/version", token(sid="s2"))["status"] == 200

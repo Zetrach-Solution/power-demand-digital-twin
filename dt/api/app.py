@@ -61,8 +61,17 @@ HEADROOM_PATHS = (
 )  # a path ending in one of these takes a `kind`, and only reverse or load
 ALLOWED_METHODS = ("GET", "HEAD")
 # The exceptions to read-only: a member submits a scenario run (decision 0081 point 5.3) and names a run of their own (#1727). Every other method and
-# path stays 405. A path is the contract's template; a `{name}` segment is one path segment.
-WRITE_ROUTES = frozenset({("POST", "/v1/scenarios/runs"), ("PATCH", "/v1/scenarios/runs/{run_id}")})
+# path stays 405. A path is the contract's template; a `{name}` segment is one path segment. The identity provider posts a logout token to
+# BACKCHANNEL_LOGOUT_PATH (OpenID Connect Back-Channel Logout 1.0, dt/api/sessions.py): it carries no bearer token, so the middleware asks no audience of it,
+# and the route trusts nothing but the logout token's own signature.
+BACKCHANNEL_LOGOUT_PATH = "/v1/session/backchannel-logout"
+WRITE_ROUTES = frozenset(
+    {
+        ("POST", "/v1/scenarios/runs"),
+        ("PATCH", "/v1/scenarios/runs/{run_id}"),
+        ("POST", BACKCHANNEL_LOGOUT_PATH),
+    }
+)
 WRITE_ROUTE_PATTERNS = tuple(
     (m, re.compile(re.sub(r"\\\{\w+\\\}", "[^/]+", re.escape(p)))) for m, p in sorted(WRITE_ROUTES)
 )
@@ -180,6 +189,7 @@ REFUSALS: dict[str, str] = {
     "unauthorised:invalid": "PyJWT refused the token for another reason",
     "unauthorised:not-access": "a verified token that is not an access token (an ID or refresh token)",
     "unauthorised:audience-claim": "a verified access token whose audience claim names none of the API's audiences",
+    "unauthorised:session-ended": "a verified access token of a session the identity provider has ended (back-channel logout, dt/api/sessions.py)",
     "unauthorised:verifier-unavailable": "the verifier could not decide (the key lookup failed or the JWKS is unreachable)",
     "unauthorised:unresolved": "the resolver resolved nobody and named no reason (a resolver that raised, or the default deny_all)",
     "method-not-allowed": "a method other than GET or HEAD, but the one write route; or a method the matched route does not register (405)",
@@ -187,6 +197,7 @@ REFUSALS: dict[str, str] = {
     "parameter-not-allowed": "a member named a run_id (400)",
     "parameter-invalid": "a query name the contract does not declare, a repeat or a value outside its schema (400); a path value outside it (the fixed 404)",
     "refused": "a route refused the caller (403)",
+    "logout-token-invalid": "a back-channel logout request whose logout token is missing, repeated or fails validation (400)",
     "refused:no-organisation": "a scenario route: the token names no single organisation (403)",
     "quota": "a scenario submit over the organisation's quota of open runs (429)",
     "run-not-found": "a scenario run id the caller's organisation does not hold: unknown, malformed or another organisation's, which read alike (404)",
@@ -493,7 +504,9 @@ class DisclosureMiddleware:
             method not in ALLOWED_METHODS and not is_write_route(method, path)
         )  # answered 405 before anything else, and logged like every other request (probing is what the log is for)
         opened = path in self.open_paths and not unsupported
-        public = path in PUBLIC_PATHS and not unsupported
+        public = (
+            path in PUBLIC_PATHS or (method, path) == ("POST", BACKCHANNEL_LOGOUT_PATH)
+        ) and not unsupported
         if (
             method == "HEAD"
         ):  # the router registers GET only; HEAD takes the same path, body dropped. HEAD_KEY tells a byte route it is asked for its headers only
@@ -896,11 +909,13 @@ def create_app(
     log: AccessLog | None = None,
     scenario_runs: Callable[[], Any] | None = None,
     dag_runs: Any = None,
+    logout: Callable[[str], str | None] | None = None,
 ) -> FastAPI:
     """The application. `store` reads the publication database (see dt/api/store.py when it lands); `resolve` maps a request to its audience.
     `scenario_runs` makes the scenario runs' store (dt/api/store.py, `ScenarioRuns`), called on the scenario route's first request, so no other route
     depends on it; None, the scenario routes answer 503. `dag_runs` triggers a submitted run in Airflow (dt/api/dag_runs.py, `DagRuns`); None, or
-    one that is not configured, the write route answers 503 and writes nothing."""
+    one that is not configured, the write route answers 503 and writes nothing. `logout` validates a back-channel logout token and records its session
+    (dt/api/sessions.py, `LogoutTokens.accept`); None, the back-channel logout route answers 503."""
     app = FastAPI(
         title="PGDT publication API",
         version="0.1.0",
@@ -949,6 +964,7 @@ def create_app(
         meta,
         scenarios,
         service_areas,
+        session,
         stations,
     )
 
@@ -973,6 +989,7 @@ def create_app(
     checks.add_routes(app.router, store)  # /v1/checks
     # /v1/scenarios/base-case, /v1/scenarios/runs, /v1/scenarios/runs/{run_id}
     scenarios.add_routes(app.router, scenario_runs, dag_runs, store)
+    session.add_routes(app.router, logout)  # /v1/session/backchannel-logout
 
     return finish_app(app, resolve, log)
 

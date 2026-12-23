@@ -368,9 +368,10 @@ def test_check_routes_refuses_schema_scenario_outside_the_organisation_scope(ext
         api.check_routes(app)
 
 
-def test_the_methods_stay_read_only_but_the_two_write_routes():
+def test_the_methods_stay_read_only_but_the_write_routes():
     assert api.ALLOWED_METHODS == ("GET", "HEAD")
-    assert api.WRITE_ROUTES == frozenset({("POST", "/v1/scenarios/runs"), ("PATCH", "/v1/scenarios/runs/{run_id}")})
+    assert api.WRITE_ROUTES == frozenset({("POST", "/v1/scenarios/runs"), ("PATCH", "/v1/scenarios/runs/{run_id}"),
+                                          ("POST", "/v1/session/backchannel-logout")})
     assert api.is_write_route("PATCH", PATH.format(run_id=MINE)) and api.is_write_route("PATCH", "/v1/scenarios/runs/x")
     for method, path in (("PATCH", "/v1/scenarios/runs"), ("PATCH", f"{PATH.format(run_id=MINE)}/kpis"), ("PATCH", "/v1/scenarios/runs/"),
                          ("PUT", PATH.format(run_id=MINE)), ("POST", PATH.format(run_id=MINE)), ("PATCH", "/v1/stations/x")):

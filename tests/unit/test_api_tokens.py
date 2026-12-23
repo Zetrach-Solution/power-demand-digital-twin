@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
-from dt.api import tokens  # noqa: E402
+from dt.api import sessions, tokens  # noqa: E402
 
 ISSUER = "https://localhost:18443/auth/realms/pgdt"
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -224,3 +224,116 @@ def test_a_key_id_with_a_line_break_cannot_split_a_log_line(caplog):
     with caplog.at_level("INFO", logger="dt.api.tokens"):
         assert bad.claims(make()) is None
     assert caplog.records and all(chr(10) not in r.getMessage() for r in caplog.records)
+
+
+# ---- ended sessions (OpenID Connect Back-Channel Logout 1.0, #1866): dt/api/sessions.py -------------------------------------------------------------
+class Clock:
+    def __init__(self, now=None):
+        self.now = float(now if now is not None else time.time())
+
+    def __call__(self):
+        return self.now
+
+
+def logout_token(claims=None, key=KEY, drop=()):
+    body = {"iss": ISSUER, "aud": sessions.LOGOUT_AUDIENCE, "iat": int(time.time()), "jti": "j1", "sid": "s1", "sub": "u1",
+            "events": {sessions.LOGOUT_EVENT: {}}}
+    body.update(claims or {})
+    for k in drop:
+        body.pop(k, None)
+    return jwt.encode(body, key, algorithm="RS256", headers={"kid": "k1", "typ": "logout+jwt"})
+
+
+def ended_verifier(clock=None):
+    ended = sessions.EndedSessions(clock=clock or time.time)
+    return ended, tokens.Verifier(ISSUER, key_for, ended=ended), sessions.LogoutTokens(ISSUER, key_for, ended)
+
+
+def test_after_a_logout_every_token_of_that_session_is_refused_and_another_session_still_passes():
+    ended, verifier, logout = ended_verifier()
+    first, second, other = make({"sid": "s1"}), make({"sid": "s1", "jti": "a2"}), make({"sid": "s2"})
+    assert verifier.verify(first)[1] is None
+    assert logout.accept(logout_token()) is None
+    assert verifier.verify(first) == (None, "session-ended") and verifier.verify(second) == (None, "session-ended")
+    assert verifier.verify(other)[1] is None and verifier.verify(make({"sid": "s2", "sub": "u2"}))[1] is None
+    s = scope(first)
+    tokens.resolver(verifier)(s)
+    assert s["auth_refusal"] == "session-ended" and "unauthorised:session-ended" in api_refusals()
+
+
+def api_refusals():
+    from dt.api import app as api
+    return api.REFUSALS
+
+
+def test_a_logout_token_naming_only_the_subject_ends_the_tokens_issued_before_it_and_not_after():
+    clock = Clock()
+    ended, verifier, logout = ended_verifier(clock)
+    assert logout.accept(logout_token(drop=["sid"])) is None
+    assert verifier.verify(make({"sid": "s9", "iat": int(clock.now) - 10}))[1] == "session-ended"
+    assert verifier.verify(make({"sid": "s9", "sub": "u2"}))[1] is None
+    ended._entries[("sub", "u1")] = (clock.now - 20, ended._entries[("sub", "u1")][1])     # the logout lies 20 s back: a later sign-in passes
+    assert verifier.verify(make({"sid": "s10", "iat": int(clock.now)}))[1] is None
+
+
+@pytest.mark.parametrize("token, why", [
+    (lambda: logout_token(key=OTHER), "invalid"),
+    (lambda: logout_token({"iss": "https://evil.example/auth/realms/pgdt"}), "invalid"),
+    (lambda: logout_token({"aud": "pgdt-api"}), "invalid"),
+    (lambda: logout_token(drop=["iat"]), "invalid"),
+    (lambda: logout_token(drop=["jti"]), "invalid"),
+    (lambda: logout_token({"iat": int(time.time()) + 3600}), "invalid"),
+    (lambda: logout_token(drop=["events"]), "invalid"),
+    (lambda: logout_token({"events": {"http://schemas.openid.net/event/other": {}}}), "events"),
+    (lambda: logout_token({"events": {sessions.LOGOUT_EVENT: "yes"}}), "events"),
+    (lambda: logout_token({"nonce": "n"}), "nonce"),
+    (lambda: logout_token(drop=["sid", "sub"]), "subject"),
+    (lambda: make({"sid": "s1"}), "invalid"),            # an access token is not a logout token: aud is the API, and it has no events
+    (lambda: "not.a.token", "invalid"),
+])
+def test_a_logout_token_is_validated_as_section_2_6_requires_and_a_refused_one_records_nothing(token, why):
+    ended, verifier, logout = ended_verifier()
+    assert logout.accept(token()) == why and len(ended) == 0
+    assert verifier.verify(make({"sid": "s1"}))[1] is None
+
+
+def test_an_entry_is_purged_after_the_access_token_lifespan_and_the_leeway():
+    clock = Clock()
+    ended = sessions.EndedSessions(clock=clock)
+    ended.end("s1")
+    keep = sessions.ACCESS_TOKEN_LIFESPAN_SECONDS + tokens.LEEWAY_SECONDS
+    clock.now += keep
+    assert ended.holds({"sid": "s1"})
+    clock.now += 1
+    assert not ended.holds({"sid": "s1"})
+    ended.end("s2")
+    assert set(ended._entries) == {("sid", "s2")}
+
+
+def test_the_bound_drops_the_entry_nearest_its_expiry_and_warns_without_naming_a_session(caplog):
+    clock = Clock()
+    ended = sessions.EndedSessions(clock=clock, limit=3)
+    for sid in ("s1", "s2", "s3"):
+        ended.end(sid)
+        clock.now += 1
+    with caplog.at_level("WARNING", logger="dt.api.sessions"):
+        ended.end("s4")
+    assert len(ended) == 3 and not ended.holds({"sid": "s1"}) and all(ended.holds({"sid": s}) for s in ("s2", "s3", "s4"))
+    assert caplog.records and not any(s in r.getMessage() for r in caplog.records for s in ("s1", "s4"))
+    assert sessions.ENDED_SESSIONS_MAX == 10_000
+
+
+def test_the_lifespan_the_list_keeps_entries_for_is_the_realms_access_token_lifespan():
+    realm = json.loads((REPO / "conf" / "gateway" / "realm-pgdt.json").read_text(encoding="utf-8"))
+    assert sessions.ACCESS_TOKEN_LIFESPAN_SECONDS == realm["accessTokenLifespan"]
+    assert all("access.token.lifespan" not in (c.get("attributes") or {}) for c in realm["clients"])   # no client overrides it
+    assert sessions.LOGOUT_AUDIENCE in {c["clientId"] for c in realm["clients"]}
+
+
+def test_a_logout_logs_neither_the_token_nor_the_session_nor_the_subject(caplog):
+    _, _, logout = ended_verifier()
+    token = logout_token({"sid": "sid-canary-41", "sub": "sub-canary-42", "jti": "jti-canary-43"})
+    with caplog.at_level("DEBUG"):
+        assert logout.accept(token) is None and logout.accept(logout_token(key=OTHER)) == "invalid"
+    text = " | ".join(r.getMessage() for r in caplog.records)
+    assert caplog.records and not [s for s in ("sid-canary-41", "sub-canary-42", "jti-canary-43", token, *token.split(".")) if s in text]
