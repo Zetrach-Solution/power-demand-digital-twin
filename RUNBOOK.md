@@ -1257,7 +1257,7 @@ below is sized for that and is revised when it changes.
 
 | # | Objective | Measured by | Target over a rolling 30 days | Error budget |
 |---|---|---|---|---|
-| 1 | **Availability.** The members' site (8443) serves its login page and `GET /api/v1/copy` with status 200. | The probe below, every deploy and every promotion; between them the blackbox exporter every minute (the store's job `blackbox-members`): the members' site's `/healthz` and the API's `GET /api/v1/copy` through the site, as `probe_success`, recorded as `pgdt:members_site_availability:ratio_30d` (`conf/observability/rules.yaml`). The login page is seen only by the probe below. | 99.0% of 10-minute intervals | 7.2 hours |
+| 1 | **Availability.** The members' site (8443) serves its login page and `GET /api/v1/copy` with status 200. | The probe below, every deploy and every promotion; between them the blackbox exporter every minute (the store's job `blackbox-members`): the members' site's `/healthz`, the API's `GET /api/v1/copy` and the login page through the site, as `probe_success`, recorded as `pgdt:members_site_availability:ratio_30d` (`conf/observability/rules.yaml`). | 99.0% of 10-minute intervals | 7.2 hours |
 | 2 | **Latency.** `GET /api/v1/copy` through the gateway (the cheapest call that goes browser, gateway, API, database). | The metrics store: `pgdt:members_api_latency_good:ratio_30d` (`conf/observability/rules.yaml`), the good-request ratio of production's requests answered within 250 ms over 30 days, from the API's own request duration, so the gateway's time is not counted. The latency sample below still runs at every deploy and every promotion, through the gateway. | p95 at most 250 ms | 5% of requests slower than 250 ms by definition of a p95 |
 | 3 | **Data freshness.** Every night a new archive of `lab_database` (the warehouse of record) and of `pgdt_pub_prd` (the served publication database) is written, whole and encrypted. This bounds how much published data a restore can lose. | Two Healthchecks checks, one per backup: `warehouse-backup-svc` (the ESI timer `pgdt-warehouse-backup`, `db/archive_warehouse.py`) and `pub-backup-prd` (the timer `pgdt-prd-pub-backup`, `db/pub/archive_pub.py`). Each unit pings success only when its writer's own judge passed on the new archive (`check_backup_fresh.assess_files`: encrypted, not shrunken) and `/fail` otherwise; a check is down on a `/fail` or when no success arrives within its period plus grace (`infra/terraform/healthchecks/main.tf`). `tests/unit/test_runbook_slo.py` holds this cell to those files. | Both checks up 99.0% of the time | 7.2 hours |
 
@@ -1271,7 +1271,8 @@ below is sized for that and is revised when it changes.
   (`PgdtMembersSiteDown`; "Observability on ESI (decision 0058)"). It sees the gateway's proxy (`/healthz` on 8443, which the proxy answers itself; a 200 says the
   engine, the proxy and its web files are up) and the API through the gateway (`GET /api/v1/copy`, the API path of the probe below, which reads `pgdt_pub`), so a
   stopped engine or `pgdt_pub` shows as a failed API probe. An interval is good when every probe in it answered 200, as the old five-minute probe's checks were up
-  only between successes, so the target and the budget are unchanged. It does not ask the login page (Keycloak), which the probe below asks at deploys and promotions only, and the gateway keeps no access log. The budget is counted from both
+  only between successes, so the target and the budget are unchanged. The continuous probe asks the sign-in page too (Keycloak, the path the probe below asks at
+  deploys and promotions; `members-login`), so a stopped Keycloak pages; the gateway keeps no access log. The budget is counted from the three
   probes and from the alerts for the causes that took the site down before: the engine or a database down (September 2026: 32 hours when a Windows Update restart signed in
   the wrong account, 13 hours when Docker Desktop's engine stopped; 2026-11-26: about 10 hours when Docker Desktop stopped before 02:00, with no alert). **One such event is
   more than four times the whole 30-day budget**, which is the honest size of the risk of a single host and is what the objective is there to show.
@@ -4345,11 +4346,11 @@ members' API dashboard are as before. A restart of `pgdt-svc`'s gateway after it
 `pgdt-stg-otelcol.service` too. Record the result in the pull request's thread.
 
 **The members' site's probe** (#1117). The Prometheus blackbox exporter, `pgdt-blackbox.service` of `pgdt-svc`, a container on
-`127.0.0.1:19115` behind the store's login (`conf/observability/blackbox.yml`), probes `/healthz` and `/api/v1/copy` through the site
-every minute for the store's job `blackbox-members`: 200 within 10 s, the certificate not verified, the connection made to the site's
+`127.0.0.1:19115` behind the store's login (`conf/observability/blackbox.yml`), probes `/healthz`, `/api/v1/copy` and the sign-in page
+(#1955) through the site every minute for the store's job `blackbox-members`: 200 within 10 s, the certificate not verified, the connection made to the site's
 bind address with the origin's host name for TLS and `Host` (the target's `hostname` parameter, blackbox exporter 0.25 or later). The
 group `pgdt-availability-members` records objective 1 of "Service levels" and pages `PgdtMembersSiteDown` after 5 minutes of failed
-probes; `PgdtMembersSiteUnseen` opens a ticket when no probe has run for 15 minutes. The always-firing `PgdtWatchdog`, which
+probes; `PgdtMembersSiteUnseen` opens a ticket for each probe that has not run for 15 minutes. The always-firing `PgdtWatchdog`, which
 Alertmanager delivers to the Healthchecks check `alerting-svc` every 5 minutes, is the outside view of the alerting path itself ("The
 outside dead-man switch"). Its receiver reads the ping URL with `url_file`, so `PGDT_ALERTMANAGER_IMAGE` must be Alertmanager 0.26 or
 later, and the router's unit now mounts the folder `PGDT_HEALTHCHECKS_DIR` names (a missing folder stops its start). As `pgdt-svc`, with
@@ -4364,8 +4365,13 @@ systemctl --user enable --now pgdt-blackbox.service
 systemctl --user restart pgdt-alertmanager.service                      # the new mount; a reload reads only the configuration
 ```
 
+**The sign-in probe** (#1955). After the merge that adds the template's `members-login` group, the operator adds that group, with the
+same address and host name as the other two, to `~/.config/pgdt/prometheus/blackbox.targets.yml` as `pgdt-svc`; the store reads the
+file again by itself. Until it is there, `PgdtMembersSiteUnseen{probe="members-login"}` keeps a ticket open. The file stays a hand
+step: the site's address, `PGDT_MEMBERS_SITE_ADDRESS`, is not a setting `pgdt-svc`'s deploy reads.
+
 **Accept it** when `ss -ltn` shows `127.0.0.1:19115` and no other new listener, the store answers
-`probe_success{job="blackbox-members"}` with 1 for both probes, a probe of a port nothing answers on fails within 10 s, and Alertmanager's
+`probe_success{job="blackbox-members"}` with 1 for the three probes, a probe of a port nothing answers on fails within 10 s, and Alertmanager's
 `/api/v2/alerts` (with the store's login) lists `PgdtWatchdog` and no issue was opened for it. Then, and only
 then, "The outside dead-man switch", The count, step 2 retires the Windows task and its four checks. Record the result in the pull request's
 thread.
