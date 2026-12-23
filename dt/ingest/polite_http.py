@@ -7,7 +7,8 @@ The data-engineer charter (section 3) sets the rules, and this is where they are
   - one request at a time, and a fixed gap between two requests to the same host;
   - a timeout on every request.
 It also refuses what is not a file: a non-200 reply, an empty body, or an HTML page where a data
-file was expected. `get_page` reads the HTML page that lists a publisher's files. `get_range` asks for a byte range of a file (an HTTP range request, RFC 9110 section 14)
+file was expected. `get_page` reads the HTML page that lists a publisher's files. `post_form` sends a site's own download form
+(a POST of application/x-www-form-urlencoded fields) and refuses what `get` refuses. `get_range` asks for a byte range of a file (an HTTP range request, RFC 9110 section 14)
 under the same rules, and refuses a reply that is not 206 with the range asked for.
 
 Mainstream equivalent: urllib.robotparser for robots.txt, as Python ships it, and a plain
@@ -30,8 +31,10 @@ GAP_SECONDS = 6.0
 TIMEOUT = 60
 
 
-def _urlopen(url, timeout, headers=None):
-    req = urllib.request.Request(url, headers={**(headers or {}), "User-Agent": USER_AGENT})
+def _urlopen(url, timeout, headers=None, data=None):
+    req = urllib.request.Request(
+        url, data=data, headers={**(headers or {}), "User-Agent": USER_AGENT}
+    )
     return urllib.request.urlopen(req, timeout=timeout)
 
 
@@ -90,9 +93,9 @@ class PoliteClient:
             raise RuntimeError(f"{url}: refused by robots.txt (or robots.txt could not be read)")
         self._wait(p.netloc)
 
-    def _read(self, url):
+    def _read(self, url, **form):
         self._ready(url)
-        with self._open(url, self.timeout) as r:
+        with self._open(url, self.timeout, **form) as r:
             status = getattr(r, "status", 200)
             if status != 200:
                 raise RuntimeError(f"{url}: HTTP {status}")
@@ -102,11 +105,21 @@ class PoliteClient:
             raise RuntimeError(f"{url}: empty body")
         return body, headers
 
-    def get(self, url):
-        body, headers = self._read(url)
+    @staticmethod
+    def _file(url, body, headers):
         if body[:200].lstrip().lower().startswith((b"<!doctype html", b"<html")):
             raise RuntimeError(f"{url}: an HTML page, not the declared file")
         return body, headers
+
+    def get(self, url):
+        return self._file(url, *self._read(url))
+
+    def post_form(self, url, fields):
+        """(body, lower-cased headers) of the file a site's own download form returns for `fields` ({name: value}), sent
+        as one application/x-www-form-urlencoded POST under the rules of `get`."""
+        data = urllib.parse.urlencode(fields).encode("ascii")
+        headers = {"Content-Type": "application/x-www-form-urlencoded"}
+        return self._file(url, *self._read(url, headers=headers, data=data))
 
     def get_page(self, url):
         """(text, lower-cased headers) of a publisher's HTML page, the one that lists its files, under the same rules as
