@@ -1129,6 +1129,8 @@ The Validator rules the rows that carry a claim.
 - **The export header** repeats the condition, the two counts and the not-decided count, with the words estimates and
   not validated, at the head of the file; the rows are in register-key order with no score column.
 - **No default value.** "Screen, value" is a field label, never a value.
+- **An invalid field says what to type**, under itself: "Screen, value, invalid" for a value (and the second value of
+  "between"), and the statistic's own ", invalid" row for its number. Full-width digits count as digits.
 
 | Key | EN |
 |---|---|
@@ -1141,9 +1143,11 @@ The Validator rules the rows that carry a claim.
 | Screen, statistic, percentile | percentile of its own hours |
 | Screen, statistic, percentile, field | Percentile (1 to 99) |
 | Screen, statistic, percentile, in condition | percentile {p} of its own hours |
+| Screen, statistic, percentile, invalid | Type a whole number from 1 to 99. |
 | Screen, statistic, hours above | hours above a value |
 | Screen, statistic, hours above, field | Value the hours are above (MW) |
 | Screen, statistic, hours above, in condition | hours above {x} MW in FY2024 |
+| Screen, statistic, hours above, invalid | Type a number in MW, up to 1,000,000 either way, with at most six decimals. |
 | Screen, statistic, headroom, in condition | reached or exceeded in at least {share}% of FY2024 hours |
 | Screen, side, reverse flow, in condition | added generation (reverse flow) |
 | Screen, side, load, in condition | added load |
@@ -1154,6 +1158,7 @@ The Validator rules the rows that carry a claim.
 | Screen, operator, at most | at most |
 | Screen, value | Value |
 | Screen, value, second | and |
+| Screen, value, invalid | Type a number, such as 120 or −40. |
 | Screen, add | Add condition |
 | Screen, remove | Remove this condition |
 | Screen, mode, all | All conditions |
@@ -1194,9 +1199,11 @@ JA UI copy:
 | Screen, statistic, percentile | 自身の時間値のパーセンタイル |
 | Screen, statistic, percentile, field | パーセンタイル(1〜99) |
 | Screen, statistic, percentile, in condition | 自身の時間値の{p}パーセンタイル |
+| Screen, statistic, percentile, invalid | 1〜99の整数を入力してください。 |
 | Screen, statistic, hours above | ある値を超える時間数 |
 | Screen, statistic, hours above, field | 時間数を数える値(MW) |
 | Screen, statistic, hours above, in condition | 2024年度に{x} MWを超える時間数 |
+| Screen, statistic, hours above, invalid | MW単位の数値を、正負とも1,000,000以内、小数6桁までで入力してください。 |
 | Screen, statistic, headroom, in condition | 2024年度の時間の{share}%以上で確保される余地 |
 | Screen, side, reverse flow, in condition | 発電の追加(逆潮流) |
 | Screen, side, load, in condition | 需要の追加 |
@@ -1207,6 +1214,7 @@ JA UI copy:
 | Screen, operator, at most | 以下 |
 | Screen, value | 値 |
 | Screen, value, second | から |
+| Screen, value, invalid | 120や−40のように数値を入力してください。 |
 | Screen, add | 条件を追加 |
 | Screen, remove | この条件を削除 |
 | Screen, mode, all | すべての条件 |
