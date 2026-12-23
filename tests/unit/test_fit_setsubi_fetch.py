@@ -19,7 +19,7 @@ from dt.ingest import ingest_fit_setsubi_national as setsubi
 PAGE = (
     pathlib.Path(__file__).resolve().parents[1] / "fixtures" / "fit_portal_publicinfo.html"
 ).read_text(encoding="utf-8")
-OKINAWA = "沖縄県"  # Okinawa, as the page's &#27798;&#32260;&#30476;
+OKINAWA = "\u6c96\u7e04\u770c"  # Okinawa, as the page's &#27798;&#32260;&#30476;
 NOW = datetime.datetime(2027, 5, 10, 1, 0, tzinfo=datetime.UTC)  # FY2027 in Tokyo
 APRIL_20 = datetime.date(2027, 4, 20)
 MARCH_15 = datetime.date(2027, 3, 15)
