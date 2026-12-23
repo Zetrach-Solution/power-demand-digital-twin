@@ -77,7 +77,11 @@ if not STATE_DIR and not REFUSED:
                "in the environment or in the host env file (conf/deploy/host.env.template)")
 ENV = {"DT_DB_CONTAINER": "pgdt-db", "DT_DSN": "", "ALLOW_DB_WRITE": "", "PYTHONUTF8": "1",
        "DT_DB_ROLE": "", "PGDT_ENGINE_DSN_FILE": "", "DT_DB_SUPERUSER": "", "PGDT_STATE_DIR": STATE_DIR,
-       "BASH_ENV": "", "WSLENV": ":".join(PINNED)}
+       "BASH_ENV": "", "WSLENV": ":".join(PINNED),
+       # dlt (the dt/ingest loaders) serializes with simplejson, never orjson: orjson has open advisories with no patched release
+       # (GHSA-x24x-6cph-g679, GHSA-8w9h-qcf8-jg86, GHSA-gxwc-9pfr-x84p, GHSA-xx49-6mph-j9xm). dlt reads it when it is imported, so it is
+       # set here, in the task environment, never inside a loader. Remove it when orjson publishes a fixed release and requirements_lock.txt takes it.
+       "DLT_USE_JSON": "simplejson"}
 
 # The read layer's docker exec login, a member of pgdt_read (db/migrate_202612181620_ops_read_role.sql); a read-only task sets it on its command line.
 READ_ROLE = "pgdt_ops_ro"
