@@ -309,7 +309,31 @@ def test_every_refused_request_names_its_word_and_a_routes_own_word_is_never_rep
     assert (malformed["status"], json.loads(malformed["body"])) == (400, {"code": "bad-request", "message": "a parameter is missing or malformed"})
     assert [(e["status"], e["refusal"]) for e in seen] == [
         (404, "not-found"), (404, "not-found"), (400, "request-invalid"), (404, "headroom-kind"), (400, "parameter-invalid")]
-    assert set(api.STATUS_REFUSALS.values()) <= set(api.REFUSALS)
+    assert set(api.STATUS_REFUSALS.values()) | {api.OTHER_4XX_REFUSAL} <= set(api.REFUSALS)
+
+
+def test_a_framework_405_and_any_other_unnamed_4xx_carry_a_word():
+    """A GET to a path the router holds for another method only is Starlette's 405, and a 4xx outside STATUS_REFUSALS (a 415) takes the
+    catch-all word: no 4xx row is left without one, and the bodies stay the status's `{code, message}`."""
+    from fastapi import HTTPException
+
+    seen = []
+    app = make(log=seen.append)
+
+    def posted() -> dict:
+        return {}
+
+    def unsupported() -> dict:
+        raise HTTPException(status_code=415)
+
+    app.router.add_api_route("/v1/posted-only", posted, methods=["POST"])
+    app.router.add_api_route("/v1/unsupported", unsupported, methods=["GET"])
+    wrong_method = call(app, "/v1/posted-only", audience="internal")
+    media = call(app, "/v1/unsupported", audience="internal")
+    assert (wrong_method["status"], json.loads(wrong_method["body"])) == (405, {"code": "method-not-allowed", "message": "method not allowed"})
+    assert (media["status"], json.loads(media["body"])) == (415, {"code": "unsupported-media-type", "message": "unsupported media type"})
+    assert [(e["status"], e["refusal"]) for e in seen] == [(405, "method-not-allowed"), (415, "request-refused")]
+    assert api.status_refusal(200) is None and api.status_refusal(500) is None and api.status_refusal(418) == "request-refused"
 
 
 def test_a_401_row_never_carries_any_part_of_the_token():
