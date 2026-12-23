@@ -43,7 +43,7 @@ from dt.api.routes.scenarios import NOT_READY as NOT_READY_BODY  # noqa: E402
 from dt.core import disclosure_rules  # noqa: E402
 from dt.core.fiscal_calendar import fiscal_year_hours  # noqa: E402
 from dt.publish import product_text  # noqa: E402
-from pddt_scenarios.limits import MODIFICATIONS_MAX, RUN_COST_MAX, SPEC_JSON_BYTES_MAX  # noqa: E402
+from pddt_scenarios.limits import MODIFICATIONS_MAX, PARAMETER_NAME_PATTERN, RUN_COST_MAX, SPEC_JSON_BYTES_MAX  # noqa: E402
 from pddt_scenarios.spec import PUBLISHED_WEATHER_YEAR, ScenarioSpec, model_name_of, spec_hash  # noqa: E402
 
 PATH = "/v1/scenarios/runs/{run_id}"
@@ -1804,14 +1804,71 @@ def test_a_body_out_of_bounds_or_of_the_wrong_shape_is_422_and_nothing_is_stored
     ("rename", {"body": {"display_name": "a\nb"}}, scenarios.INVALID_NAME),                                              # an invalid run name
 ])
 def test_a_refused_write_body_is_logged_body_invalid_and_answered_as_before(tmp_path, audit, write, sent, content):
-    """ASVS 5.0 V16.3.3, the OWASP Logging Vocabulary's input_validation_fail: the row names the refusal; the caller sees the same 422 and body."""
+    """ASVS 5.0 V16.3.3, the OWASP Logging Vocabulary's input_validation_fail: the row names the refusal; the caller sees the same 422 and its
+    code and message (the submit's as an RFC 9457 problem, #1911)."""
     seen = []
     if write == "submit":
         got = post(write_app(tmp_path, log=seen.append), **sent)
+        answer = json.loads(got["body"])
+        assert got["headers"][b"content-type"] == b"application/problem+json"
+        assert {k: answer[k] for k in content} == content and answer["status"] == 422 and len(answer["errors"]) == 1
     else:
         got = post(make_app(FakeRuns(), log=seen.append), path=PATH.format(run_id=DONE), method="PATCH", **sent)
-    assert got["status"] == 422 and got["body"] == json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode()
+        assert got["body"] == json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode()
+    assert got["status"] == 422
     assert [(e["status"], e["refusal"]) for e in seen] == [(422, "body-invalid")]
+
+
+# ---- the submit's 422 says where (#1911): RFC 9457 problem details, one RFC 6901 pointer per error ---------------------------------------------------
+def problem(tmp_path, body):
+    """The submit's 422 for `body`: its problem's errors as (pointer, detail), after the problem's fixed members and media type are checked."""
+    got = post(write_app(tmp_path), body)
+    answer = json.loads(got["body"])
+    assert got["status"] == 422 and got["headers"][b"content-type"] == b"application/problem+json"
+    assert {k: v for k, v in answer.items() if k != "errors"} == scenarios.PROBLEM and scenarios.PROBLEM["code"] == "invalid"
+    assert all(set(e) == {"pointer", "detail"} for e in answer["errors"]) and len(answer["errors"]) <= scenarios.ERRORS_MAX
+    return [(e["pointer"], e["detail"]) for e in answer["errors"]], got["body"]
+
+
+@pytest.mark.parametrize("body, want", [
+    ({"base_case": {"model_name": "estimate"}, "modifications": SPEC["modifications"]}, [("/base_case/weather_year", "Field required")]),
+    ({**SPEC, "modifications": [{**SPEC["modifications"][0], "size_kw": "500"}]}, [("/modifications/0/size_kw", "Input should be a valid number")]),
+    (b"not json", [("", "Invalid JSON: expected ident at line 1 column 2")]),
+    (b'{"base_case": {"model_name": "estimate", "weather_year": 2024}, "base_case": {"model_name": "estimate", "weather_year": 2024}}',
+     [("", scenarios.REPEATED)]),
+    ({**SPEC, "parameters": {"a/b~c": 1}}, [("/parameters/a~1b~0c", "String should match pattern '" + PARAMETER_NAME_PATTERN + "'")]),
+])
+def test_a_refused_spec_names_each_failing_field_by_a_json_pointer(tmp_path, audit, body, want):
+    assert problem(tmp_path, body)[0] == want
+    assert [line["decision"] for line in audit()] == ["invalid"]
+
+
+def test_a_spec_with_more_errors_than_the_cap_answers_the_first_twenty(tmp_path, audit):
+    body = {**SPEC, "modifications": [{**LOAD, "profile": "custom", "shape_kw": ["x"] * 25}]}
+    found, _ = problem(tmp_path, body)
+    assert len(found) == scenarios.ERRORS_MAX == 20
+    assert found == [(f"/modifications/0/shape_kw/{i}", "Input should be a valid number") for i in range(20)]
+
+
+def test_no_submitted_value_is_echoed_in_the_refusal(tmp_path, audit):
+    sentinel = "SENTINEL-7f3a"
+    for body in (
+        {**SPEC, "modifications": [{**SPEC["modifications"][0], "size_kw": sentinel}]},
+        {**SPEC, "modifications": [{**SPEC["modifications"][0], "station_id": sentinel + " !"}]},
+        {**SPEC, "modifications": [{**SPEC["modifications"][0], "type": sentinel}]},
+        {**SPEC, "base_case": {**SPEC["base_case"], "weather_year": sentinel}},
+        {**SPEC, "parameters": {"p": {"x": sentinel}}},
+    ):
+        found, raw = problem(tmp_path, body)
+        assert found and sentinel.encode() not in raw, found
+    assert problem(tmp_path, {**SPEC, "modifications": [{**SPEC["modifications"][0], "type": sentinel}]})[0] == [
+        ("/modifications/0", scenarios.FIXED_DETAIL["union_tag_invalid"])]
+
+
+def test_the_detail_of_a_specs_own_message_cuts_any_quoted_text():
+    error = {"type": "value_error", "msg": "Value error, parameter 'SENTINEL': an integer of magnitude beyond 2**53 - 1"}
+    assert scenarios.detail_of(error) == "Value error, parameter '…': an integer of magnitude beyond 2**53 - 1"
+    assert scenarios.json_pointer(("modifications", 0, "add_pv", "size_kw"), {"modifications": [{"type": "add_pv"}]}) == "/modifications/0/size_kw"
 
 
 # ---- the byte bound, read on the wire (ASVS 5.0 V15.2.2) -----------------------------------------------------------------------------------------
@@ -1821,19 +1878,23 @@ READS_AT_MOST = math.ceil(SPEC_JSON_BYTES_MAX / CHUNK) + 1
 
 
 def _refused(tmp_path, audit, **sent):
-    """The over-bound answer, with today's bytes: 422 INVALID, one `invalid` audit line, a store and Airflow never asked; the `receive` calls made."""
+    """The over-bound answer: 422, the problem with one error at the body's pointer, one `invalid` audit line, a store and Airflow never asked;
+    the `receive` calls made."""
     store, airflow, seen = FakeStore(), FakeAirflow(), []
     got = post(write_app(tmp_path, store, airflow, log=seen.append), b"", **sent)
-    assert got["status"] == 422 and json.loads(got["body"]) == scenarios.INVALID and store.calls == [] and airflow.posts == []
+    over = {**scenarios.PROBLEM, "errors": [{"pointer": "", "detail": scenarios.OVER_THE_BOUND}]}
+    assert got["status"] == 422 and json.loads(got["body"]) == over and store.calls == [] and airflow.posts == []
     assert [(line["decision"], line["spec_hash"], line["organisation"]) for line in audit()] == [("invalid", None, ORG)]
     assert [(e["method"], e["status"]) for e in seen] == [("POST", 422)]
     return got
 
 
-def test_the_over_bound_answer_is_the_bytes_of_an_invalid_spec(tmp_path, audit):
+def test_the_over_bound_answer_is_an_invalid_specs_problem_at_the_bodys_pointer(tmp_path, audit):
     over = _refused(tmp_path, audit, length=SPEC_JSON_BYTES_MAX + 1)
     invalid = post(write_app(tmp_path), b"not json")
-    assert answered(over) == answered(invalid)
+    headers = [{k: v for k, v in answered(got)[1] if k != b"content-length"} for got in (over, invalid)]
+    assert headers[0] == headers[1] and headers[0][b"content-type"] == b"application/problem+json"
+    assert [[e["pointer"] for e in json.loads(got["body"])["errors"]] for got in (over, invalid)] == [[""], [""]]
 
 
 def test_a_content_length_over_the_bound_is_refused_before_any_read_so_no_middleware_drains_the_body(tmp_path, audit):

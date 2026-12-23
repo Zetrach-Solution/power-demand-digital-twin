@@ -34,6 +34,7 @@ import datetime
 import hashlib
 import json
 import logging
+import re
 import threading
 import unicodedata
 import uuid
@@ -71,6 +72,20 @@ NO_ORGANISATION = {
 NOT_FOUND = {"code": "not-found", "message": "not found"}
 UNAVAILABLE = {"code": "unavailable", "message": "unavailable"}
 INVALID = {"code": "invalid", "message": "the body is not a valid scenario spec"}
+# the submit's 422 (#1911): INVALID as an RFC 9457 problem, with one RFC 6901 pointer into the body per error, at most ERRORS_MAX of them
+PROBLEM = {
+    **INVALID,
+    "type": "about:blank",
+    "title": "Unprocessable Content",
+    "status": 422,
+}
+PROBLEM_MEDIA_TYPE = "application/problem+json"
+ERRORS_MAX = 20
+OVER_THE_BOUND = "the body is over the spec's byte bound (SPEC_JSON_BYTES_MAX)"
+REPEATED = "a member name is repeated (I-JSON, RFC 7493)"
+# pydantic error types whose message names a submitted value: their detail is fixed here
+FIXED_DETAIL = {"union_tag_invalid": "the tag is not one of the expected ones"}
+QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
 QUOTA = {"code": "quota", "message": "the organisation has its quota of runs queued or running"}
 NOT_READY = {"code": "not_ready", "message": "the run has not succeeded; poll its status route"}
 DIFFERENT_BASE_CASE = {
@@ -199,6 +214,48 @@ def refused(request: Request, status: int, content: dict[str, Any], word: str) -
     return JSONResponse(status_code=status, content=content)
 
 
+def spec_refused(request: Request, errors: list[dict[str, str]]) -> JSONResponse:
+    """The submit's 422: INVALID's code and message as an RFC 9457 problem with its `errors` extension, at most ERRORS_MAX of them."""
+    request.scope["refusal"] = "body-invalid"
+    content = {**PROBLEM, "errors": errors[:ERRORS_MAX]}
+    return JSONResponse(status_code=422, content=content, media_type=PROBLEM_MEDIA_TYPE)
+
+
+def json_pointer(loc: tuple[Any, ...], body: Any) -> str:
+    """An RFC 6901 pointer into the request body from pydantic's `loc`. `loc` is walked along the body: a segment that is not a member or an index
+    there (a union member's tag, a dict key's `[key]` marker) is not a place in the body and is dropped, but a last member a dict lacks (missing)."""
+    parts, node = [], body
+    for i, seg in enumerate(loc):
+        if isinstance(node, list) and isinstance(seg, int) and 0 <= seg < len(node):
+            node = node[seg]
+        elif isinstance(node, dict) and isinstance(seg, str) and seg in node:
+            node = node[seg]
+        elif not (isinstance(node, dict) and isinstance(seg, str) and i == len(loc) - 1):
+            continue
+        parts.append(str(seg).replace("~", "~0").replace("/", "~1"))
+    return "".join("/" + p for p in parts)
+
+
+def validation_errors(error: ValidationError, raw: bytes) -> list[dict[str, str]]:
+    """The first ERRORS_MAX of pydantic's errors as {pointer, detail}: the detail its `msg`, never its `input` or `ctx`. A message pydantic writes
+    with a submitted value in it (FIXED_DETAIL) is replaced, and a quoted text in one of the spec's own messages (`value_error`, a `repr`) is cut."""
+    found = error.errors(include_url=False, include_input=False, include_context=False)[:ERRORS_MAX]
+    body = None
+    if any(e["loc"] for e in found):  # the body is JSON once pydantic placed an error in it
+        try:
+            body = json.loads(raw)
+        except (ValueError, RecursionError):
+            body = None
+    return [{"pointer": json_pointer(e["loc"], body), "detail": detail_of(e)} for e in found]
+
+
+def detail_of(error: Any) -> str:
+    if error["type"] in FIXED_DETAIL:
+        return FIXED_DETAIL[error["type"]]
+    msg = str(error["msg"])
+    return QUOTED.sub("'…'", msg) if error["type"] == "value_error" else msg
+
+
 def run_not_found(request: Request) -> JSONResponse:
     """The one 404 for a run id the caller's organisation does not hold. Row-level security reads an unknown run and another organisation's alike,
     and so does the access log: the store is never asked which it was."""
@@ -260,7 +317,7 @@ def add_routes(
     async def submit_scenario_run(request: Request) -> Any:
         """Submit a scenario spec as a run of the caller's organisation: 202 with `Location`, the run's status route, and {run_id, status, spec_hash}.
         The same spec again answers its open or succeeded run. 403 when the token names no single organisation, 422 for a body that is not a valid
-        spec, 429 over the organisation's quota, 503 when the audit location, the Airflow settings, the store or the trigger is unavailable."""
+        spec (`spec_refused`: a problem whose `errors` point at the failing fields), 429 over the organisation's quota, 503 when the audit location, the Airflow settings, the store or the trigger is unavailable."""
         organisation, subject = request.scope.get("organisation"), request.scope.get("subject")
 
         def audit(decision: str, digest: str | None = None, run_id: str | None = None) -> None:
@@ -277,16 +334,20 @@ def add_routes(
         if not isinstance(organisation, str) or not organisation:
             audit("no-organisation")
             return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
+        raw = await read_bounded(request, SPEC_JSON_BYTES_MAX)
         try:
-            raw = await read_bounded(request, SPEC_JSON_BYTES_MAX)
             if raw is None:
-                raise ValueError("the body is over SPEC_JSON_BYTES_MAX")
+                raise ValueError(OVER_THE_BOUND)
             # strict: types match the published schema exactly; then a repeated name, checked only on a body pydantic has bounded in depth
             spec = ScenarioSpec.model_validate_json(raw, strict=True)
             loads_unique(raw)
-        except (ValidationError, ValueError):
+        except ValidationError as e:
             audit("invalid")
-            return refused(request, 422, INVALID, "body-invalid")
+            return spec_refused(request, validation_errors(e, raw or b""))
+        except ValueError:  # over the bound, or a repeated member name (a body that is not JSON is pydantic's json_invalid)
+            audit("invalid")
+            detail = OVER_THE_BOUND if raw is None else REPEATED
+            return spec_refused(request, [{"pointer": "", "detail": detail}])
         digest = spec_hash(spec)
         # refused before the insert, so no run is left that nothing would start
         if dag_runs is None or not dag_runs.configured():

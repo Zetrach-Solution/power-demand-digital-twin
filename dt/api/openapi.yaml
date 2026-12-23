@@ -716,7 +716,13 @@ paths:
             Location: {description: "The run's status route as the client sees it, /api/v1/scenarios/runs/{run_id}.", schema: {type: string}}
           content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRunAccepted"}}}
         "403": {$ref: "#/components/responses/Error"}
-        "422": {$ref: "#/components/responses/Error"}
+        "422":
+          description: |
+            The body is not a valid scenario spec: an RFC 9457 problem that keeps the `code` and `message` of every error and adds `errors`, one
+            `{pointer, detail}` per failing field, at most 20. `pointer` is an RFC 6901 JSON Pointer into the request body; `detail` never repeats a
+            submitted value. A body that is not JSON, repeats a member name, or is over the byte bound has one error whose pointer is `""`.
+          content:
+            application/problem+json: {schema: {$ref: "#/components/schemas/SpecProblem"}}
         "429": {$ref: "#/components/responses/Error"}
         "503": {$ref: "#/components/responses/Error"}
   /v1/scenarios/runs/{run_id}:
@@ -1007,6 +1013,25 @@ components:
         refusedBy: {type: string, description: The disclosure rule that refused. Present on 403 only.}
         memberReason: {$ref: "#/components/schemas/MemberReason", description: "On a 404 of a headroom record, why there is no value, when a member may be told."}
         reason: {type: string, enum: [no-published-flow, no-capacity, series-shared, no-covariates, negative-demand], description: "The full reason on a 404 of a headroom record, for both audiences (decision 0038). A wrong key has neither field."}
+    SpecProblem:
+      type: object
+      required: [code, message, type, title, status, errors]
+      properties:
+        code: {type: string, enum: [invalid]}
+        message: {type: string}
+        type: {type: string, enum: ["about:blank"]}
+        title: {type: string}
+        status: {type: integer, enum: [422]}
+        errors:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [pointer, detail]
+            properties:
+              pointer: {type: string, description: "An RFC 6901 JSON Pointer into the request body; empty for the body as a whole."}
+              detail: {type: string}
     StationSearch:
       type: object
       additionalProperties: false

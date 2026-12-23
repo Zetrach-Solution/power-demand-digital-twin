@@ -669,7 +669,12 @@ class DisclosureMiddleware:
         headers += [PRIVATE_IMMUTABLE if keep_private else NO_STORE, VARY]
         if status == 200 and any(rx.match(path) for rx in self.deprecated_routes):
             headers += [DEPRECATION, SUNSET]
-        is_json = any(k.lower() == b"content-type" and b"application/json" in v for k, v in headers)
+        # JSON, and the submit's RFC 9457 problem (#1911), pass through `for_audience`; a file (GeoJSON is application/geo+json) keeps its bytes
+        is_json = any(
+            k.lower() == b"content-type"
+            and (b"application/json" in v or b"application/problem+json" in v)
+            for k, v in headers
+        )
         if (
             audience == disclose.MEMBER
             and body
