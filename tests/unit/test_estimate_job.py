@@ -178,6 +178,39 @@ def test_record_logs_the_outputs_and_completes_the_run(env, capsys):
     assert outputs["hourly_TEPCO.parquet"]["rows"] == 2 and outputs["hourly_TEPCO.parquet"]["sha256"].startswith("sha256:")
     assert run.data.metrics["calibration_area_load_factor_recomputed"] == 0.41 and run.data.tags["estimate_outputs"] == "complete"
     assert list(J.current().iterdir()) == []
+    text = mlflow.artifacts.load_text(f"{run.info.artifact_uri}/model_card.md")
+    facts = mlflow.artifacts.load_dict(f"{run.info.artifact_uri}/model_card.json")
+    assert text.startswith("Every value on this card is this estimate run's own") and f"`{run_id}`" in text
+    assert facts["model_details"]["image_digest"] == DIGEST and facts["evaluation"]["kpis"] == KPIS
+    assert facts["fit"] == DERIVED and facts["monitoring"] == {"output_tests": "passed", "output_tests_selector": "tag:estimate_outputs",
+                                                             "files": 4, "rows": 4}
+    assert J.main(["card", "--run", run_id]) == 0 and capsys.readouterr().out.strip() == text.strip()  # prints the same card
+    assert {a.path for a in client.list_artifacts(run_id)} == {"hourly", "outputs.json", "model_card.md", "model_card.json"}
+
+
+def test_a_card_that_cannot_render_leaves_the_run_pending(env, capsys, monkeypatch):
+    from dt.registry import model_card
+
+    client, version, _, _ = env
+    run_id = json.loads(plan(capsys)[1])["run_id"]
+    write_outputs(run_id, version)
+    monkeypatch.setattr(model_card, "render", lambda *a: (_ for _ in ()).throw(KeyError("engine")))
+    assert J.record_main(["--run", run_id]) == 2
+    assert "run model card cannot be rendered" in capsys.readouterr().out
+    run = client.get_run(run_id)
+    assert run.data.tags["estimate_outputs"] == "pending"
+    assert not {"model_card.md", "model_card.json"} & {a.path for a in client.list_artifacts(run_id)}
+
+
+def test_card_prints_a_run_and_writes_nothing(env, capsys):
+    client, *_ = env
+    run_id = json.loads(plan(capsys)[1])["run_id"]
+    before = client.get_run(run_id)
+    assert J.main(["card", "--run", run_id]) == 0
+    out = capsys.readouterr().out
+    assert "## Model details" in out and "| output tests (check_outputs) | not recorded |" in out  # a pending run has no outputs.json
+    after = client.get_run(run_id)
+    assert client.list_artifacts(run_id) == [] and after.data.tags == before.data.tags and after.data.metrics == before.data.metrics
 
 
 @pytest.mark.parametrize("case", ["missing", "other_run", "disagree"])

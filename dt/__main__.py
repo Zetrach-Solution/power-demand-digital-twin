@@ -16,7 +16,7 @@ def main(argv=None):
         "promote": "make a registered run its area's champion (utility run_id --reason ...)",
         "score": "the substation load engine on one area, as a tracked MLflow run (--inputs DIR --area A ...)",
         "model-inputs": "export the substation load engine's input folder (export --out DIR)",
-        "estimate-run": "one estimate run of a registered model version (plan --model M --alias A --areas ... | record --run R | fail --run R)",
+        "estimate-run": "one estimate run of a registered model version (plan --model M --alias A --areas ... | record --run R | fail --run R | card --run R)",
         "evaluation-set": "the registered evaluation set (register MEMBERS --version V ... | show NAME@VERSION)",
         "baseline": "the characterization baseline (pin ... | compare CANDIDATE BASELINE)",
         "challenger": "the substation load engine at @challenger, scored and gated (--baseline RUN ... | compare ...)",

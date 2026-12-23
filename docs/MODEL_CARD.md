@@ -42,7 +42,7 @@ below are where each part of a release lives.
 | Derived constants | `artifacts/calibration/v6_5.json`, recomputed on every calibration run |
 | Published runs | `docs/key_numbers.json` `_provenance.ssot_run_ids` |
 | Reproduction check | `governance/golden.py --check`, bit-exact against the golden reference |
-| The run each area's published figures come from | `lab_data.champion`, the run registry (`db/migrate_019`). **No champion has been promoted yet;** promotion is the project lead's decision (`python -m dt promote`). Until then, `docs/key_numbers.json` `_provenance.ssot_run_ids` is the record. Each estimate run's code, model and data are on its MLflow run (`lab_data.estimation_run.mlflow_run_id`) |
+| The run each area's published figures come from | `lab_data.champion`, the run registry (`db/migrate_019`). **No champion has been promoted yet;** promotion is the project lead's decision (`python -m dt promote`). Until then, `docs/key_numbers.json` `_provenance.ssot_run_ids` is the record. Each estimate run's code, model and data are on its MLflow run (`lab_data.estimation_run.mlflow_run_id`). Each complete estimate run carries its run model card, rendered from that MLflow run by `record` and logged beside its outputs as the artifacts `model_card.md` and `model_card.json` (`dt/registry/model_card.py`; `python -m dt estimate-run card --run RUN` prints an older run's) |
 
 ### Method
 
@@ -454,6 +454,7 @@ ongoing monitoring under Manage and Measure, outcomes analysis under Measure.
 | registered evaluation set and the eight KPIs | `dt/validate/evaluation_set.py` (#1254); `dt/validate/evaluation_harness.py` | Measure | A.6 life cycle | Transparency | built, not yet run |
 | MLflow run lineage | `dt/registry/tracking.py` (decision 0082 point 2), used by `pipelines/persist_stage2_fy2024.py` | Measure, Govern | A.6 life cycle, A.7 data | Accountability, Transparency | built, not yet run |
 | this model card | `docs/MODEL_CARD.md` | Govern, Map | A.8 information for interested parties | Transparency | in force |
+| the run model card | `dt/registry/model_card.py`: `model_card.md` and `model_card.json` on each complete estimate run, logged by `record` (`dt/registry/estimate_job.py`) | Govern, Map | A.8 information for interested parties | Transparency, Accountability | built, not yet run |
 | intended and out-of-scope use | **Intended use**, **Out-of-scope use**; the station-count ladder, `docs/DATA_CONTRACT.md` §2 | Map | A.9 use of AI systems | Human-centric, Safety | in force |
 | the record of data, inputs and provenance gaps | **Data**, **Inputs**, **Provenance gaps** | Map | A.7 data | Transparency | in force |
 | the accuracy account and the method record | `docs/ACCURACY.md`; `docs/method_v65/` | Measure | A.8 information for interested parties | Transparency | in force |

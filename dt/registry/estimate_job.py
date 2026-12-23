@@ -4,6 +4,7 @@ version as one MLflow run, opened before the model's image runs and completed af
     python -m dt estimate-run plan --model NAME --alias challenger --areas TEPCO,KANSAI [--kpi-run RUN] [--fiscal-year N]
     python -m dt estimate-run record --run RUN
     python -m dt estimate-run fail --run RUN
+    python -m dt estimate-run card --run RUN
 
 As tasks, `pgdt_pins.task(..., "dt.registry.estimate_job:plan_main", args=...)`, and `record_main`, `fail_main` likewise.
 
@@ -16,8 +17,10 @@ As tasks, `pgdt_pins.task(..., "dt.registry.estimate_job:plan_main", args=...)`,
    `areas`, `fiscal_year`.
 2. The image writes `out/hourly_<AREA>.parquet` and `out/derived_<AREA>.json` (not here: p2d_4).
 3. record checks every area's two files and that the rows carry the run's id and version, logs the derived quantities, `ready()`, and
-   only then logs the files as artifacts with `outputs.json` (each file's sha256 and row count); tagged `complete`.
-   fail (the trigger rule one_failed) tags the run `failed` and ends it FAILED. Both empty the scratch folder.
+   only then logs the files as artifacts with `outputs.json` (each file's sha256 and row count) and the run model card
+   (`model_card.md`, `model_card.json`: dt/registry/model_card.py); tagged `complete`, never without its card.
+   fail (the trigger rule one_failed) tags the run `failed` and ends it FAILED, with no card. Both empty the scratch folder.
+4. card prints a run's card from its MLflow run and writes nothing.
 
 The scratch folder is `<PGDT_STATE_DIR>/estimate_run/current/`, which only this DAG writes (`max_active_runs=1`). The truth folder is the
 host setting PGDT_ENGINE_TRUTH_DIR, read to recompute the derived load factor only. The output of a shadow run stays in MLflow; a reader
@@ -35,7 +38,7 @@ import pathlib
 import shutil
 from typing import Any
 
-from dt.registry import model_inputs, model_registry, tracking
+from dt.registry import model_card, model_inputs, model_registry, tracking
 
 TRUTH_FILES = ("tokyo_transformer_flows.parquet", "tokyo_truth_name_map.parquet")
 TRUTH_SETTING = "PGDT_ENGINE_TRUTH_DIR"
@@ -271,7 +274,8 @@ def _outputs(
 def record(run_id: str) -> None:
     import mlflow
 
-    params, tags = (lambda d: (d.params, d.tags))(_client().get_run(run_id).data)
+    client = _client()
+    params, tags = (lambda d: (d.params, d.tags))(client.get_run(run_id).data)
     if tags.get(OUTPUTS_TAG) != PENDING:
         raise Refused(f"run {run_id} is {OUTPUTS_TAG}={tags.get(OUTPUTS_TAG)!r}, not {PENDING}")
     folder = current()
@@ -282,7 +286,23 @@ def record(run_id: str) -> None:
         run.log_derived(derived)
         run.ready()
         mlflow.log_artifacts(str(folder / "out"), "hourly")
-        mlflow.log_dict(files, "outputs.json")
+        mlflow.log_dict(files, model_card.OUTPUTS_ARTIFACT)
+        try:
+            version_tags = dict(
+                client.get_model_version(
+                    tags[model_registry.MODEL_NAME_TAG], params["model_version"]
+                ).tags
+                or {}
+            )
+            text, facts = model_card.render(client.get_run(run_id), version_tags, files)
+        except (
+            Exception
+        ) as e:  # any render failure: the run is never tagged complete without its card
+            raise Refused(
+                f"run {run_id}: its run model card cannot be rendered ({type(e).__name__}: {e})"
+            ) from None
+        mlflow.log_text(text, model_card.MARKDOWN_ARTIFACT)
+        mlflow.log_dict(facts, model_card.JSON_ARTIFACT)
         mlflow.set_tag(OUTPUTS_TAG, COMPLETE)
     _empty(folder)
 
@@ -345,8 +365,14 @@ def fail_main(argv: list[str] | None = None) -> int:
     return _run(fail, _run_id("dt estimate-run fail", argv))
 
 
+def card_main(argv: list[str] | None = None) -> int:
+    """Print a run's run model card (Markdown) to standard output; nothing is written to MLflow."""
+    run_id = _run_id("dt estimate-run card", argv)
+    return _run(lambda: print(model_card.card(run_id, _client())[0]))
+
+
 def main(argv: list[str] | None = None) -> int:
-    steps = {"plan": plan_main, "record": record_main, "fail": fail_main}
+    steps = {"plan": plan_main, "record": record_main, "fail": fail_main, "card": card_main}
     if not argv or argv[0] not in steps:
         print(f"usage: python -m dt estimate-run {'|'.join(steps)} ...")
         return 2
