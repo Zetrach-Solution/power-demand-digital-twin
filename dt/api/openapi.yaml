@@ -19,8 +19,8 @@ info:
     the schema descriptions.
 
     **Run.** An internal response names the run it was built from (`runId`, with `asOf`); a member response has no `runId` at any depth (the middleware removes
-    it), and a member is always served the current champion run. `run_id` is a query parameter on every data endpoint for the internal audience; omitted,
-    the current champion run is served. A member that sends `run_id`, with any value, gets the one fixed 400 `parameter-not-allowed`. (Which run is the
+    it). A caller chooses a published fiscal year with `fy` (GET /v1/fiscal-years lists them); omitted, the newest sealed build of the latest published year is
+    served. `run_id` is a query parameter on every data endpoint for the internal audience; omitted, the build `fy` selects is served. A member that sends `run_id`, with any value, gets the one fixed 400 `parameter-not-allowed`. (Which run is the
     champion is an open item, #236.)
 
     **Transport.** The gateway compresses JSON (gzip); every size figure in the contract and in the client budget assumes it. Frames stay JSON: a float16
@@ -75,6 +75,17 @@ paths:
         to describe, and only `contractVersion` carries a value. Takes no parameter.
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Version"}}}}
+  /v1/fiscal-years:
+    get:
+      tags: [product]
+      operationId: getFiscalYears
+      summary: The fiscal years a caller may pin with `fy`, one row per sealed build, and which one a request without `fy` is served.
+      description: |
+        For signed-in callers only: it is not one of the open routes. Newest first: the latest published fiscal year, then the newest build of it, which is the row marked
+        `default`. A member is sent `fiscalYear`, `builtAt` and `default`: the build id and the estimate version are the internal view's. Takes no parameter.
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/FiscalYears"}}}}
+        default: {$ref: "#/components/responses/Error"}
   /v1/files:
     get:
       tags: [product]
@@ -86,6 +97,7 @@ paths:
         files are listed: the exports generated for each request are not. `href` is the download path, which answers a Range request. A frame the build does not hold is not listed.
       parameters:
         - {name: run_id, in: query, required: false, schema: {$ref: "#/components/schemas/EstimateRunId"}, description: INTERNAL ONLY. A member's request names no run.}
+        - {$ref: "#/components/parameters/FiscalYear"}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Files"}}}}
         "404": {$ref: "#/components/responses/Error"}
@@ -129,7 +141,7 @@ paths:
         The one call the page opens with. `units` are in the register's fixed order; `serviceAreas` has one feature per unit in the same order.
         Both audiences are served both headroom kinds, `flagReason` and `basis` (decision 0038, and 0039); the engine layer and the run id are the internal view's only. The strict
         opening finding is the internal view's.
-      parameters: [{$ref: "#/components/parameters/RunId"}]
+      parameters: [{$ref: "#/components/parameters/RunId"}, {$ref: "#/components/parameters/FiscalYear"}]
       responses:
         "200":
           description: ok
@@ -146,6 +158,7 @@ paths:
       description: Never cached (Cache-Control no-store). The geometry changes with a rebuild, so an immutable copy lives only at /v1/service-areas/{buildHash}.
       parameters:
         - {$ref: "#/components/parameters/RunId"}
+        - {$ref: "#/components/parameters/FiscalYear"}
       responses:
         "307": {description: Redirect to the hashed address, headers: {Location: {schema: {type: string}}}}
         "404": {$ref: "#/components/responses/Error"}
@@ -161,6 +174,7 @@ paths:
         cannot reach the aim it is tiled by the gateway, not by the API. Geometry is the same for both audiences.
       parameters:
         - {$ref: "#/components/parameters/RunId"}
+        - {$ref: "#/components/parameters/FiscalYear"}
         - {name: buildHash, in: path, required: true, schema: {$ref: "#/components/schemas/BuildHash"}, description: "The content hash from Bundle.serviceAreasHref. A hash that is not the run's current one answers 404, never the new body under an old address."}
       responses:
         "200":
@@ -178,6 +192,7 @@ paths:
       description: JSON, compressed by the gateway. Immutable per run, so the response carries an ETag and may be cached.
       parameters:
         - {$ref: "#/components/parameters/RunId"}
+        - {$ref: "#/components/parameters/FiscalYear"}
         - {name: hour, in: query, schema: {type: integer, minimum: 0, maximum: 8783}, description: "A single hour. Give hour, or from and to. The run's last hour bounds it: 8759, or 8783 in a fiscal year that holds 29 February; an hour past it is 400."}
         - {name: from, in: query, schema: {type: integer, minimum: 0, maximum: 8783}, description: "First hour of a window (inclusive), bounded by the run's last hour as hour is."}
         - {name: to, in: query, schema: {type: integer, minimum: 0, maximum: 8783}, description: "Last hour of a window (inclusive), bounded by the run's last hour as hour is."}
@@ -194,7 +209,7 @@ paths:
       description: >-
         The register keys in column order (the order of GET /v1/service-areas), the number of hours, the bytes of one hour (a Range for hour h starts at h x bytesPerHour),
         and the file's size. Every unit with a series and a geometry holds its hourly series; a unit with neither holds NaN. The same for every audience except `runId`, which only an internal reader receives. ETag carries the run and the file's hash for an internal reader, and the hash alone for a member.
-      parameters: [{$ref: "#/components/parameters/RunId"}, {$ref: "#/components/parameters/FrameVariable"}]
+      parameters: [{$ref: "#/components/parameters/RunId"}, {$ref: "#/components/parameters/FiscalYear"}, {$ref: "#/components/parameters/FrameVariable"}]
       responses:
         "200": {description: ok, headers: {ETag: {schema: {type: string}}}, content: {application/json: {schema: {$ref: "#/components/schemas/FrameColumns"}}}}
         "304": {description: the ETag matches}
@@ -206,7 +221,7 @@ paths:
       operationId: getFrameFile
       summary: The whole frame file, Range-readable, float16 little-endian, one value per unit per hour.
       description: Accept-Ranges bytes; a Range request returns 206. The header X-Frame-Columns points to GET /v1/frames/columns, the column order. One range per request; several ranges, or a range this API does not understand, get the whole file; a range outside the file is 416. HEAD works. ETag carries the run and the file's hash for an internal reader, and the hash alone for a member.
-      parameters: [{$ref: "#/components/parameters/RunId"}, {$ref: "#/components/parameters/FrameVariable"}]
+      parameters: [{$ref: "#/components/parameters/RunId"}, {$ref: "#/components/parameters/FiscalYear"}, {$ref: "#/components/parameters/FrameVariable"}]
       responses:
         "200": {description: the file, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
         "206": {description: a byte range, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
@@ -221,7 +236,7 @@ paths:
         measurement and never a municipal statistic. Every unit with a contributing station is hourly; a unit with none is blank (grain null), never zero. Each unit carries its coverage per
         variable, the share of its allocated weight that lies on stations with a series; `coverageMinShare` is the level under which a unit is not drawn as a plain value. `residual` is one line
         for the whole lens (the stations placed in no unit and the allocated weight on stations without a series), never per area, hourly or named. ETag covers the frames and the inputs.
-      parameters: [{$ref: "#/components/parameters/Lens"}, {$ref: "#/components/parameters/RunId"}]
+      parameters: [{$ref: "#/components/parameters/Lens"}, {$ref: "#/components/parameters/RunId"}, {$ref: "#/components/parameters/FiscalYear"}]
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Lens"}}}}
         "404": {$ref: "#/components/responses/Error"}
@@ -232,7 +247,7 @@ paths:
       operationId: getLensGeometry
       summary: The boundaries of a lens as one GeoJSON FeatureCollection, `properties.i` the unit's column.
       description: A unit with no polygon is not a feature (its `hasPolygon` in getLens is false). The ETag is the content hash of the collection.
-      parameters: [{$ref: "#/components/parameters/Lens"}, {$ref: "#/components/parameters/RunId"}]
+      parameters: [{$ref: "#/components/parameters/Lens"}, {$ref: "#/components/parameters/RunId"}, {$ref: "#/components/parameters/FiscalYear"}]
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/LensGeometry"}}}}
         "404": {$ref: "#/components/responses/Error"}
@@ -243,7 +258,7 @@ paths:
       operationId: getLensFrame
       summary: The frame of a lens and variable, Range-readable, float16 little-endian, hours x units, hour-major; NaN where a unit is blank.
       description: Accept-Ranges bytes; a Range request returns 206; a range outside the file is 416. The column order is the unit order of getLens. The ETag carries the hash of that frame.
-      parameters: [{$ref: "#/components/parameters/Lens"}, {$ref: "#/components/parameters/RunId"}, {$ref: "#/components/parameters/LensVariable"}]
+      parameters: [{$ref: "#/components/parameters/Lens"}, {$ref: "#/components/parameters/RunId"}, {$ref: "#/components/parameters/FiscalYear"}, {$ref: "#/components/parameters/LensVariable"}]
       responses:
         "200": {description: the file, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
         "206": {description: a byte range, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
@@ -260,6 +275,7 @@ paths:
       parameters:
         - {$ref: "#/components/parameters/Key"}
         - {$ref: "#/components/parameters/RunId"}
+        - {$ref: "#/components/parameters/FiscalYear"}
       responses:
         "200":
           description: ok
@@ -275,6 +291,7 @@ paths:
       parameters:
         - {$ref: "#/components/parameters/Key"}
         - {$ref: "#/components/parameters/RunId"}
+        - {$ref: "#/components/parameters/FiscalYear"}
       responses:
         "200": {description: ok, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
         "404": {$ref: "#/components/responses/Error"}
@@ -287,6 +304,7 @@ paths:
       parameters:
         - {$ref: "#/components/parameters/Key"}
         - {$ref: "#/components/parameters/RunId"}
+        - {$ref: "#/components/parameters/FiscalYear"}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/TypicalDays"}}}}
         "404": {$ref: "#/components/responses/Error"}
@@ -302,6 +320,7 @@ paths:
       parameters:
         - {$ref: "#/components/parameters/Key"}
         - {$ref: "#/components/parameters/RunId"}
+        - {$ref: "#/components/parameters/FiscalYear"}
         - {name: variable, in: query, required: true, schema: {$ref: "#/components/schemas/Variable"}}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Series"}}}}
@@ -343,6 +362,7 @@ paths:
         the one fixed 400. Declared grain area_hourly, the coarsest, like the version: an identity list carries no value; the audience is still required and the same fields go to both views.
       parameters:
         - {$ref: "#/components/parameters/RunId"}
+        - {$ref: "#/components/parameters/FiscalYear"}
         - {name: q, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 40, pattern: "^[^\\u0000-\\u001f\\u007f-\\u009f]+$"}, description: "40 characters at most (SEARCH_MAX_QUERY), none a control character."}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 20, default: 10}}
       responses:
@@ -387,6 +407,7 @@ paths:
         (decision 0038, Lead ruling of 2026-10-28); the strict flag no longer enters any sum. Grain area_hourly.
       parameters:
         - {$ref: "#/components/parameters/RunId"}
+        - {$ref: "#/components/parameters/FiscalYear"}
         - {name: hour, in: query, required: true, schema: {type: integer, minimum: 0, maximum: 8759}}
         - {name: variable, in: query, required: true, schema: {$ref: "#/components/schemas/Variable"}}
       responses:
@@ -405,6 +426,7 @@ paths:
         A scope that holds no station answers 404 `no-data`. No area is withheld for having few stations (the public-data estimates are open data behind member login).
       parameters:
         - {$ref: "#/components/parameters/RunId"}
+        - {$ref: "#/components/parameters/FiscalYear"}
         - {name: variable, in: query, required: true, schema: {$ref: "#/components/schemas/Variable"}}
         - {name: areas, in: query, style: form, explode: false, schema: {type: array, maxItems: 10, items: {$ref: "#/components/schemas/AreaKey"}}, description: "Area codes as one comma-separated value (areas=AREA_A,AREA_B); empty or omitted means all. The contract test sends two. At most the register's ten utility areas."}
         - {name: eligibleOnly, in: query, schema: {type: boolean, default: false}}
@@ -423,6 +445,7 @@ paths:
         Values are `reached90` per unit in unit order; null means no value. `reasons` carries the full reason per unit for both audiences.
       parameters:
         - {$ref: "#/components/parameters/RunId"}
+        - {$ref: "#/components/parameters/FiscalYear"}
         - {name: kind, in: query, required: true, schema: {$ref: "#/components/schemas/HeadroomKind"}}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/HeadroomMap"}}}}
@@ -439,6 +462,7 @@ paths:
         UTF-8 with a byte order mark. Grain station_summary: a summary per station, no hourly value.
       parameters:
         - {$ref: "#/components/parameters/RunId"}
+        - {$ref: "#/components/parameters/FiscalYear"}
         - {name: kind, in: query, required: true, schema: {$ref: "#/components/schemas/HeadroomKind"}}
         - {name: lang, in: query, required: false, schema: {type: string, enum: [en, ja], default: en}}
       responses:
@@ -566,6 +590,7 @@ paths:
       parameters:
         - {$ref: "#/components/parameters/Key"}
         - {$ref: "#/components/parameters/RunId"}
+        - {$ref: "#/components/parameters/FiscalYear"}
         - {name: kind, in: query, required: true, schema: {$ref: "#/components/schemas/HeadroomKind"}}
       responses:
         "200":
@@ -588,6 +613,7 @@ paths:
       parameters:
         - {$ref: "#/components/parameters/Key"}
         - {$ref: "#/components/parameters/RunId"}
+        - {$ref: "#/components/parameters/FiscalYear"}
         - {name: kind, in: query, required: true, schema: {$ref: "#/components/schemas/HeadroomKind"}}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Series"}}}}
@@ -600,7 +626,7 @@ paths:
       description: |
         Built on the audience's own eligible set. It states no area order: `areas` lists every area whose share of stations below zero is within the
         build-recorded margin of the leading share, in the register's fixed area order. `station` is an example, never labelled "lowest in the country".
-      parameters: [{$ref: "#/components/parameters/RunId"}]
+      parameters: [{$ref: "#/components/parameters/RunId"}, {$ref: "#/components/parameters/FiscalYear"}]
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/OpeningFinding"}}}}
         default: {$ref: "#/components/responses/Error"}
@@ -613,6 +639,7 @@ paths:
       security: []
       parameters:
         - {$ref: "#/components/parameters/RunId"}
+        - {$ref: "#/components/parameters/FiscalYear"}
         - {name: lang, in: query, schema: {type: string, enum: [en, ja]}}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/Copy"}}}}
@@ -623,7 +650,7 @@ paths:
       summary: The key numbers as the build recorded them, with the file's sha256. Figures are served from here and nowhere else.
       description: Public by design (the sign-in page needs it before there is a token). Answered without a token, always with the member shape, whatever credential the request carries.
       security: []
-      parameters: [{$ref: "#/components/parameters/RunId"}]
+      parameters: [{$ref: "#/components/parameters/RunId"}, {$ref: "#/components/parameters/FiscalYear"}]
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/KeyNumbers"}}}}
   /v1/session/backchannel-logout:
@@ -972,7 +999,15 @@ components:
       name: run_id
       in: query
       schema: {$ref: "#/components/schemas/EstimateRunId"}
-      description: The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`.
+      description: The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`.
+    FiscalYear:
+      name: fy
+      in: query
+      schema: {type: integer, minimum: 2000, maximum: 2100}
+      description: >-
+        The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years
+        marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer
+        in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`.
     ScenarioRunId:
       name: run_id
       in: path
@@ -986,6 +1021,10 @@ components:
         that does not exist for the audience is 404 with no reason.
       content:
         application/json: {schema: {$ref: "#/components/schemas/Error"}}
+    YearUnknown:
+      description: The 404 of a fiscal year with no sealed build (`fy`), or of an internal `run_id` whose build is of another year, as an RFC 9457 problem.
+      content:
+        application/problem+json: {schema: {$ref: "#/components/schemas/YearProblem"}}
   schemas:
     Lens:
       type: object
@@ -1062,6 +1101,16 @@ components:
             properties:
               pointer: {type: string, description: "An RFC 6901 JSON Pointer into the request body; empty for the body as a whole."}
               detail: {type: string}
+    YearProblem:
+      type: object
+      additionalProperties: false
+      required: [code, message, type, title, status]
+      properties:
+        code: {type: string, enum: [fiscal-year-unknown]}
+        message: {type: string}
+        type: {type: string, enum: ["about:blank"]}
+        title: {type: string}
+        status: {type: integer, enum: [404]}
     StationSearch:
       type: object
       additionalProperties: false
@@ -1280,6 +1329,24 @@ components:
         builtAt: {type: string, format: date-time}
         tierNotesSha256: {type: string, description: INTERNAL ONLY. Absent from a member response.}
         contractVersion: {type: string}
+    FiscalYears:
+      type: object
+      additionalProperties: false
+      required: [fiscalYears]
+      properties:
+        fiscalYears:
+          type: array
+          description: One row per sealed build, newest first (the latest fiscal year, then its newest build). An unsealed build is never listed.
+          items:
+            type: object
+            additionalProperties: false
+            required: [fiscalYear, builtAt, default]
+            properties:
+              fiscalYear: {type: integer, description: "The value of `fy` that pins this year."}
+              buildId: {type: string, description: INTERNAL ONLY. The run id; absent from a member response.}
+              builtAt: {type: string, format: date-time, description: "The build's time; the seal records no time, so this stands for the published-at."}
+              estimateVersion: {type: string, description: INTERNAL ONLY. The data vintage label; absent from a member response.}
+              default: {type: boolean, description: "True on the one row a request without `fy` is served."}
     ScenarioBaseCase:
       type: object
       additionalProperties: false

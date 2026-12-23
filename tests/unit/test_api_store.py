@@ -39,6 +39,8 @@ class FakeDB:
             return [{"fiscal_year": self.fiscal_year}] if self.fiscal_year is not None else []
         if sql == pubstore.LATEST_RUN:
             return [{"run_id": "r1"}]
+        if sql == pubstore.SEALED_BUILDS:
+            return [{"run_id": "r1", "fiscal_year": self.fiscal_year, "built_at": datetime.datetime(2026, 10, 22, 1, 2, 3), "estimate_version": "unreleased (after estimate-0.6.5)"}]
         if sql.startswith("SELECT run_id, main_sha"):
             return [{"run_id": "r1", "main_sha": "abc", "estimate_version": "unreleased (after estimate-0.6.5)", "built_at": datetime.datetime(2026, 10, 22, 1, 2, 3),
                      "tier_notes_sha256": "t"}]
@@ -113,6 +115,72 @@ class FakeDB:
 def make_store():
     db = FakeDB()
     return db, pubstore.PubStore(db, "0.4.1")
+
+
+# Three builds (#1935): FY2024 and FY2025 sealed, FY2026 built but unsealed, which no route may see. (run id, fiscal year, built at, sealed)
+BUILDS = (("r24", 2024, datetime.datetime(2026, 10, 22, 1, 2, 3), True), ("r25", 2025, datetime.datetime(2026, 12, 20, 9, 0, 0), True),
+          ("r26", 2026, datetime.datetime(2026, 12, 23, 9, 0, 0), False))
+
+
+class YearsDB(FakeDB):
+    """FakeDB over BUILDS: the run statements answer as the seal and the fiscal year say, in NEWEST_FIRST's order; every other statement as FakeDB."""
+
+    def sealed(self):
+        return sorted((b for b in BUILDS if b[3]), key=lambda b: (b[1], b[2], b[0]), reverse=True)
+
+    def __call__(self, view, sql, params=()):
+        if sql == pubstore.RUN_YEAR:
+            self.calls.append((view, sql))
+            return [{"fiscal_year": b[1]} for b in BUILDS if b[0] == params[0]]
+        if sql == pubstore.LATEST_RUN:
+            self.calls.append((view, sql))
+            return [{"run_id": b[0]} for b in self.sealed()[:1]]
+        if sql == pubstore.KNOWN_RUN:
+            self.calls.append((view, sql))
+            return [{"run_id": b[0]} for b in self.sealed() if b[0] == params[0]]
+        if sql == pubstore.YEAR_RUN:
+            self.calls.append((view, sql))
+            return [{"run_id": b[0]} for b in self.sealed() if b[1] == params[0]][:1]
+        if sql == pubstore.SEALED_BUILDS:
+            self.calls.append((view, sql))
+            return [{"run_id": r, "fiscal_year": y, "built_at": t, "estimate_version": f"estimate-fy{y}"} for r, y, t, _ in self.sealed()]
+        return super().__call__(view, sql, params)
+
+
+def make_years_store():
+    db = YearsDB()
+    return db, pubstore.PubStore(db, "0.4.1")
+
+
+def test_a_run_is_the_named_years_newest_sealed_build_and_the_latest_published_year_when_none_is_named():
+    _, store = make_years_store()
+    assert store.run(None, "internal") == "r25" and store.run(None, "internal", fy=2024) == "r24"
+    assert store.run("r24", "internal") == "r24" and store.run("r24", "internal", fy=2024) == "r24" and store.run("r26", "internal") is None
+    for year in (2026, 2031):                                                           # unsealed, and never built: alike
+        with pytest.raises(pubstore.FiscalYearUnknown):
+            store.run(None, "member", fy=year)
+    with pytest.raises(pubstore.FiscalYearUnknown):
+        store.run("r24", "internal", fy=2025)                                           # a known run of another year
+    token = pubstore.SELECTED_YEAR.set(2024)                                            # the request's year, as the routes' dependency sets it
+    try:
+        assert store.run(None, "member") == "r24" and pubstore.with_year("/v1/x?variable=pv") == "/v1/x?variable=pv&fy=2024"
+    finally:
+        pubstore.SELECTED_YEAR.reset(token)
+    assert pubstore.with_year("/v1/x") == "/v1/x"
+    assert pubstore.LATEST_RUN.endswith(f"{pubstore.NEWEST_FIRST} LIMIT 1") and pubstore.NEWEST_FIRST.startswith("ORDER BY i.fiscal_year DESC")
+
+
+def test_the_fiscal_years_list_the_sealed_builds_newest_first_with_the_default_marked_and_a_member_sees_no_build_id():
+    _, store = make_years_store()
+    app = api.create_app(store, resolve=resolve)
+    import json
+    internal = json.loads(call(app, "/v1/fiscal-years", audience="internal")["body"])["fiscalYears"]
+    assert [(r["fiscalYear"], r["buildId"], r["default"]) for r in internal] == [(2025, "r25", True), (2024, "r24", False)]   # never r26: unsealed
+    assert internal[1] == {"fiscalYear": 2024, "buildId": "r24", "builtAt": "2026-10-22T01:02:03", "estimateVersion": "estimate-fy2024", "default": False}
+    member = json.loads(call(app, "/v1/fiscal-years", audience="partner")["body"])["fiscalYears"]
+    assert member == [{"fiscalYear": 2025, "builtAt": "2026-12-20T09:00:00", "default": True}, {"fiscalYear": 2024, "builtAt": "2026-10-22T01:02:03", "default": False}]
+    assert call(app, "/v1/fiscal-years")["status"] == 401                                # signed-in callers only
+    assert call(app, "/v1/fiscal-years", audience="partner", query="fy=2024")["status"] == 400   # it takes no parameter
 
 
 def test_every_table_a_member_statement_names_is_one_pub_api_ro_may_select_and_none_is_in_pub_internal_whatever_the_route():

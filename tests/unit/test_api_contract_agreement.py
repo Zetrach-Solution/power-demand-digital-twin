@@ -175,7 +175,7 @@ def answers():
     """(path, audience, status, body) for every implemented route, in the fixtures of the route's own unit tests."""
     out = []
     real = api.create_app(store.make_store()[1], resolve=resolve)                             # the real PubStore over the store tests' fake database
-    stores = [("/v1/version", "/v1/version", "", real), ("/v1/headroom/map", "/v1/headroom/map", "kind=reverse", real),
+    stores = [("/v1/version", "/v1/version", "", real), ("/v1/fiscal-years", "/v1/fiscal-years", "", real),("/v1/headroom/map", "/v1/headroom/map", "kind=reverse", real),
               ("/v1/stations/{key}/headroom", "/v1/stations/A/1/headroom", "kind=reverse", real),
               ("/v1/areas/frame", "/v1/areas/frame", "hour=0&variable=net", frame.make()[1]),
               ("/v1/aggregate", "/v1/aggregate", "variable=net&from=0&to=1", agg.make()[1]),

@@ -1980,6 +1980,7 @@ def _refused(tmp_path, audit, **sent):
     got = post(write_app(tmp_path, store, airflow, log=seen.append), b"", **sent)
     over = {**scenarios.PROBLEM, "errors": [{"pointer": "", "detail": scenarios.OVER_THE_BOUND}]}
     assert got["status"] == 422 and json.loads(got["body"]) == over and store.calls == [] and airflow.posts == []
+    assert got["body"] == json.dumps(over, separators=(",", ":")).encode()      # byte for byte, in the problem's member order (#1935 shares its builder)
     assert [(line["decision"], line["spec_hash"], line["organisation"]) for line in audit()] == [("invalid", None, ORG)]
     assert [(e["method"], e["status"]) for e in seen] == [("POST", 422)]
     return got

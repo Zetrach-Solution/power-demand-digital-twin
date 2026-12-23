@@ -20,7 +20,7 @@ AREA_READS = (
 
 
 def add_routes(router: APIRouter, store: Any) -> None:
-    @router.get("/v1/areas/frame", **api.route("area_hourly", AREA_READS))
+    @router.get("/v1/areas/frame", dependencies=api.FISCAL_YEAR, **api.route("area_hourly", AREA_READS))
     def areas_frame(
         request: Request,
         hour: str | None = None,
@@ -56,7 +56,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
             )
         return found
 
-    @router.get("/v1/aggregate", **api.route("area_hourly", AREA_READS))
+    @router.get("/v1/aggregate", dependencies=api.FISCAL_YEAR, **api.route("area_hourly", AREA_READS))
     def aggregate(
         request: Request,
         variable: str | None = None,

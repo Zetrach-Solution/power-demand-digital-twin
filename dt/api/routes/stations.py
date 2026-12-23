@@ -23,6 +23,7 @@ from dt.api.store import SERIES_COLUMN, STATISTICS
 def add_routes(router: APIRouter, store: Any) -> None:
     @router.get(
         "/v1/stations/{key:path}/headroom/series",
+        dependencies=api.FISCAL_YEAR,
         **api.route(
             "station_hourly",
             [
@@ -87,6 +88,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
 
     @router.get(
         "/v1/stations/{key:path}/series.bin",
+        dependencies=api.FISCAL_YEAR,
         response_model=None,
         openapi_extra={
             GRAIN_KEY: "station_hourly",
@@ -108,6 +110,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
 
     @router.get(
         "/v1/stations/{key:path}/series",
+        dependencies=api.FISCAL_YEAR,
         **api.route(
             "station_hourly",
             ["pub.station_series", "metadata.build_info", "metadata.build_definition"],
@@ -127,6 +130,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
 
     @router.get(
         "/v1/stations/{key:path}/typical",
+        dependencies=api.FISCAL_YEAR,
         **api.route(
             "station_hourly",
             ["pub.station_typical", "metadata.build_info", "metadata.build_definition"],
@@ -145,6 +149,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
 
     @router.get(
         "/v1/stations/{key:path}/duration",
+        dependencies=api.FISCAL_YEAR,
         **api.route(
             "station_hourly",
             ["pub.station_series", "metadata.build_info", "metadata.build_definition"],

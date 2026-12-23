@@ -37,6 +37,7 @@ def not_found() -> JSONResponse:
 def add_routes(router: APIRouter, store: Any) -> None:
     @router.get(
         "/v1/lens/{lens}",
+        dependencies=api.FISCAL_YEAR,
         response_model=None,
         openapi_extra={
             GRAIN_KEY: "area_hourly",
@@ -58,6 +59,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
 
     @router.get(
         "/v1/lens/{lens}/geometry",
+        dependencies=api.FISCAL_YEAR,
         response_model=None,
         openapi_extra={GRAIN_KEY: "area_hourly", READS_KEY: ["pub.lens_unit"]},
     )
@@ -76,6 +78,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
 
     @router.get(
         "/v1/lens/{lens}/frame",
+        dependencies=api.FISCAL_YEAR,
         response_model=None,
         openapi_extra={
             GRAIN_KEY: "area_hourly",
