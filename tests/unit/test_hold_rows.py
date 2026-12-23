@@ -1,4 +1,4 @@
-"""governance/hold_rows.py and its use in contract C34: every row that holds something back carries a reason, a decider and an explicit year; with migrate_041, a
+"""governance/hold_rows.py and its use in contract C34: every row that holds something back carries a reason, a decider and an explicit year; a
 declared year, and a rule that says why for a held year.
 
 verdict() is pure and tested directly. The statements run on a throwaway postgres:16 (no published port, a name of its own, removed afterwards) with the real DDL of the
@@ -21,12 +21,12 @@ import hold_rows as hr  # noqa: E402
 
 # ---- the verdict ----------------------------------------------------------------------------------------------------------------
 
-def test_a_clean_state_passes_with_and_without_the_declaration():
-    assert hr.verdict(5, 0, 0)[0] is True
-    ok, detail = hr.verdict(5, 0, 0)
-    assert "PENDING" in detail                                         # while migrate_041 is not applied, the declaration part says so
+def test_a_clean_state_passes():
+    assert hr.verdict(5, 0, 0, 0, 0, 0)[0] is True
     assert hr.verdict(5, "0", "0", "0", "0", "0")[0] is True           # q() hands back strings
     assert "PENDING" not in hr.verdict(5, 0, 0, 0, 0, 0)[1]
+    with pytest.raises(TypeError):
+        hr.verdict(5, 0, 0)                                            # the declaration counts are required: no path skips them
 
 
 def test_each_count_alone_fails_it():
@@ -34,7 +34,6 @@ def test_each_count_alone_fails_it():
         args = [0, 0, 0, 0, 0]
         args[i] = 1
         assert hr.verdict(9, *args)[0] is False, i
-    assert hr.verdict(9, 0, 0, None, None, None)[0] is True            # the declaration part is not judged while migrate_041 is absent
 
 
 def test_the_detail_names_every_count():
@@ -256,6 +255,3 @@ def test_the_year_must_be_declared_and_a_held_year_must_say_why(db):
     assert _declared_counts()["HELD_WITHOUT_WHY"] == 1                                                   # a blank description on a rule that is not held is not this contract's business
     _psql("INSERT INTO validation.flow_truth_year VALUES ('OKINAWA', 2025, 'okinawa_held', 'held');")
     assert _declared_counts()["HELD_RULE_MISSING"] == 1                                                  # a held year whose rule row is not there
-    assert _n(hr.DECLARATION_TABLE.replace("SELECT to_regclass('validation.flow_truth_year') IS NOT NULL", "SELECT (to_regclass('validation.flow_truth_year') IS NOT NULL)::int")) == 1
-    _psql("DROP TABLE validation.flow_truth_year;")
-    assert _psql(hr.DECLARATION_TABLE) == "f"                                                            # before migrate_041 the part is skipped
