@@ -142,10 +142,11 @@ describe("curveOption marks", () => {
 
 describe("sampleCurve", () => {
   it("takes the first and the last value and the count asked for", () => {
-    const v = Array.from({ length: 8760 }, (_, i) => 8760 - i);
+    const n = 24 * 365; // a year of hours, FY2024's
+    const v = Array.from({ length: n }, (_, i) => n - i);
     const s = sampleCurve(v, 201);
     expect(s).toHaveLength(201);
-    expect(s[0]).toBe(8760);
+    expect(s[0]).toBe(n);
     expect(s[200]).toBe(1);
   });
 });

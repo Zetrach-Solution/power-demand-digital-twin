@@ -1,10 +1,11 @@
 import type { Lang } from "@/data/types";
+import { yearStart } from "@/state/store";
 
-/** The fiscal year starts on 1 April 2024; hour 0 is 00:00 that day. Times are shown as the data states them (no time-zone shift). */
-export const START = Date.UTC(2024, 3, 1);
+// Hour 0 is 00:00 on the served fiscal year's first day (the bundle's `year`, held in the store: `yearStart`). Times are shown as the data states them (no time-zone shift).
+const at = (hour: number) => yearStart() + hour * 3600_000;
 
 export function hourParts(hour: number, lang: Lang) {
-  const d = new Date(START + hour * 3600_000);
+  const d = new Date(at(hour));
   const date = new Intl.DateTimeFormat(lang === "ja" ? "ja-JP" : "en-GB", {
     timeZone: "UTC",
     year: "numeric",
@@ -38,7 +39,7 @@ export const nf = (v: number, lang: Lang, digits = 1, fixed = false, signed = fa
     .replace("-", "−");
 
 /**
- * The detail window: the calendar day (or the Monday-to-Sunday week; 1 April 2024 is a Monday) that holds the cursor.
+ * The detail window: the calendar day (or the seven days counted in whole weeks from the year's first day) that holds the cursor.
  * The window stays put while the cursor moves inside it, so each step of the time bar moves the cursor line by a visible distance.
  */
 export function detailDomain(cursor: number, size: number, hours: number): [number, number] {
@@ -57,7 +58,7 @@ export function timeTicks(domain: [number, number], lang: Lang): { hour: number;
   const daily = to - from + 1 > 48;
   const out: { hour: number; label: string }[] = [];
   for (let h = from; h <= to; h += daily ? 24 : 6)
-    out.push({ hour: h, label: daily ? fmt.format(START + h * 3600_000) : `${String(h % 24).padStart(2, "0")}:00` });
+    out.push({ hour: h, label: daily ? fmt.format(at(h)) : `${String(h % 24).padStart(2, "0")}:00` });
   return out;
 }
 
@@ -67,18 +68,18 @@ function shortDate(hour: number, lang: Lang): string {
     timeZone: "UTC",
     month: "short",
     day: "numeric",
-  }).format(START + hour * 3600_000);
+  }).format(at(hour));
 }
 
 /**
- * The time window's two ends as the window's label writes them (Designer, Zetrach-Solution/power-grid-dt-history#1538): the year once, and an end's hour only where that end is not at midnight. FY2024 runs
- * from April 2024 to March 2025, so the year is written: in English at the end ("23 Jun – 10 Jul 2024"), in Japanese on the first date, where the language puts it
+ * The time window's two ends as the window's label writes them (Designer, Zetrach-Solution/power-grid-dt-history#1538): the year once, and an end's hour only where that end is not at midnight. A fiscal year runs
+ * from April to March, across a new year, so the year is written: in English at the end ("23 Jun – 10 Jul 2024"), in Japanese on the first date, where the language puts it
  * ("2024年6月23日–7月10日", cjk-ok: ja-ui); a window across the new year writes it on both ends. The start is at midnight when its hour opens a day; the end, an
  * inclusive hour, is at midnight when it closes one. Otherwise that end carries its hour, as its handle's value does ("3 May 11:00 – 10 Jul 2024").
  */
 export function windowEnds(window: readonly [number, number], lang: Lang): { from: string; to: string } {
   const [from, to] = window;
-  const year = (h: number) => new Date(START + h * 3600_000).getUTCFullYear();
+  const year = (h: number) => new Date(at(h)).getUTCFullYear();
   const both = year(from) !== year(to);
   const date = (h: number, withYear: boolean) =>
     new Intl.DateTimeFormat(lang === "ja" ? "ja-JP" : "en-GB", {
@@ -86,7 +87,7 @@ export function windowEnds(window: readonly [number, number], lang: Lang): { fro
       ...(withYear ? { year: "numeric" } : {}),
       month: "short",
       day: "numeric",
-    }).format(START + h * 3600_000);
+    }).format(at(h));
   const hh = (h: number) => `${String(h % 24).padStart(2, "0")}:00`;
   const end = (h: number, withYear: boolean, atMidnight: boolean) =>
     atMidnight ? date(h, withYear) : `${date(h, withYear)} ${hh(h)}`;
@@ -105,10 +106,11 @@ export function windowTicks(domain: readonly [number, number], lang: Lang): { ho
   const out: { hour: number; label: string }[] = [];
   if (hours > 62 * 24) {
     const fmt = new Intl.DateTimeFormat(lang === "ja" ? "ja-JP" : "en-GB", { timeZone: "UTC", month: "short" });
+    const start = new Date(yearStart());
     for (let m = 0; m < 12; m++) {
-      const at = Date.UTC(2024, 3 + m, 1);
-      const hour = (at - START) / 3600_000;
-      if (hour >= from && hour <= to) out.push({ hour, label: fmt.format(at) });
+      const first = Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + m, 1);
+      const hour = (first - start.getTime()) / 3600_000;
+      if (hour >= from && hour <= to) out.push({ hour, label: fmt.format(first) });
     }
     return out;
   }

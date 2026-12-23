@@ -1,9 +1,11 @@
-import { HOURS, VARIABLES, type Variable } from "@/data/types";
+import { VARIABLES, type Variable } from "@/data/types";
 import {
   INSPECTOR_TABS,
   TECHNOLOGIES,
   isWholeYear,
   normaliseWindow,
+  wholeYear,
+  yearHours,
   type InspectorTab,
   type GlobalState,
   type Technology,
@@ -30,9 +32,10 @@ export interface AddressOptions {
 }
 
 const list = (v: string | null) => (v ? v.split(",").filter(Boolean) : []);
+// An hour of the served year; before the bundle names the year any hour is kept, and the store holds it inside the year once it is known.
 const hour = (v: string | null) => {
   const n = Number(v);
-  return v !== null && Number.isInteger(n) && n >= 0 && n < HOURS ? n : null;
+  return v !== null && Number.isInteger(n) && n >= 0 && n < yearHours() ? n : null;
 };
 
 /** The state a URL describes. Parameters that are absent or invalid are left out, so they do not override anything. */
@@ -87,7 +90,7 @@ export function fromParamsFull(p: URLSearchParams, options: AddressOptions = {})
     areas: [],
     stations: [],
     focus: null,
-    timeWindow: [0, HOURS - 1],
+    timeWindow: wholeYear(),
     series: ["net"],
     direction: "reverse",
     technology: "pv",

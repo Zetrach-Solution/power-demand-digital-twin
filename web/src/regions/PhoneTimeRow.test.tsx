@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import { PUBLISHED_COPY } from "virtual:published-copy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { HOURS, type Copy } from "@/data/types";
+import { FIXTURE_YEAR } from "@/data/fixture";
+import type { Copy } from "@/data/types";
 import { createI18n } from "@/i18n";
 import { useGrid } from "@/state/store";
 import { PhoneTimeRow } from "./PhoneTimeRow";
@@ -33,7 +34,9 @@ const button = (html: string, id: string) => html.match(new RegExp(`<button[^>]*
 const disabled = (tag: string) => /\sdisabled=""/.test(tag);
 const ROWS = PUBLISHED_COPY["workbench-controls"]!;
 
+const HOURS = FIXTURE_YEAR.hours;
 const place = (cursor: number, timeWindow: [number, number]) => {
+  useGrid.getState().setYear(FIXTURE_YEAR);
   useGrid.getState().setTimeWindow(timeWindow);
   useGrid.getState().setCursor(cursor);
 };

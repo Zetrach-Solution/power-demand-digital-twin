@@ -1,6 +1,14 @@
-import { expect, test } from "vitest";
-import { initialState } from "./store";
+import { beforeEach, expect, test } from "vitest";
+import { FIXTURE_YEAR } from "@/data/fixture";
+import { initialState as opening, useGrid } from "./store";
 import { canonical, fromParams, fromParamsFull, onlyCursorDiffers, scenarioRunOf, toParams, withRun } from "./url";
+
+// The store once the bundle has named the fixture's year: the whole of it is the window.
+beforeEach(() => {
+  useGrid.setState({ ...opening });
+  useGrid.getState().setYear(FIXTURE_YEAR);
+});
+const initialState = { ...opening, year: FIXTURE_YEAR, timeWindow: [0, FIXTURE_YEAR.hours - 1] as [number, number] };
 
 test("a reload resumes the scenario run the address names, and a state write keeps it", () => {
   const run = "00000000-0000-4000-8000-000000000001";

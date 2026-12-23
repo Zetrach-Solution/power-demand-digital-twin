@@ -4,10 +4,12 @@
 // count, period and size here is counted from the file the fixture makes, as the data side counts it. A Parquet file is a stand-in of fixed bytes: the page saves a file as it is
 // and never reads one.
 import type { Dataset, DatasetCatalogue, DatasetFile, DatasetFormat, Unit, Year } from "./types";
-import { HOURS } from "./types";
 
 const BUILT = "2026-10-20";
+// The fixture's FY2024 (fixture.ts FIXTURE_YEAR); its hours are counted from its days, first to last inclusive.
 const FY = { start: "2024-04-01", end: "2025-03-31", fiscalYear: 2024 };
+const FIRST = Date.parse(`${FY.start}T00:00:00Z`);
+const HOURS = (Date.parse(`${FY.end}T00:00:00Z`) - FIRST) / 3600_000 + 24;
 const KEY = { name: "station_key", description: "The substation's register key.", type: "text", unit: null };
 
 interface Definition {
@@ -45,7 +47,7 @@ function digest(bytes: Uint8Array): string {
 /** Each hour's start in Japan time, as the data side writes it. */
 const HOUR_JST = Array.from(
   { length: HOURS },
-  (_, h) => `${new Date(Date.UTC(2024, 3, 1) + h * 3600_000).toISOString().slice(0, 19)}+09:00`,
+  (_, h) => `${new Date(FIRST + h * 3600_000).toISOString().slice(0, 19)}+09:00`,
 );
 
 export function fixtureDatasets(

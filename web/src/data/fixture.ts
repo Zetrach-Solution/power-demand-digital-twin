@@ -44,10 +44,14 @@ import type {
   Variable,
   Year,
 } from "./types";
-import { HOURS } from "./types";
+import type { FiscalYear } from "./types";
 
 // Synthetic data: invented areas, invented substations, invented numbers. Nothing here comes from the estimate, the register or any measurement.
 // It stands in for the data side, so it also does the work the data side does (the colour cap, the opening record).
+
+/** The fixture's fiscal year, served in its bundle as the data side serves the build's: FY2024, April 2024 to March 2025, 365 days. */
+export const FIXTURE_YEAR: FiscalYear = { fiscalYear: 2024, start: "2024-04-01", hours: 24 * 365 };
+const HOURS = FIXTURE_YEAR.hours;
 
 const AREAS = ["AREA_A", "AREA_B", "AREA_C"] as const;
 const AREA_NAMES = Object.fromEntries(
@@ -745,6 +749,7 @@ export function createFixtureData(
     legendScale: cap95(
       Float32Array.from(units.flatMap((u, i) => (u.rankingEligible ? Array.from(years[i]!.net) : []))),
     ),
+    year: FIXTURE_YEAR,
   };
   // The dataset catalogue and its files, made once from the units and series above when first asked.
   let sets: ReturnType<typeof fixtureDatasets> | undefined;

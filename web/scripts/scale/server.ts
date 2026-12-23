@@ -87,6 +87,8 @@ const bundle = JSON.stringify({
   legendScale: 12,
   runId: "scale-run",
   asOf: "2024-04-01",
+  // The synthetic series' year, as the API serves the build's.
+  year: { fiscalYear: 2024, start: "2024-04-01", hours: HOURS },
 });
 
 const json = (

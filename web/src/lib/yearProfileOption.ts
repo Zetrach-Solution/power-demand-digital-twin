@@ -1,6 +1,5 @@
 import type { EChartsCoreOption } from "echarts/core";
 import type { Lang } from "@/data/types";
-import { HOURS } from "@/data/types";
 import type { ChartColours } from "@/lib/chartTheme";
 import { niceTicks } from "@/lib/ticks";
 import { nf } from "@/lib/time";
@@ -44,7 +43,8 @@ export function yearProfileOption(input: {
     median.push(finite(d) ? clamp(band.median[d]!) : null);
   }
   const mid = Math.round((days - 1) / 2);
-  const hourOfDay = (d: number) => nf(Math.round((d / Math.max(1, days - 1)) * HOURS), lang, 0);
+  // The band holds one entry a day of the series, so the year's hours are its days times 24.
+  const hourOfDay = (d: number) => nf(Math.round((d / Math.max(1, days - 1)) * days * 24), lang, 0);
   const none = { silent: true, symbol: "none", animation: false } as const;
   return {
     animation: false,

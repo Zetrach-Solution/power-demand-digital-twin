@@ -14,6 +14,9 @@ export function useTimeLabel(): { mode: TimeMode; value: string } {
   const { i18n } = useTranslation("workbench-controls");
   const lang = i18n.language as Lang;
   const cursor = useGrid((s) => s.cursor);
+  // No time is written until the bundle has named the year its hours count from.
+  const known = useGrid((s) => s.year !== null);
+  if (!known) return { mode: "hour", value: "" };
   const { date, hh } = hourParts(cursor, lang);
   return { mode: "hour", value: `${date} ${hh}:00` };
 }

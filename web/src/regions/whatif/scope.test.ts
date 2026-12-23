@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { createFixtureData } from "@/data/fixture";
+import { createFixtureData, FIXTURE_YEAR } from "@/data/fixture";
 import { SERVED_COPY } from "@/data/strings.served";
-import { HOURS, type ScenarioBaseCase } from "@/data/types";
+import type { ScenarioBaseCase } from "@/data/types";
 import { createI18n } from "@/i18n";
 import { nf } from "@/lib/time";
 import { reportOf, resultScope, scopeLine, type ReportInput } from "./whatIf";
 
 // The result's scope (#1875): one function gives the substation, area, weather year, data date and hour basis to the printed header and the tab's line.
 
+const HOURS = FIXTURE_YEAR.hours;
 const served: ScenarioBaseCase = { model_name: "estimate", alias: "champion", weather_year: 2024 };
 const tOf = (lang: "en" | "ja") => createI18n(SERVED_COPY, {}, lang).getFixedT(lang, "headroom");
 const scopeOf = (over: Partial<Parameters<typeof resultScope>[0]> = {}, lang: "en" | "ja" = "en") =>

@@ -2,12 +2,23 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { gridData } from "./index";
 import { outlineOf, placement, type Outline } from "@/lib/geo";
 import { reachedShare } from "@/lib/reachedShare";
+import { useGrid } from "@/state/store";
 import { scenarioHourlyQuery, scenarioKpisQuery, scenarioRunQuery, scenarioRunsQuery } from "./scenario";
 import type { HeadroomKind, Scope, Variable } from "./types";
 
 const FOREVER = { staleTime: Infinity, gcTime: Infinity } as const;
 
-export const useBundle = () => useQuery({ queryKey: ["bundle"], queryFn: () => gridData.getBundle(), ...FOREVER });
+/** The bundle. Its fiscal year goes into the store before the bundle is handed to any screen, so every hour axis reads the served year. */
+export const useBundle = () =>
+  useQuery({
+    queryKey: ["bundle"],
+    queryFn: async () => {
+      const bundle = await gridData.getBundle();
+      useGrid.getState().setYear(bundle.year);
+      return bundle;
+    },
+    ...FOREVER,
+  });
 /** The build date, for a member's "built {built}", and the release tag, which only an internal surface may show. */
 export const useBuild = () => useQuery({ queryKey: ["build"], queryFn: () => gridData.getBuild(), ...FOREVER });
 export const useServiceAreas = (href: string | undefined) =>
