@@ -95,6 +95,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the agent builds and tests the checked-out branch by design; admit lets in trusted authors only
+      # promtool and amtool, so the agent's own run of tests/unit/test_observability_config.py tests the alert rules (in CI a missing tool fails it).
+      - uses: ./.github/actions/setup-prometheus-tools  # zizmor: ignore[self-repository] the agent builds and tests the checked-out branch by design; admit lets in trusted authors only
       # The pre-commit hooks (rule 8 of the agent prompt) call the `python` on PATH: the locked venv's, as in the ESI image.
       - name: the locked venv first on PATH
         run: echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"

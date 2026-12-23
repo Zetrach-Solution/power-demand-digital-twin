@@ -1,0 +1,47 @@
+name: setup-prometheus-tools
+description: >-
+  promtool (Prometheus) and amtool (Alertmanager) on PATH, for tests/unit/test_observability_config.py: `promtool check config`, `promtool check rules`,
+  `promtool test rules conf/observability/rules.test.yaml` and `amtool check-config`, which fail in CI when the tool is missing rather than skip. Each binary
+  comes from its project's linux-amd64 release tarball, whose sha256 is pinned here as that release's sha256sums.txt states it; the Prometheus pin is the
+  metrics store's own (orchestration/host/install_user_env.sh; a test holds them equal). The two binaries are kept by actions/cache under a key naming both
+  versions, so a warm run restores them in seconds and only a version change downloads. Linux runners. Run after actions/checkout.
+
+runs:
+  using: composite
+  steps:
+    - name: promtool and amtool from the cache, keyed on both versions
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+      with:
+        path: ~/.cache/pgdt-prometheus-tools
+        key: prometheus-tools-linux-amd64-prometheus-3.16.0-alertmanager-0.35.1
+
+    - name: promtool and amtool from their release tarballs, each sha256 checked (a cache miss)
+      if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+      shell: bash
+      env:
+        PROMETHEUS_VERSION: "3.16.0"
+        PROMETHEUS_SHA256: 68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34     # prometheus-3.16.0.linux-amd64.tar.gz in the release's sha256sums.txt
+        ALERTMANAGER_VERSION: "0.35.1"
+        ALERTMANAGER_SHA256: 626bb9ae4486e14044705a6d6a0394f2ad8e3bf40df918f18f15b3d3775aa069   # alertmanager-0.35.1.linux-amd64.tar.gz in the release's sha256sums.txt
+      run: |
+        set -euo pipefail
+        dest="$HOME/.cache/pgdt-prometheus-tools"
+        tmp="$(mktemp -d)"
+        mkdir -p "$dest"
+        fetch() {   # project, version, sha256, the binary to keep
+          local name="$1-$2.linux-amd64"
+          curl -fsSL --retry 3 -o "$tmp/$name.tar.gz" "https://github.com/prometheus/$1/releases/download/v$2/$name.tar.gz"
+          echo "$3  $tmp/$name.tar.gz" | sha256sum --check --strict -
+          tar -xzf "$tmp/$name.tar.gz" -C "$dest" --strip-components=1 "$name/$4"
+        }
+        fetch prometheus "$PROMETHEUS_VERSION" "$PROMETHEUS_SHA256" promtool
+        fetch alertmanager "$ALERTMANAGER_VERSION" "$ALERTMANAGER_SHA256" amtool
+        rm -rf "$tmp"
+
+    - name: promtool and amtool on PATH
+      shell: bash
+      run: |  # zizmor: ignore[github-env] a fixed folder under the runner's home, holding two binaries from sha256-checked tarballs; nothing from the event
+        echo "$HOME/.cache/pgdt-prometheus-tools" >> "$GITHUB_PATH"
+        "$HOME/.cache/pgdt-prometheus-tools/promtool" --version
+        "$HOME/.cache/pgdt-prometheus-tools/amtool" --version
