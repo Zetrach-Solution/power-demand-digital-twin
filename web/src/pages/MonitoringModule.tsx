@@ -327,8 +327,9 @@ function AreaSheet({ area, name, lang, onClose }: { area: string; name: string; 
   const { t: ts } = useTranslation("shell");
   const panel = useAccuracyPanel();
   const kn = useKeyNumbers().data;
-  // The scrim and the sheet are the modal's one root: the page behind is inert while it is open, and Tab wraps inside the sheet.
-  const root = useRef<HTMLDivElement>(null);
+  // The scrim and the sheet are the modal's one root: the page behind is inert while it is open, and Tab wraps inside the sheet. Held in state, so the modal rule takes hold
+  // when the root mounts, also when the panel's data comes after the first render.
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const close = useModal(root, onClose);
   const a = panel?.areas.find((x) => x.area === area);
   if (!a) return null;
@@ -338,7 +339,7 @@ function AreaSheet({ area, name, lang, onClose }: { area: string; name: string; 
     Array.isArray(band) && band.every((v) => typeof v === "number") ? (band as number[]) : undefined,
   );
   return (
-    <div ref={root}>
+    <div ref={setRoot}>
       <div
         className="fixed inset-0 z-40 bg-scrim"
         aria-hidden="true"

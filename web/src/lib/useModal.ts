@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
 const FOCUSABLE =
   "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
@@ -11,11 +11,13 @@ export function wrapIndex(i: number, n: number, back: boolean): number {
 }
 
 /**
- * The modal rule (the WAI-ARIA APG Modal Dialog pattern), for as long as the caller is mounted: every sibling along the path from `root` up to `<body>` is inert (the `hideOthers`
+ * The modal rule (the WAI-ARIA APG Modal Dialog pattern), for as long as `root` is mounted: every sibling along the path from `root` up to `<body>` is inert (the `hideOthers`
  * walk), and exactly what was set is removed on unmount or by the returned close; Tab and Shift+Tab wrap among the focusable elements of `root`; the first of them takes focus on open only; Escape calls
  * `onClose`, read through a ref, so a new function on every render neither re-runs the effect nor moves the focus.
+ * `root` is the element itself, held in state by a callback ref (`ref={setRoot}`), not a ref object: a root that mounts after the first render (the caller rendered nothing
+ * until its data came) re-runs the effect, where a ref object's change would not.
  */
-export function useModal(root: RefObject<HTMLElement | null>, onClose: () => void): () => void {
+export function useModal(root: HTMLElement | null, onClose: () => void): () => void {
   const latest = useRef(onClose);
   useLayoutEffect(() => {
     latest.current = onClose;
@@ -31,7 +33,7 @@ export function useModal(root: RefObject<HTMLElement | null>, onClose: () => voi
     latest.current();
   }, [release]);
   useEffect(() => {
-    const el = root.current;
+    const el = root;
     if (!el) return;
     const made: Element[] = (set.current = []);
     for (let node: Element = el; node.parentElement && node !== document.body; node = node.parentElement)
