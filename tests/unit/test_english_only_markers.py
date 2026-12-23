@@ -142,7 +142,6 @@ MARKED = {
     "dt/foundation/build_mesh_grid_national.py": 79,
     "dt/foundation/build_pv_com_mesh.py": 82,
     "dt/foundation/build_v5r_reconciled.py": 162,
-    "dt/foundation/compute_pv_regional_fy2024.py": 43,
     "dt/foundation/fetch_fit_national.py": 295,
     "dt/foundation/hc_engine.py": 31,
     "dt/foundation/keitozu_far_solve.py": 35,
