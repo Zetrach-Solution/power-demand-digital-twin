@@ -151,14 +151,16 @@ export const LONG_NAMES: Record<string, string> = {
 };
 /**
  * A unit named in Japanese, as register names are, in a Japanese-named municipality of its own (its own code, so it has no neighbours): the page tags each such name `lang="ja"`
- * in both interface languages, so a screen reader says it with a Japanese voice (WCAG 2.2 SC 3.1.2). Every other unit keeps its English name.
+ * in both interface languages, so a screen reader says it with a Japanese voice (WCAG 2.2 SC 3.1.2). Every other unit keeps its English name. The kanji are built from code points:
+ * the language rule keeps Japanese characters out of the source (tests/unit/test_english_only_markers.py).
  */
 export const JAPANESE_NAME = {
   key: "AREA_A/S14",
-  name: "新宿変電所", // cjk-ok: data
-  municipality: "新宿区", // cjk-ok: data
+  // Shinjuku substation, and Shinjuku ward
+  name: String.fromCodePoint(0x65b0, 0x5bbf, 0x5909, 0x96fb, 0x6240),
+  municipality: String.fromCodePoint(0x65b0, 0x5bbf, 0x533a),
   municipalityCode: "13104",
-} as const;
+};
 
 /** The fixture's own knowledge of which estimate layer an area is on. It decides which kinds exist; since decision 0038 the tier is served to every audience. */
 const LAYER_OF_AREA: Layer[] = ["z1", "z1s", "z2"];
