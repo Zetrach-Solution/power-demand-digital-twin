@@ -1211,10 +1211,10 @@ concerns:
     target:
       tool: "PostgreSQL native declarative partitioning with pg_partman (maintenance as an Airflow task); no TimescaleDB"
       ring: adopt
-      replaces: none      # the loader issues no partition DDL: migrate_074 declares the measured-flow partitions, flow_reload.py only checks them
-      row: "issue #504"
-    canonical: [db/migrate_008_year_agnostic_demand.sql, {path: db/migrate_074_flow_measured_partitions.sql, decision: "0061"}]
-    owns: "the two-level partitions (LIST utility, RANGE fiscal_year, with a DEFAULT) of the measured-flow table (public_data.flow_measured) and the estimated-demand table; decision 0061: only a table above about 100 M rows or 50 GB with a time-based lifecycle is partitioned, partition DDL is declared in migrations or by pg_partman's own configuration, never by a loader at run time, and pg_partman's run_maintenance_proc() runs as an Airflow task"
+      replaces: [db/migrate_202612241200_premake_fiscal_year_partitions.sql, dt/ingest/partition_maintenance.py]   # the stand-in shaped as pg_partman's premake, until the warehouse image ships pg_partman
+      row: "issue #504, issue #1904"
+    canonical: [db/migrate_008_year_agnostic_demand.sql, {path: db/migrate_074_flow_measured_partitions.sql, decision: "0061"}, {path: db/migrate_202612241200_premake_fiscal_year_partitions.sql, decision: "0061"}, {path: orchestration/dags/pgdt_partition_maintenance.py, decision: "0063"}]
+    owns: "the two-level partitions (LIST utility, RANGE fiscal_year, with a DEFAULT) of the measured-flow table (public_data.flow_measured) and the estimated-demand table; their first leaves are declared in migrations (008, 074), and each next year's leaves are made from the data held by the daily DAG pgdt_partition_maintenance (newest year holding a row plus two), whose function pg_partman's run_maintenance_proc() replaces; dt/ingest/flow_reload.py reads the years it may load from the catalogue. Decision 0061: only a table above about 100 M rows or 50 GB with a time-based lifecycle is partitioned, and partition DDL is never issued by a loader at run time"
     check: manual
     allow: []
     elsewhere: []

@@ -11,7 +11,7 @@ interim guard).
 
 What it does instead, in one transaction, for one utility:
   1. checks that the utility partition and the fiscal-year leaves it needs exist, and raises if not (migrate_074
-     creates them; the loader issues no partition DDL and drops nothing);
+     and the DAG pgdt_partition_maintenance create them; the loader issues no partition DDL and drops nothing);
   2. captures the (fiscal_year, equipment_id) pairs flagged is_lt_truth in the leaves about to be
      replaced;
   3. replaces the one fiscal year the caller declares (TRUNCATE of that leaf), and in an adjacent
@@ -57,10 +57,10 @@ from dt.db import bind, sql
 from dt.ingest.flow_declaration import LEGACY_YEAR
 
 SCHEMA = "public_data"
-# One leaf per fiscal year the collected files cover, FY2018 (the earliest year any utility publishes, Chubu's and
-# Chugoku's) to FY2025. db/migrate_074_flow_measured_partitions.sql creates these leaves; the loader only checks that
-# they exist (require_sql). A year outside this range is refused (_check), never sent to the default partition.
-LEAF_YEARS = tuple(range(2018, 2026))
+# The fiscal years a utility can load are the years of its leaves, read from the catalogue (catalogue_years): migrate_074 made the
+# first ones, and the DAG pgdt_partition_maintenance makes each next year's (db/migrate_202612241200_premake_fiscal_year_partitions.sql).
+# A year with no leaf is refused (_check), never sent to the default partition.
+MAINTENANCE = "the DAG pgdt_partition_maintenance (db/migrate_202612241200_premake_fiscal_year_partitions.sql)"
 COPY_COLUMNS = (
     "utility,fiscal_year,equipment_type,equipment_id,ts,flow_mw,equipment_no,equipment_name,"
     "voltage_kv,voltage_kv_sec,flow_positive_dir,scope,source_file,publication_tag,"
@@ -68,7 +68,9 @@ COPY_COLUMNS = (
 )
 
 
-def _check(util, years, schema):
+def _check(util, years, schema, leaf_years=None):
+    """The sorted years, after checking the names; with `leaf_years` (catalogue_years) a year without a leaf is refused here. Without
+    them the require block (require_sql) refuses it in the database."""
     if not re.fullmatch(r"[A-Z]+", util):
         raise ValueError(f"flow_reload: {util!r} is not an upper-case utility code")
     if not re.fullmatch(r"[a-z_]+", schema):
@@ -76,13 +78,30 @@ def _check(util, years, schema):
     years = sorted(set(years))
     if not years:
         raise ValueError("flow_reload: no fiscal years in the rows to load")
-    outside = [y for y in years if y not in LEAF_YEARS]
+    outside = [y for y in years if leaf_years is not None and y not in leaf_years]
     if outside:
         # rows of another year would land in the default partition, which holds other years too
         raise ValueError(
-            f"flow_reload: fiscal years {outside} have no leaf partition; refusing to guess"
+            f"flow_reload: fiscal years {outside} have no leaf partition under {schema}.flow_measured_{util.lower()}; "
+            f"{MAINTENANCE} makes a year's leaf; refusing to guess"
         )
     return years
+
+
+def catalogue_years_query(util, schema=SCHEMA):
+    """The fiscal years of the one-year leaves under the utility partition, from the catalogue (pg_inherits and each leaf's bound)."""
+    _plain_util(util)
+    return bind(
+        r"SELECT b[1] FROM (SELECT regexp_match(pg_get_expr(c.relpartbound, c.oid), '^FOR VALUES FROM \((\d+)\) TO \((\d+)\)$') AS b "
+        "FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid WHERE i.inhparent = to_regclass(%s)) x "
+        "WHERE b[2]::int = b[1]::int + 1 ORDER BY b[1]::int",
+        [f"{schema}.flow_measured_{util.lower()}"],
+    )
+
+
+def catalogue_years(db, util, schema=SCHEMA):
+    """The fiscal years `util` has a leaf for, as a tuple of ints read through `db` (dt.db); empty when the utility partition is missing."""
+    return tuple(int(r[0]) for r in db.rows(catalogue_years_query(util, schema)) if r and r[0])
 
 
 _FILE = re.compile(r"^[A-Za-z0-9_.\-]+$")
@@ -170,11 +189,11 @@ def leaf(util, year, schema=SCHEMA):
     return f"{schema}.flow_measured_{util.lower()}_fy{year}"
 
 
-def require_sql(util, years, schema=SCHEMA):
-    """A DO block that raises, naming migrate_074, unless the utility partition and the leaf of each of `years`
-    exist. It issues no DDL: the partitions are declared by migrate_074 (decision 0061), so the loader role needs no
-    CREATE on the schema."""
-    ys = _check(util, years, schema)
+def require_sql(util, years, schema=SCHEMA, leaf_years=None):
+    """A DO block that raises, naming the maintenance DAG, unless the utility partition and the leaf of each of `years`
+    exist. It issues no DDL: the partitions are declared by migrations and made by the maintenance DAG (decision 0061),
+    so the loader role needs no CREATE on the schema."""
+    ys = _check(util, years, schema, leaf_years)
     needed = [f"{schema}.flow_measured_{util.lower()}"] + [leaf(util, y, schema) for y in ys]
     query = sql.SQL("""DO $require$
 DECLARE missing text;
@@ -186,7 +205,7 @@ BEGIN
 END $require$;""").format(names=sql.SQL(",").join(sql.Placeholder() for _ in needed))
     message = (
         f"flow reload of {util}: these partitions do not exist: %; "
-        "apply db/migrate_074_flow_measured_partitions.sql first; nothing loaded"
+        f"{MAINTENANCE} makes a year's leaf; nothing loaded"
     )
     return bind(query, [*needed, message])  # the names, then the message
 
@@ -304,13 +323,14 @@ def build_script(
     transaction=True,
     after_sql="",
     meta_schema="metadata",
+    leaf_years=None,
 ):
     """The whole reload as one psql script: the declared `fiscal_year`'s leaf is replaced whole; in each
     adjacent year of `spill` ({year: [(source file name, sha256)]}, from spill_plan) only that load's own
     files' rows are deleted. With transaction=False the caller supplies BEGIN/COMMIT (the tests wrap it in a
     transaction they roll back). `after_sql` runs inside the transaction after the flagged set is
     verified, so it commits or rolls back with the rows. A declared year other than FY2024 replaces
-    only its own earlier rows in its leaf (own_year_sql)."""
+    only its own earlier rows in its leaf (own_year_sql). `leaf_years` is _check's."""
     fiscal_year, spill = int(fiscal_year), dict(spill or {})
     if any(abs(int(y) - fiscal_year) != 1 for y in spill):
         raise ValueError(
@@ -321,7 +341,7 @@ def build_script(
             raise ValueError(
                 f"flow_reload: spill files {files} are empty or not plain (name, sha256) pairs"
             )
-    ys = _check(util, [fiscal_year] + [int(y) for y in spill], schema)
+    ys = _check(util, [fiscal_year] + [int(y) for y in spill], schema, leaf_years)
     flows, years = plain_name(f"{schema}.flow_measured"), _ints(ys)
     spill_sql = "".join(
         bind(
@@ -398,14 +418,14 @@ END $verify$;
     return "BEGIN;\n" + body + "COMMIT;\n" if transaction else body
 
 
-def outside_the_year(fiscal_year, rows):
+def outside_the_year(fiscal_year, rows, leaf_years):
     """(kept rows, dropped rows) for a load of a year other than FY2024; FY2024's own load keeps everything.
 
     Only the year's last hour is ever dropped, (year+1)-04-01 00:00 (the 24:00 of 31 March in an hour-ending file):
     - when it falls in FY2024. FY2024 is the year the database, the golden reference and every published figure were
       built from, so another year's load never changes it (the Lead, 2026-10-30): 1,239 rows in Tohoku's FY2023 file;
-    - when the next year has no leaf: no FY2026 leaf is made for one hour (the Validator, 2026-10-30; Tohoku's and
-      Chugoku's FY2025 files).
+    - when the next year is not among `leaf_years` (catalogue_years): no leaf is made for one hour (the Validator,
+      2026-10-30; Tohoku's and Chugoku's FY2025 files).
     Any other row dated in FY2024 is a date the publisher got wrong (an FY2025 file labelling January to March 2026 as
     2025, say) and is refused here, as spill_plan refuses it in any other neighbouring year, never dropped quietly; a
     row outside every leaf is still refused (_check). The dropped rows are reported by count and sha256."""
@@ -418,7 +438,7 @@ def outside_the_year(fiscal_year, rows):
         return (
             int(r[1]) == fiscal_year + 1
             and r[4] == boundary
-            and (fiscal_year + 1 == LEGACY_YEAR or fiscal_year + 1 not in LEAF_YEARS)
+            and (fiscal_year + 1 == LEGACY_YEAR or fiscal_year + 1 not in leaf_years)
         )
 
     stray = sorted((r[4], r[12]) for r in rows if int(r[1]) == LEGACY_YEAR and not drop(r))
@@ -581,21 +601,25 @@ def run_reload(
     after_sql="",
     meta_schema="metadata",
     stage=False,
+    leaf_years=None,
 ):
     """Replace the declared `fiscal_year` with `rows` (and this load's own spill rows in the adjacent
     years), preserving the flagged set, atomically. `db` is dt.db. A year other than FY2024 never writes
     into FY2024, and drops its own last hour when the next year has no leaf (outside_the_year); the dropped
     rows are printed by count and sha256, the load's record of what it did not load. With `stage` the rows,
     checked the same way, go into AUDIT instead (stage_script), with `after_sql` in the same transaction.
+    `leaf_years` are the utility's leaf years; read from the catalogue (catalogue_years) when not given.
     Returns (years touched, number of flagged pairs carried; 0 for a stage)."""
-    rows, dropped = outside_the_year(fiscal_year, rows)
+    if leaf_years is None:
+        leaf_years = catalogue_years(db, util, schema)
+    rows, dropped = outside_the_year(fiscal_year, rows, leaf_years)
     if dropped:
         print(
             f"    dropped {len(dropped):,} rows outside FY{int(fiscal_year)} (in FY{LEGACY_YEAR}, or its last hour with no "
             f"next-year leaf); sha256 {rows_digest(dropped)}"
         )
     spill = spill_plan(fiscal_year, rows)
-    years = _check(util, [int(fiscal_year)] + list(spill), schema)
+    years = _check(util, [int(fiscal_year)] + list(spill), schema, leaf_years)
     if stage:
         script = stage_script(
             util, fiscal_year, rows, schema, transaction=False, meta_schema=meta_schema
@@ -620,6 +644,7 @@ def run_reload(
         schema,
         after_sql=after_sql,
         meta_schema=meta_schema,
+        leaf_years=leaf_years,
     )
     p = db.psql(["-v", "ON_ERROR_STOP=1", "-q"], input=script.encode("utf-8"), capture_output=True)
     if p.returncode:

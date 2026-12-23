@@ -38,7 +38,7 @@ DECLARE missing text;
 BEGIN
   SELECT string_agg(n, ', ') INTO missing FROM unnest(ARRAY[{arr}]) AS n WHERE to_regclass(n) IS NULL;
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'flow reload of {util}: these partitions do not exist: %; apply db/migrate_074_flow_measured_partitions.sql first; nothing loaded', missing;
+    RAISE EXCEPTION 'flow reload of {util}: these partitions do not exist: %; {fr.MAINTENANCE} makes a year''s leaf; nothing loaded', missing;
   END IF;
 END $require$;"""
 
@@ -139,14 +139,16 @@ def old_mark_failed(bid):
 
 
 # ---- flow_reload: the same text for every utility and year -------------------------------------------------------
-LOADS = [(u, y) for u in UTILITIES for y in fr.LEAF_YEARS]
+# the years the proofs cover: those migrate_074 made leaves for (the loader reads a utility's own from the catalogue, #1904)
+YEARS = tuple(range(2018, 2026))
+LOADS = [(u, y) for u in UTILITIES for y in YEARS]
 # the schema arguments the loaders pass (the defaults) and the ones the database tests of test_flow_reload.py pass
 SCHEMAS = [{}, {"schema": "fr_test", "meta_schema": "fr_test"}]
 
 
 @pytest.mark.parametrize(("util", "fy"), LOADS)
 def test_the_guard_blocks_bind_to_the_old_text(util, fy):
-    years = sorted({fy, *(y for y in (fy - 1, fy + 1) if y in fr.LEAF_YEARS)})
+    years = sorted({fy, *(y for y in (fy - 1, fy + 1) if y in YEARS)})
     for schema in (fr.SCHEMA, "fr_test"):
         assert fr.require_sql(util, years, schema) == old_require_sql(util, years, schema)
         assert fr.flagged_query(util, years, schema) == old_flagged_query(util, years, schema)
@@ -176,10 +178,10 @@ def _spills(fy):
     (an hour-ending file's last hour), several files, and a year-less name reused with other bytes."""
     out = [None]
     for y in (fy - 1, fy + 1):
-        if y in fr.LEAF_YEARS:
+        if y in YEARS:
             out.append({y: [("jisseki_local00_line_2024_09.csv", H1)]})
             out.append({y: [("kikan00_line.csv", H1), ("kikan00_tr.csv", H2), ("rule_80.xlsm", H2)]})
-    if fy - 1 in fr.LEAF_YEARS and fy + 1 in fr.LEAF_YEARS:
+    if fy - 1 in YEARS and fy + 1 in YEARS:
         out.append({fy - 1: [("td_Ab12.xlsx", H1)], fy + 1: [("local10_tr.csv", H2)]})
     return out
 
