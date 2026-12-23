@@ -110,6 +110,12 @@ export default function DatasetsPage() {
         : ds.period.asOf
           ? t("Datasets, period, as of", { date: longDate(ds.period.asOf, lang) })
           : "";
+    const button = t(ds.period.fiscalYear != null ? "Datasets, download, whole year" : "Datasets, download, all rows");
+    const named = {
+      dataset: words(ds)!.title,
+      format: FORMATS.find((f) => f.id === format)!.label,
+      size: sizeLabel(file.bytes, lang),
+    };
     return {
       unit: ds.unit ?? "—",
       grain: t(GRAIN_ROW[ds.grain]),
@@ -117,12 +123,11 @@ export default function DatasetsPage() {
       areas: t("Datasets, areas", { n: ds.areas }),
       size: sizeLabel(file.bytes, lang),
       zip: file.packaging === "zip",
-      button: t(ds.period.fiscalYear != null ? "Datasets, download, whole year" : "Datasets, download, all rows"),
-      name: t("Datasets, download, name", {
-        dataset: words(ds)!.title,
-        format: FORMATS.find((f) => f.id === format)!.label,
-        size: sizeLabel(file.bytes, lang),
-      }),
+      button,
+      // The phone's icon-only button.
+      name: t("Datasets, download, name", named),
+      // The table's button shows its words: its name starts with them (WCAG 2.2 SC 2.5.3, label in name).
+      labelled: t("Datasets, download, name, labelled", { ...named, label: button }),
     };
   };
 
@@ -152,7 +157,7 @@ export default function DatasetsPage() {
         type="button"
         onClick={() => void download(ds)}
         disabled={busy !== null}
-        aria-label={f.name}
+        aria-label={phone ? f.name : f.labelled}
         aria-busy={working}
         className={cn(
           "inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-line text-sm font-medium hover:border-ink disabled:opacity-60",
