@@ -290,6 +290,28 @@ def test_the_log_carries_the_real_audience_name_and_a_401_is_logged_without_the_
     assert all(e["subject"] is None for e in seen) and all(isinstance(e["bytes"], int) and e["bytes"] > 0 for e in seen)      # this test resolver names no caller; every row says how much was sent
 
 
+def test_every_refused_request_names_its_word_and_a_routes_own_word_is_never_replaced_by_the_status_table():
+    """ASVS 5.0 V16.3.3: a 4xx row always names its refusal (the OWASP Logging Vocabulary's malicious_excess_404 counts the not-found rows);
+    the caller is told nothing new."""
+    seen = []
+    app = make(log=seen.append)
+
+    def typed(n: int) -> dict:
+        return {"n": n}
+
+    app.router.add_api_route("/v1/typed", typed, methods=["GET"])
+    unmatched = call(app, "/v1/no-such-route", audience="internal")
+    unknown = call(app, "/v1/stations/NOPE/headroom", audience="internal", query="kind=reverse")
+    malformed = call(app, "/v1/typed", audience="internal", query="n=x")
+    call(app, f"/v1/stations/{Z1}/headroom", audience="authenticated", query="kind=Load")
+    call(app, f"/v1/stations/{Z1}/headroom", audience="internal", query="kind=Load")
+    assert (unmatched["status"], unmatched["body"]) == (404, disclose.FIXED_404) == (unknown["status"], unknown["body"])
+    assert (malformed["status"], json.loads(malformed["body"])) == (400, {"code": "bad-request", "message": "a parameter is missing or malformed"})
+    assert [(e["status"], e["refusal"]) for e in seen] == [
+        (404, "not-found"), (404, "not-found"), (400, "request-invalid"), (404, "headroom-kind"), (400, "parameter-invalid")]
+    assert set(api.STATUS_REFUSALS.values()) <= set(api.REFUSALS)
+
+
 def test_a_401_row_never_carries_any_part_of_the_token():
     token = "eyJhbGciOiJSUzI1NiJ9.eyJhdWRpZW5jZSI6ImludGVybmFsIn0.c2lnbmF0dXJlLXNlY3JldA"
     seen = []

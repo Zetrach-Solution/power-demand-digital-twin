@@ -284,7 +284,7 @@ def add_routes(
             loads_unique(raw)
         except (ValidationError, ValueError):
             audit("invalid")
-            return JSONResponse(status_code=422, content=INVALID)
+            return refused(request, 422, INVALID, "body-invalid")
         digest = spec_hash(spec)
         # refused before the insert, so no run is left that nothing would start
         if dag_runs is None or not dag_runs.configured():
@@ -414,7 +414,7 @@ def add_routes(
         name = display_name_of(await read_bounded(request, DISPLAY_NAME_BODY_MAX))
         if name is False:
             audit("invalid")
-            return JSONResponse(status_code=422, content=INVALID_NAME)
+            return refused(request, 422, INVALID_NAME, "body-invalid")
         try:
             row = await run_in_threadpool(
                 lambda: runs().rename(organisation, subject, run_id, name or None)

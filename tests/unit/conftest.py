@@ -76,7 +76,8 @@ def _mlflow_uris_do_not_leak():
 @pytest.fixture(autouse=True)
 def _every_access_log_refusal_is_a_registered_word(monkeypatch):
     """Every row the API's disclosure middleware writes in any test, through whichever fake log, names its refusal with a key of
-    dt.api.app.REFUSALS, the access log's one vocabulary (ASVS 5.0 V16.3.3). The rows are read where the middleware writes them, in `_record`."""
+    dt.api.app.REFUSALS, the access log's one vocabulary (ASVS 5.0 V16.3.3), and no row of a 4xx answer is left without a word. The rows are read
+    where the middleware writes them, in `_record`."""
     import sys
     app = sys.modules.get("dt.api.app")
     if app is None:
@@ -87,13 +88,17 @@ def _every_access_log_refusal_is_a_registered_word(monkeypatch):
 
     def record(self, scope, method, path, opened, reply, aborted=False):
         if self.log is not None and not opened:
-            seen.append(reply.refusal if reply is not None else ("aborted" if aborted else None))
+            seen.append(
+                (reply.status, reply.refusal) if reply is not None else (500, "aborted" if aborted else None)
+            )
         return original(self, scope, method, path, opened, reply, aborted)
 
     monkeypatch.setattr(app.DisclosureMiddleware, "_record", record)
     yield
-    unknown = sorted({w for w in seen if w is not None and w not in app.REFUSALS})
+    unknown = sorted({w for _, w in seen if w is not None and w not in app.REFUSALS})
     assert not unknown, f"access log refusal words not in dt.api.app.REFUSALS: {unknown}"
+    unnamed = sorted({s for s, w in seen if 400 <= s < 500 and w is None})
+    assert not unnamed, f"access log rows of a 4xx answer with no refusal word, by status: {unnamed}"
 
 
 # ---- a test that writes or creates in a database needs a named throw-away target --------------------------------------------------
