@@ -3,9 +3,11 @@
 - Date: 2026-12-23
 - Decided by: the project lead, to rule; drafted by an agent job for issue #1725 at the automatic review's request, because no record
   named the ruling the design note's step 4 left open
-- Approval: none yet. The record is accepted only by the project lead's approving review of the pull request that carries it, or by a
-  comment of the project lead's that this line then links; until then nothing of #1725 may merge
-- Status: proposed
+- Approval: the project lead's rulings of 2026-12-21, given in the Lead session and recorded at
+  https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1330#issuecomment-7897333490: the TEPCO-area circuit
+  tables (rows 22-24) and TEPCO's measured flows (rows 27-28) are inputs of the production estimate, as contracted dbt models
+  read by the engine's role, built the mainstream way
+- Status: accepted
 - Amends: 0075 point 1, which limits `pgdt_engine`'s reads to the relations in the SQL of the production estimate's code
 
 ## Context
