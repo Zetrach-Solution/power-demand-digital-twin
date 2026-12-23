@@ -641,6 +641,7 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
     const pv_kw = Array.from(y.pv, (v) =>
       mods.reduce((s, m) => s + (m.type === "add_pv" ? (v / pvPeak) * m.size_kw : 0), 0),
     );
+    const curtailed = curtailedAt(mods, y);
     return {
       run_id: id,
       spec_hash: r.run.spec_hash,
@@ -648,6 +649,8 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
       net_flow_kw: demand_kw.map((d, h) => d - pv_kw[h]!),
       demand_kw,
       pv_kw,
+      pv_curtailed_kw: curtailed.pv,
+      load_curtailed_kw: curtailed.load,
       operating_margin: FIXTURE_OPERATING_MARGIN,
     };
   };
@@ -731,10 +734,6 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
         "station_key,hour_jst,net_flow_without_project_kw,net_flow_with_project_kw,net_flow_change_kw,demand_change_kw,pv_change_kw,pv_curtailed_kw,load_curtailed_kw";
       const lines = hours.flatMap((d) => {
         const y = years[at(d.station_id)]!;
-        const curtailed = curtailedAt(
-          (r.spec.modifications ?? []).filter((m) => m.station_id === d.station_id),
-          y,
-        );
         return d.net_flow_kw.map((change, h) => {
           const without = same ? y.net[h]! * 1000 : null;
           const stamp = `${new Date(Date.UTC(2024, 3, 1, h)).toISOString().slice(0, 19)}+09:00`;
@@ -744,8 +743,8 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
             change,
             d.demand_kw[h]!,
             d.pv_kw[h]!,
-            curtailed.pv[h]!,
-            curtailed.load[h]!,
+            d.pv_curtailed_kw?.[h] ?? null,
+            d.load_curtailed_kw?.[h] ?? null,
           ];
           return [d.station_id, stamp, ...cells.map((v) => (v === null ? "" : String(v)))].join(",");
         });

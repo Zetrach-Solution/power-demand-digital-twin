@@ -36,6 +36,7 @@ import {
   curveOf,
   hourlyWithProject,
   limitingHour,
+  monthHourCurtailment,
   monthHourHeadroom,
   monthlyExtremes,
   specOf,
@@ -897,6 +898,51 @@ describe("the month-by-hour headroom (#1659)", () => {
     for (const lang of ["en", "ja"] as const)
       for (const k of ["", ", intro", ", forward", ", reverse", ", past", ", past, read"])
         expect(SERVED_COPY.headroom![lang]![`What-if, monthhour${k}`], `${lang} ${k}`).toBeTruthy();
+  });
+});
+
+describe("the month-by-hour curtailment (#1713)", () => {
+  const sum = (a: number[][]) => a.flat().reduce((s, v) => s + v, 0);
+  it("sums its cells' energy to the profile's sum", () => {
+    const series = Array.from({ length: HOURS }, (_, h) => (h % 13) * 0.5);
+    const g = monthHourCurtailment(series)!;
+    expect(g.energyKwh).toHaveLength(12);
+    for (const row of g.energyKwh) expect(row).toHaveLength(24);
+    expect(sum(g.energyKwh)).toBeCloseTo(
+      series.reduce((s, v) => s + v, 0),
+      6,
+    );
+  });
+  it("adds no hour to a cell for an hour of 0 kW", () => {
+    const series = new Array<number>(HOURS).fill(0);
+    series[24 * 2 + 5] = 7; // April 3rd, 05:00
+    const g = monthHourCurtailment(series)!;
+    expect(g.hours[0]![5]).toBe(1);
+    expect(sum(g.hours)).toBe(1);
+    expect(g.energyKwh[0]![5]).toBe(7);
+  });
+  it("puts the first hour of April and the last hour of March in their own cells", () => {
+    const series = new Array<number>(HOURS).fill(0);
+    series[0] = 2;
+    series[HOURS - 1] = 3;
+    const g = monthHourCurtailment(series)!;
+    expect([g.energyKwh[0]![0], g.hours[0]![0]]).toEqual([2, 1]);
+    expect([g.energyKwh[11]![23], g.hours[11]![23]]).toEqual([3, 1]);
+    expect(sum(g.hours)).toBe(2);
+  });
+  it("is null for a run stored before the profiles", () => {
+    expect(monthHourCurtailment(null)).toBeNull();
+  });
+  it("reconciles, on the fixture's flexible load, to the station's curtailed-energy KPI", async () => {
+    const data = createFixtureData("member");
+    const base = await data.getScenarioBaseCase();
+    const spec = specOf(base, "AREA_A/S01", [part("add_load", "flat", "reverse_flow", "flexible")]);
+    const { run_id } = await data.submitScenario(spec);
+    for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
+    const [one] = loadConnectionsOf((await allKpis(data, run_id))!, "AREA_A/S01", spec.modifications!);
+    const h = await data.getScenarioHourly(run_id, "AREA_A/S01");
+    expect(sum(monthHourCurtailment(h.load_curtailed_kw)!.energyKwh)).toBeCloseTo(one!.curtailedKwh!, 3);
+    expect(sum(monthHourCurtailment(h.pv_curtailed_kw)!.energyKwh)).toBe(0);
   });
 });
 
