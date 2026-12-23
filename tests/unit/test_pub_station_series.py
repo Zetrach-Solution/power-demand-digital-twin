@@ -46,7 +46,7 @@ STOPS, SERVED = TESTS / "stg_pub__station_series_stops.sql", TESTS / "pub_statio
 MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612230900_station_series_build.sql"
 PUB = VARS["pub_target"]
 BASE = "d3675558ebfc599122770db554f6285ebcac5cea"                              # main before #1613 retired the loader
-FILES = {k: DBT / PUB[k] for k in ("product_text_file", "station_card_file", "hourly_export_file", "station_series_file")}
+FILES = {k: DBT / PUB[k] for k in ("product_text_file", "station_card_file", "hourly_export_file", "station_series_file", "fiscal_calendar_file")}
 HOURS = he.HOURS
 
 
@@ -312,7 +312,8 @@ def test_the_python_model_its_config_its_columns_and_its_imports(tmp_path):
     assert sys.modules["dt.publish.station_series"] is station_series                                    # the stage's empty dt modules did not stay
     models = {m["name"]: m["config"] for m in yaml.safe_load(PROPS.read_text(encoding="utf-8"))["models"]}
     assert {k: models["stg_pub__station_series"][k] for k in FILES} == {k: "{{ var('pub_target')." + k + " }}" for k in FILES}
-    assert {k: p.resolve() for k, p in FILES.items()} == {k: REPO / "dt" / "publish" / (k.removesuffix("_file") + ".py") for k in FILES}
+    assert {k: p.resolve() for k, p in FILES.items()} == {k: REPO / "dt" / ("core" if k == "fiscal_calendar_file" else "publish") / (k.removesuffix("_file") + ".py")
+                                                         for k in FILES}
     assert models["stg_pub__station_series"]["export_dir"] == "{{ env_var('PGDT_PUB_EXPORT', '') }}"
     assert models["stg_pub__station_series"]["run_id"] == "{{ env_var(var('pub_target').run_id_var, '') }}" and stage.RUN_ID.pattern == PUB["run_id_pattern"].strip("^$")
     assert all("tags" not in models[n] for n in ("stg_pub__station_series", "pub_station_series", "pub_station_mean"))   # pub_build alone: step 4
@@ -393,7 +394,7 @@ def test_the_stops_catch_a_stray_station_and_a_run_of_the_wrong_length_and_the_s
     con.execute("delete from pgdt_pub.pub.station_series where station_key = 'TEPCO/stray'")
     con.execute("delete from pgdt_pub.pub.station_mean where station_key = 'TEPCO/stray'")
     con.execute("update stg_pub__station_series set pv = from_hex('00') where station_key = 'KANSAI/z9'")
-    assert problems(con, STOPS) == [("stg_pub__station_series: net, gross or pv is not 8760 two-byte values", "KANSAI/z9")]
+    assert problems(con, STOPS) == [("stg_pub__station_series: net, gross or pv is not the year's hours of two-byte values", "KANSAI/z9")]
     con.execute("create or replace table stg_pub__station_series as select * from stg_pub__station_series_rows")
     con.execute("update pgdt_pub.pub.station_mean set mean_pv_mw = mean_pv_mw + 1 where run_id = 'r1' and station_key = 'TEPCO/B1'")
     con.execute("update pgdt_pub.pub.station_series set gross = pv where run_id = 'r1' and station_key = 'KANSAI/beta'")

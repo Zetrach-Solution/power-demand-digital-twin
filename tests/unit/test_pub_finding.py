@@ -341,8 +341,10 @@ def test_the_series_are_read_in_chunks_in_key_order_for_the_run_alone():
     assert all(got[k] == FIXTURE[k][3].tobytes() for k in got)                       # r0's TEPCO/t2 is not read
 
 
-def test_the_rule_is_unchanged_since_base_and_the_stage_loads_on_the_standard_library_and_numpy():
-    for path in ("dt/publish/findings.py", "dt/api/disclose.py"):
+def test_disclose_is_unchanged_since_base_and_the_stage_loads_on_the_standard_library_and_numpy():
+    """findings.py is not BASE's byte for byte since #1397: it takes the year's length from its series rather than a constant. The parity tests above
+    run the retired loader at BASE beside the stage on the same FY2024 fixture and hold the bodies and the stops equal."""
+    for path in ("dt/api/disclose.py",):
         got = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE}:{path}"], capture_output=True, text=True, encoding="utf-8")
         if got.returncode == 0:
             assert got.stdout == (REPO / path).read_text(encoding="utf-8"), path

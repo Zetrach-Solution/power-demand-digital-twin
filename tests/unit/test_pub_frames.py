@@ -50,7 +50,7 @@ MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612230400_frames_build.sql"
 PUB = VARS["pub_target"]
 BASE = "2aba68c878c273195c01cf38221077deb9c8dd60"                              # main before #1591 retired the loader
 FILES = {"hourly_export_file": DBT / PUB["hourly_export_file"], "disclosure_rules_file": DBT / PUB["disclosure_rules_file"],
-         "station_frames_file": DBT / PUB["station_frames_file"]}
+         "station_frames_file": DBT / PUB["station_frames_file"], "fiscal_calendar_file": DBT / PUB["fiscal_calendar_file"]}
 HOURS = 8760
 VARIABLES = ("net", "pv", "demand")
 
@@ -280,7 +280,7 @@ def test_both_stop_on_a_pv_frame_whose_counts_differ_from_the_net_frames(base, t
     with pytest.raises(SystemExit) as was:
         old(base, FIXTURE, tmp_path, monkeypatch)
     with without_dt():
-        rule = stage.rule(*(str(FILES[k]) for k in ("hourly_export_file", "disclosure_rules_file", "station_frames_file")))
+        rule = stage.rule(*(str(FILES[k]) for k in ("hourly_export_file", "disclosure_rules_file", "station_frames_file", "fiscal_calendar_file")))
     by_field = {f: {r["key"]: r[f] for r in FIXTURE["series"]} for f in ("net", "pv", "gross")}
     keys, placed = stage.units([(k, c, t or "") for k, c, t in FIXTURE["units"]], 8, FIXTURE["roster"])     # as the stage reads them: '' for a JSON null
     with pytest.raises(ValueError) as now:
@@ -328,7 +328,8 @@ def test_the_python_model_its_config_and_its_columns():
     assert {k: models["stg_pub__frames"][k] for k in FILES} == {k: "{{ var('pub_target')." + k + " }}" for k in FILES}
     assert {k: p.resolve() for k, p in FILES.items()} == {"hourly_export_file": REPO / "dt" / "publish" / "hourly_export.py",
                                                          "disclosure_rules_file": REPO / "dt" / "core" / "disclosure_rules.py",
-                                                         "station_frames_file": REPO / "dt" / "publish" / "station_frames.py"}
+                                                         "station_frames_file": REPO / "dt" / "publish" / "station_frames.py",
+                                                         "fiscal_calendar_file": REPO / "dt" / "core" / "fiscal_calendar.py"}
     assert models["stg_pub__frames"]["run_id"] == "{{ env_var(var('pub_target').run_id_var, '') }}"
     assert all(models[n]["tags"] == ["pub_after_series"] for n in ("stg_pub__frames", "stg_pub__frames_definition", "pub_frames"))
     with pytest.raises(ValueError, match="not a publication run id"):
@@ -394,13 +395,13 @@ def test_the_tests_catch_a_served_frame_that_is_not_the_stages_a_stray_variable_
     build(con)
     con.execute("update pgdt_pub.pub.frames set frame = from_hex('00') where run_id = 'r1' and variable = 'demand'")
     assert problems(con, SERVED) == [("pub.frames: served, not staged", "demand"), ("pub.frames: staged, not served", "demand")]
-    assert ("pub.frames: the column order is not the run's service areas by frame_col, or the length is not 2 x 8760 x n", "demand") in problems(con, STOPS)
+    assert ("pub.frames: the column order is not the run's service areas by frame_col, or the length is not 2 x the year's hours x n", "demand") in problems(con, STOPS)
     assert problems(con, HASH) == [("pub.frames: the frame's sha256 is not the one the run records", "demand")]
     con.execute("delete from stg_pub__frames where variable = 'pv'")
     con.execute("update pgdt_pub.pub.service_area set frame_col = 9 - frame_col where run_id = 'r1' and station_key in ('TEPCO/t2', 'B/2')")
     got = problems(con, STOPS)
     assert ("stg_pub__frames: the variables are not exactly net, pv and demand", "pv") in got
-    assert ("stg_pub__frames: the column order is not the run's service areas by frame_col, or the length is not 2 x 8760 x n", "net") in got
+    assert ("stg_pub__frames: the column order is not the run's service areas by frame_col, or the length is not 2 x the year's hours x n", "net") in got
 
 
 def test_the_model_merges_on_the_variable_after_the_series_and_never_creates_its_table():

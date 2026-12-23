@@ -14,6 +14,7 @@ import pytest
 
 from dt import db
 from dt.core import disclosure_rules
+from dt.core.fiscal_calendar import fiscal_year_hours
 from dt.publish import headroom
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -22,17 +23,19 @@ GEN = REPO / "dt" / "publish" / "gen_key_numbers.py"
 
 def test_the_share_is_ninety_and_the_position_is_the_one_the_map_value_has_always_been_read_at():
     assert headroom.SHARE_OF_HOURS_PCT == 90
-    assert headroom.REACHED_INDEX == 876 == math.floor(headroom.HOURS * 0.1)
+    assert headroom.reached_index(fiscal_year_hours(2024)) == 876 == math.floor(fiscal_year_hours(2024) * 0.1)        # FY2024, as published
+    assert headroom.reached_index(fiscal_year_hours(2027)) == math.floor(fiscal_year_hours(2027) * 0.1)               # a year with 29 February
 
 
+@pytest.mark.parametrize("hours", [fiscal_year_hours(2024), fiscal_year_hours(2027)])
 @pytest.mark.parametrize("kind", headroom.KINDS)
-def test_the_value_read_at_that_position_equals_the_old_float_expression_for_random_series(kind):
+def test_the_value_read_at_that_position_equals_the_old_float_expression_for_random_series(kind, hours):
     rng = np.random.default_rng(20261102)
     for _ in range(25):
-        net = rng.normal(0, 8, headroom.HOURS).astype(np.float32)
+        net = rng.normal(0, 8, hours).astype(np.float32)
         got = headroom.headroom_of(20.0, "z1", net, kind)["reached90"]
         raw = ((np.float64(20.0) - net.astype(np.float64)) if kind == "load" else (np.float64(20.0) + net.astype(np.float64))).astype(np.float32)
-        assert got == max(0.0, float(np.sort(raw)[math.floor(headroom.HOURS * 0.1)]))
+        assert got == max(0.0, float(np.sort(raw)[math.floor(hours * 0.1)]))
 
 
 def test_the_two_keys_are_published_to_members_and_listed_once():

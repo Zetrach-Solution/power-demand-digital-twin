@@ -3,7 +3,7 @@ of the pub target's in-memory catalog (database memory): nothing of it reaches p
 
 The rule is not restated here: dt/publish/station_frames.py (build, blank_columns) is loaded by file path, as dbt's lock has not the dt package; it
 needs numpy and the two modules it imports, dt/publish/hourly_export.py and dt/core/disclosure_rules.py (the standard library alone), which are placed
-in sys.modules under their own names, under empty dt, dt.core and dt.publish modules where none exist. The units are the run's pub.service_area
+in sys.modules under their own names, hourly_export after the module it imports, dt/core/fiscal_calendar.py (the standard library alone), under empty dt, dt.core and dt.publish modules where none exist. The units are the run's pub.service_area
 (pub_service_area) in frame_col order, a unit placed unless its geometry is the JSON value null; the series are the float16 net, pv and gross of
 pub.station_series (source pgdt_pub.estimated_net_flow) for the run, read in key order and CHUNK stations per request. Each stop raises ValueError, so
 `dbt build` fails at this stage and nothing is written: a frame_col that is not 0 to n-1, n other than stations.headline (stg_pub__key_number), units
@@ -12,7 +12,7 @@ frame's, and every stop of the rule (FramesStop, raised again).
 
 The rule's build definitions (frames_*, frames_pv_*, frames_demand_*) go to the table DEFINITIONS of the same in-memory catalog, which the stage
 stg_pub__frames_definition serves: a Python model returns one relation, and the build runs once. The run is the config value run_id and the rules'
-files hourly_export_file, disclosure_rules_file and station_frames_file (pub_build.yml), relative to dbt/."""
+files hourly_export_file, disclosure_rules_file, station_frames_file and fiscal_calendar_file (pub_build.yml), relative to dbt/."""
 
 import importlib.util
 import re
@@ -32,13 +32,15 @@ def _module(name, path):
     return module
 
 
-def rule(hourly_export_file, disclosure_rules_file, station_frames_file):
-    """station_frames, loaded by path, with the two modules it imports in sys.modules; dt, dt.core and dt.publish are empty modules unless they exist."""
+def rule(hourly_export_file, disclosure_rules_file, station_frames_file, fiscal_calendar_file):
+    """station_frames, loaded by path, with the two modules it imports and hourly_export's own (fiscal_calendar) in sys.modules; dt, dt.core and
+    dt.publish are empty modules unless they exist."""
     for name in ("dt", "dt.core", "dt.publish"):
         if name not in sys.modules:
             sys.modules[name] = types.ModuleType(name)
             sys.modules[name].__path__ = []
     _module("dt.core.disclosure_rules", disclosure_rules_file)
+    _module("dt.core.fiscal_calendar", fiscal_calendar_file)
     _module("dt.publish.hourly_export", hourly_export_file)
     return _module("pgdt_station_frames", station_frames_file)
 
@@ -98,7 +100,7 @@ def model(dbt, session):
     run_id = dbt.config.get("run_id")
     if not RUN_ID.fullmatch(run_id or ""):
         raise ValueError(f"run id {run_id!r} is not a publication run id (seal.RUN_ID)")
-    frames_rule = rule(dbt.config.get("hourly_export_file"), dbt.config.get("disclosure_rules_file"), dbt.config.get("station_frames_file"))
+    frames_rule = rule(*(dbt.config.get(k) for k in ("hourly_export_file", "disclosure_rules_file", "station_frames_file", "fiscal_calendar_file")))
     coverage = headline([r[0] for r in dbt.ref("stg_pub__key_number").filter("key = 'stations.headline'").project("value").fetchall()])
     dbt.ref("pub_service_area").create_view("stg_pub__frames_units", replace=True)
     dbt.ref("pub_station").create_view("stg_pub__frames_roster", replace=True)

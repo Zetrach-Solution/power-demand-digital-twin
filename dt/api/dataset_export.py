@@ -192,7 +192,7 @@ def guarded(column: pa.ChunkedArray) -> pa.Array:
 def csv_table(table: pa.Table) -> pa.Table:
     """The table as the CSV writes it: a timestamp becomes its hour in Japan time as text (the writer would print UTC), and a text value a spreadsheet would
     read as a formula is guarded. Each distinct hour is formatted once and the column is rebuilt from the distinct values, so a chunk of millions of rows
-    costs the 8,760 strings of a year. The Parquet file keeps every value as it is."""
+    costs one string per hour of the year. The Parquet file keeps every value as it is."""
     for i, field in enumerate(table.schema):
         if pa.types.is_string(field.type):
             table = table.set_column(i, field.name, guarded(table.column(i)))

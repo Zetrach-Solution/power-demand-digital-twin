@@ -1,5 +1,6 @@
 -- The stops of the hourly ranks that read the run's tables (#1598): one row per problem. The stage raises on every other stop of dt/publish/station_rank.py.
---   * a staged set is other than member or strict, or a staged or served rank is not 8,760 two-byte values;
+--   * a staged set is other than member or strict, or a staged or served rank is not one two-byte value per hour of the run's fiscal year
+--     (pub_target.fiscal_year, macros/fiscal_calendar.sql);
 --   * the run's pub.station_rank or pub_internal.station_rank_strict holds a station outside its stage set. The merge deletes nothing (pub_build_w holds
 --     no DELETE on either), so a stray would stay, served; the remedy is the run's discard by the Operator (seal_run.py --discard removes
 --     the run's ranks with its series), then the record built again and steps 4 and 5 run.
@@ -7,6 +8,7 @@
 {{ config(tags=['pub_after_series']) }}
 {%- set pub = var('pub_target') %}
 {%- set run_id = env_var(pub.run_id_var, '') %}
+{%- set year_bytes = '2 * ' ~ fiscal_year_hours(pub.fiscal_year) %}
 
 with staged as (
     select rank_set, station_key, rank from {{ ref('stg_pub__station_rank') }}
@@ -18,14 +20,14 @@ served as (
     select 'strict', station_key, rank from {{ pub.database }}.{{ pub.internal_schema }}.station_rank_strict where run_id = '{{ run_id }}'
 )
 
-select 'stg_pub__station_rank: the set is not member or strict, or the rank is not 8760 two-byte values' as problem, rank_set, station_key
+select 'stg_pub__station_rank: the set is not member or strict, or the rank is not the year''s hours of two-byte values' as problem, rank_set, station_key
 from staged
-where rank_set not in ('member', 'strict') or octet_length(rank) <> 17520
+where rank_set not in ('member', 'strict') or octet_length(rank) <> {{ year_bytes }}
 union all
 select 'the run''s ' || s.rank_set || ' ranks hold a station outside the stage''s set', s.rank_set, s.station_key
 from served as s
 where not exists (select 1 from staged as t where t.rank_set = s.rank_set and t.station_key = s.station_key)
 union all
-select 'the run''s ' || rank_set || ' ranks hold a rank that is not 8760 two-byte values', rank_set, station_key
+select 'the run''s ' || rank_set || ' ranks hold a rank that is not the year''s hours of two-byte values', rank_set, station_key
 from served
-where octet_length(rank) <> 17520
+where octet_length(rank) <> {{ year_bytes }}

@@ -10,12 +10,13 @@ The rule is the Validator's (PGDT_state/validator/pub_rank_finding_definitions_2
 - Both tables have rows for every area that has a station in the set: no area is left out for having few stations (the project lead, 2026-11-13: the public-data estimates are open
   data behind member login).
 
-Each row is 8,760 unsigned 16-bit values, little endian, hour 0 first (2024-04-01 00:00 JST).
+Each row holds one unsigned 16-bit value per hour of the fiscal year, little endian, hour 0 first (1 April 00:00 JST). The year's length is the series' own:
+every series of a plan holds the same number of values, 24 x 365 or 24 x 366.
 """
 
 import numpy as np
 
-HOURS = 8760
+YEAR_LENGTHS = (24 * 365, 24 * 366)  # the hours of a fiscal year without and with 29 February
 
 
 class RankStop(SystemExit):
@@ -23,15 +24,17 @@ class RankStop(SystemExit):
 
 
 def values_of(net_run):
-    """The float16 run of a station as float64, HOURS values."""
+    """The float16 run of a station as float64, one value per hour of a fiscal year (YEAR_LENGTHS)."""
     values = np.frombuffer(net_run, dtype="<f2").astype(np.float64)
-    if values.shape != (HOURS,):
-        raise RankStop(f"stop: a series holds {values.shape[0]} values, not {HOURS}")
+    if values.shape[0] not in YEAR_LENGTHS:
+        raise RankStop(
+            f"stop: a series holds {values.shape[0]} values, not the hours of a fiscal year {YEAR_LENGTHS}"
+        )
     return values
 
 
 def competition_ranks(values):
-    """uint16 (n, HOURS) competition ranks of the rows of `values` (float64, (n, HOURS)) among each other, hour by hour; 0 where the value is not finite."""
+    """uint16 (n, hours) competition ranks of the rows of `values` (float64, (n, hours)) among each other, hour by hour; 0 where the value is not finite."""
     values = np.asarray(values, dtype=np.float64)
     out = np.zeros(values.shape, dtype=np.uint16)
     for hour in range(values.shape[1]):
@@ -48,12 +51,18 @@ def plan(stations):
 
     `stations`: [{key, area, member, strict, net}] where `net` is the station's float16 run (bytes), `member` and `strict` say which set the station belongs to
     (strict is a subset of member).
-    Returns (member, strict, facts): {key: bytes of HOURS uint16} for each table, in register-key byte order, and the counts: per area the member and strict station counts."""
+    Returns (member, strict, facts): {key: bytes of one uint16 per hour} for each table, in register-key byte order, and the counts: per area the member and strict
+    station counts. Every station's run holds the same number of hours, those of one fiscal year; another stops."""
     keys = [s["key"] for s in stations]
     if len(set(keys)) != len(keys):
         raise RankStop("stop: a station key repeats")
     if any(s["strict"] and not s["member"] for s in stations):
         raise RankStop("stop: a station is in the strict set but not in the member set")
+    lengths = {len(values_of(s["net"])) for s in stations if s["member"]}
+    if len(lengths) > 1:
+        raise RankStop(
+            f"stop: the series hold different numbers of hours {sorted(lengths)}, not one fiscal year"
+        )
     ordered = sorted(stations, key=lambda s: s["key"].encode("utf-8"))
     member, strict = {}, {}
     counts = {}

@@ -8,10 +8,11 @@ import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
+from dt.core.fiscal_calendar import fiscal_year_hours  # noqa: E402
 from dt.publish import findings as fd  # noqa: E402
 from dt.publish import station_rank as sr  # noqa: E402
 
-H = sr.HOURS
+H = fiscal_year_hours(2024)  # the fixtures' year, FY2024
 NAN = float("nan")
 
 

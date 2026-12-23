@@ -102,16 +102,36 @@ def test_stations_without_pv_are_not_counted_and_an_absent_area_passes():
     assert _failures(con, "HOKKAIDO") == [] and _failures(con, "SHIKOKU") == []
 
 
-def _hours_sql(hours):
-    sql = _text("tests/estimate_outputs/estimate_run_hourly_has_every_hour_of_every_station.sql")
-    return jinja2.Environment().from_string(sql).render(ref=lambda name: "fixture", var=lambda key: {**_pins()[key], "hours_per_station": hours})
+def _hours_sql():
+    """The hour test as dbt renders it: the project's macro fiscal_year_hours (macros/fiscal_calendar.sql) defined, `ref` the fixture."""
+    sql = _text("macros/fiscal_calendar.sql") + _text("tests/estimate_outputs/estimate_run_hourly_has_every_hour_of_every_station.sql")
+    return jinja2.Environment().from_string(sql).render(ref=lambda name: "fixture", var=lambda key: _pins()[key])
 
 
-def test_a_station_missing_an_hour_is_returned():
-    rows = _area("KYUSHU", 3, lambda i, h: _sun(h))
-    con = _fixture([r for r in rows if not (r[1] == "KYUSHU/S001" and r[2] == 5)])
-    assert con.execute(_hours_sql(HOURS)).fetchall() == [("KYUSHU", "KYUSHU/S001", HOURS - 1)]
-    assert _fixture(rows).execute(_hours_sql(HOURS)).fetchall() == []
+def _year_fixture(fy, stations=2):
+    """`stations` stations of KYUSHU with every hour of fiscal year `fy` as a timestamp (the engine's own grid), PV zero."""
+    from substation_load.inputs import hours
+
+    con = duckdb.connect()
+    con.execute("create table fixture (utility varchar, substation varchar, hour timestamp, pv_mw double)")
+    stamps = [t.to_pydatetime() for t in hours(fy)]
+    con.executemany("insert into fixture values (?, ?, ?, ?)", [("KYUSHU", f"KYUSHU/S{i:03d}", t, 0.0) for i in range(stations) for t in stamps])
+    return con, stamps
+
+
+@pytest.mark.parametrize("fy, year_hours", [(2024, 24 * 365), (2027, 24 * 366)])
+def test_every_hour_of_the_runs_own_year_passes_and_a_station_missing_an_hour_is_returned(fy, year_hours):
+    con, stamps = _year_fixture(fy)
+    assert len(stamps) == year_hours and con.execute(_hours_sql()).fetchall() == []                  # FY2027 holds 29 February 2028: 8,784 hours
+    con.execute("delete from fixture where substation = 'KYUSHU/S001' and hour = ?", [stamps[1000]])
+    assert con.execute(_hours_sql()).fetchall() == [("KYUSHU", "KYUSHU/S001", year_hours - 1)]
+
+
+def test_a_year_of_8760_hours_is_short_in_a_leap_fiscal_year():
+    """The year is the run's, read from its hours: FY2027's hours cut at the length of FY2024 are a short station, not a pass."""
+    con, stamps = _year_fixture(2027, stations=1)
+    con.execute("delete from fixture where hour >= ?", [stamps[24 * 365]])
+    assert con.execute(_hours_sql()).fetchall() == [("KYUSHU", "KYUSHU/S000", 24 * 365)]
 
 
 def test_net_flow_is_demand_less_pv_within_the_rounding_of_three_values():
@@ -128,12 +148,11 @@ def test_net_flow_is_demand_less_pv_within_the_rounding_of_three_values():
 
 # --- the pins, held equal to the engine's ----------------------------------------------------------------------------------------------------------
 
-def test_the_pins_are_the_engines_rounding_and_year():
+def test_the_pin_is_the_engines_rounding_and_the_year_is_no_pin():
     from substation_load.estimator import OUTPUT_DECIMALS
-    from substation_load.inputs import hours
 
     pins = _pins()["estimate_target"]
-    assert pins["output_decimals"] == OUTPUT_DECIMALS and pins["hours_per_station"] == len(hours(2024))
+    assert pins["output_decimals"] == OUTPUT_DECIMALS and "hours_per_station" not in pins                  # the hours come from the run's year
 
 
 def test_there_is_one_pv_shape_test_per_area_of_the_engine_each_named_for_its_area_and_of_severity_error():

@@ -60,7 +60,7 @@ vars:
   # (migrate_pub_202612211600), for the one run whose id the DAG puts in the environment (`run_id_var`, a UUID: the DAG's RUN_ID_PATTERN). The KPI
   # table is read at the snapshot `kpi_snapshot_var` names when it is set (lake.KPI_SNAPSHOT_PROPERTY of the run's last hourly snapshot).
   # `hourly_stations_max` is a reversible serving bound, not a derived quantity (#1564): a run of more stations serves no hourly rows
-  # (8,760 rows per station into scenario.scenario_result_hourly, migrate_pub_202612230200); its KPIs are served whatever its size.
+  # (a row per station and hour of the year into scenario.scenario_result_hourly, migrate_pub_202612230200); its KPIs are served whatever its size.
   lake_target: {database: pgdt_pub, schema: scenario, login: pub_scenario_runner, command: build, tag: scenario_lake, dag_id: scenario_run,
                 run_id_var: PGDT_SCENARIO_RUN_ID, kpi_snapshot_var: PGDT_SCENARIO_KPI_SNAPSHOT, hourly_stations_max: 10,
                 run_id_pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}
@@ -79,11 +79,15 @@ vars:
   # choices and estimate run ids, #1791) to stg_pub__build_values, and build_record_file and key_number_file (the run's build record) to
   # stg_pub__build_info, as config values. `record_tag` marks the build record's models (pub_build_info), which the guard builds alone, before the run.
   # `internal_schema` and `metadata_schema` are the other schemas of pgdt_pub a model of models/pub_build/ may write (pub_station_internal, #1524; pub_build_definition, #1557).
+  # `fiscal_calendar_file` (dt/core/fiscal_calendar.py, #1397) goes with every hourly_export_file: hourly_export imports it, so each loader of hourly_export
+  # places it in sys.modules first. `fiscal_year` is the run's year, hourly_export.FISCAL_YEAR (tests/unit/test_pub_db.py holds the two equal): the stop
+  # tests of tests/pub_build/ hold every series to 2 x fiscal_year_hours(fiscal_year) bytes per value (macros/fiscal_calendar.sql).
   pub_target: {database: pgdt_pub, schema: pub, internal_schema: pub_internal, login: pub_build_w, command: build, tag: pub_build, record_tag: pub_record,
                run_id_var: PGDT_PUB_RUN_ID, run_id_pattern: "^[A-Za-z0-9_.-]{1,64}$", seal_name: run_sealed, key_number_file: ../docs/key_numbers.json,
                copy_dir: ../docs/product/copy, station_search_file: ../dt/publish/station_search.py,
                station_roster_file: ../dt/publish/station_roster.py, register_municipality_file: ../dt/publish/register_municipality.py,
                area_lines_file: ../dt/publish/area_lines.py, metadata_schema: metadata, legend_scale_file: ../dt/publish/legend_scale.py,
+               fiscal_year: 2024, fiscal_calendar_file: ../dt/core/fiscal_calendar.py,
                hourly_export_file: ../dt/publish/hourly_export.py, station_typical_file: ../dt/publish/station_typical.py,
                service_areas_file: ../dt/publish/service_areas.py, station_frames_file: ../dt/publish/station_frames.py,
                disclosure_rules_file: ../dt/core/disclosure_rules.py, station_rank_file: ../dt/publish/station_rank.py,
@@ -105,9 +109,9 @@ vars:
                 validation_panel.station_values, capture_fy2024.note, src_layers, freshness]
   # The estimate target (profiles.yml, #1389): dbt-duckdb on a file of the state folder, testing one estimate run's hourly output files before the
   # run is recorded. It runs `dbt build` of the tag `tag` and of elementary's own models alone (models/estimate_outputs/), inside the DAG estimate_run.
-  # output_decimals is the engine's rounding of every MW value (substation_load.estimator.OUTPUT_DECIMALS) and hours_per_station the length of its
-  # fiscal year (substation_load.inputs.HOURS); tests/unit/test_estimate_outputs.py holds both equal to the engine's.
-  estimate_target: {schema: estimate_outputs, command: build, tag: estimate_outputs, dag_id: estimate_run, output_decimals: 3, hours_per_station: 8760}
+  # output_decimals is the engine's rounding of every MW value (substation_load.estimator.OUTPUT_DECIMALS); tests/unit/test_estimate_outputs.py holds
+  # it equal to the engine's. The length of the run's year is no var: the hour test reads it from the run's hours (macros/fiscal_calendar.sql).
+  estimate_target: {schema: estimate_outputs, command: build, tag: estimate_outputs, dag_id: estimate_run, output_decimals: 3}
   # Contract C21, the committed list of the published runs and the commit each was registered with: the test tests/contracts/c21_*.sql holds the
   # view canonical.v_published_run_commit (migrate_089) equal to it, and tests/unit/test_provenance_archive.py proves each commit is in this repository,
   # in the archived history (governance/provenance_archive.txt) or on the debt ledger (governance/provenance_debt.txt). Publishing a run, or

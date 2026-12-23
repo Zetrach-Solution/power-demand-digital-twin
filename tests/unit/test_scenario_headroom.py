@@ -26,6 +26,7 @@ pytest.importorskip("sqlalchemy")
 
 from pyiceberg.catalog.sql import SqlCatalog  # noqa: E402
 
+from dt.core.fiscal_calendar import fiscal_year_hours  # noqa: E402
 from dt.publish import base_case_headroom, headroom  # noqa: E402
 from pddt_scenarios import lake  # noqa: E402
 
@@ -34,7 +35,7 @@ sys.path.insert(0, str(REPO / "db" / "pub"))
 BASE = "fc2e38a5653266a2d9e6f3d481a7f6eb1975efa6"  # main before #1671 retired the loader
 LOADER = "db/pub/load_headroom.py"                  # the retired loader, read at BASE through git show
 
-HOURS = headroom.HOURS
+HOURS = fiscal_year_hours(2024)  # the fixtures' year, FY2024
 
 
 @pytest.fixture(scope="module")

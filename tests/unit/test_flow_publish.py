@@ -11,7 +11,8 @@ whose answer key has one member, and no flow_truth_year row for FY2025:
   C33      dbt/tests/label_contracts/c33_*.sql, run as written on the published state, returns nothing: the year is loaded and undeclared;
   C01      dbt/tests/label_contracts/c01_*.sql returns nothing, and the estimation input, migrate_041's predicate taken from the migration's own
            text, holds no row of FY2025.
-No network and no PostgreSQL: the SQL is the repository's, with dbt's source() and ref() put back to the relation names.
+No network and no PostgreSQL: the SQL is the repository's, with dbt's source() and ref() put back to the relation names and the project's
+fiscal_year_hours macro rendered.
 """
 
 import pathlib
@@ -19,6 +20,7 @@ import re
 import sys
 
 import duckdb
+import jinja2
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -32,6 +34,7 @@ from dt.ingest import flow_reload as fr  # noqa: E402
 
 DBT_TESTS = REPO / "dbt" / "tests"
 MIG041 = (REPO / "db" / "migrate_041_flow_truth_year.sql").read_text(encoding="utf-8")
+CALENDAR = (REPO / "dbt" / "macros" / "fiscal_calendar.sql").read_text(encoding="utf-8")
 SHA = "c" * 64
 UTIL, YEAR, LAST = "CHUBU", 2025, 2024
 DEVICES = ("line#1", "line#2")
@@ -48,6 +51,10 @@ def _sql(path):
     def put(m):
         key = (m.group(1), *re.findall(r"'([^']+)'", m.group(2)))
         return names[key]
+
+    def year_hours(m):                               # the project's macro, rendered as dbt renders it
+        return jinja2.Environment().from_string(CALENDAR + m.group(0)).render().strip()
+    text = re.sub(r"\{\{\s*fiscal_year_hours\([^)]*\)\s*\}\}", year_hours, text)
     return re.sub(r"\{\{\s*(source|ref)\(([^)]*)\)\s*\}\}", put, text)
 
 

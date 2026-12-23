@@ -159,7 +159,9 @@ _freshness, _fresh_why = _fresh.load()
 if _fresh_why:
     sys.exit(f"[gen_key_numbers] the freshness rows cannot be made: {_fresh_why}")
 
-HOURS = 8760
+from dt.core.fiscal_calendar import fiscal_year_hours as _fiscal_year_hours  # noqa: E402
+
+HOURS = _fiscal_year_hours(2024)  # FY2024's hours, from the calendar: the published hours_fy2024
 z_meas = srcs.get("z1", 0) + srcs.get("z1s", 0)  # uses measurements (z1 = confirmed + z1s = shape)
 z_model = srcs.get("z2", 0)
 tot_src = z_meas + z_model
@@ -239,7 +241,7 @@ data = {
     "src_layers": srcs,  # z1/z1s/z2
     "regions": 10,
     "hours_fy2024": HOURS,
-    "data_points": n_covered * HOURS,  # register coverage x 8760 h (about 52 million points)
+    "data_points": n_covered * HOURS,  # register coverage x FY2024 hours (about 52 million points)
     "capacity_gw": cap_gw,
     "validation_entries": n_validation,  # entries with accuracy metrics (rows of micro_accuracy.csv)
     "measured_share_pct": round(100 * z_meas / tot_src, 1) if tot_src else None,  # z1+z1s

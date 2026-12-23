@@ -4,7 +4,8 @@ memory): nothing of it reaches pgdt_pub; pub_lens_unit merges it into the run's 
 
 The rule is not restated here: dt/publish/lens.py (prepare, the retired loader's, over build) is loaded by file path, as dbt's lock has not the dt
 package; it needs numpy and shapely and the two modules it imports, dt/publish/hourly_export.py and dt/publish/lens_geometry.py, the latter over
-dt/publish/service_areas.py, which are placed in sys.modules under their own names, under empty dt and dt.publish modules where none exist. The
+dt/publish/service_areas.py, and hourly_export's own, dt/core/fiscal_calendar.py, which are placed in sys.modules under their own names, under empty
+dt, dt.core and dt.publish modules where none exist. The
 register is the run's pub.station (pub_station); the series are the float16 gross, pv and net of pub.station_series (source
 pgdt_pub.estimated_net_flow) for the run, read in key order and CHUNK stations per request; the two input files of dt/publish/lens_inputs.py (sources
 pub_inputs.lens_inputs and lens_geometry) are read as bytes, and lens_inputs_sha256 is the sha256 of the inputs file's bytes. Each stop raises
@@ -15,7 +16,8 @@ name among them.
 Each geometry is GeoJSON text with every object's keys in jsonb's order (the shorter key first, then byte order), or null for a unit with no polygon.
 The six frames and the run's lens_* build definitions go to the tables FRAMES and DEFINITIONS of the same in-memory catalog, which the stages
 stg_pub__lens_frame and stg_pub__lens_definition serve: a Python model returns one relation, and the build runs once. The run is the config value
-run_id and the rules' files hourly_export_file, service_areas_file, lens_geometry_file and lens_file (pub_build.yml), relative to dbt/."""
+run_id and the rules' files hourly_export_file, service_areas_file, lens_geometry_file, lens_file and fiscal_calendar_file (pub_build.yml), relative
+to dbt/."""
 
 import hashlib
 import importlib.util
@@ -39,12 +41,13 @@ def _module(name, path):
     return module
 
 
-def rule(hourly_export_file, service_areas_file, lens_geometry_file, lens_file):
-    """lens, loaded by path, with the modules it imports in sys.modules; dt and dt.publish are empty modules unless they exist."""
-    for name in ("dt", "dt.publish"):
+def rule(hourly_export_file, service_areas_file, lens_geometry_file, lens_file, fiscal_calendar_file):
+    """lens, loaded by path, with the modules it imports in sys.modules; dt, dt.core and dt.publish are empty modules unless they exist."""
+    for name in ("dt", "dt.core", "dt.publish"):
         if name not in sys.modules:
             sys.modules[name] = types.ModuleType(name)
             sys.modules[name].__path__ = []
+    _module("dt.core.fiscal_calendar", fiscal_calendar_file)
     _module("dt.publish.hourly_export", hourly_export_file)
     _module("dt.publish.service_areas", service_areas_file)
     _module("dt.publish.lens_geometry", lens_geometry_file)
@@ -104,7 +107,7 @@ def model(dbt, session):
     run_id = dbt.config.get("run_id")
     if not RUN_ID.fullmatch(run_id or ""):
         raise ValueError(f"run id {run_id!r} is not a publication run id (seal.RUN_ID)")
-    lens_rule = rule(*(dbt.config.get(k) for k in ("hourly_export_file", "service_areas_file", "lens_geometry_file", "lens_file")))
+    lens_rule = rule(*(dbt.config.get(k) for k in ("hourly_export_file", "service_areas_file", "lens_geometry_file", "lens_file", "fiscal_calendar_file")))
     dbt.source("pgdt_pub", "build_info").create_view("stg_pub__lens_build", replace=True)
     dbt.ref("pub_station").create_view("stg_pub__lens_roster", replace=True)
     dbt.source("pgdt_pub", "estimated_net_flow").create_view("stg_pub__lens_series", replace=True)

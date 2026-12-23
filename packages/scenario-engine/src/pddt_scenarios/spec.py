@@ -36,6 +36,7 @@ from pddt_scenarios.limits import (
     PARAMETER_NAME_PATTERN,
     PARAMETER_TEXT_MAX,
     PARAMETERS_MAX,
+    PUBLISHED_WEATHER_YEAR,
     RUN_COST_MAX,
     SIZE_KW_MAX,
     SPEC_JSON_BYTES_MAX,
@@ -108,10 +109,7 @@ class BaseCaseRef(BaseModel):
 
 
 # The published base case's names, here rather than in `pddt_scenarios.pub_source` (which uses them) so that the API, which may import this module
-# and no model code (decision 0081 point 5.2), serves the one composition and the one weather year.
-PUBLISHED_WEATHER_YEAR = 2024
-"""The weather year of every published build: FY2024, April 2024 to March 2025, as `base_case.HOURS`. Another year is a later modification
-type."""
+# and no model code (decision 0081 point 5.2), serves the one composition and the one weather year (PUBLISHED_WEATHER_YEAR, declared in `limits`).
 
 
 def build_version(model_name: str, version: str) -> str:

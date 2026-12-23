@@ -4,11 +4,12 @@ reaches pgdt_pub; pub_station_typical merges it into the run's rows.
 
 The rule is not restated here: dt/publish/station_typical.py (rows) and the definition it applies, dt/publish/hourly_export.py (typical_days), are loaded
 by file path, as dbt's lock has not the dt package; both need the standard library and numpy alone. hourly_export is placed in sys.modules as
-dt.publish.hourly_export, under empty dt and dt.publish modules where none exist, so station_typical's own import finds it. The series are the float16
+dt.publish.hourly_export, after the module it imports, dt/core/fiscal_calendar.py, as dt.core.fiscal_calendar, under empty dt, dt.core and dt.publish
+modules where none exist, so station_typical's own import finds it. The series are the float16
 net, gross and pv of pub.station_series (source pgdt_pub.estimated_net_flow) for the run, read in key order and CHUNK stations per request, as the
 retired loader took its means over them. A stop of the rule (TypicalStop, ExportStop: both SystemExit) is raised again as a RuntimeError, so `dbt build`
-fails at this stage and nothing is written. The run is the config value run_id and the rules' files hourly_export_file and station_typical_file
-(pub_build.yml), relative to dbt/."""
+fails at this stage and nothing is written. The run is the config value run_id and the rules' files hourly_export_file, station_typical_file and
+fiscal_calendar_file (pub_build.yml), relative to dbt/."""
 
 import importlib.util
 import re
@@ -28,12 +29,14 @@ def _module(name, path):
     return module
 
 
-def rules(hourly_export_file, station_typical_file):
-    """(hourly_export, station_typical), loaded by path; dt and dt.publish are empty modules unless they exist already."""
-    for name in ("dt", "dt.publish"):
+def rules(hourly_export_file, station_typical_file, fiscal_calendar_file):
+    """(hourly_export, station_typical), loaded by path, hourly_export after the module it imports (dt.core.fiscal_calendar); dt, dt.core and dt.publish
+    are empty modules unless they exist already."""
+    for name in ("dt", "dt.core", "dt.publish"):
         if name not in sys.modules:
             sys.modules[name] = types.ModuleType(name)
             sys.modules[name].__path__ = []
+    _module("dt.core.fiscal_calendar", fiscal_calendar_file)
     export = _module("dt.publish.hourly_export", hourly_export_file)
     return export, _module("pgdt_station_typical", station_typical_file)
 
@@ -55,7 +58,7 @@ def model(dbt, session):
     run_id = dbt.config.get("run_id")
     if not RUN_ID.fullmatch(run_id or ""):
         raise ValueError(f"run id {run_id!r} is not a publication run id (seal.RUN_ID)")
-    export, rule = rules(dbt.config.get("hourly_export_file"), dbt.config.get("station_typical_file"))
+    export, rule = rules(dbt.config.get("hourly_export_file"), dbt.config.get("station_typical_file"), dbt.config.get("fiscal_calendar_file"))
     dbt.source("pgdt_pub", "estimated_net_flow").create_view("stg_pub__station_typical_series", replace=True)
     session.execute(f"create or replace temp table stg_pub__station_typical_rows ({COLUMNS})")
     for part in series(session, run_id):

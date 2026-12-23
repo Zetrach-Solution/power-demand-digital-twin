@@ -242,7 +242,7 @@ def test_the_stage_is_the_retired_loaders_ranks_byte_for_byte_in_its_order_for_b
 @pytest.mark.parametrize("change, message", [
     ({"KANSAI__k4": ("KANSAI", 0, 1, None)}, "stop: KANSAI/k4 is in the strict set but not in the member set"),
     ({"KANSAI__k4": ("KANSAI", 1, 0, None)}, "KANSAI/k4 is in the member set and "),
-    ({"TEPCO__t1": ("TEPCO", 1, 0, np.zeros(3, dtype="<f2"))}, "stop: a series holds 3 values, not 8760")])
+    ({"TEPCO__t1": ("TEPCO", 1, 0, np.zeros(3, dtype="<f2"))}, "stop: a series holds 3 values, not ")])     # the retired loader: "not 8760"; the rule: not the hours of a fiscal year
 def test_both_stop_alike_on_a_strict_station_outside_the_member_set_a_member_without_a_series_and_a_short_series(base, tmp_path, monkeypatch, change, message):
     with pytest.raises(SystemExit) as was:
         old(base, case_with(**change), tmp_path, monkeypatch)
@@ -272,10 +272,15 @@ def test_the_series_are_read_in_chunks_in_key_order_for_the_run_alone():
     assert all(got[k] == FIXTURE[k][3].tobytes() for k in got)                       # r0's TEPCO/t2 is not read
 
 
-def test_the_rule_is_unchanged_since_base_and_the_stage_loads_on_the_standard_library_and_numpy():
-    got = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE}:dt/publish/station_rank.py"], capture_output=True, text=True, encoding="utf-8")
-    if got.returncode == 0:
-        assert got.stdout == RULE.read_text(encoding="utf-8")
+def test_the_reference_hours_are_48_evenly_spaced_over_the_series_own_year():
+    assert stage.reference_hours(HOURS) == tuple(range(0, HOURS, HOURS // 48))[:48] and stage.reference_hours(HOURS)[-1] == 47 * 182   # FY2024, as before
+    leap = stage.reference_hours(HOURS + 24)                                                                                        # a year with 29 February
+    assert len(leap) == 48 and leap[1] == 183 and leap[-1] < HOURS + 24
+
+
+def test_the_stage_loads_on_the_standard_library_and_numpy():
+    """The rule is not BASE's byte for byte since #1397: it takes the year's length from its series rather than a constant. The parity tests above
+    run the retired loader at BASE beside the stage on the same FY2024 fixture and hold the ranks and the stops equal."""
     for path in (STAGE, RULE):
         imported = set(re.findall(r"(?m)^(?:import|from) (\w+)", path.read_text(encoding="utf-8")))
         assert imported <= set(sys.stdlib_module_names) | {"numpy"}, (path.name, imported)
@@ -362,7 +367,7 @@ def test_the_tests_catch_a_stray_station_a_served_rank_that_is_not_the_stages_an
     con.execute("delete from pgdt_pub.pub_internal.station_rank_strict where station_key = 'TEPCO/t1'")
     con.execute("update pgdt_pub.pub.station_rank set rank = from_hex('0100') where run_id = 'r1' and station_key = 'KANSAI/K2'")
     assert problems(con, SERVED) == [("station_rank: served, not staged", "member", "KANSAI/K2"), ("station_rank: staged, not served", "member", "KANSAI/K2")]
-    assert problems(con, STOPS) == [("the run's member ranks hold a rank that is not 8760 two-byte values", "member", "KANSAI/K2")]
+    assert problems(con, STOPS) == [("the run's member ranks hold a rank that is not the year's hours of two-byte values", "member", "KANSAI/K2")]
     build(con)
     assert problems(con, STOPS, SERVED) == []
 

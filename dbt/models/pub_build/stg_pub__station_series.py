@@ -3,14 +3,14 @@ mean_pv_mw), one row per register station whose card draws a line, in byte order
 memory): nothing of it reaches pgdt_pub; pub_station_series and pub_station_mean merge it into the run's rows.
 
 The rule is not restated here: dt/publish/station_series.py (plan) is loaded by file path, as dbt's lock has not the dt package, with the three modules
-it imports, dt/publish/product_text.py, station_card.py and hourly_export.py, placed in sys.modules under their own names, under empty dt and dt.publish
-modules where none exist; they need the standard library and numpy alone. The export is the folder of dt/publish/hourly_export.py (manifest.json and one
+it imports, dt/publish/product_text.py, station_card.py and hourly_export.py, and hourly_export's own, dt/core/fiscal_calendar.py, placed in sys.modules
+under their own names, under empty dt, dt.core and dt.publish modules where none exist; they need the standard library and numpy alone. The export is the folder of dt/publish/hourly_export.py (manifest.json and one
 float16 file per engine id), named by the config value export_dir (PGDT_PUB_EXPORT); the tier file is read as bytes (source pub_inputs.tier_notes_bytes,
 PGDT_PUB_TIER_NOTES). Each stop raises ValueError, so `dbt build` fails at this stage and nothing is written: the run not in metadata.build_info, no
 export folder, a tier file whose sha256 is not the manifest's tier_notes_sha256, the run's pub.station (pub_station, which also orders this stage after
 the roster) not the tier file's stations, a tier file the card cannot read (NotesError), and every stop of the rule (SeriesStop): a file missing from the manifest, of the wrong size or
 sha256, or holding a value that is not finite. The run is the config value run_id and the rules' files product_text_file, station_card_file,
-hourly_export_file and station_series_file (pub_build.yml), relative to dbt/."""
+hourly_export_file, station_series_file and fiscal_calendar_file (pub_build.yml), relative to dbt/."""
 
 import hashlib
 import importlib.util
@@ -32,14 +32,16 @@ def _module(name, path):
     return module
 
 
-def rules(product_text_file, station_card_file, hourly_export_file, station_series_file):
-    """(station_card, station_series), loaded by path with the modules they import in sys.modules; dt and dt.publish are empty modules unless they exist."""
-    for name in ("dt", "dt.publish"):
+def rules(product_text_file, station_card_file, hourly_export_file, station_series_file, fiscal_calendar_file):
+    """(station_card, station_series), loaded by path with the modules they import in sys.modules; dt, dt.core and dt.publish are empty modules unless
+    they exist."""
+    for name in ("dt", "dt.core", "dt.publish"):
         if name not in sys.modules:
             sys.modules[name] = types.ModuleType(name)
             sys.modules[name].__path__ = []
     _module("dt.publish.product_text", product_text_file)
     card = _module("dt.publish.station_card", station_card_file)
+    _module("dt.core.fiscal_calendar", fiscal_calendar_file)
     _module("dt.publish.hourly_export", hourly_export_file)
     return card, _module("pgdt_station_series", station_series_file)
 
@@ -71,7 +73,8 @@ def model(dbt, session):
     run_id = dbt.config.get("run_id")
     if not RUN_ID.fullmatch(run_id or ""):
         raise ValueError(f"run id {run_id!r} is not a publication run id (seal.RUN_ID)")
-    card, rule = rules(*(dbt.config.get(k) for k in ("product_text_file", "station_card_file", "hourly_export_file", "station_series_file")))
+    card, rule = rules(*(dbt.config.get(k) for k in ("product_text_file", "station_card_file", "hourly_export_file", "station_series_file",
+                                                     "fiscal_calendar_file")))
     dbt.source("pgdt_pub", "build_info").create_view("stg_pub__station_series_build", replace=True)
     dbt.ref("pub_station").create_view("stg_pub__station_series_roster", replace=True)
     if session.execute("select count(*) from stg_pub__station_series_build where run_id = ?", [run_id]).fetchall() != [(1,)]:

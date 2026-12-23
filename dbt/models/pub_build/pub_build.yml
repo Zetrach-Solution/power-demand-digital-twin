@@ -166,6 +166,7 @@ models:
       product_text_file: "{{ var('pub_target').product_text_file }}"
       station_card_file: "{{ var('pub_target').station_card_file }}"
       hourly_export_file: "{{ var('pub_target').hourly_export_file }}"
+      fiscal_calendar_file: "{{ var('pub_target').fiscal_calendar_file }}"
       station_series_file: "{{ var('pub_target').station_series_file }}"
       meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
     columns:
@@ -277,6 +278,7 @@ models:
       values_file: "{{ env_var('PGDT_PUB_BUILD_VALUES', '') }}"
       build_record_file: "{{ var('pub_target').build_record_file }}"
       hourly_export_file: "{{ var('pub_target').hourly_export_file }}"
+      fiscal_calendar_file: "{{ var('pub_target').fiscal_calendar_file }}"
       estimate_changelog_file: "{{ var('pub_target').estimate_changelog_file }}"
       meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
     columns:
@@ -476,6 +478,7 @@ models:
       tags: [pub_after_series]
       run_id: "{{ env_var(var('pub_target').run_id_var, '') }}"
       hourly_export_file: "{{ var('pub_target').hourly_export_file }}"
+      fiscal_calendar_file: "{{ var('pub_target').fiscal_calendar_file }}"
       station_typical_file: "{{ var('pub_target').station_typical_file }}"
       meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
     columns:
@@ -566,6 +569,7 @@ models:
       tags: [pub_after_series]
       run_id: "{{ env_var(var('pub_target').run_id_var, '') }}"
       hourly_export_file: "{{ var('pub_target').hourly_export_file }}"
+      fiscal_calendar_file: "{{ var('pub_target').fiscal_calendar_file }}"
       disclosure_rules_file: "{{ var('pub_target').disclosure_rules_file }}"
       station_frames_file: "{{ var('pub_target').station_frames_file }}"
       meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
@@ -726,6 +730,7 @@ models:
       tags: [pub_after_series]
       run_id: "{{ env_var(var('pub_target').run_id_var, '') }}"
       hourly_export_file: "{{ var('pub_target').hourly_export_file }}"
+      fiscal_calendar_file: "{{ var('pub_target').fiscal_calendar_file }}"
       service_areas_file: "{{ var('pub_target').service_areas_file }}"
       lens_geometry_file: "{{ var('pub_target').lens_geometry_file }}"
       lens_file: "{{ var('pub_target').lens_file }}"

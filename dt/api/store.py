@@ -46,9 +46,8 @@ SERIES_COLUMN = {
     "demand": "gross",
 }  # the contract's variables to the columns of pub.station_series
 STATISTICS = ("max", "min", "percentile", "hours_above")
-STATISTICS_CACHE_MAX = (
-    2  # variables whose year matrix is kept (105 MB each: 5,968 stations x 8,760 hours x float16)
-)
+# variables whose year matrix is kept (105 MB each in FY2024: 5,968 stations x HOURS x float16)
+STATISTICS_CACHE_MAX = 2
 STATISTICS_CHUNK = 256  # stations widened to float64 at a time
 DSN_ENV = {disclose.MEMBER: "PGDT_PUB_DSN_RO", disclose.INTERNAL: "PGDT_PUB_DSN_INTERNAL"}
 AGGREGATE_CACHE_MAX = (
@@ -551,7 +550,7 @@ def pg_query(
 
 
 def curve(blob: bytes | memoryview | None) -> list[float] | None:
-    """The duration curve: 8,760 float16 values, highest to lowest, as a list of numbers."""
+    """The duration curve: one float16 value per hour of the year, highest to lowest, as a list of numbers."""
     if blob is None:
         return None
     return [round(float(v), 4) for v in np.frombuffer(bytes(blob), dtype="<f2")]
@@ -1089,7 +1088,7 @@ class PubStore:
         view: str = disclose.MEMBER,
     ) -> tuple[str, list[float | None]] | None:
         """(run, values) with one value per register station in the bundle's order (the `frame_col` order of `bundle()`), or None for an unknown run, variable or statistic. A value is
-        null for a station that has no series, and for a station whose result is not a finite number. The statistic is read over the station's 8,760 stored hourly values, which are
+        null for a station that has no series, and for a station whose result is not a finite number. The statistic is read over the station's HOURS stored hourly values, which are
         float16 (about three significant digits), widened to float64 before it is taken: `max` and `min` are the extremes; `percentile` is the p-th percentile, p an integer from 1 to 99,
         by linear interpolation between the sorted values (numpy's default, the "type 7" method, so it can lie between two hourly values); `hours_above` is the number of hours whose
         value is strictly greater than x MW (an integer). max, min and percentile are rounded to four decimals, as the duration curve is."""
@@ -1120,7 +1119,7 @@ class PubStore:
     def _year_matrix(self, view: str, column: str, run: str) -> tuple[np.ndarray, np.ndarray]:
         """(the stored year of every register station as a float16 matrix in bundle order, which rows hold a series), kept per view, run and column, at most STATISTICS_CACHE_MAX at a time
         (the least recently used goes first). A run is sealed, so a kept matrix never goes stale; the view is in the key, as in `_scope_sum`. One query reads the whole year of one
-        column, in the order of `bundle()`; a stored series that is not 8,760 values is an incomplete build and fails loudly."""
+        column, in the order of `bundle()`; a stored series that is not HOURS values is an incomplete build and fails loudly."""
         key = (view, run, column)
         with self._years_lock:
             hit = self._years.get(key)
@@ -1259,7 +1258,7 @@ class PubStore:
     def station_year(
         self, key: str, run_id: str | None, view: str = disclose.MEMBER
     ) -> tuple[str, dict[str, np.ndarray]] | None:
-        """(run, {net, gross, pv} as float32 arrays of 8,760 hours in MW) for one station, or None for an unknown run or a station with no series. Both views read the
+        """(run, {net, gross, pv} as float32 arrays of HOURS hours in MW) for one station, or None for an unknown run or a station with no series. Both views read the
         same member-safe table."""
         run = self.run(run_id, view)
         if run is None:
@@ -1284,7 +1283,7 @@ class PubStore:
     def headroom_series(
         self, key: str, kind: str, run_id: str | None, view: str = disclose.MEMBER
     ) -> tuple[str, list[float]] | None:
-        """(run, 8,760 hourly headroom values in MW floored at zero) for a station and kind that show a value, or None (unknown run, a kind the station has no value for, or
+        """(run, HOURS hourly headroom values in MW floored at zero) for a station and kind that show a value, or None (unknown run, a kind the station has no value for, or
         no series). The value of the kind is the one `headroom()` serves: a station with no record for the kind has no series for it either. Computed from the stored net
         series and the record's capacity with the same arithmetic as the build (`dt.publish.headroom.hourly`), so the 90th-percentile position of this series is the stored reached90."""
         run = self.run(run_id, view)
@@ -1594,7 +1593,7 @@ class PubStore:
         view: str = disclose.MEMBER,
         stored: Sequence[str] = ("net", "gross", "pv"),
     ) -> dict[str, dict[str, np.ndarray]]:
-        """{key: {net, gross, pv}} as float32 arrays of 8,760 hours in MW for the keys asked (NaN where an hour holds no value). A series of any other length fails loudly.
+        """{key: {net, gross, pv}} as float32 arrays of HOURS hours in MW for the keys asked (NaN where an hour holds no value). A series of any other length fails loudly.
         `stored` narrows the read to some of the stored columns (the values of SERIES_COLUMN); a key with no series row is absent from the answer."""
         if not stored or any(name not in SERIES_COLUMN.values() for name in stored):
             raise ValueError(f"stored columns must be among {sorted(SERIES_COLUMN.values())}")
