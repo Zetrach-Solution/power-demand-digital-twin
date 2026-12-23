@@ -2030,6 +2030,9 @@
       "pub.product_copy",
       "metadata.build_info"
      ],
+     "x-reads-files": [
+      "dt/api/register_sources.json"
+     ],
      "x-reads-organisation": [
       "scenario.scenario_run",
       "scenario.scenario_result_kpi"
@@ -2101,6 +2104,9 @@
       "metadata.build_info",
       "pub.station_series",
       "metadata.build_definition"
+     ],
+     "x-reads-files": [
+      "dt/api/register_sources.json"
      ],
      "x-reads-organisation": [
       "scenario.scenario_run",

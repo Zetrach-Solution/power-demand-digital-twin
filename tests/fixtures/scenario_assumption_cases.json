@@ -1,0 +1,109 @@
+{
+  "_comment": "The run's assumption lines every What-if file's header carries (#1897), as the panel's assumptionsOf and assumptionsText give them. Held by tests/unit/test_api_scenario_runs.py (scenario_export.assumptions) and web/src/regions/whatif/assumptionCases.test.ts.",
+  "cases": [
+    {
+      "name": "en, a weather year, a source with two dated files and one without",
+      "lang": "en",
+      "weather_year": 2024,
+      "margin": 0.9,
+      "copy": {
+        "What-if, assumptions, weather year": "Weather year",
+        "What-if, assumptions, estimate": "the published estimate",
+        "What-if, hourly, margin": "Operating margin",
+        "What-if, assumptions, rule": "share of the operating capacity",
+        "What-if, assumptions, vintage": "{provides}. Dates of the files held: {dates}"
+      },
+      "sources": [
+        {
+          "key": "FIT per facility",
+          "en": {"source": "FIT per-facility records", "provides": "Certified commercial PV, per facility", "publisher": "ANRE"},
+          "ja": {"source": "事業計画認定情報 公表用", "provides": "設備ごとの事業用太陽光の認定容量", "publisher": "資源エネルギー庁"},
+          "vintage": {
+            "en": {"fit_facility_saved": "9 June 2026", "fit_facility_retrieved": "10 July 2026"},
+            "ja": {"fit_facility_saved": "2026年6月9日", "fit_facility_retrieved": "2026年7月10日"}
+          }
+        },
+        {
+          "key": "MSM",
+          "en": {"source": "MSM numerical weather data", "provides": "Hourly weather, including solar radiation", "publisher": "Japan Meteorological Agency"},
+          "ja": {"source": "MSM数値予報データ", "provides": "日射量を含む時間別の気象データ", "publisher": "気象庁"}
+        }
+      ],
+      "want": [
+        "Weather year: 2024 (the published estimate)",
+        "Operating margin: 90% (share of the operating capacity)",
+        "FIT per-facility records: Certified commercial PV, per facility. Dates of the files held: 9 June 2026 and 10 July 2026 (ANRE)",
+        "MSM numerical weather data: Hourly weather, including solar radiation (Japan Meteorological Agency)"
+      ]
+    },
+    {
+      "name": "ja, the same run in the page's other language",
+      "lang": "ja",
+      "weather_year": 2024,
+      "margin": 0.9,
+      "copy": {
+        "What-if, assumptions, weather year": "気象年",
+        "What-if, assumptions, estimate": "公開している推計",
+        "What-if, hourly, margin": "運用マージン",
+        "What-if, assumptions, rule": "運用容量に対する割合",
+        "What-if, assumptions, vintage": "{provides}。保有しているファイルの日付:{dates}"
+      },
+      "sources": [
+        {
+          "key": "FIT per facility",
+          "en": {"source": "FIT per-facility records", "provides": "Certified commercial PV, per facility", "publisher": "ANRE"},
+          "ja": {"source": "事業計画認定情報 公表用", "provides": "設備ごとの事業用太陽光の認定容量", "publisher": "資源エネルギー庁"},
+          "vintage": {
+            "en": {"fit_facility_saved": "9 June 2026", "fit_facility_retrieved": "10 July 2026"},
+            "ja": {"fit_facility_saved": "2026年6月9日", "fit_facility_retrieved": "2026年7月10日"}
+          }
+        },
+        {
+          "key": "MSM",
+          "en": {"source": "MSM numerical weather data", "provides": "Hourly weather, including solar radiation", "publisher": "Japan Meteorological Agency"},
+          "ja": {"source": "MSM数値予報データ", "provides": "日射量を含む時間別の気象データ", "publisher": "気象庁"}
+        }
+      ],
+      "want": [
+        "気象年: 2024 (公開している推計)",
+        "運用マージン: 90% (運用容量に対する割合)",
+        "事業計画認定情報 公表用: 設備ごとの事業用太陽光の認定容量。保有しているファイルの日付:2026年6月9日、2026年7月10日 (資源エネルギー庁)",
+        "MSM数値予報データ: 日射量を含む時間別の気象データ (気象庁)"
+      ]
+    },
+    {
+      "name": "en, no weather year: no line, never None",
+      "lang": "en",
+      "weather_year": null,
+      "margin": 0.85,
+      "copy": {
+        "What-if, assumptions, weather year": "Weather year",
+        "What-if, assumptions, estimate": "the published estimate",
+        "What-if, hourly, margin": "Operating margin",
+        "What-if, assumptions, rule": "share of the operating capacity",
+        "What-if, assumptions, vintage": "{provides}. Dates of the files held: {dates}"
+      },
+      "sources": [
+        {
+          "key": "MSM",
+          "en": {"source": "MSM numerical weather data", "provides": "Hourly weather, including solar radiation", "publisher": "Japan Meteorological Agency"},
+          "ja": {"source": "MSM数値予報データ", "provides": "日射量を含む時間別の気象データ", "publisher": "気象庁"}
+        },
+        {
+          "key": "FIT per facility",
+          "en": {"source": "FIT per-facility records", "provides": "Certified commercial PV, per facility", "publisher": "ANRE"},
+          "ja": {"source": "事業計画認定情報 公表用", "provides": "設備ごとの事業用太陽光の認定容量", "publisher": "資源エネルギー庁"},
+          "vintage": {
+            "en": {"fit_facility_saved": "9 June 2026", "fit_facility_retrieved": "10 July 2026"},
+            "ja": {"fit_facility_saved": "2026年6月9日", "fit_facility_retrieved": "2026年7月10日"}
+          }
+        }
+      ],
+      "want": [
+        "Operating margin: 85% (share of the operating capacity)",
+        "MSM numerical weather data: Hourly weather, including solar radiation (Japan Meteorological Agency)",
+        "FIT per-facility records: Certified commercial PV, per facility. Dates of the files held: 9 June 2026 and 10 July 2026 (ANRE)"
+      ]
+    }
+  ]
+}
