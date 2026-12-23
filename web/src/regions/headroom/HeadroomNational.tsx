@@ -21,8 +21,8 @@ export function useHeadroomByArea() {
 
 /**
  * The national and area face of the Headroom tab (docs/design/spec-one-fact-one-place.md section 4): one quiet line with the count of substations with a value over those eligible for the side in
- * view, with an info button that opens the full wording and the no-value counts; then, for each area in scope, a bar of its substations with a value, each with its own count at the bar (tooltip and
- * accessible name). No sum of MW and no order by value: the areas keep their register order.
+ * view, with an info button that opens the full wording and the no-value counts; then, for each area in scope, a bar of its substations with a value, each with its own count over its base at the bar ("{n} / {m}",
+ * and as its tooltip and accessible name). No sum of MW and no order by value: the areas keep their register order.
  */
 export function HeadroomNational() {
   const { t, i18n } = useTranslation("headroom");
@@ -84,8 +84,9 @@ export function HeadroomNational() {
                 <span className="w-24 shrink-0 truncate font-medium" title={names[a]?.[lang] ?? a}>
                   {names[a]?.[lang] ?? a}
                 </span>
+                {/* The track's 1 px edge in the muted ink reaches 3:1 against the dock in both themes (WCAG 2.2 SC 1.4.11): it marks where 100 % ends. */}
                 <span
-                  className="h-2 flex-1 rounded-xs bg-line"
+                  className="h-2 min-w-0 flex-1 rounded-xs border border-mute bg-line"
                   role="img"
                   aria-label={base}
                   title={base}
@@ -96,7 +97,14 @@ export function HeadroomNational() {
                     style={{ width: `${row.m === 0 ? 0 : (row.n / row.m) * 100}%` }}
                   />
                 </span>
-                <span className="w-12 shrink-0 text-right tabular-nums">{nf(row.n, lang)}</span>
+                {/* The count over its base, readable without hover; the bar's accessible name already says it, so it is read once. */}
+                <span
+                  className="min-w-20 shrink-0 whitespace-nowrap text-right tabular-nums"
+                  aria-hidden="true"
+                  data-testid="headroom-bar-figure"
+                >
+                  {`${nf(row.n, lang)} / ${nf(row.m, lang)}`}
+                </span>
               </li>
             );
           })}
