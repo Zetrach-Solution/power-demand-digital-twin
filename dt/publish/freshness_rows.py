@@ -340,7 +340,7 @@ def stale_partitions(results, blocks, read, now):
     gauge, utility ALL, period loaded-<YYYYMMDD> (the date of max_loaded_at, JST). An error on a completeness source reads the block's query per area
     (`read(statement)` gives rows of [utility, end]) and gives one gauge per area whose end is older than the block's own error_after. A runtime error,
     or any status dbt does not define, is a fault."""
-    from psycopg import sql
+    from dt.db import sql
 
     gauges, faults = [], []
     for r in results:
@@ -409,7 +409,7 @@ def dbt_reader(target):
     rendered from this environment as dbt renders it (its env_var calls), its host, port, database and user become DT_DSN and its password PGPASSWORD, both of
     this process alone. The session options are the task's own PGOPTIONS (read only, pgdt_pins.dbt_task), which libpq sends with the login."""
     import jinja2
-    from psycopg.conninfo import make_conninfo
+    from dt.db import conninfo
 
     def env_var(name, default=None):
         return os.environ.get(name, default)
@@ -422,7 +422,7 @@ def dbt_reader(target):
     os.environ["DT_DB_ROLE"] = (
         ""  # a role of dt/db's DSN files would move the read to another login
     )
-    os.environ["DT_DSN"] = make_conninfo(
+    os.environ["DT_DSN"] = conninfo(
         host=str(out["host"]),
         port=str(out["port"]),
         dbname=str(out["dbname"]),

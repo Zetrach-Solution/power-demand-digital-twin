@@ -244,6 +244,14 @@ def dsn_fields() -> dict[str, str] | None:
     return {k: str(v) for k, v in conninfo_to_dict(target).items() if v is not None}
 
 
+def conninfo(**fields: str) -> str:
+    """A libpq connection string (key=value pairs) built from keyword `fields` (host, port, dbname, user, ...), quoted by
+    psycopg's make_conninfo: for a caller that holds a login as fields and hands it on as DT_DSN (dt/publish/freshness_rows.py)."""
+    from psycopg.conninfo import make_conninfo
+
+    return make_conninfo(**fields)
+
+
 def _redact(text: object) -> str:
     """A DSN or a name with any password removed, for a log line or a message: `user:secret@host` and `password=secret`."""
     text = re.sub(r"(://[^:/@\s]*):[^@/\s]*@", r"\1:***@", str(text))
