@@ -678,12 +678,15 @@ def test_the_compare_verb_exits_as_the_gate_does(arena, promoted, ring, tmp_path
 # ---------------------------------------------------------------- a shadow run's output scored as @challenger (#1329)
 
 
-def shadow(promoted, folder, *, outputs=None, version=None, snapshot=None, areas=("TEPCO", "KANSAI"), row_run=None):
-    """A run as `estimate_run`'s record leaves it: the rows @challenger would predict, per area under `hourly/`, and its tags."""
+def shadow(
+    promoted, folder, *, outputs=None, version=None, snapshot=None, areas=("TEPCO", "KANSAI"), row_run=None, long=None
+):
+    """A run as `estimate_run`'s record leaves it: the rows @challenger would predict (or `long`), per area under `hourly/`, and its
+    tags."""
     from dt.registry import estimate_job as J
 
     version = version or promoted["challenger"]
-    long = pd.read_parquet(promoted["second"].inputs / "rows.parquet")
+    long = pd.read_parquet(promoted["second"].inputs / "rows.parquet") if long is None else long
     mlflow.set_experiment(CH.EXPERIMENT)
     with mlflow.start_run(run_name="substation-load-challenger-shadow") as run:
         mlflow.set_tags(
@@ -757,3 +760,80 @@ def test_the_compare_verb_lists_the_estimate_run(capsys):
     with pytest.raises(SystemExit):
         CH.main(["compare", "--help"])
     assert "--estimate-run" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- `challenger shadow`, the scoring task (#1898)
+
+
+def shadow_verb(arena, promoted, tmp_path, run_id, *extra):
+    """`python -m dt challenger shadow` on the arena, over every area as the task runs it."""
+    TRUTH.to_parquet(tmp_path / "truth.parquet")
+    SUBS.to_parquet(tmp_path / "substations.parquet")
+    return CH.main([
+        "shadow", "--inputs", str(promoted["second"].inputs), "--truth-folder", str(promoted["second"].truth),
+        "--truth", str(tmp_path / "truth.parquet"), "--substations", str(tmp_path / "substations.parquet"),
+        "--evaluation-set", "evaluation_set@1", "--protocol", PROTOCOL, "--manifest", str(arena["paths"]["manifest_path"]),
+        "--run-results", str(arena["paths"]["run_results_path"]), "--baseline", arena["baseline"],
+        "--estimate-run", run_id, *extra,
+    ])  # fmt: skip
+
+
+def aliases(client):
+    return {name: client.get_registered_model(name).aliases for name in (CH.NAME, R.candidates(CH.NAME))}
+
+
+@pytest.mark.parametrize(("long", "verdict"), [(None, G.PASSED), (rows(*outputs(1.05, pv_peak=4.0)), G.FAILED)])
+def test_the_shadow_task_records_either_verdict_on_the_shadow_run_and_exits_0(
+    arena, promoted, ring, tmp_path, capsys, long, verdict
+):
+    from substation_load.config import AREAS
+
+    before = aliases(ring)
+    run_id = shadow(promoted, tmp_path / "out", areas=AREAS, long=long)
+    assert shadow_verb(arena, promoted, tmp_path, run_id) == 0
+    assert f": {verdict}" in capsys.readouterr().out
+    tags = ring.get_run(run_id).data.tags
+    assert tags[CH.GATE_VERDICT_TAG] == verdict
+    assert ring.get_run(tags[CH.SHADOW_SCORED_TAG]).data.tags[CH.ESTIMATE_RUN_TAG] == run_id
+    assert ring.get_run(tags[R.GATE_RUN_TAG]).data.tags[R.GATE_TAG] == verdict
+    assert aliases(ring) == before
+
+    scored, gated = len(evaluations(ring)), len(gates(ring))
+    assert shadow_verb(arena, promoted, tmp_path, run_id) == 0  # a retry
+    assert f"already scored: evaluation run {tags[CH.SHADOW_SCORED_TAG]}" in capsys.readouterr().out
+    assert (len(evaluations(ring)), len(gates(ring))) == (scored, gated)
+    assert ring.get_run(run_id).data.tags == tags and aliases(ring) == before
+
+
+@pytest.mark.parametrize(
+    "change", [{"outputs": "pending"}, {"version": "1"}, {"areas": ("TEPCO",)}, {"row_run": "another"}]
+)
+def test_a_shadow_run_the_task_refuses_exits_2_untagged(arena, promoted, ring, tmp_path, change):
+    from substation_load.config import AREAS
+
+    run_id = shadow(promoted, tmp_path / "out", **{"areas": AREAS, **change})
+    scored, gated = len(evaluations(ring)), len(gates(ring))
+    assert shadow_verb(arena, promoted, tmp_path, run_id) == 2
+    assert (len(evaluations(ring)), len(gates(ring))) == (scored, gated)
+    tags = ring.get_run(run_id).data.tags
+    assert not {CH.SHADOW_SCORED_TAG, CH.GATE_VERDICT_TAG, R.GATE_RUN_TAG} & set(tags)
+    assert shadow_verb(arena, promoted, tmp_path, "no-such-run") == 2
+
+
+def test_the_shadow_task_skips_the_champion(arena, promoted, ring, tmp_path, capsys):
+    every = len(runs(ring, ""))
+    assert shadow_verb(arena, promoted, tmp_path, "no-such-run", "--alias", R.CHAMPION) == 99
+    assert "skipped" in capsys.readouterr().out and len(runs(ring, "")) == every
+
+
+def test_the_challenger_module_moves_no_alias():
+    """#1431 step 3: scoring and gating never promote, roll back or move an alias."""
+    import ast
+
+    tree = ast.parse(pathlib.Path(CH.__file__).read_text(encoding="utf-8"))
+    called = {
+        node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", None)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+    }
+    assert not called & {"promote", "rollback", "set_registered_model_alias"}

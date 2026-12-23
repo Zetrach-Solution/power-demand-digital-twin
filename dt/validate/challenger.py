@@ -52,6 +52,10 @@ report (`promotion_gate/comparison.json`, `promotion_gate/report.md`) and the ta
 predict: its evaluation run scores the rows a shadow run of `estimate_run` recorded (`shadow_rows`; the run must be complete, of the
 version `@challenger` holds and on the input snapshot given) and is tagged `estimate_run_id`, which the gate's report names. The verdict is
 the promotion recommendation the release names; nothing here writes `@champion`.
+
+`python -m dt challenger shadow ... --estimate-run <run>` (`shadow_main`, the task callable `dt.validate.challenger:shadow_main`) is that
+comparison as a scheduled task: it records the verdict on the shadow run (`shadow_scored`, `gate_verdict`, `promotion_gate_run_id`) and
+exits 0 on either verdict, 2 when refused and 99 (skipped) for `--alias champion`.
 """
 
 from __future__ import annotations
@@ -90,6 +94,8 @@ AREAS_TAG = "areas"
 DATA_TAGS = (INPUT_SNAPSHOT_TAG, MANIFEST_TAG, RUN_RESULTS_TAG, KEY_MAP_TAG, AREAS_TAG)
 INPUT_SNAPSHOT_FILE = "input_snapshot.json"
 REGISTRY, BASELINE_RUN = "registry", "baseline_run"
+# on a shadow run, by `shadow_main`
+SHADOW_SCORED_TAG, GATE_VERDICT_TAG = "shadow_scored", "gate_verdict"
 FIELDS = {"net": "net_load_mw", "gross": "gross_demand_mw", "pv": "pv_mw"}
 
 
@@ -658,7 +664,12 @@ def compare_main(argv=None):
     except ValueError as exc:
         print(f"challenger compare refused: {exc}", file=sys.stderr)
         return 2
-    the_set = kwargs["evaluation_set"]
+    _report(result, kwargs["evaluation_set"])
+    return 0 if result.gate.passed else 1
+
+
+def _report(result: Compared, the_set: ES.EvaluationSet) -> None:
+    """What `compare_main` and `shadow_main` print of a comparison."""
     champion = (
         f"{NAME} version {result.champion_version} @{R.CHAMPION}"
         if result.champion_version
@@ -671,15 +682,71 @@ def compare_main(argv=None):
     print(f"champion: {champion}, run {result.champion_run_id}")
     print(f"evaluation set {the_set.ref}")
     print(f"gate run {result.gate.run_id}: {G.PASSED if result.gate.passed else G.FAILED}")
-    return 0 if result.gate.passed else 1
+
+
+def shadow_main(argv=None):
+    """`python -m dt challenger shadow`, the task callable `dt.validate.challenger:shadow_main` (#1431): score a complete shadow run of
+    @challenger on the evaluation set and record the verdict on the shadow run (MLflow tags), never acting on it.
+
+    Arguments: `compare`'s (`--inputs`, `--truth-folder`, `--truth`, `--substations`, `--key-map`, `--evaluation-set`, `--protocol`,
+    `--manifest`, `--run-results`, `--baseline`), `--estimate-run` (the shadow run, required) and `--alias` (the alias the shadow run
+    served, `challenger` by default).
+
+    Exit codes: 0 when the gate run is written, whatever its verdict; the shadow run is tagged `shadow_scored` (the challenger's
+    evaluation run), `gate_verdict` (`passed` or `failed`, the gate's words) and `promotion_gate_run_id`. A shadow run that already
+    carries `shadow_scored` and `gate_verdict` is printed and 0 is returned with no new gate run (an idempotent retry). 2 when refused
+    (`compare`'s refusals: a shadow run not complete, of another version or lacking an area), with no tag written. 99, skipped, for
+    `--alias champion`: the champion's runs serve, they are not shadow runs, and nothing is read."""
+    ap = argparse.ArgumentParser(
+        prog="python -m dt challenger shadow",
+        description="A shadow run of @challenger scored on the evaluation set; the gate's verdict is recorded on the shadow run.",
+    )
+    _arguments(ap)
+    ap.add_argument("--estimate-run", required=True, help="the shadow run (estimate_run) to score")
+    ap.add_argument("--alias", default=R.CHALLENGER, choices=(R.CHALLENGER, R.CHAMPION))
+    a = ap.parse_args(argv)
+    from mlflow.exceptions import MlflowException
+
+    if a.alias == R.CHAMPION:
+        print(f"challenger shadow skipped: @{R.CHAMPION} serves, it has no shadow run to score")
+        return 99
+    client = _client()
+    try:
+        tags = client.get_run(a.estimate_run).data.tags
+        if SHADOW_SCORED_TAG in tags and GATE_VERDICT_TAG in tags:
+            print(
+                f"shadow run {a.estimate_run} already scored: evaluation run {tags[SHADOW_SCORED_TAG]}, "
+                f"gate run {tags.get(R.GATE_RUN_TAG)}: {tags[GATE_VERDICT_TAG]}"
+            )
+            return 0
+        kwargs = _common(a)
+        result = compare(
+            pd.read_parquet(a.truth),
+            pd.read_parquet(a.substations),
+            estimate_run_id=a.estimate_run,
+            client=client,
+            **kwargs,
+        )
+    except (ValueError, MlflowException) as exc:
+        print(f"challenger shadow refused: {exc}", file=sys.stderr)
+        return 2
+    client.set_tag(a.estimate_run, SHADOW_SCORED_TAG, result.challenger_run_id)
+    client.set_tag(a.estimate_run, R.GATE_RUN_TAG, result.gate.run_id)
+    client.set_tag(  # last: the retry check reads this tag
+        a.estimate_run, GATE_VERDICT_TAG, G.PASSED if result.gate.passed else G.FAILED
+    )
+    _report(result, kwargs["evaluation_set"])
+    return 0
 
 
 def main(argv=None):
     """Register, score and gate the substation load engine; 0 when the gate run is written, whatever its verdict, 2 when refused.
-    `compare ...` runs `compare_main`."""
+    `compare ...` runs `compare_main`, `shadow ...` runs `shadow_main`."""
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["compare"]:
         return compare_main(argv[1:])
+    if argv[:1] == ["shadow"]:
+        return shadow_main(argv[1:])
     ap = argparse.ArgumentParser(
         prog="python -m dt challenger",
         description="The substation load engine at @challenger, scored against the characterization baseline (decision 0080 phase 2); "

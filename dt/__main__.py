@@ -19,7 +19,7 @@ def main(argv=None):
         "estimate-run": "one estimate run of a registered model version (plan --model M --alias A --areas ... | record --run R | fail --run R | card --run R)",
         "evaluation-set": "the registered evaluation set (register MEMBERS --version V ... | show NAME@VERSION)",
         "baseline": "the characterization baseline (pin ... | compare CANDIDATE BASELINE)",
-        "challenger": "the substation load engine at @challenger, scored and gated (--baseline RUN ... | compare ...)",
+        "challenger": "the substation load engine at @challenger, scored and gated (--baseline RUN ... | compare ... | shadow --estimate-run R ...)",
         "model-registry": "the MLflow Model Registry (register ... | resolve NAME | resolve [NAME] --provenance | promote NAME --gate-run RUN | rollback NAME --version N)",
         "experiment": "render an experimentation workspace (new --issue N --slug S ...)",
         "change-record": "check a pull request's model change record (the GitHub event)",
