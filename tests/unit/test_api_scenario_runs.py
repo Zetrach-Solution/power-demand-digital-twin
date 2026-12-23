@@ -1232,6 +1232,23 @@ def test_a_combined_projects_file_adds_its_part_rows_and_a_one_part_file_has_non
     assert b"part1" not in scenario_export.render("csv", copy, EXPORT_SPEC, **(common | {"kpi_rows": EXPORT_KPIS}))[0]
 
 
+def test_the_comparison_pairs_each_added_loads_connection_rows_by_position_after_the_kpis():
+    """#1767: a firm load against a flexible one at one station: the firm size side by side, the flexible run's curtailment with the first run empty."""
+    copy = EXPORT_COPY | {"What-if, file, part": "Part {n}, {kind}: {kpi}"}
+    (firm, firm_rows), (flexible, flexible_rows) = _case("a firm load alone"), _case("a flexible load")
+    base = EXPORT_SPEC["base_case"]
+    runs = [{"spec": {"modifications": _mods(c)}, "digest": d, "kpis": r, "base_case": base}
+            for c, r, d in ((firm, firm_rows, "hA"), (flexible, flexible_rows, "hB"))]
+    body, count = scenario_export.render_compare(copy, *runs, built="2026-12-22", register=[])
+    _, rows = hourly_file(body)
+    assert [r[3:] for r in rows[1:]][-4:] == [
+        ["part1.firm_size_kw", "Part 1, Added load: label firm_size_kw", "", "50", "50", "0"],
+        ["part1.load_curtailed_hours", "Part 1, Added load: label load_curtailed_hours", "", "", "6935", ""],
+        ["part1.load_curtailed_energy_kwh", "Part 1, Added load: label load_curtailed_energy_kwh", "", "", "69350", ""],
+        ["part1.load_curtailed_share", "Part 1, Added load: label load_curtailed_share", "", "", "0.131944", ""],
+    ] and count == len(rows) - 1
+
+
 def _connection_file(name_start, fmt):
     """(the `#` lines, the CSV rows past the column row) of a shared case's file in CSV, or its first feature's properties in GeoJSON."""
     case, rows = _case(name_start)
