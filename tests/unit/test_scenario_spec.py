@@ -123,6 +123,38 @@ def test_a_spec_and_its_json_round_trip_have_one_hash(spec: ScenarioSpec):
     assert again == spec
     assert spec_hash(again) == spec_hash(spec)
     assert len(spec_hash(spec)) == 64
+    # strict refuses no canonical spec the lax parse takes, and reads each it takes to the same spec. Both refuse a float parameter of magnitude
+    # 2**53 or more, which RFC 8785 writes as an integer past the I-JSON bound: a gap of the canonical form, not of the strict parse
+    canonical = canonical_json(spec)
+    try:
+        lax = ScenarioSpec.model_validate_json(canonical)
+    except ValidationError:
+        with pytest.raises(ValidationError):
+            ScenarioSpec.model_validate_json(canonical, strict=True)
+    else:
+        assert lax == spec
+        _assert_strict_round_trip(spec)
+
+
+def _assert_strict_round_trip(spec: ScenarioSpec) -> None:
+    # the API parses a submit strictly (#1768); a stored canonical spec, where RFC 8785 writes 500.0 as 500, must still parse to itself
+    again = ScenarioSpec.model_validate_json(canonical_json(spec), strict=True)
+    assert again == spec and canonical_json(again) == canonical_json(spec)
+
+
+def test_every_spec_built_here_round_trips_through_its_canonical_json_in_strict_mode():
+    ref = {"model_name": "m", "weather_year": 2024}
+    load = {"type": "add_load", "station_id": "s1", "size_kw": 60}
+    for spec in (
+        _spec(),
+        _spec(2.0),
+        _storage(),
+        _storage(dispatch="peak_shave"),
+        ScenarioSpec.model_validate({"base_case": ref, "modifications": [load]}),
+        ScenarioSpec.model_validate({"base_case": ref, "modifications": [load | {"connection": "flexible"}]}),
+        ScenarioSpec.model_validate({"base_case": ref, "parameters": {"n": 2**53 - 1}}),
+    ):
+        _assert_strict_round_trip(spec)
 
 
 def test_the_order_of_modifications_is_part_of_the_identity():

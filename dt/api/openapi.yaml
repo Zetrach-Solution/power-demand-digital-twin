@@ -665,7 +665,9 @@ paths:
       summary: Submit a scenario spec as a run of the caller's organisation.
       description: |
         The write half of the Async Request-Reply pattern (decision 0081 points 3, 5.3 and 6), and the one route that is not GET. The body is a scenario
-        spec, validated with its bounds and its per-run cost cap; a body that is not a valid spec is 422. The organisation is the one the access token's
+        spec, validated with its bounds and its per-run cost cap; a body that is not a valid spec is 422. Types are matched exactly as the schema writes
+        them (a number sent as a string or a boolean, or a fraction for an integer, is not coerced), and a member name repeated in any object at any
+        level is 422. The organisation is the one the access token's
         `organization` claim names, and nothing else; a token that names no organisation, or more than one, is 403 with `refusedBy` organisation. If the
         organisation already has a queued, running or succeeded run of the same spec (the same spec hash: a default left out and the same value written
         out are one spec), that run is answered and nothing is inserted; a failed run is not reused. Otherwise a queued run is inserted, 429 when the
@@ -715,7 +717,8 @@ paths:
       description: |
         The partial update of a run (#1727; Google AIP-134) for its one member-set field, `display_name` (AIP-148), so a member tells several options at
         one substation apart. The name is never part of the spec or its hash. Surrounding whitespace is stripped; an empty name, or null, clears it. A name
-        is at most 80 characters and holds no control character; a body that is not exactly `{"display_name": ...}` is 422. Only the run's own submitter
+        is at most 80 characters and holds no control character; a body that is not exactly `{"display_name": ...}` is 422. Types are matched exactly as the
+        schema writes them, and a member name repeated at any level is 422. Only the run's own submitter
         may name it: a colleague's run, another organisation's run, an unknown run and a run id that is not a UUID all answer the status route's one 404.
         The status route's 403 and 503. Every request is recorded in the disclosure audit without the name. 200 answers the run as the status route does.
         Declared grain area_hourly, the coarsest: the answer carries no station data but the stations the member entered.

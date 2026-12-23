@@ -48,7 +48,7 @@ from starlette.concurrency import run_in_threadpool
 from dt import disclosure
 from dt.api import app as api
 from dt.api import scenario_export
-from dt.api.body import read_bounded
+from dt.api.body import loads_unique, read_bounded
 from dt.api.store import QuotaSpent
 from pddt_scenarios.base_case import OPERATING_MARGIN
 from pddt_scenarios.spec import (
@@ -274,7 +274,9 @@ def add_routes(
             raw = await read_bounded(request, SPEC_JSON_BYTES_MAX)
             if raw is None:
                 raise ValueError("the body is over SPEC_JSON_BYTES_MAX")
-            spec = ScenarioSpec.model_validate_json(raw)
+            # strict: types match the published schema exactly; then a repeated name, checked only on a body pydantic has bounded in depth
+            spec = ScenarioSpec.model_validate_json(raw, strict=True)
+            loads_unique(raw)
         except (ValidationError, ValueError):
             audit("invalid")
             return JSONResponse(status_code=422, content=INVALID)
@@ -717,8 +719,9 @@ def display_name_of(raw: bytes | None) -> str | None | bool:
     null} (`additionalProperties: false`), over its byte bound, or a name over DISPLAY_NAME_MAX characters or with a control character (the column's
     CHECK, migrate_pub_202612231700)."""
     try:
-        body = json.loads(raw) if raw is not None else None
-    except (ValueError, UnicodeDecodeError):
+        # not JSON, a repeated name, a body nested too deep: each a ValueError (UnicodeDecodeError is one)
+        body = loads_unique(raw) if raw is not None else None
+    except ValueError:
         return False
     if not isinstance(body, dict) or set(body) != {"display_name"}:
         return False
