@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createFixtureData, FIXTURE_RUN_ID, headroomOf, yearStatisticOf } from "./fixture";
+import { createFixtureData, FIXTURE_RUN_ID, FIXTURE_YEAR, headroomOf, yearStatisticOf } from "./fixture";
 import { leakedIdentifier } from "./identifierGuard";
-import { HOURS, type Unit } from "./types";
+import type { Unit } from "./types";
+
+const HOURS = FIXTURE_YEAR.hours;
 
 const unit = (over: Partial<Unit>): Unit => ({
   key: "X/1",

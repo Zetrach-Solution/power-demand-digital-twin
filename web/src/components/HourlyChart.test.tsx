@@ -1,7 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { FIXTURE_YEAR } from "@/data/fixture";
 import type { ChartSeries } from "@/lib/seriesColours";
+import { useGrid } from "@/state/store";
 import { HourlyChart } from "./HourlyChart";
+
+beforeEach(() => useGrid.getState().setYear(FIXTURE_YEAR));
 
 // Two days of hours: the chart shows the second (hours 24 to 47); hour 30 has no value and hour 25 is below zero.
 const values = new Float32Array(48).map((_, h) => h + 0.25);

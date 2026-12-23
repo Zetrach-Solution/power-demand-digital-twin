@@ -1,5 +1,15 @@
-import { expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
+import { FIXTURE_YEAR } from "@/data/fixture";
+import { initialState, isWholeYear, normaliseWindow, useGrid, wholeYear } from "@/state/store";
+import { fromParams } from "@/state/url";
 import { detailDomain, hourParts, nf, windowEnds, windowTicks } from "./time";
+
+// The fixture's FY2024, as its bundle serves it; the FY2027 tests below name their own year.
+const HOURS = FIXTURE_YEAR.hours;
+beforeEach(() => {
+  useGrid.setState({ ...initialState });
+  useGrid.getState().setYear(FIXTURE_YEAR);
+});
 
 test("a figure writes the true minus and never a signed zero, in either language (#1689)", () => {
   for (const lang of ["en", "ja"] as const) {
@@ -33,10 +43,10 @@ test("hour 0 is 1 April 2024, 00:00", () => {
 });
 
 test("the detail window is the day or week that holds the cursor, and stays inside the year", () => {
-  expect(detailDomain(100, 24, 8760)).toEqual([96, 119]);
-  expect(detailDomain(96, 24, 8760)).toEqual([96, 119]);
-  expect(detailDomain(0, 24, 8760)).toEqual([0, 23]);
-  expect(detailDomain(8759, 168, 8760)).toEqual([8592, 8759]);
+  expect(detailDomain(100, 24, HOURS)).toEqual([96, 119]);
+  expect(detailDomain(96, 24, HOURS)).toEqual([96, 119]);
+  expect(detailDomain(0, 24, HOURS)).toEqual([0, 23]);
+  expect(detailDomain(HOURS - 1, 168, HOURS)).toEqual([HOURS - 168, HOURS - 1]);
 });
 
 // Day indices from 1 April 2024: 23 June is day 83, 10 July day 100, 3 May day 32, 23 December day 266 and 10 January 2025 day 284.
@@ -66,7 +76,7 @@ test("across the new year an end that is not at midnight still carries its hour"
 });
 
 test("the time bar's labels follow the window: months for the year, dates for weeks, hours for a day or two", () => {
-  const year = windowTicks([0, 8759], "en");
+  const year = windowTicks([0, HOURS - 1], "en");
   expect(year).toHaveLength(12);
   expect(year[0]).toEqual({ hour: 0, label: "Apr" });
   const weeks = windowTicks([720, 720 + 21 * 24 - 1], "en");
@@ -76,10 +86,57 @@ test("the time bar's labels follow the window: months for the year, dates for we
   const day = windowTicks([30, 53], "en");
   expect(day.map((t) => t.label)).toEqual(["06:00", "12:00", "18:00", "3 Apr"]);
   for (const w of [
-    [0, 8759],
+    [0, HOURS - 1],
     [100, 4000],
     [720, 1300],
     [30, 53],
   ] as const)
     for (const t of windowTicks(w, "ja")) expect(t.hour >= w[0] && t.hour <= w[1]).toBe(true);
+});
+
+// FY2027 runs from 1 April 2027 to 31 March 2028 and holds 29 February 2028: 366 days. Its length is the bundle's, never the page's.
+describe("a fiscal year of 8,784 hours (FY2027)", () => {
+  const FY2027 = { fiscalYear: 2027, start: "2027-04-01", hours: 24 * 366 };
+  const last = FY2027.hours - 1;
+  // 29 February 2028 is day 334 from 1 April 2027 (30 + 31 + 30 + 31 + 31 + 30 + 31 + 30 + 31 + 31 + 28 days before it).
+  const leapDay = 334 * 24;
+  beforeEach(() => useGrid.getState().setYear(FY2027));
+
+  test("the whole-year window ends at hour 8,783", () => {
+    expect(last).toBe(8783);
+    expect(wholeYear()).toEqual([0, last]);
+    expect(isWholeYear([0, last])).toBe(true);
+    expect(normaliseWindow([0, 99_999])).toEqual([0, last]);
+    useGrid.getState().resetTimeWindow();
+    expect(useGrid.getState().timeWindow).toEqual([0, last]);
+  });
+
+  test("the address accepts hour 8,783 and refuses hour 8,784", () => {
+    expect(fromParams(new URLSearchParams(`t=${last}`))).toEqual({ cursor: last });
+    expect(fromParams(new URLSearchParams(`t=${last + 1}`))).toEqual({});
+    expect(fromParams(new URLSearchParams(`window=8000,${last}`)).timeWindow).toEqual([8000, last]);
+  });
+
+  test("an address read before the bundle names the year keeps hour 8,783 until the year holds it", () => {
+    useGrid.setState({ ...initialState });
+    useGrid.getState().hydrate(fromParams(new URLSearchParams(`t=${last}&window=8000,${last}`)));
+    useGrid.getState().setYear(FY2027);
+    expect(useGrid.getState().timeWindow).toEqual([8000, last]);
+    expect(useGrid.getState().cursor).toBe(last);
+  });
+
+  test("29 February 2028 is labelled, and the year's last hour is 31 March 2028, 23:00", () => {
+    expect(hourParts(leapDay, "en").date).toContain("29 Feb 2028");
+    expect(hourParts(last, "en")).toMatchObject({ hh: "23" });
+    expect(hourParts(last, "en").date).toContain("31 Mar 2028");
+    const days = windowTicks([leapDay - 3 * 24, leapDay + 4 * 24 - 1], "en").map((t) => t.label);
+    expect(days).toContain("29 Feb");
+    expect(days).toContain("1 Mar");
+    const months = windowTicks([0, last], "en");
+    expect(months).toHaveLength(12);
+    expect([months[0]!.label, months[10]!.label, months[11]!.label]).toEqual(["Apr", "Feb", "Mar"]);
+    // February holds 29 days, so March opens 31 days before the year's end and 29 days after February.
+    expect(months[11]!.hour).toBe(FY2027.hours - 31 * 24);
+    expect(months[11]!.hour - months[10]!.hour).toBe(29 * 24);
+  });
 });

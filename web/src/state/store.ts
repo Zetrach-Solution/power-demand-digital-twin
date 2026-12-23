@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { HOURS, type HeadroomKind, type Variable } from "@/data/types";
+import type { FiscalYear, HeadroomKind, Variable } from "@/data/types";
 
 /**
  * The shared state of an analysis module. Every region (map, time, function, display) reads it and writes it through the actions below;
@@ -16,12 +16,22 @@ export interface Layers {
   legendFollowsHour: boolean;
 }
 
-/** The whole of FY2024, the time window's default. */
-export const WHOLE_YEAR: readonly [number, number] = [0, HOURS - 1];
+/**
+ * The hours of the served year (the bundle's `year`, held in the store once it is read). Until the bundle has named the year it has no end, so an address read before
+ * then keeps its hours and is held inside the year when `setYear` arrives.
+ */
+export const yearHours = (): number => useGrid.getState().year?.hours ?? Number.POSITIVE_INFINITY;
+/** Hour 0 of the served year, 00:00 on its first day, as a UTC timestamp: times are shown as the data states them (no time-zone shift). NaN until the year is known. */
+export const yearStart = (): number => {
+  const y = useGrid.getState().year;
+  return y ? Date.parse(`${y.start}T00:00:00Z`) : Number.NaN;
+};
+/** The whole served year, the time window's default. */
+export const wholeYear = (): [number, number] => [0, yearHours() - 1];
 /** The smallest time window, in hours (docs/design/spec-time-mode.md, item 2). */
 export const MIN_WINDOW_HOURS = 24;
 
-const clampHour = (h: number) => Math.max(0, Math.min(HOURS - 1, Math.round(h)));
+const clampHour = (h: number, hours = yearHours()) => Math.max(0, Math.min(hours - 1, Math.round(h)));
 
 /**
  * The window with one end moved to `hour`: rounded, held inside the year, and never closer than `MIN_WINDOW_HOURS` to the other end, which stays where it is. One rule for a
@@ -39,18 +49,18 @@ export const nearerEnd = (w: readonly [number, number], hour: number): "from" | 
   Math.abs(hour - w[0]) <= Math.abs(hour - w[1]) ? "from" : "to";
 
 /** True when a time window is the whole year, the default: nothing is zoomed. */
-export const isWholeYear = (w: readonly [number, number]) => w[0] === 0 && w[1] === HOURS - 1;
+export const isWholeYear = (w: readonly [number, number]) => w[0] === 0 && w[1] === yearHours() - 1;
 
 /**
  * A time window as the store keeps it: hours of the year in order, inclusive, at least `MIN_WINDOW_HOURS` long. A shorter span grows about its middle and is
  * kept inside the year.
  */
-export function normaliseWindow(w: readonly [number, number]): [number, number] {
-  let from = clampHour(Math.min(w[0], w[1]));
-  let to = clampHour(Math.max(w[0], w[1]));
+export function normaliseWindow(w: readonly [number, number], hours = yearHours()): [number, number] {
+  let from = clampHour(Math.min(w[0], w[1]), hours);
+  let to = clampHour(Math.max(w[0], w[1]), hours);
   if (to - from + 1 < MIN_WINDOW_HOURS) {
     from = Math.floor((from + to + 1) / 2) - MIN_WINDOW_HOURS / 2;
-    from = Math.max(0, Math.min(HOURS - MIN_WINDOW_HOURS, from));
+    from = Math.max(0, Math.min(hours - MIN_WINDOW_HOURS, from));
     to = from + MIN_WINDOW_HOURS - 1;
   }
   return [from, to];
@@ -77,7 +87,9 @@ export interface GlobalState {
   ticked: string[];
   /** A municipality the member picked in the search: its name and its substations' keys, listed in the panel until a station is chosen. */
   place: { name: string; keys: string[] } | null;
-  /** The time cursor, an hour of the year 0..8759. */
+  /** The served year: its first day and its hours, from the bundle (`setYear`); null until the bundle has arrived. Not part of the address. */
+  year: FiscalYear | null;
+  /** The time cursor, an hour of the year, from 0 to the year's hours less one. */
   cursor: number;
   /**
    * The time window [from, to], hours inclusive: the span the time charts show, the slider's limits and the loop playback runs in. The whole year by default; a drag
@@ -114,6 +126,8 @@ export interface Actions {
   /** The build's opening hour, and its opening station unless `station` is false (a module that opens with nothing selected). */
   seed: (hour: number, unitKey: string, station?: boolean) => void;
   hydrate: (partial: Partial<GlobalState & ViewState>) => void;
+  /** The served year, read from the bundle: the time window and the cursor are held inside it from then on. */
+  setYear: (year: FiscalYear) => void;
   setCursor: (hour: number) => void;
   /** Zoom the time charts to a window; the cursor is moved to the window's nearest end if it lay outside. Play is left as it is. */
   setTimeWindow: (w: readonly [number, number]) => void;
@@ -164,8 +178,10 @@ export const initialState: GlobalState & ViewState & Bookkeeping = {
   shown: [],
   ticked: [],
   place: null,
+  year: null,
   cursor: 0,
-  timeWindow: [0, HOURS - 1],
+  // The whole year: without an end until the bundle names the year (`yearHours`).
+  timeWindow: [0, Number.POSITIVE_INFINITY],
   layers: { serviceAreas: false, legendFollowsHour: false },
   series: ["net"],
   direction: "reverse",
@@ -203,6 +219,11 @@ export const useGrid = create<GridState>((set) => ({
           : { cursor: partial.cursor !== undefined, stations: partial.stations !== undefined },
       };
     }),
+  setYear: (year) =>
+    set((s) => {
+      const timeWindow = normaliseWindow(s.timeWindow, year.hours);
+      return { year, timeWindow, cursor: clampToWindow(s.cursor, timeWindow) };
+    }),
   // The cursor never leaves the time window: the slider's limits are the window's.
   setCursor: (hour) => set((s) => ({ cursor: clampToWindow(hour, s.timeWindow) })),
   setTimeWindow: (w) =>
@@ -210,7 +231,7 @@ export const useGrid = create<GridState>((set) => ({
       const timeWindow = normaliseWindow(w);
       return { timeWindow, cursor: clampToWindow(s.cursor, timeWindow) };
     }),
-  resetTimeWindow: () => set({ timeWindow: [0, HOURS - 1] }),
+  resetTimeWindow: () => set({ timeWindow: wholeYear() }),
   toggleArea: (area) =>
     set((s) => ({ areas: s.areas.includes(area) ? s.areas.filter((a) => a !== area) : [...s.areas, area] })),
   clearAreas: () => set({ areas: [] }),

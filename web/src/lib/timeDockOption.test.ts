@@ -1,11 +1,14 @@
-import { describe, expect, it } from "vitest";
-import { HOURS } from "@/data/types";
+import { beforeEach, describe, expect, it } from "vitest";
+import { FIXTURE_YEAR } from "@/data/fixture";
 import type { ChartColours } from "@/lib/chartTheme";
 import { STATION_SERIES, stationToken } from "@/lib/stationColours";
 import { dockMode, dockRange, HOURLY_UP_TO, timeDockOption, type DockRow } from "@/lib/timeDockOption";
 import { dailyBand } from "@/lib/yearBand";
 import { hourAtX, sparkRange } from "@/regions/TimeWindow";
-import { MIN_WINDOW_HOURS } from "@/state/store";
+import { MIN_WINDOW_HOURS, useGrid } from "@/state/store";
+
+const HOURS = FIXTURE_YEAR.hours;
+beforeEach(() => useGrid.getState().setYear(FIXTURE_YEAR));
 
 const colours: ChartColours = {
   ink: "i",

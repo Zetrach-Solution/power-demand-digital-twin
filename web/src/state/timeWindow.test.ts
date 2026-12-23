@@ -1,6 +1,6 @@
 import { PUBLISHED_COPY } from "virtual:published-copy";
 import { beforeEach, describe, expect, it } from "vitest";
-import { HOURS } from "@/data/types";
+import { FIXTURE_YEAR } from "@/data/fixture";
 import {
   clampToWindow,
   initialState,
@@ -16,7 +16,11 @@ import { fromParams, fromParamsFull, toParams } from "./url";
 
 // The time window (docs/design/spec-time-mode.md, #320): a drag sets it, the charts zoom into it, playback loops inside it, and nothing is averaged over it.
 
-beforeEach(() => useGrid.setState({ ...initialState }));
+const HOURS = FIXTURE_YEAR.hours;
+beforeEach(() => {
+  useGrid.setState({ ...initialState });
+  useGrid.getState().setYear(FIXTURE_YEAR);
+});
 
 describe("setting the window", () => {
   it("is the whole year by default", () => {
@@ -131,7 +135,7 @@ describe("the window in the URL", () => {
     expect(fromParams(p)).toMatchObject({ cursor: 1100, timeWindow: [1000, 1200] });
   });
   it("is absent for the whole year, and the earlier range keys are not written", () => {
-    const p = toParams(initialState, new URLSearchParams());
+    const p = toParams(useGrid.getState(), new URLSearchParams());
     expect(p.has("window")).toBe(false);
     expect(p.has("from")).toBe(false);
     expect(p.has("to")).toBe(false);

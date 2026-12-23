@@ -2,7 +2,6 @@ import type { TFunction } from "i18next";
 import { ApiError } from "@/data/api";
 import BOUNDS from "@/data/scenarioBounds.json";
 import { orderProblems, type OrderProblem, type OrderRule } from "@/data/scenarioOrder";
-import { HOURS } from "@/data/types";
 import type {
   HeadroomKind,
   Lang,
@@ -15,8 +14,9 @@ import type {
 } from "@/data/types";
 import { builtDate } from "@/lib/caveat";
 import { windowDuration } from "@/lib/derivedViews";
-import { START, hourParts, longDate, nf } from "@/lib/time";
+import { hourParts, longDate, nf } from "@/lib/time";
 import { MW } from "@/lib/units";
+import { yearStart } from "@/state/store";
 import {
   LOAD_CURTAILED,
   STORAGE_BACKED,
@@ -631,14 +631,15 @@ export interface MonthExtremes {
   minWith: number;
 }
 
-/** The twelve months' highest and lowest net flow without and with the project, April first, as the fiscal year runs (hour 0 is `START`). */
+/** The twelve months' highest and lowest net flow without and with the project, April first, as the fiscal year runs (hour 0 is the served year's `yearStart`). */
 export function monthlyExtremes(without: ArrayLike<number>, withProject: ArrayLike<number>): MonthExtremes[] {
   const months: MonthExtremes[] = [];
   const keep = (a: number, b: number | undefined, pick: (x: number, y: number) => number) =>
     b === undefined || !Number.isFinite(b) ? a : Number.isNaN(a) ? b : pick(a, b);
+  const start = yearStart();
   let month = -1;
   for (let h = 0; h < without.length; h++) {
-    const m = new Date(START + h * 3_600_000).getUTCMonth();
+    const m = new Date(start + h * 3_600_000).getUTCMonth();
     if (m !== month) {
       month = m;
       months.push({ firstHour: h, maxWithout: NaN, minWithout: NaN, maxWith: NaN, minWith: NaN });
@@ -742,14 +743,14 @@ export interface MonthHourGrid {
   pastDays: Record<GridSide, number[][]>;
 }
 
-/** The month-by-hour cell of hour `h` of the year (hour 0 is `START`, midnight JST): its month, April 0, and its hour of the day. */
+/** The month-by-hour cell of hour `h` of the year (hour 0 is `yearStart`, midnight JST): its month, April 0, and its hour of the day. */
 const monthHourOf = (h: number): [number, number] => {
-  const d = new Date(START + h * 3_600_000);
+  const d = new Date(yearStart() + h * 3_600_000);
   return [(d.getUTCMonth() + 9) % 12, d.getUTCHours()];
 };
 
 /**
- * The month-by-hour headroom (#1659), the 576 profile of hosting-capacity maps: for each month, April first, and each hour of the day (hour 0 is `START`,
+ * The month-by-hour headroom (#1659), the 576 profile of hosting-capacity maps: for each month, April first, and each hour of the day (hour 0 is `yearStart`,
  * midnight JST), the least slack of the year with the project, `limitingHour`'s own, `marginMw - with` for load and `with + marginMw` for reverse flow, and
  * the days whose slack there is below zero. A non-finite hour is skipped; a cell with none stays NaN, never zero. Null with no margin.
  */
@@ -818,7 +819,7 @@ export interface CurtailmentDuration {
  */
 export function curtailmentDuration(series: readonly number[] | null | undefined): CurtailmentDuration | null {
   if (!series) return null;
-  const sorted = windowDuration(series, [0, HOURS - 1]);
+  const sorted = windowDuration(series, [0, series.length - 1]);
   let hours = 0;
   while (hours < sorted.length && sorted[hours]! > 0) hours++;
   const marks = EXCEEDANCE_HOURS.filter((n) => n <= hours).map((n) => ({ hours: n, kw: sorted[n - 1]! }));

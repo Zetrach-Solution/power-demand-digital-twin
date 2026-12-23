@@ -2,10 +2,10 @@ import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from
 import { useTranslation } from "react-i18next";
 import { CurveChart } from "@/components/CurveChart";
 import { Button } from "@/components/ui/button";
-import { HOURS, type Lang } from "@/data/types";
+import type { Lang } from "@/data/types";
 import { hourParts, windowEnds, windowTicks } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { isWholeYear, MIN_WINDOW_HOURS, nearerEnd, useGrid, windowWithEnd } from "@/state/store";
+import { isWholeYear, MIN_WINDOW_HOURS, nearerEnd, useGrid, windowWithEnd, yearHours } from "@/state/store";
 
 /**
  * The time window in words and the way back to the whole year (docs/design/spec-time-mode.md, item 4): "Window: 23 Jun – 10 Jul 2024" and one ghost button. The
@@ -63,7 +63,8 @@ export function sparkRange(values: ArrayLike<number>): [number, number] | null {
 
 /** The hour under a pointer at `clientX` on a track whose box starts at `left` and is `width` wide: rounded, and held inside the year. */
 export function hourAtX(clientX: number, box: { left: number; width: number }): number {
-  return Math.max(0, Math.min(HOURS - 1, Math.round(((clientX - box.left) / box.width) * (HOURS - 1))));
+  const last = yearHours() - 1;
+  return Math.max(0, Math.min(last, Math.round(((clientX - box.left) / box.width) * last)));
 }
 
 const NO_TICKS: number[] = [];
@@ -96,7 +97,7 @@ function TrackLine({ spark }: { spark: TrackSpark }) {
 }
 
 /**
- * Where the window lies in the year (Designer, Zetrach-Solution/power-grid-dt-history#1538, ruling 1): an overview track for the whole of FY2024 under the axis, 24 px high, with the window a filled span
+ * Where the window lies in the year (Designer, Zetrach-Solution/power-grid-dt-history#1538, ruling 1): an overview track for the whole fiscal year under the axis, 24 px high, with the window a filled span
  * and a 12 px handle at each end; at the whole year the span fills the track and the handles sit at its ends. A handle is dragged, or moved by the arrow keys one
  * hour at a time (one day with Shift); the window never gets shorter than its minimum. Below 1100 px each handle is a 44 px target. The time dock draws a line of the
  * highlighted station's year in the track (`spark`), so the window is never set blind, and while nothing is selected one line in it says where the year will appear (`note`).
@@ -112,13 +113,15 @@ export function WindowTrack({
   const [from, to] = useGrid((s) => s.timeWindow);
   const setTimeWindow = useGrid((s) => s.setTimeWindow);
   const cursor = useGrid((s) => s.cursor);
+  // The served year (none drawn until the bundle has named it).
+  const hours = useGrid((s) => s.year?.hours);
   const track = useRef<HTMLDivElement>(null);
   const dragging = useRef<"from" | "to" | null>(null);
   // The brush: a drag across the track sets the window to the span it covers. A press that moves under 5 px is a tap, which moves the window's nearer end to the tapped hour,
   // so the window is set by a single pointer without dragging (WCAG 2.2 SC 2.5.7).
   const [brush, setBrush] = useState<{ x0: number; from: number; to: number; moved: boolean } | null>(null);
 
-  const pct = (h: number) => (h / (HOURS - 1)) * 100;
+  const pct = (h: number) => (h / ((hours ?? 1) - 1)) * 100;
   const move = (edge: "from" | "to", hour: number) => setTimeWindow(windowWithEnd([from, to], edge, hour));
   // The track's box as it was when the press began: a gesture maps the pointer through it to its end. Setting a window can resize the track under the pointer (in a short window's one
   // time row the way back appears beside the bar and narrows it), and read afresh the box threw a dragged handle to the year's end (#1409).
@@ -137,7 +140,7 @@ export function WindowTrack({
         aria-label={t(edge === "from" ? "Window, start" : "Window, end")}
         aria-orientation="horizontal"
         aria-valuemin={0}
-        aria-valuemax={HOURS - 1}
+        aria-valuemax={(hours ?? 1) - 1}
         aria-valuenow={at}
         aria-valuetext={`${date} ${hh}:00`}
         className="absolute top-1/2 flex h-6 w-3 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize touch-none items-center justify-center outline-hidden focus-visible:ring-2 focus-visible:ring-accent max-desk:h-11 max-desk:w-11"
@@ -179,6 +182,7 @@ export function WindowTrack({
       </span>
     );
   };
+  if (hours === undefined) return null;
   // Read-only (the phone row's year indicator, #1461): the span and the cursor only, with no handles and no brush; the window is brushed on the expanded panel's track.
   if (readOnly)
     return (
@@ -198,7 +202,7 @@ export function WindowTrack({
     <div
       className="relative mx-1.5 flex h-6 items-center max-desk:h-11"
       data-testid="window-track"
-      onDoubleClick={() => setTimeWindow([0, HOURS - 1])}
+      onDoubleClick={() => setTimeWindow([0, hours - 1])}
     >
       <div
         ref={track}
@@ -228,7 +232,7 @@ export function WindowTrack({
         }}
         onPointerUp={() => {
           if (brush?.moved) {
-            const lo = Math.max(0, Math.min(brush.from, HOURS - MIN_WINDOW_HOURS));
+            const lo = Math.max(0, Math.min(brush.from, hours - MIN_WINDOW_HOURS));
             setTimeWindow([lo, Math.max(brush.to, lo + MIN_WINDOW_HOURS - 1)]);
           } else if (brush) {
             // The press's hour through the box frozen when it began (#1409).
@@ -302,7 +306,9 @@ export function MonthBar({
   const lang = i18n.language as Lang;
   const resetTimeWindow = useGrid((s) => s.resetTimeWindow);
   const timeWindow = useGrid((s) => s.timeWindow);
-  const pct = (h: number) => (h / (HOURS - 1)) * 100;
+  const hours = useGrid((s) => s.year?.hours);
+  if (hours === undefined) return null;
+  const pct = (h: number) => (h / (hours - 1)) * 100;
   return (
     <div
       className={cn("min-w-0 outline-hidden", readOnly?.onTap && "cursor-pointer")}
@@ -322,7 +328,7 @@ export function MonthBar({
           aria-hidden
           data-testid={readOnly ? undefined : "year-months"}
         >
-          {windowTicks([0, HOURS - 1], lang)
+          {windowTicks([0, hours - 1], lang)
             .filter((_, i) => i % every === 0)
             .map((m) => (
               <span

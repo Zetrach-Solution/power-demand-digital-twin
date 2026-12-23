@@ -5,16 +5,16 @@ import { EChartBox } from "@/components/EChartBox";
 import { HeatMap } from "@/components/HeatMap";
 import { useHeadroom, useScenarioHourly, useYear } from "@/data/hooks";
 import { notServed } from "@/data/scenario";
-import { HOURS, type Lang, type ScenarioBaseCase, type ScenarioRunListed } from "@/data/types";
+import type { Lang, ScenarioBaseCase, ScenarioRunListed } from "@/data/types";
 import type { ChartColours } from "@/lib/chartTheme";
 import { mapRamp } from "@/lib/color";
 import { segment } from "@/lib/controlStyles";
 import { sampleCurve } from "@/lib/curveOption";
 import { windowDuration } from "@/lib/derivedViews";
-import { START, nf } from "@/lib/time";
+import { nf } from "@/lib/time";
 import { MW } from "@/lib/units";
 import { useMapScale } from "@/regions/MapRegion";
-import { useGrid } from "@/state/store";
+import { useGrid, yearStart } from "@/state/store";
 import {
   GRID_SIDE,
   SIDE_CELL,
@@ -35,7 +35,6 @@ import {
   type MonthHourGrid,
 } from "./whatIf";
 
-const YEAR = [0, HOURS - 1] as const;
 const CURVE_POINTS = 241;
 const CURVE_HEIGHT = 160;
 const HEAT_HEIGHT = 120;
@@ -65,9 +64,11 @@ function durationOption(
   lang: Lang,
   colours: ChartColours,
 ): EChartsCoreOption {
+  // Every line is one value per hour of the same year: its length is the year's hours.
+  const hours = lines[0]?.values.length ?? 1;
   const line = (values: ArrayLike<number>) =>
-    sampleCurve(windowDuration(values, YEAR), CURVE_POINTS).map((v, i) => [
-      Math.round((i / (CURVE_POINTS - 1)) * (HOURS - 1)) + 1,
+    sampleCurve(windowDuration(values, [0, hours - 1]), CURVE_POINTS).map((v, i) => [
+      Math.round((i / (CURVE_POINTS - 1)) * (hours - 1)) + 1,
       v,
     ]);
   const series = (data: number[][], color: string, dashed = false) => ({
@@ -85,7 +86,7 @@ function durationOption(
           series(
             [
               [1, m],
-              [HOURS, m],
+              [hours, m],
             ],
             colours.ink,
             true,
@@ -97,7 +98,7 @@ function durationOption(
     xAxis: {
       type: "value",
       min: 1,
-      max: HOURS,
+      max: hours,
       axisLine: { lineStyle: { color: colours.line } },
       splitLine: { show: false },
       axisLabel: { ...label, formatter: (v: number) => nf(v, lang, 0) },
@@ -167,7 +168,7 @@ function MonthTable({
         {months.map((m) => (
           <tr key={m.firstHour} data-testid="whatif-hourly-month">
             <th scope="row" className="font-normal">
-              {month.format(new Date(START + m.firstHour * HOUR_MS))}
+              {month.format(new Date(yearStart() + m.firstHour * HOUR_MS))}
             </th>
             {sides.flatMap((s) => [
               <td key={`max${s}`}>{cell(m[`max${s}`])}</td>,
@@ -697,7 +698,7 @@ export function ScenarioHourly({
         />
         <HeatMap
           values={result.with}
-          window={YEAR}
+          window={[0, result.with.length - 1]}
           cursor={cursor}
           cap={cap}
           dots={dots}

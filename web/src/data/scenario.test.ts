@@ -8,7 +8,7 @@ import {
 import { setupServer } from "msw/node";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ApiError, createApiData } from "./api";
-import { createFixtureData } from "./fixture";
+import { createFixtureData, FIXTURE_YEAR } from "./fixture";
 import { mockHandlers } from "./mockApi";
 import { allKpis, notServed, pollDelay, scenarioKpisQuery, scenarioRunQuery, scenarioRunsQuery } from "./scenario";
 import type { GridData, ScenarioKpiRow, ScenarioRun, ScenarioRunPage, ScenarioSpec } from "./types";
@@ -183,7 +183,7 @@ describe("the scenario routes over the contract mock", () => {
     const kpis = (await allKpis(api, run_id))!;
     const kpi = (name: string) => kpis.find((r) => r.kpi === name)!.value;
     const flow = rows.map((r) => Number(r[9]));
-    expect(rows.length).toBe(8760);
+    expect(rows.length).toBe(FIXTURE_YEAR.hours);
     expect(flow.reduce((s, v) => s + Math.max(v, 0), 0)).toBeCloseTo(kpi("charged_energy_kwh"), 3);
     expect(flow.reduce((s, v) => s + Math.max(-v, 0), 0)).toBeCloseTo(kpi("discharged_energy_kwh"), 3);
     expect(rows.every((r) => Number(r[10]) >= 0 && Number(r[10]) <= 2000 * 4)).toBe(true);

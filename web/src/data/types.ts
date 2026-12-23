@@ -3,7 +3,11 @@
 
 import type { components } from "./schema";
 
-export const HOURS = 8760;
+/**
+ * The build's fiscal year, as the bundle serves it (`year`): hour 0 of every hourly series is 00:00 on `start`, and the year holds `hours` hours, computed by the data side
+ * from the calendar (8,784 in a year that holds 29 February). The page types no year of its own; the store holds this one (`setYear`).
+ */
+export type FiscalYear = components["schemas"]["Bundle"]["year"];
 
 export type Lang = "en" | "ja";
 
@@ -109,9 +113,11 @@ export interface Bundle {
   };
   /** Per area, how many units the series file would hold for this caller (the route's own count, which leaves out the stations that have no series): what the page compares with `exportLimits.series`. */
   seriesExportableByArea?: Record<string, number>;
+  /** The build's fiscal year: the hour axis of every hourly series. */
+  year: FiscalYear;
 }
 
-/** One station's year, 8,760 hourly values in MW. */
+/** One station's year, one value per hour of the fiscal year, in MW. */
 export interface Year {
   net: Float32Array;
   gross: Float32Array;
@@ -300,7 +306,7 @@ export interface GridData {
   /** The map frame averaged over [from, to] (inclusive hours), one value per unit. */
   getFrameRange(from: number, to: number): Promise<Frame>;
   getYear(unitKey: string): Promise<Year>;
-  /** The hourly sum over the units in scope, 8,760 values in MW. */
+  /** The hourly sum over the units in scope, one value per hour of the fiscal year, in MW. */
   /** Null where the scope holds no station: no series, never zeros. */
   getAggregate(scope: Scope, variable: Variable, window?: [number, number]): Promise<Float32Array | null>;
   /** The geometry the bundle points at. */
@@ -323,7 +329,7 @@ export interface GridData {
   getStationExportCount(scope: StationExportScope): Promise<StationExportCount>;
   /** The grid's list, an area or a substation as one file the data side makes (GET /v1/export/stations). The page saves it as it is. A refusal throws an `ApiError`. */
   getStationExport(scope: StationExportScope, format: StationExportFormat, lang: Lang): Promise<StationExportFile>;
-  /** The station's hourly headroom, 8,760 values in MW floored at zero. */
+  /** The station's hourly headroom, one value per hour of the fiscal year, in MW floored at zero. */
   getHeadroomSeries(unitKey: string, kind: HeadroomKind): Promise<Float32Array | null>;
   /** Headroom for one station; null where the kind does not exist for its layer (load headroom is z1 only) or it has no capacity. */
   getHeadroom(unitKey: string, kind: HeadroomKind): Promise<Headroom | null>;
@@ -362,7 +368,7 @@ export interface Headroom {
   hoursAbove: number;
   /** The lowest headroom hour and its value (floored at zero). */
   lowest: { hour: number; value: number };
-  /** The headroom's own duration curve, 8,760 values from highest to lowest, floored at zero. */
+  /** The headroom's own duration curve, one value per hour of the fiscal year from highest to lowest, floored at zero. */
   duration: Float32Array;
   /** Gridlines to draw on the duration curve, in MW: a build choice, so readers compare by eye and no project-size line is ever drawn. */
   gridlines: number[];

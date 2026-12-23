@@ -27,6 +27,7 @@ def test_the_member_bundle_is_the_contract_shape_with_nothing_internal():
     assert [u["key"] for u in b["units"]] == ["A/1", "A/2"] and b["areas"] == ["A", "B"]
     assert b["areaNames"]["A"] == {"en": "Area A", "ja": "A"} and b["serviceAreasHref"] == "/v1/service-areas/3f9c2a1b4d5e"
     assert b["legendScale"] == 11.5 and b["asOf"] == "2026-10-22"
+    assert b["year"] == {"fiscalYear": 2024, "start": "2024-04-01", "hours": 24 * 365}  # FY2024, April 2024 to March 2025
     assert "runId" not in b and "runId" not in b["opening"] and all("layer" not in u for u in b["units"])
     assert not disclose.hidden_paths(b)
 

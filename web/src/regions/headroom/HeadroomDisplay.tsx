@@ -11,14 +11,14 @@ import { HourlyChart } from "@/components/HourlyChart";
 import { SeriesDownload } from "@/components/SeriesDownload";
 import { HeadroomNational } from "./HeadroomNational";
 import { useBundle, useOutline, useHeadroom, useHeadroomMap, useHeadroomSeries, useReachedShare } from "@/data/hooks";
-import { HOURS, type Headroom, type Lang } from "@/data/types";
+import type { Headroom, Lang } from "@/data/types";
 import { sampleCurve } from "@/lib/curveOption";
 import { niceTicks } from "@/lib/ticks";
 import { button } from "@/lib/controlStyles";
 import { cn } from "@/lib/utils";
-import { START, detailDomain, hourParts, longDate, nf } from "@/lib/time";
+import { detailDomain, hourParts, longDate, nf } from "@/lib/time";
 import { MW } from "@/lib/units";
-import { useGrid } from "@/state/store";
+import { useGrid, yearHours, yearStart } from "@/state/store";
 import { useDirection } from "@/state/useDirection";
 
 const DURATION_POINTS = 241;
@@ -43,7 +43,8 @@ function DurationChart({ h, label, lang }: { h: Headroom; label: string; lang: L
       yTicks: niceTicks(0, top, 3),
       gridlines: h.gridlines.filter((g) => g <= top),
       xLabels: new Map(
-        [0, 0.5, 1].map((f) => [Math.round(f * (DURATION_POINTS - 1)), nf(Math.round(f * HOURS), lang, 0)]),
+        // The curve holds one value per hour of the year, so its length is the year's hours.
+        [0, 0.5, 1].map((f) => [Math.round(f * (DURATION_POINTS - 1)), nf(Math.round(f * h.duration.length), lang, 0)]),
       ),
     }),
     [h.duration, h.gridlines, top, lang],
@@ -91,7 +92,7 @@ function DurationChart({ h, label, lang }: { h: Headroom; label: string; lang: L
 }
 
 /** The date of the day shown, as the date control writes it: the fiscal year's first day plus the day index. */
-const isoDay = (day: number) => new Date(START + day * 86_400_000).toISOString().slice(0, 10);
+const isoDay = (day: number) => new Date(yearStart() + day * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * The panel's own control for the day chart: a stepper around the date written in the page's language (never the browser's), with a small calendar button that opens the
@@ -103,7 +104,7 @@ function DayControl({ day, onDay }: { day: number; onDay: (n: number) => void })
   const lang = i18n.language as Lang;
   const picker = useRef<HTMLInputElement>(null);
   if (!i18n.exists("Chart, day control", { ns: "workbench-controls" })) return null;
-  const last = HOURS / 24 - 1;
+  const last = yearHours() / 24 - 1;
   const written = (n: number) => hourParts(n * 24, lang).date;
   const step =
     "inline-flex min-h-11 min-w-11 items-center justify-center rounded-ctl border border-line bg-surface disabled:opacity-40";
@@ -153,7 +154,7 @@ function DayControl({ day, onDay }: { day: number; onDay: (n: number) => void })
         min={isoDay(0)}
         max={isoDay(last)}
         onChange={(e) => {
-          const n = Math.round((Date.parse(`${e.target.value}T00:00:00Z`) - START) / 86_400_000);
+          const n = Math.round((Date.parse(`${e.target.value}T00:00:00Z`) - yearStart()) / 86_400_000);
           if (Number.isFinite(n) && n >= 0 && n <= last) onDay(n);
         }}
         data-testid="day-date"
@@ -308,7 +309,7 @@ export function HeadroomDisplayRegion() {
   }
 
   const h = hr.data;
-  const domain = detailDomain(day * 24, 24, HOURS);
+  const domain = detailDomain(day * 24, 24, h.duration.length);
   const lowest = hourParts(h.lowest.hour, lang);
   return (
     <div className="flex flex-col gap-3 p-3" data-testid="display-region">

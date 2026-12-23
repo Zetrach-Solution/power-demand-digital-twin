@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { ApiError } from "@/data/api";
-import { createFixtureData } from "@/data/fixture";
+import { createFixtureData, FIXTURE_YEAR } from "@/data/fixture";
 import { allKpis } from "@/data/scenario";
 import BOUNDS from "@/data/scenarioBounds.json" with { type: "json" };
 import { SERVED_COPY } from "@/data/strings.served";
-import { HOURS, type ScenarioKpiRow, type ScenarioRunListed } from "@/data/types";
+import type { ScenarioKpiRow, ScenarioRunListed } from "@/data/types";
 import { windowDuration } from "@/lib/derivedViews";
 import { createI18n } from "@/i18n";
 import type { BaseCase, ComparedRun, CompareRunsPartRow, CompareRunsRow } from "./compare";
@@ -77,6 +77,11 @@ import {
   figuresOf,
   reportOf,
 } from "./whatIf";
+import { useGrid } from "@/state/store";
+
+// The fixture's year, served in its bundle: the months and the month-by-hour cells count from its first hour.
+const HOURS = FIXTURE_YEAR.hours;
+beforeEach(() => useGrid.getState().setYear(FIXTURE_YEAR));
 
 const values: Values = {
   size_kw: "5000",
@@ -1281,7 +1286,7 @@ describe("the month-by-hour curtailment (#1713)", () => {
 
 describe("the curtailment duration curve (#1757)", () => {
   const series = Array.from({ length: HOURS }, (_, h) => (h % 3 === 0 ? (h * 7) % 1001 : 0));
-  it("sorts the year highest first, keeps its 8,760 hours and its sum, and counts the hours monthHourCurtailment counts", () => {
+  it("sorts the year highest first, keeps its hours (FY2024's, in the fixture) and its sum, and counts the hours monthHourCurtailment counts", () => {
     const d = curtailmentDuration(series)!;
     expect(d.sorted).toHaveLength(HOURS);
     for (let i = 1; i < HOURS; i++) expect(d.sorted[i]!).toBeLessThanOrEqual(d.sorted[i - 1]!);

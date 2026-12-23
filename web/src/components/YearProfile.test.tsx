@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { dailyBand } from "@/lib/yearBand";
 import { profileTop, yearProfileOption } from "@/lib/yearProfileOption";
 
-const year = Float32Array.from({ length: 8760 }, (_, h) =>
+// A year of hours, FY2024's 365 days.
+const year = Float32Array.from({ length: 24 * 365 }, (_, h) =>
   Math.max(0, 10 + 6 * Math.sin(h / 24) - (h % 24 < 3 ? 12 : 0)),
 );
 const colours = {
