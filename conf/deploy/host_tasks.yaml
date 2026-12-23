@@ -98,8 +98,8 @@ tasks:
 
   # ---- long-lived services (RUNBOOK, "The long-lived services"); svc_run.ps1 lives in the state folder, not in this repository (review B3)
   PGDT_Svc_ApiLan:
-    purpose: Keeps api_lan (127.0.0.1:8001, the members' site rollback upstream) running; 5-minute keep-alive
-    enabled: true
+    purpose: Kept api_lan (127.0.0.1:8001), the retired Windows members' site's rollback upstream, running; disabled since that site stopped on 2026-12-19, unregistered by #744
+    enabled: false
     triggers: [at logon, every PT5M]
     account: operator
     logon_type: InteractiveToken
@@ -108,7 +108,6 @@ tasks:
     actions:
       - command: '${SystemRoot}\System32\conhost.exe'
         arguments: '--headless "${SystemRoot}\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "${PGDT_STATE_DIR}\platform\services\svc_run.ps1" -Name api_lan'
-    # target (review B13): retires once the next grid promotion has held and the rollback is no longer wanted.
     # Not a job: svc_run.ps1 serves api_lan from the main checkout, the service the jobs checkout exists to be apart from.
 
   # ---- the CI runner in the logged-on session, being retired (docs/architecture/deployment.md, "The CI runners and their accounts")
@@ -951,10 +950,12 @@ prd_host_services:
     command: the members' site on the user-space host (RUNBOOK, "Production on ESI"), staging's three units under the production profile, one container per unit on the Docker network pgdt-prd, each of the release conf/deploy/staging_deploy.py (bundle --environment production, rollback) wrote into ~/pgdt/production/current.env, pinned by digest
     # As staging's units, with these differences. The origin and its host name are the served file's (PGDT_PRD_ORIGIN, PGDT_PRD_HOST, from
     # the host setting PGDT_MEMBERS_SITE_ORIGIN): no address of the host is written here. The publication database's container is pgdt_pub_prd (the backup and the probe refuse a
-    # name outside pgdt_pub*). The proxy publishes 8443 on the address the served file names (PGDT_PRD_BIND, which the deploy takes from the
-    # host setting PGDT_MEMBERS_SITE_ADDRESS after conf/gateway/preflight.py admits it), never on 127.0.0.1, and serves the site's
-    # certificate and key from the paths the deploy checked (PGDT_PRD_TLS_CERT, PGDT_PRD_TLS_KEY; --mount, so a missing file stops the start
-    # instead of becoming an empty folder). The API checks tokens against this stack's Keycloak inside the network, and keeps the audit
+    # name outside pgdt_pub*). The proxy publishes 8443 on the address the served file names (PGDT_PRD_BIND) only, in one of two modes the
+    # served file carries (staging_deploy.py host_served, switched by the host settings PGDT_MEMBERS_SITE_CERT and _KEY). Public: the bind is
+    # PGDT_MEMBERS_SITE_ADDRESS, admitted by conf/gateway/preflight.py, and the proxy serves the site's certificate and key from the paths the
+    # deploy checked (PGDT_PRD_TLS_CERT, PGDT_PRD_TLS_KEY; --mount, so a missing file stops the start instead of becoming an empty folder).
+    # Loopback, until the UPKI certificate (#468): the bind is 127.0.0.1, the two paths are empty and the proxy takes GATEWAY_TLS=internal,
+    # Caddy's local CA for the origin's host localhost, with no mount. The API checks tokens against this stack's Keycloak inside the network, and keeps the audit
     # record and the export files in volumes of its own, as conf/gateway/compose.yaml does. It sends its request metrics every minute to the
     # agent collector below (otelcol on the network, dt/api/telemetry.py), off the request path: while that collector is down, an export
     # fails with a logged warning and no request waits. The secrets are in ~/.config/pgdt/production.sops.env. A deploy restarts these three
@@ -1006,7 +1007,7 @@ prd_host_services:
         WantedBy=default.target
       pgdt-prd-web.service: |
         [Unit]
-        Description=PGDT production: the proxy and the web application of the served release on PGDT_PRD_BIND:8443, with the site's own certificate
+        Description=PGDT production: the proxy and the web application of the served release on PGDT_PRD_BIND:8443, with the site's own certificate (public mode) or Caddy's internal CA on the loopback (no certificate in the served file)
         After=docker.service pgdt-prd-api.service pgdt-prd-keycloak.service
         Wants=pgdt-prd-api.service
 
@@ -1017,7 +1018,7 @@ prd_host_services:
         ExecStartPre=/bin/sh -c '%h/bin/docker network inspect pgdt-prd > /dev/null 2>&1 || %h/bin/docker network create pgdt-prd'
         ExecStartPre=-%h/bin/docker rm --force pgdt-prd-web
         ExecStartPre=%h/bin/docker volume inspect $PGDT_PRD_BASEMAP_VOLUME
-        ExecStart=/bin/sh -c 'exec %h/bin/docker run --pull never --rm --name pgdt-prd-web --network pgdt-prd --publish "$$PGDT_PRD_BIND":8443:8443 --env GATEWAY_HOST="$$PGDT_PRD_HOST" --env "GATEWAY_TLS=/certs/site.crt /certs/site.key" --env GATEWAY_API_UPSTREAM=api:8000 --volume "$$PGDT_PRD_BASEMAP_VOLUME":/srv/basemap:ro --mount type=bind,source="$$PGDT_PRD_TLS_CERT",target=/certs/site.crt,readonly --mount type=bind,source="$$PGDT_PRD_TLS_KEY",target=/certs/site.key,readonly --volume pgdt-prd-caddy-data:/data "$$PGDT_WEB_IMAGE"'
+        ExecStart=/bin/sh -c 'if [ -n "$$PGDT_PRD_TLS_CERT" ]; then set -- --env "GATEWAY_TLS=/certs/site.crt /certs/site.key" --mount type=bind,source="$$PGDT_PRD_TLS_CERT",target=/certs/site.crt,readonly --mount type=bind,source="$$PGDT_PRD_TLS_KEY",target=/certs/site.key,readonly; else set -- --env GATEWAY_TLS=internal; fi; exec %h/bin/docker run --pull never --rm --name pgdt-prd-web --network pgdt-prd --publish "$$PGDT_PRD_BIND":8443:8443 --env GATEWAY_HOST="$$PGDT_PRD_HOST" "$$@" --env GATEWAY_API_UPSTREAM=api:8000 --volume "$$PGDT_PRD_BASEMAP_VOLUME":/srv/basemap:ro --volume pgdt-prd-caddy-data:/data "$$PGDT_WEB_IMAGE"'
         ExecStop=%h/bin/docker stop --time 30 pgdt-prd-web
         Restart=on-failure
         RestartSec=30
