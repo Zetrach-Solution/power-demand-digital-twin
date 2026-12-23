@@ -354,3 +354,11 @@ groups:
         annotations:
           summary: "{{ $labels.source }} holds no {{ $labels.period }} for {{ $labels.utility }}, past its dbt freshness error threshold; a load of that period ends this, never a threshold edit"
           runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtsourcestale"
+      # #1885: a publisher page (or a held folder) the release watcher could not read for a year, one gauge per source, utility and answer each
+      # morning (dt/ingest/release_check.py --report; ttl 26h). One issue per source, listing its utilities; pgdt_release_check stays green.
+      - alert: PgdtPublisherPageUnread
+        expr: max by (inventory, utility, status) (pgdt_release_unread) == 1
+        labels: {severity: ticket, team: data-platform, service: "{{ $labels.inventory }}"}
+        annotations:
+          summary: "the release watcher could not read {{ $labels.inventory }}'s page or folder for {{ $labels.utility }}: it answered {{ $labels.status }}; its address is the source's release rule in the dbt sources, and a read that finds a year ends this, never a rule changed only to silence it"
+          runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtpublisherpageunread"

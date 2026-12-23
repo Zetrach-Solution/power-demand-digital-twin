@@ -1,7 +1,7 @@
 # The mapping of the Prometheus statsd_exporter v0.28.0 (quay.io/prometheus/statsd-exporter, the release the host setting
 # PGDT_STATSD_EXPORTER_IMAGE pins by digest), the unit pgdt-statsd-exporter.service of conf/deploy/host_tasks.yaml svc_host_services (#1349).
 # Airflow sends StatsD to it (orchestration/wsl/airflow_env.sh, prefix airflow); this file is the one filter of what reaches the metrics store.
-# It keeps five series:
+# It keeps six series:
 #   airflow.dagrun.duration.<status>.<dag_id>  a DAG run's duration, sent by the scheduler when the run ends (status success or failed),
 #                                              a histogram in seconds (the exporter converts StatsD's milliseconds), so its _count counts runs;
 #   airflow.scheduler_heartbeat                the scheduler's loop, a counter: the proof Airflow sends at all;
@@ -11,6 +11,10 @@
 #                                              a partition dbt source freshness holds past its error threshold, a gauge of 1 sent by pgdt_verify's
 #                                              task source_freshness (dt/publish/freshness_rows.py --report-sources, #1816) each night the gap
 #                                              lasts; its ttl drops it a day and two hours after the last send, so a load ends it the next night;
+#   pgdt.release_unread.<inventory>.<utility>.<status>
+#                                              a publisher page or held folder the release watcher could not read for a year, a gauge of 1 sent by
+#                                              pgdt_release_check's task check (dt/ingest/release_check.py --report, #1885) each morning it stays
+#                                              unread; its ttl drops it a day and two hours after the last send, so a good read ends it;
 #   anything else                              dropped (task names, pools, executors), the cardinality bound: a new metric enters only here.
 # Read by tests/unit/test_observability_config.py; the rules that judge these series are the groups pgdt-airflow and pgdt-freshness of rules.yaml.
 defaults:
@@ -37,6 +41,13 @@ mappings:
       source: "$1.$2"
       utility: "$3"
       period: "$4"
+  - match: "pgdt.release_unread.*.*.*"
+    name: pgdt_release_unread
+    ttl: 26h
+    labels:
+      inventory: "$1"
+      utility: "$2"
+      status: "$3"
   - match: "."
     match_type: regex
     action: drop

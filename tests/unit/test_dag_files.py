@@ -382,13 +382,15 @@ def test_the_release_check_dag_reads_the_pages_then_announces_through_the_alias(
     import pgdt_loaders
     (dag,) = _Dag.made
     assert dag.kw["schedule"] == "0 6 * * *" and dag.kw["catchup"] is False and dag.kw["default_args"] == {"owner": pins.OWNER}
-    check, announce, refused = (tasks[f"pgdt_release_check.{t}"] for t in ("check", "announce", "refused"))
+    assert sorted(t for t in tasks if t.startswith("pgdt_release_check.")) == ["pgdt_release_check.announce", "pgdt_release_check.check"]
+    check, announce = (tasks[f"pgdt_release_check.{t}"] for t in ("check", "announce"))
+    assert "--report" in check.kw["bash_command"]                       # an unread page is the metrics store's incident (#1885), not a red task
     assert isinstance(check, _Bash) and "pool" not in check.kw and check.kw["skip_on_exit_code"] is None    # it writes nothing: no lock, no pool
     assert "dt.ingest.release_check" in check.kw["bash_command"] and "import main" in check.kw["bash_command"] and "dt.db.lock" not in check.kw["bash_command"]
     assert [a.name for a in announce.kw["outlets"]] == ["source-release"] and isinstance(announce.kw["outlets"][0], _AssetAlias)
     sources = sorted((f"source.{k}", f"pgdt-source://{k}") for k in pgdt_loaders.FAMILIES)
     assert sorted((a.name, a.uri) for a in announce.kw["inlets"]) == sources                  # every source.<family>: it reads what it announced
-    assert announce.upstream == ["check"] and refused.upstream == ["check"]
+    assert announce.upstream == ["check"]
 
 
 def test_a_family_on_release_is_scheduled_on_its_source_asset_or_the_clock(monkeypatch):

@@ -500,3 +500,31 @@ the source's inventory row (`published_through`) says what was last checked by h
 
 Load the missing period: the source's loader DAG, or a fetcher for a utility that has none. A load ends the alert: the next night
 sends no gauge, and the series expires a day after the last one. Never edit a freshness threshold or a `loaded_at_query` to quiet it.
+
+## PgdtPublisherPageUnread
+
+### Meaning
+
+The release watcher could not read a source's publisher page, or a `held` rule's local folder held no complete year, for the utility
+named (`all` for a source with one page). The status is the answer: `http_<code>`, `unreachable`, or `no_match` (the page or folder was
+read, and the rule's pattern or loader found no fiscal year). `pgdt_release_check`'s task `check` sends the gauge each morning the page
+stays unread (`dt/ingest/release_check.py --report`). The page's address and pattern are the source's `release` rule in the dbt sources
+(`dbt/catalogue_facts.py releases()`).
+
+### Impact
+
+A `ticket` of `data-platform`, one issue per source, its body listing every utility and answer. A new fiscal year of that source is not
+announced, so its loader does not run on a release. The DAG run stays green, so a pipeline failure of `pgdt_release_check` still opens
+its own issue.
+
+### Diagnosis
+
+The log of the task `check` names each row (`<inventory> <utility>: <status>`) and each gauge it sent (`unread: pgdt.release_unread....`).
+Open the page of the source's `release` rule in a browser: a moved or renamed page, a refusal of automated reads, or a new layout the
+pattern does not match. For a held folder, see whether its files were fetched and pinned.
+
+### Mitigation
+
+When the publisher moved the page or changed its wording, correct the source's `release` rule in the dbt sources to the new page and
+pattern, through a pull request. A read that finds a year ends the alert: the next morning sends no gauge, and the series expires a day
+after the last one. Never change a rule only to silence the alert.
