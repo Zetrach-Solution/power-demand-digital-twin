@@ -37,7 +37,7 @@ is classed against the warehouse:
 | 5 | `economic_census_cells.parquet` | a | `public_data.econ_census_mesh_1km` | `mesh_1km, emp_total, emp_manu, estab_total` to `mesh_code, employees, manufacturing_employees, establishments` | **slice 2**: `substation_load_economic_census_cells` (SELECT on the table) | `engine:tools/extract_inputs.py:135`; `dt/ingest/ingest_econ_mesh_national.py:76`; `db/migrate_080_engine_role.sql:121`; `governance/undeclared_tables_baseline.txt:65` |
 | 6 | `pv_capacity_residential_cells.parquet` | a | dbt model `pv_mesh_1km` (`public_data.pv_mesh_1km` is a view over it) | `mesh_1km, pv_res_kw` to `mesh_code, pv_kw` | **yes**: `substation_load_pv_capacity_residential_cells` | `engine:tools/extract_inputs.py:146`; `dbt/models/pv_mesh_1km.sql`; `dbt/models/sources.yml:152` |
 | 7 | `pv_capacity_commercial_cells.parquet` | a | `public_data.pv_com_mesh_1km` | `mesh_1km, pv_com_kw` to `mesh_code, pv_kw` | **yes**: `substation_load_pv_capacity_commercial_cells` | `engine:tools/extract_inputs.py:152`; `dbt/models/sources.yml:171`; `dbt/grants.yml:30` |
-| 8 | `pv_registry_size_bands.parquet` | b | `public_data.fit_area_pv` (Table B, quarter ending 2024-09-30) | installed new plus transferred capacity, AC, by municipality and band, summed to the four bands and to the utility area by a municipality-to-area map that is not a warehouse table (it is code in `dt/foundation/build_fit_regional.py`). Today the engine's file is the tracked CSV `artifacts/fit/fit_regional_capacity_202409.csv`, which has no generator | **slice 2c**: `substation_load_pv_registry_size_bands`, over the seed `fit_regional_capacity_202409` (the tracked file, loaded as published) | `engine:tools/extract_inputs.py:160`; `dt/foundation/build_fit_regional.py:1`; `db/migrate_043_fit_area_pv.sql:35`; `docs/MODEL_CARD.md:71`; `governance/undeclared_tables_baseline.txt:66` |
+| 8 | `pv_registry_size_bands.parquet` | b | `public_data.fit_area_pv` (Table B, each fiscal year's 30 September) | installed new plus transferred capacity, AC, by municipality and band, summed to the four bands and to the utility area by the seed `utility_area_of_place` (`fit_pv_installed_capacity`, #1548), rounded to 0.1 MW; the export binds one year | **#1641**: `substation_load_pv_registry_size_bands`, over `fit_pv_installed_capacity` (slice 2c loaded the seed `fit_regional_capacity_202409`, which the production engine still reads) | `engine:tools/extract_inputs.py:160`; `dt/foundation/build_fit_regional.py:1`; `db/migrate_043_fit_area_pv.sql:35`; `docs/MODEL_CARD.md:71`; `governance/undeclared_tables_baseline.txt:66` |
 | 9 | `area_pv_potential.parquet` | b | `<estimates>.pv_regional_gen` | FY2024 rows; `ts` to the naive Japan-time hour | **slice 2**: `substation_load_area_pv_potential`, through the view `canonical.v_pv_regional_gen` (`<estimates>` stays closed to dbt) | `engine:tools/extract_inputs.py:169`; `dt/foundation/pv_potential.py:1` (then FY2024 only; any fiscal year since #1522); `db/migrate_080_engine_role.sql:117`; `governance/undeclared_tables_baseline.txt:50` |
 | 10 | `area_pv_curtailment.parquet` | b | `public_data.pv_curtailment` (its name since migrate_202612231800), column `pv_curtail_mw` only (decision 0006) | `ts` to the naive time as the engine's `hour`, at the warehouse's half-hourly grain; the engine keeps the hour-start rows (below, "Period and vintage") | **slice 2**: `substation_load_area_pv_curtailment`, through the view `canonical.v_pv_curtailment`, which has no `pv_actual_mw` | `engine:tools/extract_inputs.py:175`; `docs/MODEL_CARD.md:73`; `dt/foundation/pv1_national.py:143`; `db/migrate_080_engine_role.sql:119`; `governance/undeclared_tables_baseline.txt:88` |
 | 11 to 20 | `line_flows/<AREA>.parquet`, ten files | b | `public_data.flow_estimation_input` | `equipment_type = 'line'`, `fiscal_year = 2024`; `ts` to the naive Japan-time hour; `flow_mw` numeric to float8. One model for the ten files: the area is the column `utility` | **yes**: `substation_load_line_flows` | `engine:tools/extract_inputs.py:183`; `db/migrate_041_flow_truth_year.sql:185`; `db/migrate_002_flow_measured.sql:10`; `dbt/models/sources.yml:85`; `dbt/grants.yml:53` |
@@ -52,8 +52,8 @@ is classed against the warehouse:
 
 **Counts: 7 (a), 16 (b), 5 (c).** Slice 1 built 6 models, which stand for 15 of the 28 files (rows 2, 3, 4, 6, 7 and 11 to 20); slice 2
 builds 4 more (rows 1, 5, 9 and 10); slice 3 builds 1 (row 21); slice 2c builds 3 (rows 8, 25 and 26); #1434 builds 3 (rows 22 to 24), so
-17 models stand for the 26 input files. Left: the two truth files (rows 27 and 28); rows 8 and 26 are loaded as published, and whether they
-are recomputed from the warehouse waits on a decision (below, step 6).
+17 models stand for the 26 input files. Left: the two truth files (rows 27 and 28). Row 8 is recomputed from the warehouse for every fiscal
+year (#1641); row 26 is loaded as published, and whether it is recomputed waits on a decision (below, step 6).
 
 The warehouse holds TEPCO topology tables (`public_data.tepco_topo_edge`, `tepco_tier1_assembly`, `tepco_pdf_edge_candidate`;
 `governance/undeclared_tables_baseline.txt:90`); none of them is declared, and none is shown to hold rows 21 to 25, so those stay (c).
@@ -118,8 +118,8 @@ adds").
     new name, table or column. The engine's file cannot be renamed either, since contract C16b admits no new tracked data file. A unit test
     holds every value equal to the engine's file, whose sha256 the golden reference pins.
 - `substation_load_pv_registry_size_bands` (row 8, key `utility`) and `substation_load_area_aggregates` (row 26, key `utility`): casts and
-  renames of the seeds, loaded as published, so no engine input value changes. Recomputing either from the warehouse is a change of the
-  engine's input and stays open (step 6).
+  renames of the seeds, loaded as published, so no engine input value changes. #1641 moved row 8 to `fit_pv_installed_capacity`, after its
+  FY2024 sums reconciled with the seed; recomputing row 26 is a change of the engine's input and stays open (step 6).
 - `substation_load_tokyo_duplicate_line_series` (row 25, key `equipment_id`), with its rule written down: a line of utility TEPCO whose
   fiscal-year-2024 hourly series is identical, hour for hour (the same hours, the same `flow_mw`, a missing value equal only to a missing
   value), to the series of another line metered at the same station (`metering_station` of the endpoints model, not empty); in each group of
@@ -190,7 +190,7 @@ run records the hash of each of its inputs; a release run logs the folder itself
 |---|---|---|---|
 | line flows | FY2024, extracted from the snapshot of 2026-09-15 | FY2024 of the estimating side's view, every area; the view keeps FY2024 by rule (`db/migrate_041_flow_truth_year.sql:185`) and maps Kyushu's spill rows (§7 of `docs/DATA_CONTRACT.md`) | **Chubu differs.** The Chubu reload of 2026-10-13 (load batch 46) brought 109 backbone line devices into the flow records, and migrate_068 (2026-11-28) holds 10 of them out of the input (`db/migrate_068_hold_chubu_backbone_lines.sql:4`). The warehouse's Chubu lines are therefore not the engine's file. Any other reload after 2026-09-15 differs the same way; the row count per area against `engine:data/MANIFEST.json` settles it on the first build |
 | residential and commercial PV cells | "status at the end of September 2024" (`engine:INPUTS.md:209`) | the catalogue records the FIT municipal data month as September 2025 (`dbt/models/sources.yml:157`) and the facility file as saved 9 June 2026 (`dbt/models/sources.yml:176`); only data month 202509 of the municipal sheet is loaded (`dbt/models/sources_inputs.yml:111`) | **Mismatch on paper.** Either the engine's note or the catalogue is wrong about the snapshot's cell layers. `select distinct data_month from public_data.fit_b_city` decides the warehouse side; if it is 202509, the cells are a year newer than the area size bands (row 8, September 2024), which the visible share mixes with them |
-| PV size bands by area | September 2024 | `public_data.fit_area_pv` holds quarter-ends from 2017-06 to 2026-03 (`db/migrate_043_fit_area_pv.sql:3`) | the same quarter exists; the model must pin `snapshot_end = 2024-09-30` |
+| PV size bands by area | September 2024 | `public_data.fit_area_pv` holds quarter-ends from 2017-06 to 2026-03 (`db/migrate_043_fit_area_pv.sql:3`) | matches: fiscal year N is the `N-09-30` snapshot (`fit_pv_installed_capacity`), and the export binds the year |
 | population census | 2020, T001140 | 2020, T001140 (`dt/ingest/ingest_census_mesh_national.py:2`) | matches |
 | economic census | 2021 Economic Census for Business Activity | e-Stat T000918; the loader records no survey year (`dt/ingest/ingest_econ_mesh_national.py:2`) | year to confirm on e-Stat's table page before the model is built |
 | capacity tables | editions of 30 April to 3 July 2026 | the catalogue records list editions in the same range (`dbt/models/sources.yml:13`) | matches; Tokyo's `sec_kv` provenance caution (`engine:INPUTS.md:53`) holds for both |
@@ -220,10 +220,9 @@ Host and decision steps, in order:
    `dbt/models/sources_inputs.yml`, its line deleted from `governance/undeclared_tables_baseline.txt`, and a migration):
    `public_data.fit_area_pv` (row 8); two views of `validation` for the calibration truth, TEPCO only (rows 27 and 28, the pattern of
    `canonical.v_station_key_master` in `dbt/grants.yml`).
-6. **Decisions that are not the platform's:** whether row 8 is recomputed from `public_data.fit_area_pv`, and with it the
-   municipality-to-area map as a seed or a table; the station-name rule of row 27; whether row 10 moves from the hour-start value the engine
+6. **Decisions that are not the platform's:** the station-name rule of row 27; whether row 10 moves from the hour-start value the engine
    keeps today to the half-hour mean; and whether `area_aggregates` (row 26) is recomputed from the census tables and
-   `canonical.haihen_roster` (a change of the engine's input, for the estimation owner). Slice 2c loads rows 8 and 26 as published until then.
+   `canonical.haihen_roster` (a change of the engine's input, for the estimation owner). Slice 2c loads row 26 as published until then.
 
 7. **Slices 3 and 2c on a host**: `dbt seed --select tepco_edges_raw`, then `dbt build --select tepco_edges_raw+`; and
    `dbt seed --select fit_regional_capacity_202409 area_aggregates`, then `dbt build --select path:models/engine_inputs`, with the dev

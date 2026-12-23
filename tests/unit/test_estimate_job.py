@@ -108,7 +108,8 @@ def test_a_plan_with_no_year_resolves_the_newest_complete_year_once(env, capsys,
     (text, params), = asked
     schema = M.prod_schema()
     assert f'FROM "{schema}"."substation_load_line_flows"' in text and f'FROM "{schema}"."substation_load_area_pv_potential"' in text
-    assert text.count(" INTERSECT ") == 1 and text.count('"utility" = ANY(%(areas)s)') == 2 and text.startswith('SELECT max("fiscal_year")')
+    assert f'FROM "{schema}"."substation_load_pv_registry_size_bands"' in text                                      # #1641
+    assert text.count(" INTERSECT ") == 2 and text.count('"utility" = ANY(%(areas)s)') == 3 and text.startswith('SELECT max("fiscal_year")')
     assert params == {"areas": ["KANSAI", "TEPCO"], "count": 2} and "TEPCO" not in text and "KANSAI" not in text
     assert exports["argv"][-1][-4:] == ["--fiscal-year", "2025", "--areas", "TEPCO,KANSAI"]  # the areas whose inputs it checked
     run = client.get_run(json.loads(line)["run_id"])
@@ -118,6 +119,31 @@ def test_a_plan_with_no_year_resolves_the_newest_complete_year_once(env, capsys,
     assert plan(capsys, year=())[0] == 0
     (text, _), = asked
     assert "substation_load_line_flows" in text and "pv_potential" not in text and "INTERSECT" not in text
+
+
+def test_a_year_with_flows_and_pv_potential_but_no_size_bands_is_not_the_newest(monkeypatch):
+    """#1641: the size bands are rows-required, so a FY2025 with line flows and PV potential in both areas but no 30 September snapshot
+    of Table B leaves FY2024 the newest year. The composed query runs on DuckDB in memory (synthetic rows, no database)."""
+    duckdb = pytest.importorskip("duckdb")
+    from dt import db
+
+    schema, con = M.prod_schema(), duckdb.connect()
+    con.execute(f'CREATE SCHEMA "{schema}"')
+    years = {"substation_load_line_flows": (2024, 2025), "substation_load_area_pv_potential": (2024, 2025),
+             "substation_load_pv_registry_size_bands": (2024,)}
+    for name, held in years.items():
+        con.execute(f'CREATE TABLE "{schema}"."{name}" (utility VARCHAR, fiscal_year INTEGER)')
+        con.executemany(f'INSERT INTO "{schema}"."{name}" VALUES (?, ?)', [(a, y) for a in ("TEPCO", "KANSAI") for y in held])
+
+    def text(statement, params=None):
+        query = statement.as_string().replace("= ANY(%(areas)s)", "IN (SELECT unnest($areas))").replace("%(count)s", "$count")
+        (found,) = con.execute(query, params).fetchone()
+        return "" if found is None else str(found)
+
+    monkeypatch.setattr(db, "text", text)
+    assert J.newest_year(["TEPCO", "KANSAI"]) == 2024
+    con.execute(f'INSERT INTO "{schema}"."substation_load_pv_registry_size_bands" VALUES (?, ?), (?, ?)', ["TEPCO", 2025, "KANSAI", 2025])
+    assert J.newest_year(["TEPCO", "KANSAI"]) == 2025
 
 
 @pytest.mark.parametrize("case", ["empty", "no_year"])
@@ -138,8 +164,8 @@ def test_a_plan_with_no_year_refuses_and_opens_nothing(env, capsys, monkeypatch,
     code, line = plan(capsys, year=())
     assert code == 2 and runs(client) == []
     if case == "empty":
-        assert ("no fiscal year has rows of substation_load_line_flows, substation_load_area_pv_potential "
-                "in every area of TEPCO, KANSAI") in line
+        assert ("no fiscal year has rows of substation_load_line_flows, substation_load_area_pv_potential, "
+                "substation_load_pv_registry_size_bands in every area of TEPCO, KANSAI") in line
     else:
         assert "substation_load_area_pv_potential has no column fiscal_year" in line
 

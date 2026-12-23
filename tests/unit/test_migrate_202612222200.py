@@ -185,8 +185,11 @@ def test_the_reconciliation_compares_fy2024_with_the_seed_per_utility_and_band_a
         assert column in flat, column
 
 
-def test_no_model_but_the_new_one_reads_the_table_and_no_engine_input_reads_the_model():
+def test_no_model_but_the_new_one_reads_the_table_and_the_size_bands_alone_of_the_engine_inputs_read_the_model():
+    """#1641: the cutover moved the PV size-band engine input, and no other, from the seed to the model."""
     readers = [p.relative_to(DBT).as_posix() for p in (DBT / "models").rglob("*.sql") if "'fit_area_pv'" in p.read_text(encoding="utf-8")]
     assert readers == ["models/fit_pv_installed_capacity.sql"]
+    consumers = [p.stem for p in (DBT / "models" / "engine_inputs").rglob("*.sql") if "ref('fit_pv_installed_capacity')" in p.read_text(encoding="utf-8")]
+    assert consumers == ["substation_load_pv_registry_size_bands"]
     for p in (DBT / "models" / "engine_inputs").rglob("*.sql"):
-        assert "fit_pv_installed_capacity" not in p.read_text(encoding="utf-8"), p.name
+        assert "fit_regional_capacity_202409" not in p.read_text(encoding="utf-8"), p.name

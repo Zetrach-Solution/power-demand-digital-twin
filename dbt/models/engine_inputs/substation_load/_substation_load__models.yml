@@ -501,7 +501,7 @@ models:
         data_type: double precision
 
   - name: substation_load_pv_registry_size_bands
-    description: "The substation load engine's input pv_registry_size_bands: PV capacity in operation by utility area and FIT size band, AC, from ANRE's Table B for the quarter ending 2024-09-30. Loaded as published, from the seed fit_regional_capacity_202409, the tracked file artifacts/fit/fit_regional_capacity_202409.csv the production engine reads; whether it is recomputed from public_data.fit_area_pv is an open decision (docs/proposals/2026-12-15_engine_input_contracts.md)."
+    description: "The substation load engine's input pv_registry_size_bands: PV capacity in operation by utility area and FIT size band, AC, from ANRE's Table B at each fiscal year's 30 September, for every fiscal year fit_pv_installed_capacity holds: its municipalities summed to the area and rounded to 0.1 MW, as the reconciliation test fit_pv_installed_capacity_reconciles_with_the_fy2024_seed rounds them. The export binds one year."
     config:
       meta:
         sensitivity: null
@@ -510,15 +510,16 @@ models:
         update_freq: null
         source: null
         engine_input: pv_registry_size_bands.parquet
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [fiscal_year, utility]
+          description: "(fiscal_year, utility) is the key. Any row returned is a key held by more than one row."
     columns:
       - name: utility
-        description: "The utility area, as an upper-case code. The key."
+        description: "The utility area, as an upper-case code."
         data_type: text
-        data_tests:
-          - not_null
-          - unique
-          - dbt_utils.at_least_one:
-              description: "Fails when the model built no rows: an empty build passes every not_null test."
+        data_tests: [not_null]
       - name: below_10kw_mw
         description: "PV capacity in operation below 10 kW, AC, in MW."
         data_type: double precision
@@ -531,6 +532,13 @@ models:
       - name: from_2mw_mw
         description: "PV capacity in operation of 2 MW and above, AC, in MW."
         data_type: double precision
+      - name: fiscal_year
+        description: "The fiscal year whose 30 September snapshot of Table B the row is summed from. Not in the engine's file: the export binds one year and leaves the column out."
+        data_type: integer
+        data_tests:
+          - not_null
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
 
   - name: substation_load_area_aggregates
     description: "The substation load engine's input area_aggregates: per utility area, the manufacturing share of employees and households per MW of listed capacity. Loaded as published, from the seed area_aggregates, which holds the engine columns of the tracked file artifacts/out/national_verdict_v5.csv the production engine reads; whether it is recomputed from the census tables and the capacity lists, which moves households per MW, is an open decision of the estimation owner (docs/proposals/2026-12-15_engine_input_contracts.md)."
@@ -585,3 +593,47 @@ models:
         description: "The fiscal year whose series repeat. Not in the engine's file: the export binds one year and leaves the column out."
         data_type: integer
         data_tests: [not_null]
+
+unit_tests:
+  - name: substation_load_pv_registry_size_bands_sums_the_municipalities_of_an_area_per_fiscal_year
+    description: "Two municipalities of one utility area are summed within each fiscal year, never across years, and kW become MW."
+    model: substation_load_pv_registry_size_bands
+    given:
+      - input: ref('fit_pv_installed_capacity')
+        rows:
+          - {fiscal_year: 2024, area_label_ja: a, utility: TEPCO, lt10_kw: 1000, from_10_to_50_kw: 200, from_50_to_2000_kw: 300, from_2000_kw: 4000}
+          - {fiscal_year: 2024, area_label_ja: b, utility: TEPCO, lt10_kw: 2000, from_10_to_50_kw: 100, from_50_to_2000_kw: 0, from_2000_kw: 1000}
+          - {fiscal_year: 2025, area_label_ja: a, utility: TEPCO, lt10_kw: 1500, from_10_to_50_kw: 200, from_50_to_2000_kw: 300, from_2000_kw: 4000}
+          - {fiscal_year: 2025, area_label_ja: b, utility: TEPCO, lt10_kw: 2500, from_10_to_50_kw: 100, from_50_to_2000_kw: 100, from_2000_kw: 1000}
+    expect:
+      rows:
+        - {utility: TEPCO, below_10kw_mw: 3.0, from_10_to_50kw_mw: 0.3, from_50kw_to_2mw_mw: 0.3, from_2mw_mw: 5.0, fiscal_year: 2024}
+        - {utility: TEPCO, below_10kw_mw: 4.0, from_10_to_50kw_mw: 0.3, from_50kw_to_2mw_mw: 0.4, from_2mw_mw: 5.0, fiscal_year: 2025}
+
+  - name: substation_load_pv_registry_size_bands_rounds_each_band_to_a_tenth_of_a_megawatt
+    description: "A band is rounded to 0.1 MW after the sum, as the reconciliation with the FY2024 seed rounds it: 4553.14 MW and 4553.06 MW both give 4553.1."
+    model: substation_load_pv_registry_size_bands
+    given:
+      - input: ref('fit_pv_installed_capacity')
+        rows:
+          - {fiscal_year: 2024, area_label_ja: a, utility: CHUBU, lt10_kw: 4553140, from_10_to_50_kw: 0, from_50_to_2000_kw: 0, from_2000_kw: 0}
+          - {fiscal_year: 2024, area_label_ja: b, utility: KANSAI, lt10_kw: 0, from_10_to_50_kw: 0, from_50_to_2000_kw: 0, from_2000_kw: 4553060}
+    expect:
+      rows:
+        - {utility: CHUBU, below_10kw_mw: 4553.1, from_10_to_50kw_mw: 0.0, from_50kw_to_2mw_mw: 0.0, from_2mw_mw: 0.0, fiscal_year: 2024}
+        - {utility: KANSAI, below_10kw_mw: 0.0, from_10_to_50kw_mw: 0.0, from_50kw_to_2mw_mw: 0.0, from_2mw_mw: 4553.1, fiscal_year: 2024}
+
+  - name: substation_load_pv_registry_size_bands_gives_no_row_for_an_area_with_no_rows_in_a_year
+    description: "An area with no municipality in a fiscal year has no row for that year, never a row of zeros."
+    model: substation_load_pv_registry_size_bands
+    given:
+      - input: ref('fit_pv_installed_capacity')
+        rows:
+          - {fiscal_year: 2024, area_label_ja: a, utility: HOKKAIDO, lt10_kw: 1000, from_10_to_50_kw: 0, from_50_to_2000_kw: 0, from_2000_kw: 0}
+          - {fiscal_year: 2024, area_label_ja: b, utility: TOHOKU, lt10_kw: 2000, from_10_to_50_kw: 0, from_50_to_2000_kw: 0, from_2000_kw: 0}
+          - {fiscal_year: 2025, area_label_ja: a, utility: HOKKAIDO, lt10_kw: 3000, from_10_to_50_kw: 0, from_50_to_2000_kw: 0, from_2000_kw: 0}
+    expect:
+      rows:
+        - {utility: HOKKAIDO, below_10kw_mw: 1.0, from_10_to_50kw_mw: 0.0, from_50kw_to_2mw_mw: 0.0, from_2mw_mw: 0.0, fiscal_year: 2024}
+        - {utility: TOHOKU, below_10kw_mw: 2.0, from_10_to_50kw_mw: 0.0, from_50kw_to_2mw_mw: 0.0, from_2mw_mw: 0.0, fiscal_year: 2024}
+        - {utility: HOKKAIDO, below_10kw_mw: 3.0, from_10_to_50kw_mw: 0.0, from_50kw_to_2mw_mw: 0.0, from_2mw_mw: 0.0, fiscal_year: 2025}
