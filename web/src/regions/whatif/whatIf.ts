@@ -303,7 +303,10 @@ function kwOf(item: Part | Modification): { kind: Kind; kw: number } {
  * its kind bears on (`HEADROOM_KINDS`), a store's power on both. A pre-application screen against the rating, a notice that never blocks Run. None when the
  * capacity is unknown or a size is empty or unreadable.
  */
-export function beyondCapacity(items: readonly (Part | Modification)[], capacityMw: number | null | undefined): BeyondCapacity[] {
+export function beyondCapacity(
+  items: readonly (Part | Modification)[],
+  capacityMw: number | null | undefined,
+): BeyondCapacity[] {
   if (capacityMw === null || capacityMw === undefined) return [];
   const sized = items.map(kwOf);
   if (sized.some((s) => !Number.isFinite(s.kw))) return [];
