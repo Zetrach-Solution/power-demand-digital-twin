@@ -462,7 +462,7 @@ def test_sql_built_from_a_string_is_ruff_s608_and_the_listed_files_still_build_i
     import sys
     ignores = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["ruff"]["lint"]["per-file-ignores"]
     assert "S608" in tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["ruff"]["lint"]["select"]
-    assert not any(k.startswith("!") for k in ignores) and ignores["tests/**"] == ["S608"]
+    assert not any(k.startswith("!") for k in ignores) and ignores["tests/**"] == ["S608", "S311", "S324"]
     files = sorted(k for k, v in ignores.items() if "S608" in v and k != "tests/**")
     assert all((ROOT / f).is_file() for f in files), [f for f in files if not (ROOT / f).is_file()]
     p = subprocess.run([sys.executable, "-m", "ruff", "check", "--select", "S608", "--config", "lint.per-file-ignores = {}", "--output-format", "concise",
