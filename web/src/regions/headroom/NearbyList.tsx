@@ -52,7 +52,7 @@ export function NearbyList({
               >
                 <button
                   type="button"
-                  className="min-w-[9rem] max-w-full flex-1 truncate text-left underline-offset-2 hover:underline"
+                  className="min-w-[9rem] max-w-full flex-1 whitespace-normal break-words text-left underline-offset-2 hover:underline"
                   onClick={() => onSelect(r.unit.key)}
                 >
                   {r.unit.name}

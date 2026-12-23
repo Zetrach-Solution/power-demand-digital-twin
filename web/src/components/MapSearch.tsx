@@ -175,7 +175,7 @@ export function MapSearch({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => pickTown(o.municipality.units)}
             >
-              <span className="truncate">{o.municipality.name}</span>
+              <span className="whitespace-normal break-words">{o.municipality.name}</span>
             </li>
           ) : (
             <li
@@ -192,7 +192,8 @@ export function MapSearch({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => pick(o.hit.unit)}
             >
-              <span className="truncate">{o.hit.unit.name}</span>
+              {/* The name wraps: two names that share a long prefix must read differently before the pick. The place line may stay one line; the inspector shows it in full. */}
+              <span className="whitespace-normal break-words">{o.hit.unit.name}</span>
               <span className="truncate text-[11px] text-mute">{place(o.hit.unit)}</span>
               {notOnMap?.(o.hit.unit) && tagged && (
                 <span className="truncate text-[11px] text-mute" data-testid="map-search-not-on-map">

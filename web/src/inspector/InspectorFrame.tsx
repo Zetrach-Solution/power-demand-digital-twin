@@ -62,7 +62,8 @@ export function InspectorFrame({
                 {label}
               </p>
             )}
-            <h2 className="truncate text-lg font-semibold leading-[22px]" data-testid="inspector-name">
+            {/* The name is what tells a member they have the right station: a long one wraps, never cut by an ellipsis. */}
+            <h2 className="break-words text-lg font-semibold leading-[22px]" data-testid="inspector-name">
               {name}
             </h2>
           </div>
