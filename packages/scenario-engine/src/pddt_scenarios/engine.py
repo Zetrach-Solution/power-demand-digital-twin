@@ -232,8 +232,8 @@ def _duration(part: BaseModel, point: Point) -> dict[str, object] | None:
 
 
 def _profile(part: BaseModel, point: Point) -> dict[str, object] | None:
-    if not isinstance(part, AddLoad):
-        return None
+    if not isinstance(part, AddLoad) or part.profile == "custom":
+        return None  # a custom profile is the developer's own load: it has no other profile
     return {"profile": "demand" if part.profile == "flat" else "flat"}
 
 
@@ -252,7 +252,8 @@ ONE_AT_A_TIME = (
 
 - `efficiency`: every storage part's (D3's) round-trip efficiency set to each percent of `EFFICIENCY_PERCENT`;
 - `duration`: every storage part's duration at each percent of `DURATION_PERCENT` of its own;
-- `profile`: every added load (D2) with the other profile, `flat` for `demand` and `demand` for `flat`, the one point `other`;
+- `profile`: every added load (D2) with the other profile, `flat` for `demand` and `demand` for `flat`, the one point `other`; a load
+  with a `custom` profile has no other, so it gives no row;
 - `non_firm`: every flexible load's non-firm share set to each percent of `NON_FIRM_PERCENT`.
 
 The size, the fifth input, is the sensitivity curve's (`sweep`)."""

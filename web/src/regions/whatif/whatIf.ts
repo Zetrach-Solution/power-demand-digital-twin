@@ -95,7 +95,7 @@ export function outOfRange(text: string, b: Bound, badInput = false): { row: str
 }
 
 export type Values = Record<Field, string>;
-export type Profile = "flat" | "demand";
+export type Profile = "flat" | "demand" | "custom";
 /** Added storage's dispatch modes, as the API names them; the first is its default. */
 export type Dispatch = Extract<Modification, { type: "add_storage" }>["dispatch"];
 export const DISPATCHES: [Dispatch, ...Dispatch[]] = ["reverse_flow", "peak_shave", "capture"];
@@ -116,13 +116,16 @@ export type Connection = Extract<Modification, { type: "add_load" }>["connection
 export const CONNECTIONS: [Connection, ...Connection[]] = ["firm", "flexible"];
 /**
  * One part of the project as the form holds it: its kind, its fields as typed, the fields whose text the browser cannot read as a number, for added load its
- * shape over the year and its connection, for storage its dispatch.
+ * shape over the year (and, for a custom profile, the developer's own hourly values, `shape_kw`, carried unchanged) and its connection, for storage its
+ * dispatch.
  */
 export interface Part {
   kind: Kind;
   values: Values;
   unreadable: Partial<Record<Field, true>>;
   profile: Profile;
+  /** The custom profile's hourly values, as a listed run carries them (#1910); the form has no upload, so only a re-opened run has one. */
+  shape_kw?: number[];
   dispatch: Dispatch;
   connection: Connection;
 }
@@ -190,6 +193,7 @@ export function partOf(m: Modification): Part {
       ...(m.type === "add_load" && m.non_firm_share !== undefined ? { [SHARE]: percentText(m.non_firm_share) } : {}),
     },
     profile: m.type === "add_load" ? m.profile : "flat",
+    ...(m.type === "add_load" && m.shape_kw ? { shape_kw: m.shape_kw } : {}),
     // A run listed by the API carries no connection when it is the default.
     connection: (m.type === "add_load" ? (m.connection as Connection | undefined) : undefined) ?? NEW_PART.connection,
   };
@@ -200,9 +204,19 @@ export function partOf(m: Modification): Part {
  * canonical form and its list of runs leave them out, so the body is the one it was before the field existed; the generated type marks each field required
  * only because it has a default.
  */
-function modificationOf(station_id: string, { kind, values: v, profile, dispatch, connection }: Part): Modification {
+function modificationOf(
+  station_id: string,
+  { kind, values: v, profile, shape_kw, dispatch, connection }: Part,
+): Modification {
   if (kind === "add_load") {
-    const load = { type: kind, station_id, size_kw: Number(v.size_kw), profile };
+    // The shape goes only with the custom profile, which the API refuses without it and the other profiles refuse with it.
+    const load = {
+      type: kind,
+      station_id,
+      size_kw: Number(v.size_kw),
+      profile,
+      ...(profile === "custom" ? { shape_kw } : {}),
+    };
     if (connection === NEW_PART.connection) return load as Modification;
     // The share is sent as a fraction, only under 100 percent: a flexible load of the default share keeps the body it had before the share existed.
     const share = Number(v[SHARE]);
@@ -831,7 +845,11 @@ export const KIND_ROW: Record<Kind, string> = {
   add_storage: "What-if, kind, storage",
   add_pv: "What-if, kind, pv",
 };
-const PROFILE_ROW = { flat: "What-if, profile, flat", demand: "What-if, profile, demand" } as const;
+const PROFILE_ROW = {
+  flat: "What-if, profile, flat",
+  demand: "What-if, profile, demand",
+  custom: "What-if, profile, custom",
+} as const;
 export const DISPATCH_ROW: Record<Dispatch, string> = {
   reverse_flow: "What-if, dispatch, reverse flow",
   peak_shave: "What-if, dispatch, peak shave",

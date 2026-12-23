@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from datetime import date
 from typing import TYPE_CHECKING, Annotated, Any, Self, Union
 
 import rfc8785
@@ -29,6 +30,7 @@ from pydantic import (
 from pddt_scenarios.contract import DISCRIMINATOR, modification_types
 from pddt_scenarios.limits import (
     ALIAS_MAX,
+    CUSTOM_PROFILES_MAX,
     MODEL_NAME_MAX,
     MODEL_NAME_PATTERN,
     MODIFICATIONS_MAX,
@@ -38,6 +40,7 @@ from pddt_scenarios.limits import (
     PARAMETERS_MAX,
     PUBLISHED_WEATHER_YEAR,
     RUN_COST_MAX,
+    SHAPE_HOURS_MAX,
     SIZE_KW_MAX,
     SPEC_JSON_BYTES_MAX,
     STATION_ID_MAX,
@@ -48,6 +51,7 @@ from pddt_scenarios.limits import (
 
 __all__ = [
     "ALIAS_MAX",
+    "CUSTOM_PROFILES_MAX",
     "I_JSON_INT",
     "MODEL_NAME_MAX",
     "MODEL_NAME_PATTERN",
@@ -57,6 +61,7 @@ __all__ = [
     "PARAMETER_NAME_PATTERN",
     "PARAMETER_TEXT_MAX",
     "RUN_COST_MAX",
+    "SHAPE_HOURS_MAX",
     "SIZE_KW_MAX",
     "SPEC_JSON_BYTES_MAX",
     "PUBLISHED_WEATHER_YEAR",
@@ -110,6 +115,12 @@ class BaseCaseRef(BaseModel):
 
 # The published base case's names, here rather than in `pddt_scenarios.pub_source` (which uses them) so that the API, which may import this module
 # and no model code (decision 0081 point 5.2), serves the one composition and the one weather year (PUBLISHED_WEATHER_YEAR, declared in `limits`).
+
+
+def _fiscal_year_hours(fy: int) -> int:
+    """The hours of fiscal year `fy`, 1 April to 31 March, from the calendar. `dt.core.fiscal_calendar.fiscal_year_hours` (#1905)
+    restated, as `base_case.HOURS` is, because this package may not import `dt`; a test holds the two equal."""
+    return 24 * (date(fy + 1, 4, 1) - date(fy, 4, 1)).days
 
 
 def build_version(model_name: str, version: str) -> str:
@@ -201,6 +212,27 @@ class ScenarioSpec(BaseModel):
                 f"the run's cost, {_stations(self)} stations times {len(self.modifications)} modifications = {cost}, "
                 f"is over the cap of {RUN_COST_MAX} per run (pddt_scenarios.limits.RUN_COST_MAX)"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _custom_profiles_span_the_weather_year(self) -> Self:
+        hours = _fiscal_year_hours(self.base_case.weather_year)
+        custom = [
+            (i, s)
+            for i, m in enumerate(self.modifications)
+            if (s := getattr(m, "shape_kw", None)) is not None
+        ]
+        if len(custom) > CUSTOM_PROFILES_MAX:
+            raise ValueError(
+                f"{len(custom)} custom load profiles, over the {CUSTOM_PROFILES_MAX} one spec carries "
+                "(pddt_scenarios.limits.CUSTOM_PROFILES_MAX)"
+            )
+        for position, shape in custom:
+            if len(shape) != hours:
+                raise ValueError(
+                    f"modification {position}: the custom profile has {len(shape)} hourly values, and fiscal year "
+                    f"{self.base_case.weather_year} has {hours} hours"
+                )
         return self
 
     @model_validator(mode="after")

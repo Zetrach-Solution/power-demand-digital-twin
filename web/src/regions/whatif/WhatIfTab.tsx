@@ -525,6 +525,8 @@ function PartFields({
           >
             <option value="flat">{t("What-if, profile, flat")}</option>
             <option value="demand">{t("What-if, profile, demand")}</option>
+            {/* Only a part that carries its own hourly values, a re-opened run's: the form has no upload. */}
+            {part.shape_kw && <option value="custom">{t("What-if, profile, custom")}</option>}
           </select>
           <label className="block" htmlFor={`${id}-connection`}>
             {t("What-if, connection")}

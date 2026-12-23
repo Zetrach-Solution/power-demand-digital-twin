@@ -74,9 +74,18 @@ PUBLISHED_WEATHER_YEAR = 2024
 `spec`, for the reason above: `base_case` reads it, and `spec` imports `base_case` through the modification types. Another year is a later
 modification type."""
 
+SHAPE_HOURS_MAX = 24 * 366
+"""The longest custom load profile (D2's `shape_kw`), in hours: a fiscal year that holds 29 February. Its exact length is the hours of the
+spec's weather year, which `ScenarioSpec` checks; this bound stops a longer list before the model reads it."""
+
+CUSTOM_PROFILES_MAX = 8
+"""The most added loads with a custom profile (`profile: "custom"`, one value per hour of the year, about 200 kB of JSON at most) one spec
+carries: a site screening's handful of candidate loads, while the spec stays within `SPEC_JSON_BYTES_MAX`."""
+
 SPEC_JSON_BYTES_MAX = 8 * 1024 * 1024
 """The most bytes a valid spec's canonical JSON (`canonical_json`) takes, 8 MiB, what the bounds above imply.
-The largest canonical form is `MODIFICATIONS_MAX` storage modifications at the longest station ids with the longest numbers (about 225
-bytes each, so about 4.5 MB), plus the longest parameters and base case; a test builds that spec and holds it under this limit.
+The largest canonical form is `MODIFICATIONS_MAX` modifications at the longest station ids with the longest numbers, storage at about 225
+bytes each (so about 4.5 MB), `CUSTOM_PROFILES_MAX` of them custom load profiles of `SHAPE_HOURS_MAX` such numbers (about 1.8 MB), plus the
+longest parameters and base case; a test builds that spec and holds it under this limit.
 The API also checks it on its own, as the byte bound of a submitted body read on the wire (dt/api/body.py): a body over it is refused from its
 `Content-Length`, or at the first chunk past it, before the model reads anything."""

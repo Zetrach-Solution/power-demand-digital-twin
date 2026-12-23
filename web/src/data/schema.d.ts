@@ -961,8 +961,9 @@ export interface paths {
          *     stations in the register's order and the KPIs in the What-if tab's order, paired as the tab pairs them; a KPI with no base has an empty
          *     `without_project` and `change`, never zero. A combined project's part rows, then each added load's connection rows (its firm size and, when
          *     flexible, the hours, energy and share curtailed), follow the station's KPIs as `part<n>.<kpi>`, `with_project` alone. The `#` header block holds the
-         *     data date, the project as entered with each added load's connection, the spec hash, the What-if caveat, the footer caveat and the terms, every
-         *     sentence a copy row. GeoJSON is one Feature per station with the station list's geometry, the station's columns
+         *     data date, the project as entered with each added load's connection, the spec hash, the run's assumptions in the What-if tab's words (the weather
+         *     year, the operating margin, each register source with the dates of its files, in the request's language), the What-if caveat, the footer caveat
+         *     and the terms, every sentence a copy row. GeoJSON is one Feature per station with the station list's geometry, the station's columns
          *     and each KPI's three values as properties, and the header block in the foreign member `pgdt`. No estimate run id, model version, commit or build id
          *     is in the file or its name, `pddt_whatif_<station>_<data date>_<spec hash, 8 characters>.csv` or `.geojson`. A screening delta, never a verdict.
          *     Every file made is recorded by the disclosure audit (organisation, spec hash, row count, SHA-256); 503 without a kept audit location or when the build
@@ -971,7 +972,8 @@ export interface paths {
          *     With `compare`, another run of the organisation, the file is a scenario comparison (#1767): the two runs side by side as one CSV, never a
          *     ranking. Columns `station_key`, `station_name`, `area`, `kpi`, `kpi_label`, `without_project` (the first run's), `first_run`, `second_run` and
          *     `difference` (the second less the first), every station either run names in the register's order, then the part and connection rows paired by
-         *     position; a value a run lacks is empty, never zero. The header names each run's spec hash and project lines. Either run unknown or another
+         *     position; a value a run lacks is empty, never zero. The header names each run's spec hash and project lines, then the shared base case's
+         *     assumptions once. Either run unknown or another
          *     organisation's is the one 404, either not succeeded the 409 `not_ready`, runs on different base cases the 409 `different_base_case`, and
          *     `compare` with `format=geojson` the fixed 400. The name is `pddt_whatif_compare_<station>_<data date>_<hash A, 8>_<hash B, 8>.csv`; the audit
          *     names both spec hashes.
@@ -1389,7 +1391,8 @@ export interface components {
             $defs: {
                 /**
                  * AddLoad
-                 * @description Add a load at one station: `size_kw` is its peak hourly value in kW, flat or shaped by the base case's own demand.
+                 * @description Add a load at one station: `size_kw` is its peak hourly value in kW, flat, shaped by the base case's own demand or by the
+                 *     developer's own hourly shape.
                  */
                 AddLoad: {
                     /**
@@ -1409,11 +1412,17 @@ export interface components {
                     size_kw: number;
                     /**
                      * Profile
-                     * @description flat: the size in every hour; demand: the base case's demand divided by its peak hour, times the size.
+                     * @description flat: the size in every hour; demand: the base case's demand divided by its peak hour, times the size; custom: shape_kw divided by its peak hour, times the size.
                      * @default flat
                      * @enum {string}
                      */
-                    profile: "flat" | "demand";
+                    profile: "flat" | "demand" | "custom";
+                    /**
+                     * Shape Kw
+                     * @description With the custom profile only, and required with it: the load's own shape, one value per hour of the weather year's fiscal year from its first hour, in any unit; normalised to its peak hour, so size_kw stays the peak.
+                     * @default null
+                     */
+                    shape_kw: number[] | null;
                     /**
                      * Connection
                      * @description firm: the load is never curtailed; flexible: a non-firm connection, curtailed last in, first out where it would take the forward flow above the operating margin.
@@ -1899,7 +1908,8 @@ export interface components {
         };
         /**
          * AddLoad
-         * @description Add a load at one station: `size_kw` is its peak hourly value in kW, flat or shaped by the base case's own demand.
+         * @description Add a load at one station: `size_kw` is its peak hourly value in kW, flat, shaped by the base case's own demand or by the
+         *     developer's own hourly shape.
          */
         AddLoad: {
             /**
@@ -1919,11 +1929,17 @@ export interface components {
             size_kw: number;
             /**
              * Profile
-             * @description flat: the size in every hour; demand: the base case's demand divided by its peak hour, times the size.
+             * @description flat: the size in every hour; demand: the base case's demand divided by its peak hour, times the size; custom: shape_kw divided by its peak hour, times the size.
              * @default flat
              * @enum {string}
              */
-            profile: "flat" | "demand";
+            profile: "flat" | "demand" | "custom";
+            /**
+             * Shape Kw
+             * @description With the custom profile only, and required with it: the load's own shape, one value per hour of the weather year's fiscal year from its first hour, in any unit; normalised to its peak hour, so size_kw stays the peak.
+             * @default null
+             */
+            shape_kw: number[] | null;
             /**
              * Connection
              * @description firm: the load is never curtailed; flexible: a non-firm connection, curtailed last in, first out where it would take the forward flow above the operating margin.

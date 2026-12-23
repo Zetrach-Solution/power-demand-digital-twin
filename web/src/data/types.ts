@@ -228,9 +228,9 @@ export interface DatasetFile {
 // The generator turns the schema's inline `$defs` into a property; no spec carries it.
 type GeneratedSpec = Omit<components["schemas"]["ScenarioSpec"], "$defs">;
 // The generator marks every field with a default required. An added load's non-firm share (#1793) is optional here, as the API's canonical form leaves
-// its default, 1, unwritten: a body without it is the one sent before it existed.
+// its default, 1, unwritten: a body without it is the one sent before it existed. So is a custom profile's shape (#1910), left out with every other profile.
 type SpecModification<M = NonNullable<GeneratedSpec["modifications"]>[number]> = M extends { non_firm_share: number }
-  ? Omit<M, "non_firm_share"> & { non_firm_share?: number }
+  ? Omit<M, "non_firm_share" | "shape_kw"> & { non_firm_share?: number; shape_kw?: number[] | null }
   : M;
 export type ScenarioSpec = {
   [K in keyof GeneratedSpec]: K extends "modifications" ? SpecModification[] : GeneratedSpec[K];

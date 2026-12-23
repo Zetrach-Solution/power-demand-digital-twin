@@ -259,6 +259,31 @@ describe("the spec the tab submits", () => {
     }
     expect(partOf({ type: "add_pv", station_id: "A/1", size_kw: 1 }).connection).toBe("firm");
   });
+  it("carries a custom load profile's hourly values unchanged, so a re-opened run re-runs with the same profile (#1910)", async () => {
+    const base = await createFixtureData("member").getScenarioBaseCase();
+    const shape_kw = [0.5, 1, 0, 0.25];
+    const listed = {
+      type: "add_load",
+      station_id: "A/1",
+      size_kw: 5000,
+      profile: "custom",
+      shape_kw,
+      connection: "flexible",
+    } as Modification;
+    const reopened = partOf(listed);
+    expect([reopened.profile, reopened.shape_kw]).toEqual(["custom", shape_kw]);
+    expect(specOf(base, "A/1", [reopened]).modifications).toEqual([listed]);
+    // Another profile sends no shape, as the API refuses one with it; the part keeps it, so custom can be chosen again.
+    const flat = { ...reopened, profile: "flat" as const };
+    expect(specOf(base, "A/1", [flat]).modifications![0]).not.toHaveProperty("shape_kw");
+    expect(specOf(base, "A/1", [{ ...flat, profile: "custom" }]).modifications).toEqual([listed]);
+    // A part with no shape, every part the form makes, has none.
+    expect(
+      partOf({ type: "add_load", station_id: "A/1", size_kw: 1, profile: "flat" } as Modification),
+    ).not.toHaveProperty("shape_kw");
+    for (const lang of ["en", "ja"] as const)
+      expect(SERVED_COPY.headroom![lang]!["What-if, profile, custom"], lang).toBeTruthy();
+  });
   it("has a copy row for the connection select, each connection, the result table and the curve in both languages", () => {
     const rows = [
       "What-if, connection",

@@ -713,6 +713,30 @@ def test_the_profile_sensitivity_runs_every_added_load_with_the_other_profile():
     assert _rows(rows, "profile.other.") == _kept(_spec(*other))
 
 
+def test_a_custom_load_runs_sweeps_and_has_no_profile_row():
+    # A custom profile is the developer's own load: the profile sensitivity has no other to give it, while a flat part beside it still
+    # takes its other. The sweep scales the size, the peak, and keeps the shape; a custom shape that is the flat one runs as the flat load.
+    night = tile_day([1.0] * 6 + [0.25] * 18).tolist()
+    custom = AddLoad(
+        station_id="S1", size_kw=60, profile="custom", shape_kw=night, connection="flexible"
+    )
+    flat = AddLoad(station_id="S1", size_kw=20)
+    assert {k.split(".")[0] for k in one_at_a_time(_station(), _spec(custom))} == {"non_firm"}
+    rows = one_at_a_time(_station(), _spec(custom, flat))
+    assert _rows(rows, "profile.other.") == _kept(
+        _spec(custom, flat.model_copy(update={"profile": "demand"}))
+    )
+    curve = sweep(_station(), _spec(custom))
+    for percent in SWEEP_PERCENT:
+        scaled = custom.model_copy(update={"size_kw": 60 * percent / 100})
+        assert _rows(curve, f"sweep.{percent}.") == _kept(_spec(scaled))
+    as_flat = AddLoad(station_id="S1", size_kw=60, profile="custom", shape_kw=[3.0] * len(night))
+    assert (
+        run(_station(), _spec(as_flat)).kpis
+        == run(_station(), _spec(AddLoad(station_id="S1", size_kw=60))).kpis
+    )
+
+
 def test_the_non_firm_sensitivity_skips_the_share_entered_and_leaves_firm_loads_as_entered():
     firm = AddLoad(station_id="S1", size_kw=30)
     flexible = AddLoad(station_id="S1", size_kw=40, connection="flexible", non_firm_share=0.5)
