@@ -732,7 +732,7 @@ tests:
         eval_time: 1m
         exp_samples:
           - labels: '{}'
-            value: 21
+            value: 22
       - expr: 'pgdt:airflow_dag_success_window:seconds{dag_id=~"pgdt_verify|pgdt_check_results"}'
         eval_time: 1m
         exp_samples:
@@ -778,6 +778,10 @@ tests:
           - exp_labels: {dag_id: pgdt_load_railway, severity: ticket, team: data-platform, service: pgdt_load_railway}
             exp_annotations:
               summary: "the Airflow DAG pgdt_load_railway has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagstale"
+          - exp_labels: {dag_id: pgdt_partition_maintenance, severity: ticket, team: data-platform, service: pgdt_partition_maintenance}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_partition_maintenance has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
               runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagstale"
           - exp_labels: {dag_id: pgdt_release_check, severity: ticket, team: data-platform, service: pgdt_release_check}
             exp_annotations:
