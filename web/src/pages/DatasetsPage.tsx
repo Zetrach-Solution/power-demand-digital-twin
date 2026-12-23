@@ -73,6 +73,10 @@ export default function DatasetsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   if (!served("Datasets, count")) return <Navigate to={grid} replace />;
+  // The series download's row, drawn only where it is served.
+  const preparing = i18n.exists("Series download, preparing", { ns: "workbench-controls", lng: lang })
+    ? t("Series download, preparing", { ns: "workbench-controls" })
+    : null;
 
   const words = (ds: Dataset) => {
     const k = copyKeys(ds);
@@ -90,6 +94,8 @@ export default function DatasetsPage() {
   const hits = (g: Dataset["group"]) => found.filter((ds) => ds.group === g);
 
   const download = async (ds: Dataset) => {
+    // The pressed button stays focusable while its file is made (aria-disabled, not disabled, which would drop focus to the page: WCAG 2.2 SC 2.4.3).
+    if (busy !== null) return;
     setBusy(ds.id);
     setFailed(false);
     try {
@@ -156,11 +162,11 @@ export default function DatasetsPage() {
       <button
         type="button"
         onClick={() => void download(ds)}
-        disabled={busy !== null}
+        disabled={busy !== null && !working}
+        aria-disabled={working || undefined}
         aria-label={phone ? f.name : f.labelled}
-        aria-busy={working}
         className={cn(
-          "inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-line text-sm font-medium hover:border-ink disabled:opacity-60",
+          "inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-line text-sm font-medium hover:border-ink disabled:opacity-60 aria-disabled:opacity-60",
           phone ? "min-w-11 text-accent" : "px-3",
         )}
         data-testid={`dataset-download-${phone ? "list-" : ""}${ds.id}`}
@@ -245,11 +251,11 @@ export default function DatasetsPage() {
                 </div>
               </div>
             </div>
-            {failed && (
-              <p className="text-sm" role="alert" data-testid="datasets-download-failed">
-                {t("Datasets, download, failed")}
-              </p>
-            )}
+            {/* A download's state line, in the DOM from the first render so a screen reader announces its text (WCAG 4.1.3), as the other downloads do. */}
+            <div role="status" aria-live="polite" className="text-sm" data-testid="datasets-download-state">
+              {busy !== null && preparing}
+              {failed && <span data-testid="datasets-download-failed">{t("Datasets, download, failed")}</span>}
+            </div>
             {/* The status line is in the DOM from the first render (out of the flow while empty), so a screen reader announces the change of its text (WCAG 4.1.3). */}
             <div className={cn("text-xs text-mute", !text.trim() && "sr-only")}>
               <p role="status" aria-live="polite" className="inline" data-testid="datasets-result">
