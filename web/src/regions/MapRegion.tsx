@@ -10,6 +10,7 @@ import { areaUnits, centreExtent, fitPoints, inNationalBox, NATIONAL_EXTENT, pla
 import { useFitPlan } from "@/lib/useFitPlan";
 import { nf } from "@/lib/time";
 import { useMapLayout } from "@/lib/useMapLayout";
+import { useSlowStartPrompt } from "@/lib/useSlowStart";
 import { stationToken } from "@/lib/stationColours";
 import type { Lang, ServiceAreas } from "@/data/types";
 import { useGrid } from "@/state/store";
@@ -45,6 +46,8 @@ export function MapRegion() {
   const { t: tw } = useTranslation("workbench-controls");
   const { t: tg } = useTranslation("grid-web");
   const bundle = useBundle();
+  // A first load past its budget offers one line and a Retry of the bundle, as the headroom map does (spec-shell-control section 11.4).
+  const slowStart = useSlowStartPrompt(!bundle.data, () => void bundle.refetch());
   const geometry = useServiceAreas(bundle.data?.serviceAreasHref);
   const { cursor, areas, stations, focus, layers, select } = useGrid();
   const handle = useRef<MapHandle | null>(null);
@@ -125,7 +128,7 @@ export function MapRegion() {
 
   const foldNotes = layout.chip;
 
-  if (!bundle.data) return <MapSkeleton />;
+  if (!bundle.data) return <MapSkeleton slow={slowStart} />;
   return (
     <div
       className="flex h-full w-full flex-col"

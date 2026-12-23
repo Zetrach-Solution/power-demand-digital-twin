@@ -235,7 +235,7 @@ const datasetData: GridData = playedDatasets
 const droppedCopy = import.meta.env.DEV
   ? (new URLSearchParams(window.location.search).get("copyWithout") ?? "").split("|").filter(Boolean)
   : [];
-export const gridData: GridData =
+const copyData: GridData =
   droppedCopy.length > 0
     ? {
         ...datasetData,
@@ -255,3 +255,20 @@ export const gridData: GridData =
         },
       }
     : datasetData;
+
+// A development build can play the bundle, the map's first load, held or failing, to see the slow-start line and its Retry: ?bundle=stall (no call answers), stall-once (the first call is
+// never answered and later calls are) or 500 (every call fails). The calls are counted in window.__bundleCalls, so a test can see that Retry asks again.
+const playedBundle = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("bundle") : null;
+export const gridData: GridData =
+  playedBundle === "stall" || playedBundle === "stall-once" || playedBundle === "500"
+    ? {
+        ...copyData,
+        getBundle: async () => {
+          const w = window as unknown as { __bundleCalls?: number };
+          const call = (w.__bundleCalls = (w.__bundleCalls ?? 0) + 1);
+          if (playedBundle === "500") throw new ApiError(500, { code: "error", message: "x" });
+          if (playedBundle === "stall" || call === 1) return new Promise<never>(() => undefined);
+          return copyData.getBundle();
+        },
+      }
+    : copyData;
