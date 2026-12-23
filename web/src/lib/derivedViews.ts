@@ -65,6 +65,41 @@ export function dailyProfile(values: ArrayLike<number>, window: readonly [number
   return { mean, p10, p90, count };
 }
 
+/** One period of the window: the mean, lowest and highest of its values and how many there are; NaN where the period has no value. */
+export interface PeriodSummary {
+  mean: number;
+  min: number;
+  max: number;
+  count: number;
+}
+
+/** The window's values in periods: period i runs from hour `starts[i]` up to `starts[i + 1]` (the last to the window's end), clipped to the window. */
+export function periodSummary(
+  values: ArrayLike<number>,
+  window: readonly [number, number],
+  starts: readonly number[],
+): PeriodSummary[] {
+  const [from, to] = window;
+  return starts.map((start, i) => {
+    const end = Math.min(to, (starts[i + 1] ?? Infinity) - 1);
+    let sum = 0;
+    let min = Infinity;
+    let max = -Infinity;
+    let count = 0;
+    for (let h = Math.max(from, start); h <= end; h++) {
+      const v = values[h];
+      if (!finite(v)) continue;
+      sum += v;
+      min = Math.min(min, v);
+      max = Math.max(max, v);
+      count++;
+    }
+    return count === 0
+      ? { mean: Number.NaN, min: Number.NaN, max: Number.NaN, count }
+      : { mean: sum / count, min, max, count };
+  });
+}
+
 /** The heat map's cells: one column per day the window touches (from `firstDay`), 24 rows each, hour 0 at the top. A cell outside the window or with no value is NaN. */
 export interface HeatCells {
   firstDay: number;

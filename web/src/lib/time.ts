@@ -96,6 +96,16 @@ export function windowEnds(window: readonly [number, number], lang: Lang): { fro
   return { from: end(from, yearOnFrom, from % 24 === 0), to: end(to, yearOnTo, (to + 1) % 24 === 0) };
 }
 
+/** The served year's twelve month starts, each its hour of the year and its month as the language writes it short, as the time bar's month ticks do. */
+export function monthStarts(lang: Lang): { hour: number; label: string }[] {
+  const fmt = new Intl.DateTimeFormat(lang === "ja" ? "ja-JP" : "en-GB", { timeZone: "UTC", month: "short" });
+  const start = new Date(yearStart());
+  return Array.from({ length: 12 }, (_, m) => {
+    const first = Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + m, 1);
+    return { hour: (first - start.getTime()) / 3600_000, label: fmt.format(first) };
+  });
+}
+
 /**
  * The labels under the time bar's chart for a window. The whole year, or any window over two months, is labelled by month starts; a window over two days by
  * dates a whole number of days apart (eight labels at most); a window of two days or less every six hours, with the date at midnight.
@@ -104,16 +114,7 @@ export function windowTicks(domain: readonly [number, number], lang: Lang): { ho
   const [from, to] = domain;
   const hours = to - from + 1;
   const out: { hour: number; label: string }[] = [];
-  if (hours > 62 * 24) {
-    const fmt = new Intl.DateTimeFormat(lang === "ja" ? "ja-JP" : "en-GB", { timeZone: "UTC", month: "short" });
-    const start = new Date(yearStart());
-    for (let m = 0; m < 12; m++) {
-      const first = Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + m, 1);
-      const hour = (first - start.getTime()) / 3600_000;
-      if (hour >= from && hour <= to) out.push({ hour, label: fmt.format(first) });
-    }
-    return out;
-  }
+  if (hours > 62 * 24) return monthStarts(lang).filter((m) => m.hour >= from && m.hour <= to);
   if (hours <= 48) {
     for (let h = Math.ceil(from / 6) * 6; h <= to; h += 6)
       out.push({ hour: h, label: h % 24 === 0 ? shortDate(h, lang) : `${String(h % 24).padStart(2, "0")}:00` });

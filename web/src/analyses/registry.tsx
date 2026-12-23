@@ -1,14 +1,14 @@
 import { useMemo, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
-import { CurveChart } from "@/components/CurveChart";
+import { CurveChart, type ChartValueList } from "@/components/CurveChart";
 import { HeatMap } from "@/components/HeatMap";
 import { useBundle } from "@/data/hooks";
 import type { Lang } from "@/data/types";
 import { sampleCurve } from "@/lib/curveOption";
-import { dailyProfile, windowDuration } from "@/lib/derivedViews";
+import { dailyProfile, periodSummary, quantileSorted, windowDuration } from "@/lib/derivedViews";
 import { stationToken } from "@/lib/stationColours";
 import { labelledTicks } from "@/lib/ticks";
-import { nf } from "@/lib/time";
+import { hourParts, monthStarts, nf } from "@/lib/time";
 import { MW } from "@/lib/units";
 import { useMapScale } from "@/regions/MapRegion";
 import { useGrid } from "@/state/store";
@@ -62,11 +62,64 @@ const range = (lo: number, hi: number): [number, number] => {
   return [min, max > min ? max : min + 1];
 };
 
+/** A number and its unit stay on one line: a no-break space between them. */
+const NBSP = String.fromCharCode(0xa0);
+
+/** A value as the views' text writes it; an hour with no value is a dash, never 0. */
+const mw = (v: number, lang: Lang) => (Number.isFinite(v) ? `${nf(v, lang, 1, true)}${NBSP}${MW}` : "—");
+
+/** The shares of the window's hours at which the duration curve's text reads it: a sorted curve is fixed by its quantiles. */
+const SHARES = [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1];
+
+/** A window of this many days or fewer is written day by day in the heat map's text; a longer one month by month. */
+const DAILY_TEXT_DAYS = 31;
+
+/** The heat map's periods over the window as text (WCAG 2.2 SC 1.1.1): each day, or each month, with its mean and range. */
+function heatText(values: ArrayLike<number>, from: number, to: number, lang: Lang) {
+  const firstDay = Math.floor(from / 24);
+  const days = Math.floor(to / 24) - firstDay + 1;
+  const periods =
+    days <= DAILY_TEXT_DAYS
+      ? Array.from({ length: days }, (_, d) => {
+          const hour = (firstDay + d) * 24;
+          return { hour, label: hourParts(hour, lang).date };
+        })
+      : (() => {
+          const months = monthStarts(lang);
+          const inside = months.filter((m) => m.hour > from && m.hour <= to);
+          const open = months.filter((m) => m.hour <= from).pop();
+          return [{ hour: from, label: open?.label ?? "" }, ...inside];
+        })();
+  return periodSummary(
+    values,
+    [from, to],
+    periods.map((p) => p.hour),
+  ).map((s, i) => {
+    const range = Number.isFinite(s.mean) ? ` (${nf(s.min, lang, 1, true)}–${mw(s.max, lang)})` : "";
+    return `${periods[i]!.label}: ${mw(s.mean, lang)}${range}`;
+  });
+}
+
 function HeatMapView({ rows, window, cursor, lang, label }: AnalysisProps) {
   const cap = useMapScale();
   const dots = useGrid((s) => !s.layers.serviceAreas);
   const setCursor = useGrid((s) => s.setCursor);
+  const units = useBundle().data?.units;
   const row = rows[0];
+  const [from, to] = window;
+  const text = useMemo(
+    () =>
+      row
+        ? [
+            {
+              key: row.key,
+              name: units?.find((u) => u.key === row.key)?.name ?? row.key,
+              items: heatText(row.values, from, to, lang),
+            },
+          ]
+        : [],
+    [row, from, to, lang, units],
+  );
   if (!row) return null;
   return (
     <HeatMap
@@ -79,17 +132,30 @@ function HeatMapView({ rows, window, cursor, lang, label }: AnalysisProps) {
       label={label}
       height={HEAT_HEIGHT}
       onPick={setCursor}
+      text={text}
     />
   );
 }
 
-function durationChart(rows: AnalysisRow[], from: number, to: number, lang: Lang) {
+function durationChart(rows: AnalysisRow[], from: number, to: number, lang: Lang, nameOf: (key: string) => string) {
   const hours = to - from + 1;
   const points = Math.min(DURATION_POINTS, hours);
   let lo = Infinity;
   let hi = -Infinity;
+  // The curve as text beside the chart (WCAG 2.2 SC 1.1.1): its exceedance points, read before sampling, over the hours that have a value; the highlighted station's list first.
+  const values: ChartValueList = [];
   const lines = rows.map((r) => {
-    const curve = sampleCurve(windowDuration(r.values, [from, to]), points);
+    const sorted = windowDuration(r.values, [from, to]);
+    let n = 0;
+    while (n < sorted.length && Number.isFinite(sorted[n]!)) n++;
+    const list = {
+      key: r.key,
+      name: nameOf(r.key),
+      items: SHARES.map((s) => `${nf(s * 100, lang, 0)}%: ${mw(quantileSorted(sorted.subarray(0, n), s), lang)}`),
+    };
+    if (r.strong) values.unshift(list);
+    else values.push(list);
+    const curve = sampleCurve(sorted, points);
     for (const v of curve)
       if (Number.isFinite(v)) {
         lo = Math.min(lo, v);
@@ -108,6 +174,7 @@ function durationChart(rows: AnalysisRow[], from: number, to: number, lang: Lang
   const r = range(Number.isFinite(lo) ? lo : 0, Number.isFinite(hi) ? hi : 0);
   return {
     lines,
+    values,
     range: r,
     yTicks: labelledTicks(r[0], r[1]),
     // The first, the middle and the last of the window's hours, counted.
@@ -118,7 +185,11 @@ function durationChart(rows: AnalysisRow[], from: number, to: number, lang: Lang
 function DurationCurveView({ rows, window, lang, label }: AnalysisProps) {
   const { t } = useTranslation("workbench-controls");
   const [from, to] = window;
-  const chart = useMemo(() => durationChart(rows, from, to, lang), [rows, from, to, lang]);
+  const units = useBundle().data?.units;
+  const chart = useMemo(
+    () => durationChart(rows, from, to, lang, (key) => units?.find((u) => u.key === key)?.name ?? key),
+    [rows, from, to, lang, units],
+  );
   return (
     <CurveChart
       {...chart}
@@ -131,9 +202,6 @@ function DurationCurveView({ rows, window, lang, label }: AnalysisProps) {
     />
   );
 }
-
-/** A number and its unit stay on one line: a no-break space between them. */
-const NBSP = String.fromCharCode(0xa0);
 
 /** An hour of the day as the profile's x labels write it. */
 const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
@@ -166,13 +234,13 @@ function profileChart(rows: AnalysisRow[], from: number, to: number, lang: Lang,
   }
   const r = range(Number.isFinite(lo) ? lo : 0, Number.isFinite(hi) ? hi : 0);
   // The drawn values as text beside the chart (WCAG 2.2 SC 1.1.1): every station's means, the highlighted station's first and with its band. An hour with no value is a dash, never 0.
-  const mw = (v: number) => (Number.isFinite(v) ? `${nf(v, lang, 1, true)}${NBSP}${MW}` : "—");
   const values = (lit ? [lit, ...profiles.filter((x) => x !== lit)] : profiles).map(({ r: row, p }) => ({
     key: row.key,
     name: nameOf(row.key),
     items: Array.from(p.mean, (m, h) => {
-      const band = row === lit?.r && Number.isFinite(m) ? ` (${nf(p.p10[h]!, lang, 1, true)}–${mw(p.p90[h]!)})` : "";
-      return `${hh(h)}: ${mw(m)}${band}`;
+      const band =
+        row === lit?.r && Number.isFinite(m) ? ` (${nf(p.p10[h]!, lang, 1, true)}–${mw(p.p90[h]!, lang)})` : "";
+      return `${hh(h)}: ${mw(m, lang)}${band}`;
     }),
   }));
   return {
