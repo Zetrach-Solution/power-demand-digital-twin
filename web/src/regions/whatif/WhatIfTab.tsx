@@ -767,7 +767,9 @@ function RenameRun({ run }: { run: ScenarioRunListed }) {
       }}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
+          // The field consumes its Escape: the sheet or dock around the tab does not also close on it.
           e.preventDefault();
+          e.stopPropagation();
           cancel();
         }
       }}
