@@ -52,9 +52,14 @@ export function HeadroomNational() {
     <div className="flex flex-col gap-2 p-3 pb-0" data-testid="headroom-national">
       {head && (
         <div className="flex items-center gap-1 text-xs text-mute" data-testid="headroom-head">
-          <span aria-label={full ? t("Inspector, head, with a value", args) : undefined}>
-            {t("Inspector, head, with a value, short", args)}
-          </span>
+          {full ? (
+            <>
+              <span aria-hidden="true">{t("Inspector, head, with a value, short", args)}</span>
+              <span className="sr-only">{t("Inspector, head, with a value", args)}</span>
+            </>
+          ) : (
+            <span>{t("Inspector, head, with a value, short", args)}</span>
+          )}
           {full && about && (
             <InfoPopover name={tw("Inspector, head, about")} side="bottom" testId="headroom-head-info">
               <p>{t("Inspector, head, with a value", args)}</p>

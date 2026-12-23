@@ -294,7 +294,7 @@ export default function DatasetsPage() {
                 return (
                   <tbody key={g.group} data-testid={`datasets-group-${g.group}`}>
                     <tr className="border-b border-line">
-                      <th colSpan={7} scope="colgroup" className="py-2 pl-2 text-left text-xs font-normal text-mute">
+                      <th colSpan={7} scope="rowgroup" className="py-2 pl-2 text-left text-xs font-normal text-mute">
                         <span className="font-semibold text-ink">{t(GROUP_ROW[g.group])}</span>{" "}
                         <span className="font-mono">
                           {text.trim() ? `${mine.length} / ${g.rows.length}` : g.rows.length}

@@ -1016,7 +1016,7 @@ function CompareRunsView({
                 data-type={type}
               >
                 <tr>
-                  <th scope="colgroup" colSpan={5} className="pt-2 font-medium">
+                  <th scope="rowgroup" colSpan={5} className="pt-2 font-medium">
                     {partHead(t, lang, position, type, [])}
                   </th>
                 </tr>
