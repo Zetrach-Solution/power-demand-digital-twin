@@ -341,7 +341,9 @@ def test_only_the_vendored_standards_are_marked_vendored_and_never_the_readme_th
     out = subprocess.run(["git", "check-attr", "-z", "--stdin", "linguist-vendored"], cwd=ROOT, input=probe, capture_output=True, check=True).stdout
     fields = out.decode("utf-8").split("\0")
     marked = {fields[i] for i in range(0, len(fields) - 2, 3) if fields[i + 2] in ("set", "true")}
-    assert marked and all(f.startswith("docs/security/vendor/") for f in marked), marked
+    # output/vendor/ (the hand-copied map libraries) is marked too, until #1686 deletes the folder and this line with it: its removal is then
+    # listed as (removed) rather than failing the review for a missing patch.
+    assert marked and all(f.startswith(("docs/security/vendor/", "output/vendor/")) for f in marked), marked
     assert "docs/security/vendor/asvs-5.0.0.csv" in marked and "docs/security/vendor/README.md" not in marked
 
 
