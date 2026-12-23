@@ -58,9 +58,8 @@ repos:
       # flag, PGUSER (a shell line, YAML, a dict key), a URI with the superuser as its user, user=/username= (a connection string, a keyword
       # argument, a dict key), and os.environ["PGUSER"]. --multiline lets a list split over lines match; the left edges keep POSTGRES_USER,
       # postgres_ro and prose words out. Not read: tests/ (they plant it), docs/ and dt/db. The exclude list holds the files that are superuser
-      # by nature and only shrinks: server tuning needs ALTER SYSTEM (db/tuning.py), the compose healthcheck is pg_isready, the stop script
-      # runs CHECKPOINT (governance/safe_start_docker.ps1), and the restore rehearsal (db/rehearsal/, #188) uses the superuser of a throwaway
-      # container only, one labelled pgdt.throwaway with no network.
+      # by nature and only shrinks: server tuning needs ALTER SYSTEM (db/tuning.py), the compose healthcheck is pg_isready, and the stop script
+      # runs CHECKPOINT (governance/safe_start_docker.ps1).
       - id: no-superuser-literal
         name: nobody spells the postgres superuser by hand (decision 0023)
         entry: >-
@@ -74,7 +73,7 @@ repos:
         language: pygrep
         args: [--multiline]
         files: ^((dt|pipelines|governance|db|orchestration|\.github)/.*\.(py|ps1|sh|ya?ml|bat|cmd|env|toml|cfg|ini|conf|json)|docker-compose\.yml)$
-        exclude: ^(dt/db/|db/tuning\.py$|docker-compose\.yml$|governance/safe_start_docker\.ps1$|db/rehearsal/lib\.sh$)
+        exclude: ^(dt/db/|db/tuning\.py$|docker-compose\.yml$|governance/safe_start_docker\.ps1$)
       # No path of one host and no name of the old pipeline in code or configuration (#880; it replaced contract C16a and
       # governance/host_paths.py). A folder outside the repository is a host setting (dt/paths.py, conf/deploy/host.env.template), never
       # a literal. One alternative per form: a path on the D drive (backslash or slash; not after a word, an escape or a variable), the
@@ -366,7 +365,6 @@ repos:
             db/pub/service_area_input\.sql$|
             db/pub/station_primary_kv_input\.sql$|
             db/pub/station_roster_input\.sql$|
-            db/rehearsal/lib\.sh$|
             db/rehearsal/window2_checksums\.sql$|
             dbt/README\.md$|
             dbt/catalogue_facts\.yml$|
@@ -459,7 +457,6 @@ repos:
             tests/unit/test_champion_runs\.py$|
             tests/unit/test_check_backup_fresh\.py$|
             tests/unit/test_check_role_grants\.py$|
-            tests/unit/test_compose_volume_external\.py$|
             tests/unit/test_contract_enumeration\.py$|
             tests/unit/test_contract_pgoptions\.py$|
             tests/unit/test_db_client\.py$|
@@ -496,7 +493,6 @@ repos:
             tests/unit/test_publish_capture\.py$|
             tests/unit/test_pv1_check\.py$|
             tests/unit/test_register_sources_json\.py$|
-            tests/unit/test_rehearsal_lib\.py$|
             tests/unit/test_role_probes\.py$|
             tests/unit/test_roster_build_guard\.py$|
             tests/unit/test_run_record\.py$|
@@ -558,7 +554,6 @@ repos:
             db/pub/restore_check\.py$|
             db/pub/restore_drill\.py$|
             db/pub/seal_run\.py$|
-            db/rehearsal/lib\.sh$|
             db/tuning\.py$|
             docker-compose\.yml$|
             dt/training/p3_meti_spatial\.py$|
@@ -778,8 +773,7 @@ repos:
             db/pgbackrest/|
             conf/deploy/restic/|
             db/pub/make_snapshot\.py$|
-            db/pub/restore_check\.py$|
-            db/rehearsal/lib\.sh$
+            db/pub/restore_check\.py$
           )
       # scheduling: a Windows scheduled task registered or triggered, or a systemd timer's calendar, in code or configuration; and a
       # systemd .timer file anywhere.
