@@ -111,7 +111,8 @@ https://{$GATEWAY_HOST}:8443 {
 		file_server
 	}
 
-	# The web application: static files, with the index as the fallback for client-side routes. The shell (index.html and every fallback route) is
+	# The web application: static files, with the index as the fallback for client-side routes only: a path under /assets that names no file is file_server's
+	# 404, never the index, so a hashed chunk a release replaced fails its import instead of parsing HTML. The shell (index.html and every fallback route) is
 	# revalidated on each request, so a rebuild reaches a returning visitor; the hashed files under /assets are immutable. The two rules match disjoint paths on
 	# purpose: Caddy runs a header directive with a matcher before an unmatched one, so a bare no-cache line would overwrite the immutable one (found by the real-Caddy test).
 	handle {
@@ -120,7 +121,11 @@ https://{$GATEWAY_HOST}:8443 {
 		header @assets Cache-Control "public, max-age=31536000, immutable"
 		@shell not path /assets/*
 		header @shell Cache-Control "no-cache"
-		try_files {path} /index.html
+		@route {
+			not path /assets/*
+			not file
+		}
+		rewrite @route /index.html
 		file_server
 	}
 }
