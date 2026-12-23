@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useContext, useId, useState } from "react";
+import { useCallback, useContext, useEffect, useId, useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
 import type { LegendMark } from "@/components/MapLegend";
@@ -7,6 +7,7 @@ import { useBuild, useReachedShare } from "@/data/hooks";
 import type { Lang } from "@/data/types";
 import { langFromSearch } from "@/i18n";
 import { builtDate } from "@/lib/caveat";
+import { returnFocusTo } from "@/lib/returnFocus";
 import {
   complete,
   MAX_CONDITIONS,
@@ -21,6 +22,7 @@ import {
   type Quantity,
   type Statistic,
 } from "@/lib/screen";
+import { useModal } from "@/lib/useModal";
 import { useTimeLabel } from "@/lib/useTimeLabel";
 import { VARIABLE_ROW } from "@/lib/variables";
 import { nf } from "@/lib/time";
@@ -45,6 +47,8 @@ const SIDE_ROW = {
   reverse: "Screen, side, reverse flow, in condition",
   load: "Screen, side, load, in condition",
 } as const;
+// One panel is drawn at a time (the toolbar's on a wide screen, the sheet head's on a phone), so the openers in other instances can point at it by one id.
+const PANEL_ID = "screen-panel";
 const FIELD = "mt-0.5 min-h-11 w-full rounded-ctl border border-line bg-bg px-2 text-sm desk:min-h-9";
 const blank = (): Condition => ({
   quantity: "net",
@@ -347,6 +351,10 @@ function ConditionRow({ index, c, removable }: { index: number; c: Condition; re
  * so the peek stays as it is, and the condition in words once one is. "head" is the sheet's head, under the scope head and over the time row: once a screen is set it holds one screening row,
  * the tag, which opens the conditions and carries the close (the Designer, 2026-11-18: one row in the peek, never two, never a card over the sheet, never in a menu), and it holds the
  * conditions' sheet whenever it is open.
+ *
+ * The panel is a dialog (the WAI-ARIA APG Dialog pattern, made responsive; WCAG 2.2 SC 2.1.1, 2.4.3, 2.4.11 and 4.1.2), as the info panel is: on a phone the sheet is modal (`useModal` makes
+ * the page behind inert, wraps Tab and focuses Close); at tablet and desktop this component's own effect focuses Close on open. Escape closes the panel only, taken by a capture listener as the
+ * export panel's is. Close and Escape give the focus back to the control that opened it, which on a phone is in another instance, so it is read when the panel mounts.
  */
 export function ScreenControl({ part = "all" }: { part?: "all" | "head" | "button" }) {
   const { t } = useTranslation("workbench");
@@ -364,10 +372,45 @@ export function ScreenControl({ part = "all" }: { part?: "all" | "head" | "butto
   const titleId = useId();
   // The popover's height is capped at the window's height less its top and 16 px, so its bottom stays in the window; the phone's sheet keeps its own 70% cap.
   const [panelRef, cap] = useWindowCap(open && !phone);
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const screenButton = useRef<HTMLButtonElement>(null);
+  const tagOpen = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const attach = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (el) {
+        const was = document.activeElement;
+        opener.current = was instanceof HTMLElement && was !== document.body ? was : null;
+      }
+      setRoot(el);
+      panelRef(el);
+    },
+    [panelRef],
+  );
   // One place keeps the address: the button alone in the sheet's controls does not.
   useScreenUrl(part !== "button");
   const setOpen = (next: boolean | ((was: boolean) => boolean)) =>
     setPanel(typeof next === "function" ? next(useScreen.getState().panel) : next);
+  const close = useModal(phone ? root : null, () => {
+    setPanel(false);
+    returnFocusTo(opener.current, tagOpen.current ?? screenButton.current)?.focus();
+  });
+  // Focus Close once when the panel opens at tablet or desktop; this effect depends on nothing else, so editing a condition never pulls the focus back.
+  useEffect(() => {
+    if (root && !phone) closeButton.current?.focus();
+  }, [root, phone]);
+  useEffect(() => {
+    if (!root) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // The panel takes this Escape: the tablet's drawer or the phone's sheet behind it stays as it is.
+      e.stopPropagation();
+      close();
+    };
+    document.addEventListener("keydown", key, true);
+    return () => document.removeEventListener("keydown", key, true);
+  }, [phone, root, close]);
   const joined = live
     .map((c, i) => line(c, i))
     .reduce((first, next, i) => (i === 0 ? next : t(`Screen, condition, joined, ${mode}`, { first, next })), "");
@@ -382,6 +425,7 @@ export function ScreenControl({ part = "all" }: { part?: "all" | "head" | "butto
         tagRow={tagRow}
         joined={joined}
         headroom={live.some((c) => c.quantity === "headroom")}
+        openRef={tagOpen}
         onOpen={() => setOpen((o) => !o)}
         onClose={() => {
           clear();
@@ -391,12 +435,15 @@ export function ScreenControl({ part = "all" }: { part?: "all" | "head" | "butto
     );
   const button = (
     <button
+      ref={screenButton}
       type="button"
       className={cn(
         "inline-flex min-h-11 items-center rounded-ctl border px-2 text-sm hover:text-ink desk:min-h-8",
         set ? "border-accent font-medium text-ink" : "border-transparent text-mute",
       )}
       aria-expanded={open}
+      aria-haspopup="dialog"
+      aria-controls={open ? PANEL_ID : undefined}
       onClick={() => {
         if (!open && conditions.length === 0) add(blank());
         setOpen((o) => !o);
@@ -418,8 +465,10 @@ export function ScreenControl({ part = "all" }: { part?: "all" | "head" | "butto
       {open && (
         // The heading with "Remove the screen", the mode and "Add condition" stay in view; only the conditions scroll, inside the popover, once they are taller than its cap.
         <div
-          ref={panelRef}
+          id={PANEL_ID}
+          ref={attach}
           role="dialog"
+          aria-modal={phone ? "true" : undefined}
           aria-labelledby={titleId}
           className={cn(
             "z-30 flex flex-col gap-2 border border-line bg-surface p-3 text-xs shadow-float",
@@ -437,10 +486,11 @@ export function ScreenControl({ part = "all" }: { part?: "all" | "head" | "butto
               {t("Screen, title")}
             </h2>
             <button
+              ref={closeButton}
               type="button"
               className="inline-flex h-11 w-11 items-center justify-center rounded-ctl text-mute hover:text-ink desk:h-8 desk:w-8"
               aria-label={t("Screen, close")}
-              onClick={() => setOpen(false)}
+              onClick={close}
               data-testid="screen-panel-close"
             >
               <X className="h-4 w-4" aria-hidden="true" />
@@ -504,6 +554,7 @@ function ScreenTag({
   tagRow,
   joined,
   headroom,
+  openRef,
   onOpen,
   onClose,
 }: {
@@ -513,6 +564,7 @@ function ScreenTag({
   tagRow: string;
   joined: string;
   headroom: boolean;
+  openRef: Ref<HTMLButtonElement>;
   onOpen: () => void;
   onClose: () => void;
 }) {
@@ -562,9 +614,12 @@ function ScreenTag({
       // peek (data-peek-end), so the peek always holds it and the time row under it, and the selection head below them gives way first when the peek would pass 45% of the main area.
       <div className="flex min-h-11 items-center gap-1 pl-3" data-testid="screen-strip" data-peek-end="">
         <button
+          ref={openRef}
           type="button"
           className="min-h-11 min-w-0 flex-1 text-left text-xs font-medium leading-snug"
           aria-expanded={open}
+          aria-haspopup="dialog"
+          aria-controls={open ? PANEL_ID : undefined}
           onClick={onOpen}
           data-testid="screen-tag-open"
         >
