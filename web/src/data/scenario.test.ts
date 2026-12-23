@@ -340,8 +340,9 @@ describe("useScenarioRun's queries", () => {
     expect(pages.mock.calls.length).toBeGreaterThan(1);
     const keys = rows.map((r) => `${r.station_id} ${r.kpi}`);
     expect(new Set(keys).size).toBe(keys.length);
-    // The two modifications' KPIs (D1: 5 with its firm size, D2: 7 with its firm size and its needed non-firm share), all of them.
-    expect(keys).toHaveLength(12);
+    // The two modifications' KPIs (D1: 7 with its firm size and its curtailed hours and share, D2: 7 with its firm size and its needed non-firm
+    // share), all of them.
+    expect(keys).toHaveLength(14);
   });
 
   it("keeps polling the KPIs while the route answers 409 not_ready", async () => {

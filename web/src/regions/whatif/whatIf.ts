@@ -889,7 +889,7 @@ export function connectionRowsOf(l: LoadConnection, t: TFunction, lang: Lang) {
   const valueOf = (kpi: string, v: number) =>
     kpi === "firm_size_kw" || kpi === STORAGE_BACKED
       ? `${nf(v, lang, 0)} ${t("What-if, unit, power")}`
-      : kpi === "load_curtailed_share"
+      : kpi === "load_curtailed_share" || kpi === "curtailed_share"
         ? `${nf(v * 100, lang, 1)}%`
         : figure(v, kpi);
   return connectionKpis(l).map(({ kpi, value }) => ({

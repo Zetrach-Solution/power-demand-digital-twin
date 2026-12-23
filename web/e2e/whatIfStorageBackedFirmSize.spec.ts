@@ -65,7 +65,11 @@ for (const lang of ["en", "ja"] as const) {
     test.skip(info.project.name === "tablet", "desktop and phone carry the tab's two layouts");
     await run(page, lang, "add_pv", false);
     const kpis = page.getByTestId("whatif-flexible-part").getByTestId("whatif-flexible-kpi");
-    await expect(kpis).toHaveCount(1);
-    await expect(kpis).toHaveAttribute("data-kpi", "firm_size_kw");
+    // Its firm size and its curtailment rows (#1840), and no storage-backed firm size.
+    await expect(kpis.evaluateAll((els) => els.map((e) => e.getAttribute("data-kpi")))).resolves.toEqual([
+      "firm_size_kw",
+      "curtailed_hours",
+      "curtailed_share",
+    ]);
   });
 }

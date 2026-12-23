@@ -68,6 +68,9 @@ def apply(base_case: BaseCase, spec: AddPV) -> Delta:
     - `reverse_flow_hours`: hours whose scenario net flow, after curtailment, is below zero (a count of hours);
     - `added_energy_kwh`: the added PV's energy before curtailment, in kWh;
     - `curtailed_energy_kwh`: the added PV's energy curtailed against the operating margin, in kWh;
+    - `curtailed_hours`: hours in which any of the added PV is curtailed (a count of hours);
+    - `curtailed_share`: `curtailed_energy_kwh` over `added_energy_kwh`, the share of the added PV's annual energy curtailed, from 0 to 1;
+      0 when nothing is added;
     - `firm_size_kw`: the largest size of this shape that the operating margin never curtails on this frame, in kW, floored at 0 and capped
       at `limits.SIZE_KW_MAX`; absent when the base case has no PV, as there is then no shape to size.
 
@@ -89,11 +92,15 @@ def apply(base_case: BaseCase, spec: AddPV) -> Delta:
     scenario_net = np.maximum(net - added, np.minimum(net, -limit))
     curtailed = np.minimum(added, np.maximum(0.0, (added - net) - limit))
     net_delta = scenario_net - net
+    added_energy = float(added.sum())
+    curtailed_energy = float(curtailed.sum())
     kpis = {
         "reverse_flow_hours_base": float(np.count_nonzero(net < 0)),
         "reverse_flow_hours": float(np.count_nonzero(scenario_net < 0)),
-        "added_energy_kwh": float(added.sum()),
-        "curtailed_energy_kwh": float(curtailed.sum()),
+        "added_energy_kwh": added_energy,
+        "curtailed_energy_kwh": curtailed_energy,
+        "curtailed_hours": float(np.count_nonzero(curtailed > 0)),
+        "curtailed_share": curtailed_energy / added_energy if added_energy > 0 else 0.0,
     }
     if shape.any():
         kpis["firm_size_kw"] = firm_size(base_case, shape, "pv")

@@ -261,6 +261,13 @@ def test_a_load_listed_before_the_pv_raises_its_firm_size_and_one_listed_after_l
     assert run(base, _spec(added_pv, load)).kpis["0.add_pv.firm_size_kw"] == alone
 
 
+def test_a_one_pv_run_carries_its_curtailed_hours_and_share():
+    # D1's own example: 150 kW at its station curtails 120 kWh in hour 12 of each day, 365 hours and 43,800 of 131,400 kWh, a third.
+    kpis = run(_station(), _spec(AddPV(station_id="S1", size_kw=150))).kpis
+    assert kpis["0.add_pv.curtailed_hours"] == 365
+    assert kpis["0.add_pv.curtailed_share"] == pytest.approx(1 / 3)
+
+
 @given(base_cases(), _size, _size)
 def test_the_pv_firm_size_adds_one_kpi_and_leaves_every_other_as_it_was(
     base: BaseCase, pv_kw: float, load_kw: float
@@ -278,6 +285,8 @@ def test_the_pv_firm_size_adds_one_kpi_and_leaves_every_other_as_it_was(
         "1.add_pv.reverse_flow_hours": float(np.count_nonzero(scenario_net < 0)),
         "1.add_pv.added_energy_kwh": float(added.sum()),
         "1.add_pv.curtailed_energy_kwh": float(curtailed.sum()),
+        "1.add_pv.curtailed_hours": float(np.count_nonzero(curtailed > 0)),
+        "1.add_pv.curtailed_share": kpis["1.add_pv.curtailed_share"],
         "1.add_pv.firm_size_kw": kpis["1.add_pv.firm_size_kw"],
     }
     assert kpis["curtailed_energy_kwh"] == float(curtailed.sum())

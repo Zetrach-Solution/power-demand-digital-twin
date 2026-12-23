@@ -5,7 +5,7 @@ import { SERVED_COPY } from "../src/data/strings.served";
 import { open, show, signInWithOrganisation } from "./helpers";
 
 // An added PV's firm size (#1801) on the fixture's scenario routes: a PV run shows one table in the firm-size section, headed by its project row, with the
-// PV's own firm-size row in kW and no connection or curtailment row; a load run's table keeps the load's rows. English and Japanese, desktop and phone; axe
+// PV's own firm-size row in kW first and no connection; a load run's table keeps the load's rows. English and Japanese, desktop and phone; axe
 // finds nothing serious. The fixture's figures are synthetic: the test reads the page, never a typed figure.
 
 const data = createFixtureData("member");
@@ -38,8 +38,8 @@ for (const lang of ["en", "ja"] as const) {
     await expect(table).toHaveAttribute("data-type", "add_pv");
     await expect(table).not.toHaveAttribute("data-connection");
     await expect(table.locator("caption")).toContainText(rows["What-if, kind, pv"]!);
-    const kpis = table.getByTestId("whatif-flexible-kpi");
-    await expect(kpis).toHaveCount(1);
+    // The firm size comes first; the PV's curtailment rows after it are whatIfPvCurtailment.spec.ts's (#1840).
+    const kpis = table.getByTestId("whatif-flexible-kpi").first();
     await expect(kpis).toHaveAttribute("data-kpi", "firm_size_kw");
     await expect(kpis.locator("th")).toHaveText(rows["What-if, pv, firm size"]!);
     await expect(kpis.locator("td")).toHaveText(new RegExp(`^\\d[\\d,.]* ${rows["What-if, unit, power"]!}$`));

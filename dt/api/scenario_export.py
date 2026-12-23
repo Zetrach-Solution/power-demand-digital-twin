@@ -13,7 +13,9 @@ it and the change, as CSV or GeoJSON. The downloadable screening result of a hos
     file is as it was.
   * Each added load's connection rows (#1694) come last, as the tab's `loadConnectionsOf` reads them (`connection_rows`): its firm size and, when
     flexible, the hours, energy and share curtailed, named and labelled as part rows with a "What-if, flexible" row for the KPI's. An added
-    PV's firm size (#1801) is its one such row, labelled "What-if, pv, firm size". In a run with storage, the storage-backed firm size (#1809)
+    PV's are its firm size (#1801), labelled "What-if, pv, firm size", then the hours it is curtailed and the share of its annual energy
+    curtailed (#1840), labelled "What-if, flexible, hours" and "What-if, pv, share"; its curtailed energy is the run's own row, never repeated.
+    A run from before #1840 has the PV's sizes alone. In a run with storage, the storage-backed firm size (#1809)
     follows the firm size, labelled by its "What-if, pv" or "What-if, flexible" row. A run from before #1681 (#1801 for PV) has no firm size,
     so no connection row. The header names each added load's connection after its project line.
   * The `#` header block (the GeoJSON `pgdt` member) is copy rows only: the data date, the project as entered, the spec hash, the What-if caveat,
@@ -77,13 +79,18 @@ CONNECTION_KPIS = {
 }
 CONNECTION_ROW = {"firm": "What-if, connection, firm", "flexible": "What-if, connection, flexible"}
 # An added PV's firm size (#1801) and storage-backed firm size (#1809) are labelled by their own rows: the largest PV of its shape never curtailed.
+# Its curtailed hours and share of its annual energy (#1840) follow; its curtailed energy is the run's own "curtailed_energy_kwh" row, never repeated.
 PV_FIRM_SIZE = "What-if, pv, firm size"
 PV_ROWS = {
     "firm_size_kw": PV_FIRM_SIZE,
     "storage_backed_firm_size_kw": "What-if, pv, storage-backed firm size",
+    "curtailed_hours": "What-if, flexible, hours",
+    "curtailed_share": "What-if, pv, share",
 }
-# A firm load's and an added PV's rows: the firm size, and the storage-backed one when the run holds storage (#1809).
+# A firm load's rows: the firm size, and the storage-backed one when the run holds storage (#1809). An added PV has SIZE_KPIS and then its curtailment.
 SIZE_KPIS = ("firm_size_kw", "storage_backed_firm_size_kw")
+# Every connection figure in the order shown: an added load's, then the PV's own curtailment rows.
+CONNECTION_ORDER = tuple(dict.fromkeys((*CONNECTION_KPIS, *PV_ROWS)))
 HEADROOM_ROWS = (
     "What-if, file, title",
     "What-if, file, project",
@@ -97,7 +104,7 @@ HEADROOM_ROWS = (
     *CONNECTION_ROW.values(),
     "What-if, connection, share",
     *CONNECTION_KPIS.values(),
-    *PV_ROWS.values(),
+    *(r for r in PV_ROWS.values() if r not in CONNECTION_KPIS.values()),
 )
 WORKBENCH_ROWS = ("Footer, caveat", "Series export, terms")
 COPY_KEYS = tuple(f"headroom.{r}" for r in HEADROOM_ROWS) + tuple(
@@ -265,8 +272,8 @@ def connection_rows(
 ) -> list[dict[str, Any]]:
     """Each added load's and added PV's connection rows at the station, as the tab's `loadConnectionsOf` reads them: {position, type,
     connection, kpi, scenario} for its `firm_size_kw`, its `storage_backed_firm_size_kw` when the run holds storage (#1809) and, for a flexible
-    load, its `load_curtailed_*` KPIs, in the order entered and then CONNECTION_KPIS'. An added PV (#1801) has its sizes alone and no connection
-    (None). A part's own `<position>.<type>.<kpi>`, or the bare name in a run of one part. A part without a firm size (a run from before #1681,
+    load, its `load_curtailed_*` KPIs, in the order entered and then CONNECTION_ORDER's. An added PV (#1801) has no connection (None): its sizes,
+    then its `curtailed_hours` and `curtailed_share` (#1840) when the run has them. A part's own `<position>.<type>.<kpi>`, or the bare name in a run of one part. A part without a firm size (a run from before #1681,
     or #1801 for PV) has none."""
     at = {r["kpi"]: r["value"] for r in rows if r["station_id"] == station}
     one = len(modifications) == 1
@@ -276,12 +283,19 @@ def connection_rows(
         if kind not in ("add_load", "add_pv") or m.get("station_id") != station:
             continue
         values = {
-            k: at.get(f"{position}.{kind}.{k}", at.get(k) if one else None) for k in CONNECTION_KPIS
+            k: at.get(f"{position}.{kind}.{k}", at.get(k) if one else None)
+            for k in CONNECTION_ORDER
         }
         if values["firm_size_kw"] is None:
             continue
         connection = _connection(m) if kind == "add_load" else None
-        kept = list(CONNECTION_KPIS) if connection == "flexible" else SIZE_KPIS
+        kept = (
+            list(PV_ROWS)
+            if kind == "add_pv"
+            else list(CONNECTION_KPIS)
+            if connection == "flexible"
+            else SIZE_KPIS
+        )
         out += [
             {
                 "position": position,
@@ -393,9 +407,8 @@ def _values(copy: Mapping[str, str], s: Mapping[str, Any], c: Mapping[str, Any])
 
 def _named(copy: Mapping[str, str], s: Mapping[str, Any], c: Mapping[str, Any]) -> list[Any]:
     """A row's first five cells: the station's key, name and area, the KPI's name in the file and its label."""
-    label = copy[CONNECTION_KPIS.get(c["kpi"], f"What-if, kpi, {c['kpi']}")]
-    if c["kpi"] in PV_ROWS and c.get("type") == "add_pv":
-        label = copy[PV_ROWS[c["kpi"]]]
+    rows = PV_ROWS if c.get("type") == "add_pv" and c["kpi"] in PV_ROWS else CONNECTION_KPIS
+    label = copy[rows.get(c["kpi"], f"What-if, kpi, {c['kpi']}")]
     if "position" in c:
         kind = copy.get(KIND_ROW.get(c.get("type", "add_load"), ""), c.get("type", "add_load"))
         label = sle.fill(copy["What-if, file, part"], n=c["position"] + 1, kind=kind, kpi=label)
@@ -467,7 +480,7 @@ def render_compare(
         found = connection_rows(run["kpis"], key, run["spec"].get("modifications") or [])
         return {(c["position"], c["kpi"]): c for c in found}
 
-    order = list(CONNECTION_KPIS)
+    order = list(CONNECTION_ORDER)
     rows = []
     for s in stations([*first["kpis"], *second["kpis"]], register):
         key = s["station_key"]
@@ -553,4 +566,4 @@ def _part_kpi(p: Mapping[str, Any]) -> str:
 def _part_order(name: str) -> tuple[int, int]:
     """A part column's place: by part, then the tab's KPI order with the connection figures after it."""
     part, _, kpi = name.partition(".")
-    return int(part[4:]), (*KPIS, *CONNECTION_KPIS).index(kpi)
+    return int(part[4:]), (*KPIS, *CONNECTION_ORDER).index(kpi)

@@ -794,7 +794,7 @@ EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {bu
                "What-if, connection": "Connection", "What-if, connection, firm": "Firm", "What-if, connection, flexible": "Flexible",
                "What-if, connection, share": "Non-firm share (%)", scenario_export.FIRST_RUN: "First run {hash}.", scenario_export.SECOND_RUN: "Second run {hash}.",
                **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.KPIS},
-               **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()}, **{row: f"label pv {k}" for k, row in scenario_export.PV_ROWS.items()}}
+               **{row: f"label pv {k}" for k, row in scenario_export.PV_ROWS.items()}, **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()}}
 
 
 class ExportDb(ListDb):
@@ -1330,6 +1330,18 @@ def test_a_pv_runs_files_carry_its_firm_size_under_its_own_label_and_no_connecti
         ["part1.firm_size_kw", "Part 1, Added PV: label pv firm_size_kw", "", "30", ""],
     ]
     assert [k for k in _connection_file("a PV alone", "geojson") if k.startswith("part")] == ["part1.firm_size_kw"]
+    # #1840: a run that has them carries the PV's curtailed hours (the flexible load's hours row) and share after its firm size, and its curtailed
+    # energy once, as the run's compare row.
+    _, lines = _connection_file("a PV curtailed", "csv")
+    assert [r[3:7] for r in lines[3:]] == [
+        ["part1.firm_size_kw", "Part 1, Added PV: label pv firm_size_kw", "", "30"],
+        ["part1.curtailed_hours", "Part 1, Added PV: label load_curtailed_hours", "", "365"],
+        ["part1.curtailed_share", "Part 1, Added PV: label pv curtailed_share", "", "0.25"],
+    ]
+    assert [r[3] for r in lines].count("curtailed_energy_kwh") == 1
+    props = _connection_file("a PV curtailed", "geojson")
+    assert [k for k in props if k.startswith("part")] == ["part1.firm_size_kw", "part1.curtailed_hours", "part1.curtailed_share"]
+    assert props["part1.curtailed_share"] == 0.25
 
 
 @pytest.mark.parametrize("name_start, kind, label", [("a PV with storage", "Added PV", "label pv storage_backed_firm_size_kw"),
