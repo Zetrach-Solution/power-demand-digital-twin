@@ -395,9 +395,7 @@ repos:
             docs/reports/RERUN\.md$|
             docs/runbook/airflow_wsl\.md$|
             docs/runbook/release_bundle\.md$|
-            dt/api/openapi\.yaml$|
             dt/api/register_sources\.json$|
-            dt/api/routes/exports\.py$|
             dt/training/dd_monthly_factor\.py$|
             dt/training/p0_phantom_lf\.py$|
             dt/training/p3_meti_spatial\.py$|
@@ -420,12 +418,8 @@ repos:
             dt/foundation/tepco_amatrix_build\.py$|
             dt/foundation/tepco_far_resolve_v2\.py$|
             dt/ingest/fit_area_tables\.py$|
-            dt/ingest/ingest_census_mesh_national\.py$|
             dt/ingest/ingest_chugoku_capacity\.py$|
             dt/ingest/ingest_chugoku_syscapa\.py$|
-            dt/ingest/ingest_dwelling_mesh\.py$|
-            dt/ingest/ingest_econ_mesh_national\.py$|
-            dt/ingest/ingest_flow_measured_rest\.py$|
             dt/ingest/ingest_kansai_official_roster\.py$|
             dt/ingest/ingest_official_syscapa\.py$|
             dt/publish/gen_key_numbers\.py$|
@@ -458,7 +452,6 @@ repos:
             orchestration/dags/pgdt_dbt\.py$|
             pipelines/persist_stage2_fy2024\.py$|
             pipelines/sync_canonical\.py$|
-            tests/unit/snapshots/api_routes\.json$|
             tests/unit/test_api_register_sources\.py$|
             tests/unit/test_archive_keycloak\.py$|
             tests/unit/test_archive_pub\.py$|
@@ -474,13 +467,8 @@ repos:
             tests/unit/test_db_test_isolation\.py$|
             tests/unit/test_dbt_project\.py$|
             tests/unit/test_dsn_route\.py$|
-            tests/unit/test_engine_equivalence\.py$|
-            tests/unit/test_fit_area_tables\.py$|
-            tests/unit/test_gateway_invite\.py$|
             tests/unit/test_grid_features\.py$|
-            tests/unit/test_host_paths\.py$|
             tests/unit/test_host_tasks\.py$|
-            tests/unit/test_image_digests\.py$|
             tests/unit/test_migrate_028\.py$|
             tests/unit/test_migrate_030\.py$|
             tests/unit/test_migrate_031\.py$|
@@ -513,11 +501,9 @@ repos:
             tests/unit/test_roster_build_guard\.py$|
             tests/unit/test_run_record\.py$|
             tests/unit/test_runbook_text\.py$|
-            tests/unit/test_runner_labels\.py$|
             tests/unit/test_start_lab_stack\.py$|
             tests/unit/test_state_cache\.py$|
-            tests/unit/test_t2_capture\.py$|
-            web/src/data/schema\.d\.ts$
+            tests/unit/test_t2_capture\.py$
           )
       - id: retired-names-in-paths
         name: no name the naming registry retires, in a file's path
