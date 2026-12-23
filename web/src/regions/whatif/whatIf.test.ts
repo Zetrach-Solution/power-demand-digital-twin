@@ -542,6 +542,39 @@ describe("an added load's connection figures (#1681)", () => {
     expect(loadConnectionsOf([row("firm_size_kw", 12)], "A/1", [pv])[0]!.firmSizeKw).toBe(12);
     expect(loadConnectionsOf([row("curtailed_energy_kwh", 0)], "A/1", [pv])).toEqual([]);
   });
+  it("read the storage-backed firm size after the firm size in a run with storage, and none without (#1809)", () => {
+    const rows = [row("0.add_pv.firm_size_kw", 30), row("0.add_pv.storage_backed_firm_size_kw", 60)];
+    const [solar] = loadConnectionsOf(rows, "A/1", [pv, load("firm")]);
+    expect(solar!.storageBackedKw).toBe(60);
+    expect(connectionKpis(solar!)).toEqual([
+      { kpi: "firm_size_kw", value: 30 },
+      { kpi: "storage_backed_firm_size_kw", value: 60 },
+    ]);
+    expect(connectionKpiRow("add_pv", "storage_backed_firm_size_kw")).toBe("What-if, pv, storage-backed firm size");
+    expect(connectionKpiRow("add_load", "storage_backed_firm_size_kw")).toBe(
+      "What-if, flexible, storage-backed firm size",
+    );
+    const [alone] = loadConnectionsOf([row("0.add_pv.firm_size_kw", 30)], "A/1", [pv, load("firm")]);
+    expect(alone!.storageBackedKw).toBeUndefined();
+    expect(connectionKpis(alone!)).toEqual([{ kpi: "firm_size_kw", value: 30 }]);
+  });
+  it("come from the fixture's runs with storage, never below the firm size, and a PV run alone has none (#1809)", async () => {
+    const data = createFixtureData("member");
+    const base = await data.getScenarioBaseCase();
+    for (const kind of ["add_pv", "add_load"] as const) {
+      const spec = specOf(base, "AREA_A/S01", [part(kind), part("add_storage")]);
+      const { run_id } = await data.submitScenario(spec);
+      for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
+      const [one] = loadConnectionsOf((await allKpis(data, run_id))!, "AREA_A/S01", spec.modifications!);
+      expect(one!.storageBackedKw).toBeGreaterThanOrEqual(one!.firmSizeKw);
+      expect(one!.storageBackedKw).toBeLessThanOrEqual(BOUNDS.add_pv.size_kw.maximum);
+    }
+    const spec = specOf(base, "AREA_A/S01", [part("add_pv")]);
+    const { run_id } = await data.submitScenario(spec);
+    for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
+    const [one] = loadConnectionsOf((await allKpis(data, run_id))!, "AREA_A/S01", spec.modifications!);
+    expect(one!.storageBackedKw).toBeUndefined();
+  });
   it("come from the fixture's run of a PV, its firm size within the size bound, and a load's run keeps its own table", async () => {
     const data = createFixtureData("member");
     const base = await data.getScenarioBaseCase();
@@ -1451,6 +1484,30 @@ describe("the scenario report (#1667)", () => {
     const [firm] = loadConnectionsOf([...single, ...own], "A/1", [load]);
     expect(connectionKpis(firm!)).toEqual([{ kpi: "firm_size_kw", value: 1500 }]);
     expect(loadConnectionsOf(single, "A/1", [load])).toEqual([]);
+  });
+  it("formats the storage-backed firm size after the firm size under the part's own row, in kW, and keeps it out of the report (#1809)", async () => {
+    const own = [
+      kpi("0.add_pv.firm_size_kw", 1500),
+      kpi("0.add_pv.storage_backed_firm_size_kw", 2500),
+      kpi("2.add_load.firm_size_kw", 0),
+      kpi("2.add_load.storage_backed_firm_size_kw", 1000),
+    ];
+    for (const lang of ["en", "ja"] as const) {
+      const t = createI18n(SERVED_COPY, {}, lang).getFixedT(lang, "headroom");
+      const [solar, demand] = loadConnectionsOf([...combined, ...own], "A/1", [pv, store, load]);
+      expect(connectionRowsOf(solar!, t, lang).map((r) => [r.kpi, r.label])).toEqual([
+        ["firm_size_kw", t("What-if, pv, firm size")],
+        ["storage_backed_firm_size_kw", t("What-if, pv, storage-backed firm size")],
+      ]);
+      const rows = connectionRowsOf(demand!, t, lang);
+      expect(rows.map((r) => r.label)).toEqual([
+        t("What-if, flexible, firm size"),
+        t("What-if, flexible, storage-backed firm size"),
+      ]);
+      expect(rows[1]!.value).toContain(t("What-if, unit, power"));
+      const { sections } = await report({ mods: [pv, store, load], kpis: [...combined, ...own], lang });
+      expect(JSON.stringify(sections)).not.toContain(t("What-if, pv, storage-backed firm size"));
+    }
   });
   it("formats an added PV's firm size under the PV's own row, in kW, in either language (#1801)", () => {
     for (const lang of ["en", "ja"] as const) {
