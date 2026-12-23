@@ -123,6 +123,21 @@ def test_what_is_not_a_file_is_refused():
         c.get("file:///etc/passwd")
 
 
+def test_a_page_is_read_as_html_under_the_same_rules_and_get_still_refuses_it():
+    page = "<!DOCTYPE html><html><a href='/f'>x</a></html>"
+    site = _Site(robots=b"User-agent: *\nDisallow: /private/\n", body=page.encode())
+    c, clock = _client(site, gap=6.0)
+    text, headers = c.get_page("https://example.org/list")
+    assert text == page and headers == {"last-modified": "Mon"} and clock.slept == [6.0]   # robots, then one gap
+    with pytest.raises(RuntimeError, match="HTML"):
+        c.get("https://example.org/list")                                                # a file is still never a page
+    with pytest.raises(RuntimeError, match="robots"):
+        c.get_page("https://example.org/private/list")
+    for status, body in ((503, b"<html/>"), (200, b"")):
+        with pytest.raises(RuntimeError):
+            _client(_Site(body=body, status=status), gap=0)[0].get_page("https://example.org/list")
+
+
 class _RangeSite:
     """A fake site that answers a range request of `data` with 206 and its Content-Range; `lie` shifts the range it says it sends."""
 

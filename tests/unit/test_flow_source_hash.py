@@ -5,6 +5,7 @@ FY2024 loader read that ledger from a path that no longer exists in this reposit
 hashes the bytes it parses and refuses a file data/MANIFEST.yaml does not vouch for.
 """
 import hashlib
+import json
 import pathlib
 import sys
 
@@ -49,6 +50,31 @@ def test_a_file_the_manifest_does_not_list_is_refused(tmp_path):
     f, _, _ = _setup(tmp_path)
     with pytest.raises(ValueError, match="not in data/MANIFEST.yaml"):
         fsh.verified_sha256(f, tmp_path, {})
+
+
+def test_a_manifest_entry_vouches_first_and_must_match(tmp_path):
+    f, man, sha = _setup(tmp_path)
+    f.with_suffix(".json").write_text(json.dumps({"method": fsh.FETCHERS[0], "sha256": "0" * 64}), encoding="utf-8")
+    assert fsh.vouched_sha256(f, tmp_path, man) == (sha, "manifest")       # the manifest wins over the record
+    man = {"u/x.csv": (man["u/x.csv"][0], "0" * 64)}
+    f.with_suffix(".json").write_text(json.dumps({"method": fsh.FETCHERS[0], "sha256": sha}), encoding="utf-8")
+    with pytest.raises(ValueError, match="MANIFEST"):
+        fsh.vouched_sha256(f, tmp_path, man)                               # a matching record cannot outvote the manifest
+
+
+def test_a_file_the_manifest_lacks_is_vouched_for_only_by_its_fetchers_record(tmp_path):
+    f, _, sha = _setup(tmp_path)
+    rec = f.with_suffix(".json")
+    with pytest.raises(ValueError, match="no fetcher's retrieval record"):
+        fsh.vouched_sha256(f, tmp_path, {})                                 # no record at all
+    rec.write_text(json.dumps({"method": "by hand", "sha256": sha}), encoding="utf-8")
+    with pytest.raises(ValueError, match="no fetcher's retrieval record"):
+        fsh.vouched_sha256(f, tmp_path, {})                                 # a record no fetcher wrote
+    rec.write_text(json.dumps({"method": fsh.FETCHERS[0], "sha256": "f" * 64}), encoding="utf-8")
+    with pytest.raises(ValueError, match="u/x.csv: sha256 on disk .* differs from its retrieval record"):
+        fsh.vouched_sha256(f, tmp_path, {})                                 # bytes that are not the ones fetched
+    rec.write_text(json.dumps({"method": fsh.FETCHERS[0], "sha256": sha}), encoding="utf-8")
+    assert fsh.vouched_sha256(f, tmp_path, {}) == (sha, "retrieval record")
 
 
 def test_a_file_outside_data_is_refused(tmp_path):

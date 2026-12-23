@@ -7,7 +7,7 @@ The data-engineer charter (section 3) sets the rules, and this is where they are
   - one request at a time, and a fixed gap between two requests to the same host;
   - a timeout on every request.
 It also refuses what is not a file: a non-200 reply, an empty body, or an HTML page where a data
-file was expected. `get_range` asks for a byte range of a file (an HTTP range request, RFC 9110 section 14)
+file was expected. `get_page` reads the HTML page that lists a publisher's files. `get_range` asks for a byte range of a file (an HTTP range request, RFC 9110 section 14)
 under the same rules, and refuses a reply that is not 206 with the range asked for.
 
 Mainstream equivalent: urllib.robotparser for robots.txt, as Python ships it, and a plain
@@ -90,7 +90,7 @@ class PoliteClient:
             raise RuntimeError(f"{url}: refused by robots.txt (or robots.txt could not be read)")
         self._wait(p.netloc)
 
-    def get(self, url):
+    def _read(self, url):
         self._ready(url)
         with self._open(url, self.timeout) as r:
             status = getattr(r, "status", 200)
@@ -100,9 +100,20 @@ class PoliteClient:
             headers = {k.lower(): v for k, v in r.headers.items()}
         if not body:
             raise RuntimeError(f"{url}: empty body")
+        return body, headers
+
+    def get(self, url):
+        body, headers = self._read(url)
         if body[:200].lstrip().lower().startswith((b"<!doctype html", b"<html")):
             raise RuntimeError(f"{url}: an HTML page, not the declared file")
         return body, headers
+
+    def get_page(self, url):
+        """(text, lower-cased headers) of a publisher's HTML page, the one that lists its files, under the same rules as
+        `get`; decoded by the Content-Type's charset, else UTF-8."""
+        body, headers = self._read(url)
+        m = re.search(r"charset=([A-Za-z0-9_-]+)", headers.get("content-type", ""))
+        return body.decode(m.group(1) if m else "utf-8", "replace"), headers
 
     def get_range(self, url, start, stop=None):
         """(bytes, the file's whole size) of bytes [start, stop) of `url`, by one range request; with a negative `start` and no `stop`,

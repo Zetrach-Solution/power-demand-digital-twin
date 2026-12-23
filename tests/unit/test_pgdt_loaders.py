@@ -188,7 +188,7 @@ def test_every_loader_is_a_module_of_the_checkout_that_runs_with_dash_m_or_a_cal
             else:
                 assert 'if __name__ == "__main__"' in text, loader.run
             if loader.gated:
-                assert "ALLOW_DB_WRITE" in text and loader.args in ("--load", "--apply"), loader.run    # the loaders whose write is gated by it
+                assert "ALLOW_DB_WRITE" in text and loader.args.split()[-1:] in (["--load"], ["--apply"]), loader.run    # the loaders whose write is gated by it
 
 
 def test_every_writing_ingest_module_is_a_loader_here_or_named_with_its_reason(loaders):
@@ -250,6 +250,7 @@ def test_pgdt_dbt_is_fed_by_tables_the_loaders_write(loaders):
     assert set(loaders.DBT_FEEDS) <= written and loaders.FLOW in loaders.DBT_FEEDS
     (fit_area,) = loaders.FAMILIES["fit_area"].loaders                                        # a FIT area-table load rebuilds the capacity model (#1397)
     assert fit_area.run == "dt.ingest.fit_area_tables" and "public_data.fit_area_pv" in fit_area.writes
+    assert fit_area.args == "--fetch --load" and fit_area.gated                                 # one task lands the new quarters, then loads (#1734)
     assert loaders.DBT_FEEDS["public_data.fit_area_pv"] == "public_data.fit_area_pv"
     assert loaders.dbt_selection().split() == [f"source:{s}+" for s in loaders.DBT_FEEDS.values()]
     text = (DAGS / "pgdt_dbt.py").read_text(encoding="utf-8")

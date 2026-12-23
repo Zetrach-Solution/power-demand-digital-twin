@@ -1,7 +1,8 @@
 """pgdt_load_fit_area: ANRE's FIT/FIP area tables, loaded into public_data.fit_area_pv on the cadence the catalogue records (issue #743).
 
-Loader: dt/ingest/fit_area_tables.py --load, with ALLOW_DB_WRITE=1 on its command alone; it takes the database lock itself, and a workbook that
-already has a successful batch is skipped.
+Loader: dt/ingest/fit_area_tables.py --fetch --load, with ALLOW_DB_WRITE=1 on its command alone. It first lands each quarter's workbook the
+page lists and data/ lacks, with its retrieval record (a refused fetch fails the task before any database write); then it takes the database
+lock itself, and a workbook that already has a successful batch is skipped.
 
 The family, its loader and its table are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
 15:00 Tokyo time, `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the

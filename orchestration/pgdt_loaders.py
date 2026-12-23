@@ -344,7 +344,7 @@ FAMILIES = {
                     "dt.ingest.fit_area_tables",
                     30,
                     ("public_data.fit_area_pv",),
-                    args="--load",
+                    args="--fetch --load",  # lands the quarters the page lists and data/ lacks, then loads (#1734)
                     gated=True,
                 ),
             ),
