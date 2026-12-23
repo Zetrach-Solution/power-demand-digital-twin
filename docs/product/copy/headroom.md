@@ -601,7 +601,14 @@ first. The rows live here, not in a file of their own, because the tab is part o
 - **Storage-backed firm size** ([#1809](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1809)):
   in a run with added storage, each added PV's table adds "What-if, pv, storage-backed firm size" and each added load's
   "What-if, flexible, storage-backed firm size", after the firm size, in "What-if, unit, power". A run without storage
-  shows neither; the result file carries the same row, and the A4 report does not. Never called hosting capacity.
+  shows neither; the result file carries the same row, and the A4 report does not. The PV's figure is a bound beside
+  the run, and a run reproduces it: the PV at that size followed by a storage part in "What-if, dispatch, capture" of
+  the same power, duration and efficiency captures all of its curtailed energy. Never called hosting capacity.
+- **Curtailment capture** ([#1846](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1846)): a
+  storage part listed after an added PV is offered "What-if, dispatch, capture"; one listed before any PV is not. The
+  store's part rows add "What-if, kpi, captured_energy_kwh" in "What-if, unit, energy" and "What-if, kpi,
+  captured_share" in percent; a run without them shows neither, never a zero. The PV's curtailed energy stays the
+  export limit's cut. The result file carries the same rows. Never called hosting capacity.
 - **Scenario assumptions** ([#1643](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1643)): under
   a succeeded run, "What-if, assumptions" lists what the run was screened with, one row per input as "What-if,
   assumptions, item" and "What-if, assumptions, value". Each part is "What-if, part" with the export header's "What-if,
@@ -660,6 +667,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, dispatch | How the storage runs |
 | What-if, dispatch, reverse flow | Charges from reverse flow, discharges into load |
 | What-if, dispatch, peak shave | Peak shaving: discharges above the operating margin, charges from the grid below it |
+| What-if, dispatch, capture | Capture curtailed PV |
 | What-if, connection | Connection |
 | What-if, connection, firm | Firm: never curtailed |
 | What-if, connection, flexible | Flexible (non-firm): curtailed last in, first out where it would take the flow above the operating margin |
@@ -694,6 +702,8 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, kpi, curtailed_energy_kwh | Curtailed energy |
 | What-if, kpi, charged_energy_kwh | Energy charged |
 | What-if, kpi, discharged_energy_kwh | Energy discharged |
+| What-if, kpi, captured_energy_kwh | Curtailed PV energy captured |
+| What-if, kpi, captured_share | Share of curtailed PV energy captured |
 | What-if, unit, hours | h |
 | What-if, unit, energy | kWh |
 | What-if, headroom, added generation | Indicative headroom, added generation |
@@ -880,6 +890,7 @@ JA UI copy:
 | What-if, dispatch | 蓄電池の運転方法 |
 | What-if, dispatch, reverse flow | 逆潮流で充電し、需要に向けて放電する |
 | What-if, dispatch, peak shave | ピークカット運転:運用マージンを超える分を放電し、下回る時間に系統から充電する |
+| What-if, dispatch, capture | 抑制される太陽光発電で充電する |
 | What-if, connection | 接続の種類 |
 | What-if, connection, firm | ファーム型:抑制しない |
 | What-if, connection, flexible | ノンファーム型接続:運用マージンを超える分を、後から接続したものから順に抑制する |
@@ -914,6 +925,8 @@ JA UI copy:
 | What-if, kpi, curtailed_energy_kwh | 出力抑制の電力量 |
 | What-if, kpi, charged_energy_kwh | 充電した電力量 |
 | What-if, kpi, discharged_energy_kwh | 放電した電力量 |
+| What-if, kpi, captured_energy_kwh | 蓄電池が回収した抑制電力量 |
+| What-if, kpi, captured_share | 抑制電力量のうち蓄電池が回収した割合 |
 | What-if, unit, hours | 時間 |
 | What-if, unit, energy | kWh |
 | What-if, headroom, added generation | 接続余地の目安(発電の追加) |
