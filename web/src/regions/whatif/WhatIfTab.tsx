@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 import { useHeadroom, useMyScenarioRuns, useScenarioHourly, useScenarioRun } from "@/data/hooks";
 import { gridData } from "@/data/index";
 import { SCENARIO_RUNS, notServed } from "@/data/scenario";
@@ -10,7 +11,7 @@ import { downloadFile } from "@/lib/export";
 import { nf } from "@/lib/time";
 import { withMW } from "@/lib/units";
 import { useGrid } from "@/state/store";
-import { scenarioRunOf } from "@/state/url";
+import { scenarioRunOf, withRun } from "@/state/url";
 import { Assumptions } from "./Assumptions";
 import {
   CONNECTIONS,
@@ -70,18 +71,6 @@ const FIELD_ROW: Record<Field, string> = {
   round_trip_efficiency: "What-if, efficiency",
 };
 
-/**
- * ?run=<uuid> on the address, so a reload resumes the run, and ?compare=<uuid> for a scenario comparison's second run (#1488), dropped when null; every
- * other parameter is left as it is.
- */
-function writeRun(runId: string, compare: string | null = null) {
-  const p = new URLSearchParams(window.location.search);
-  p.set("run", runId);
-  if (compare === null) p.delete("compare");
-  else p.set("compare", compare);
-  window.history.replaceState(window.history.state, "", `${window.location.pathname}?${p}`);
-}
-
 /** The two runs the address names for a comparison, in the order ticked; none when it does not name two. */
 function picksOf(p: URLSearchParams): string[] {
   const first = scenarioRunOf(p);
@@ -138,15 +127,18 @@ export function WhatIfTab() {
     retry: false,
     staleTime: Infinity,
   });
+  // ?run=<uuid> on the address, so a reload resumes the run, and ?compare=<uuid> for a comparison's second run (#1488), written through the router, the
+  // address's one writer: a store write that follows keeps them (#1719).
+  const [params, setParams] = useSearchParams();
   const [parts, setParts] = useState<Part[]>([NEW_PART]);
-  const [runId, setRunId] = useState(() => scenarioRunOf(new URLSearchParams(window.location.search)));
+  const [runId, setRunId] = useState(() => scenarioRunOf(params));
   // The modifications of the run shown, in the order entered: what its result and its headroom shares are read against.
   const [submitted, setSubmitted] = useState<Modification[] | null>(null);
   const [again, setAgain] = useState(false);
   // Set by a Run tried while a field blocks it: from then on every blocking field shows its range, an empty one included (#1632).
   const [tried, setTried] = useState(false);
   // A scenario comparison's two runs, in the order ticked (#1488); a third tick replaces the older one.
-  const [picks, setPicks] = useState(() => picksOf(new URLSearchParams(window.location.search)));
+  const [picks, setPicks] = useState(() => picksOf(params));
   const listed = useMyScenarioRuns();
   const queries = useQueryClient();
   // A submit's parts are taken as the shown run's only once it is accepted: a refused one leaves the run shown and its parts as they were.
@@ -157,7 +149,7 @@ export function WhatIfTab() {
       setRunId(a.run_id);
       setAgain(alreadyRun(a));
       setPicks([]);
-      writeRun(a.run_id);
+      setParams((prev) => withRun(prev, a.run_id, null), { replace: true });
       void queries.invalidateQueries({ queryKey: SCENARIO_RUNS });
     },
   });
@@ -175,7 +167,7 @@ export function WhatIfTab() {
     setAgain(false);
     setPicks([]);
     setRunId(r.run_id);
-    writeRun(r.run_id);
+    setParams((prev) => withRun(prev, r.run_id, null), { replace: true });
   };
   // Ticking a run for a comparison: two ticked set them side by side, the first on ?run= and the second on ?compare=.
   const pick = (r: ScenarioRunListed) => {
@@ -185,8 +177,8 @@ export function WhatIfTab() {
     if (next.length === 2) {
       setAgain(false);
       setRunId(next[0]!);
-      writeRun(next[0]!, next[1]!);
-    } else if (runId) writeRun(runId);
+      setParams((prev) => withRun(prev, next[0]!, next[1]!), { replace: true });
+    } else if (runId) setParams((prev) => withRun(prev, runId, null), { replace: true });
   };
   const all = listed.data?.pages.flatMap((p) => p.runs) ?? [];
   const pair = picks.flatMap((x) => all.filter((r) => r.run_id === x));
@@ -196,7 +188,7 @@ export function WhatIfTab() {
   const endCompare = () => {
     refocus.current = focusAfterCompare(picks, all, focus);
     setPicks([]);
-    if (runId) writeRun(runId);
+    if (runId) setParams((prev) => withRun(prev, runId, null), { replace: true });
   };
   useEffect(() => {
     const target = refocus.current;

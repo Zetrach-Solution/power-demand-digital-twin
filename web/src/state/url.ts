@@ -121,5 +121,17 @@ export function scenarioRunOf(p: URLSearchParams, key: "run" | "compare" = "run"
   return run && UUID.test(run) ? run : null;
 }
 
+/**
+ * The address with a scenario run on it: `run` set, `compare` set or dropped when null, every other key as it was. Handed to the router's `setSearchParams`, the
+ * page's one writer of the address, so the router's params name the run and a store write that follows keeps it.
+ */
+export function withRun(prev: URLSearchParams, runId: string, compare: string | null): URLSearchParams {
+  const p = new URLSearchParams(prev);
+  p.set("run", runId);
+  if (compare === null) p.delete("compare");
+  else p.set("compare", compare);
+  return p;
+}
+
 /** A parameter set as one comparable string, independent of key order. */
 export const canonical = (p: URLSearchParams) => [...p.entries()].sort().join("&");
