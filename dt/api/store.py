@@ -122,8 +122,9 @@ SCENARIO_KPIS = (
 )
 # A succeeded run's hourly delta at one station, hour by hour (migrate_pub_202612230200, #1564), under the same row-level security; and whether the run
 # has any hourly row at all, since a run of more stations than the serving bound (dbt var lake_target.hourly_stations_max) is served none.
-# One projection for both (#1713): the curtailment profiles (migrate_pub_202612231500, #1704) are null for a run served before them.
-SCENARIO_HOURLY_COLUMNS = "hour, net_flow_kw, demand_kw, pv_kw, pv_curtailed_kw, load_curtailed_kw"
+# One projection for both (#1713): the curtailment profiles (migrate_pub_202612231500, #1704) are null for a run served before them,
+# and so is the storage operating profile (migrate_pub_202612232100, #1832), which the JSON hourly route does not return.
+SCENARIO_HOURLY_COLUMNS = "hour, net_flow_kw, demand_kw, pv_kw, pv_curtailed_kw, load_curtailed_kw, storage_kw, storage_soc_kwh"
 SCENARIO_HOURLY = f"SELECT {SCENARIO_HOURLY_COLUMNS} FROM scenario.scenario_result_hourly WHERE run_id = %s AND station_id = %s ORDER BY hour"  # noqa: S608 (constant: SCENARIO_HOURLY_COLUMNS)
 # Every station's hours of the run, for its hourly file (#1650); the size is bounded by the serving bound.
 SCENARIO_HOURLY_ALL = f"SELECT station_id, {SCENARIO_HOURLY_COLUMNS} FROM scenario.scenario_result_hourly WHERE run_id = %s ORDER BY station_id, hour"  # noqa: S608 (constant: SCENARIO_HOURLY_COLUMNS)

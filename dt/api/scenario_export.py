@@ -116,12 +116,16 @@ HOURLY_COLUMNS = (
     "pv_change_kw",
     "pv_curtailed_kw",
     "load_curtailed_kw",
+    "storage_kw",
+    "storage_soc_kwh",
 )
 DIFFERENT_BASE_CASE = "What-if, hourly, different base case"
 CURTAILED = "What-if, hourly, curtailed"
+STORAGE = "What-if, hourly, storage"
 HOURLY_COPY_KEYS = COPY_KEYS + (
     f"headroom.{DIFFERENT_BASE_CASE}",
     f"headroom.{CURTAILED}",
+    f"headroom.{STORAGE}",
     "workbench.Series export, sign",
 )
 KW_PER_MW = 1000.0
@@ -494,13 +498,15 @@ def render_hourly(
     register: Sequence[Mapping[str, Any]],
 ) -> tuple[bytes, int]:
     """(the hourly file's bytes, its row count): every hour of the year at every station of `hourly_rows`, in the register's order as `stations` gives
-    it. The change and curtailed columns are the run's as stored, a null (a run served before the curtailment profiles) an empty cell. `base` is {station key: the served year's net flow in MW, NaN where an hour has none} when
+    it. The change, curtailed and storage columns are the run's as stored, a null (a run served before the curtailment profiles or the storage operating
+    profile) an empty cell. `base` is {station key: the served year's net flow in MW, NaN where an hour has none} when
     the run's base case is the served one, else None: the without and with columns are then empty and the header says why (#1488). A missing hour, or
     a station without a served year, is an empty cell, never zero. Rows are made a station at a time into the station list's one CSV writer."""
     block = header(copy, spec, built, digest)
     extra = [
         ("sign", sle.fill(copy["Series export, sign"])),
         ("curtailed", sle.fill(copy[CURTAILED])),
+        ("storage", sle.fill(copy[STORAGE])),
     ]
     if base is None:
         extra.append(("base case", sle.fill(copy[DIFFERENT_BASE_CASE])))
@@ -532,6 +538,8 @@ def render_hourly(
                     r.get("pv_kw"),
                     r.get("pv_curtailed_kw"),
                     r.get("load_curtailed_kw"),
+                    r.get("storage_kw"),
+                    r.get("storage_soc_kwh"),
                 ]
 
     return sle.write_csv(block, HOURLY_COLUMNS, rows()), len(keys) * HOURS
