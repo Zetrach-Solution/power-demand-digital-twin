@@ -30,6 +30,15 @@ exposures:
     depends_on:
       - "source('pgdt_pub', 'build_info')"
       - "source('pgdt_pub', 'build_definition')"
+  - name: api_v1_fiscal_years
+    label: "GET /v1/fiscal-years"
+    type: application
+    description: "The read-only API route GET /v1/fiscal-years, declared in dt/api/routes/meta.py. Generated from its x-reads."
+    owner: {name: platform}
+    meta: {route: "/v1/fiscal-years", reads: [metadata.build_info, metadata.build_definition]}
+    depends_on:
+      - "source('pgdt_pub', 'build_info')"
+      - "source('pgdt_pub', 'build_definition')"
   - name: api_v1_files
     label: "GET /v1/files"
     type: application
