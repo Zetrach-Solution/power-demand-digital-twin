@@ -65,6 +65,8 @@ WRITE_ROUTE_PATTERNS = tuple(
 def is_write_route(method: str, path: str) -> bool:
     """Whether the method and the request's path are one of WRITE_ROUTES."""
     return any(m == method and rx.fullmatch(path) for m, rx in WRITE_ROUTE_PATTERNS)
+
+
 # Set in the scope of a HEAD request, which the handler sees as GET: a byte route may then answer with its headers alone, its Content-Length the length the
 # GET would send, without reading, hashing or recording a delivery (the dataset files).
 HEAD_KEY = "pgdt.head"
