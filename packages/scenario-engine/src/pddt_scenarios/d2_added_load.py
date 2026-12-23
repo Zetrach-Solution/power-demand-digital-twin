@@ -1,10 +1,13 @@
 """D2, added load (decision 0081 point 7): add a load at a station, firm or flexible, and report forward overload hours and energy.
 
-The size is in kW, the added load's highest hourly value in the year. The profile is one of two:
+The size is in kW, the added load's highest hourly value in the year. The profile is one of three:
 
 - `flat`: the added load is `size_kw` in every hour;
 - `demand`: the base case's own demand shape, normalised as D1 normalises PV: the base case's demand divided by its peak hour, times the
-  size, so the added load in hour h is `size_kw * max(demand_kw[h], 0) / max(demand_kw)` kW. An hour of negative demand adds nothing.
+  size, so the added load in hour h is `size_kw * max(demand_kw[h], 0) / max(demand_kw)` kW. An hour of negative demand adds nothing;
+- `custom`: the developer's own hourly shape, `shape_kw`, one value per hour of the spec's weather year from its first hour, normalised to
+  its own peak hour as NREL REopt's `loads_kw` is to a stated peak: the added load in hour h is `size_kw * shape_kw[h] / max(shape_kw)`
+  kW. So the size stays the peak, and the shape's own scale (kW, MW or a fraction) does not matter.
 
 An added load is demand, so it raises the demand and the net flow by the same amount in every hour and leaves PV unchanged. The overload
 is the forward net flow above the operating margin, 90 percent of the operating capacity (`OPERATING_MARGIN`, the limit D1 curtails reverse
@@ -31,8 +34,8 @@ and the share of 1 is the rule above. A firm load names no share.
 
 Either way the part reports its firm size: the largest size of its profile that adds to no hour above the margin on this frame, so a
 flexible load of that size is never curtailed; and the non-firm share it needs, the least share at which it adds no overload hour,
-`1 - firm_size_kw / size_kw` clipped to 0 to 1. The profile scales the load and its non-firm part alike, so the one figure holds for both
-profiles.
+`1 - firm_size_kw / size_kw` clipped to 0 to 1. The profile scales the load and its non-firm part alike, so the one figure holds for every
+profile.
 
 A screening delta against the base case, not a connection study, a utility's capacity assessment or a utility's flexible connection offer.
 The operating capacity in kVA is compared with flows in kW at unity power factor.
@@ -41,18 +44,21 @@ The operating capacity in kVA is compared with flows in kW at unity power factor
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from pddt_scenarios.base_case import BaseCase, Delta, Series, apply_delta, firm_size, flow_kpis
 from pddt_scenarios.contract import ModificationType
-from pddt_scenarios.limits import SIZE_KW_MAX, STATION_ID_MAX, STATION_ID_PATTERN
+from pddt_scenarios.limits import SHAPE_HOURS_MAX, SIZE_KW_MAX, STATION_ID_MAX, STATION_ID_PATTERN
+
+ShapeValue = Annotated[float, Field(ge=0, le=SIZE_KW_MAX, allow_inf_nan=False)]
 
 
 class AddLoad(BaseModel):
-    """Add a load at one station: `size_kw` is its peak hourly value in kW, flat or shaped by the base case's own demand."""
+    """Add a load at one station: `size_kw` is its peak hourly value in kW, flat, shaped by the base case's own demand or by the
+    developer's own hourly shape."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -69,9 +75,21 @@ class AddLoad(BaseModel):
         allow_inf_nan=False,
         description="The added load's highest hourly value in the year, in kW; 0 adds nothing.",
     )
-    profile: Literal["flat", "demand"] = Field(
+    profile: Literal["flat", "demand", "custom"] = Field(
         default="flat",
-        description="flat: the size in every hour; demand: the base case's demand divided by its peak hour, times the size.",
+        description=(
+            "flat: the size in every hour; demand: the base case's demand divided by its peak hour, times the size; custom: shape_kw "
+            "divided by its peak hour, times the size."
+        ),
+    )
+    shape_kw: list[ShapeValue] | None = Field(
+        default=None,
+        max_length=SHAPE_HOURS_MAX,
+        exclude_if=lambda shape: shape is None,
+        description=(
+            "With the custom profile only, and required with it: the load's own shape, one value per hour of the weather year's fiscal "
+            "year from its first hour, in any unit; normalised to its peak hour, so size_kw stays the peak."
+        ),
     )
     connection: Literal["firm", "flexible"] = Field(
         default="firm",
@@ -101,15 +119,41 @@ class AddLoad(BaseModel):
             )
         return self
 
+    @model_validator(mode="after")
+    def _a_shape_exactly_with_the_custom_profile(self) -> Self:
+        if self.profile != "custom":
+            if self.shape_kw is not None:
+                raise ValueError(
+                    f"shape_kw is the custom profile's: the {self.profile} profile takes none"
+                )
+        elif self.shape_kw is None:
+            raise ValueError(
+                "the custom profile needs shape_kw, the load's value in each hour of the year"
+            )
+        elif self.size_kw > 0 and max(self.shape_kw, default=0.0) <= 0:
+            raise ValueError(
+                "shape_kw is never above zero, so there is no profile to shape the added load"
+            )
+        return self
+
 
 def load_shape(base_case: BaseCase, spec: AddLoad) -> Series:
     """The added load of 1 kW peak in each hour, by the spec's profile.
 
-    Raises ValueError when the profile is the demand's and the base case's demand is never above zero, unless the size is 0."""
+    Raises ValueError when the profile is the demand's and the base case's demand is never above zero, unless the size is 0; and when
+    the profile is custom and its shape has not one value for each of the base case's hours."""
     demand = base_case.demand_kw
-    peak = float(demand.max())
     if spec.profile == "flat":
         return np.ones_like(demand)
+    if spec.profile == "custom":
+        shape = np.asarray(spec.shape_kw, dtype=np.float64)
+        if shape.shape != demand.shape:
+            raise ValueError(
+                f"station {base_case.station_id!r}: the custom profile has {shape.size} hours, the base case {demand.size}"
+            )
+        top = float(shape.max())
+        return shape / top if top > 0 else np.zeros_like(demand)
+    peak = float(demand.max())
     if peak > 0:
         return np.maximum(demand, 0.0) / peak
     if spec.size_kw > 0:
@@ -141,7 +185,8 @@ def apply(base_case: BaseCase, spec: AddLoad) -> Delta:
     - `load_curtailed_energy_kwh`: the added load's energy curtailed against the operating margin, at most its non-firm share, in kWh;
     - `load_curtailed_share`: that energy over `added_energy_kwh`, a fraction (0 when nothing is added).
 
-    Raises ValueError when the spec names another station, or shapes a load by a base case's demand that is never above zero.
+    Raises ValueError when the spec names another station, shapes a load by a base case's demand that is never above zero, or by a
+    custom profile whose length is not the base case's hours.
     """
     if spec.station_id != base_case.station_id:
         raise ValueError(
