@@ -1948,11 +1948,16 @@ def _cadence(table):
 
 
 def test_every_source_with_a_load_time_has_both_thresholds_by_the_cadence_rule():
-    stamped = {}
+    import sqlglot
+
+    from dt.publish.freshness_rows import MONTHLY, area_query
+
+    stamped, src_of = {}, {}
     for src in _all_sources():
         for t in src["tables"]:
             if {"loaded_at_field", "loaded_at_query", "freshness"} & (set(t) | set(t.get("config", {}))):
                 stamped[f"{src['name']}.{t['name']}"] = t
+                src_of[f"{src['name']}.{t['name']}"] = src.get("schema", src["name"])
     assert set(stamped) == set(FRESHNESS_FEEDS)                                        # a new block names its feed here, and follows the rule
     for name, t in stamped.items():
         columns = {c["name"] for c in t["columns"]}
@@ -1963,6 +1968,12 @@ def test_every_source_with_a_load_time_has_both_thresholds_by_the_cadence_rule()
             assert "from {{ this }} group by utility" in query and COMPLETENESS_SHAPE[cadence] in query, name    # the period is the cadence's
             assert not re.search(r"(19|20)\d\d|'[A-Z]{4,}'", query), name             # no year and no utility typed
             assert {"utility", "ts" if cadence == "monthly" else "fiscal_year"} <= columns, name
+            # #1816: the per-area rendering the freshness reporter runs is the block's own text, one row per area, and still Postgres with no literal
+            per_area = area_query(t["loaded_at_query"])
+            assert per_area.startswith("select utility, ") and "min(" not in per_area.split(" from ")[0], name
+            assert (MONTHLY in per_area) == (cadence == "monthly"), name                 # the reporter's period follows the cadence
+            sqlglot.parse_one(per_area.replace("{{ this }}", f"{src_of[name]}.{name.split('.')[1]}"), read="postgres")
+            assert not re.search(r"(19|20)\d\d|'[A-Z]{4,}'", per_area), name
             days = PERIOD_DAYS[cadence]
             assert t["freshness"] == {"warn_after": {"count": 2 * days, "period": "day"}, "error_after": {"count": 3 * days, "period": "day"}}, name
             continue

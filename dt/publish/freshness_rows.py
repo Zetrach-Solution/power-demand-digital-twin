@@ -15,11 +15,19 @@ is published (they are held back in dt/core/disclosure_rules.py until then). The
 
 The statement it runs is one SELECT of public_data.input_coverage, as the default read-only role through dt.db. `rows()` is pure. The age of the load itself is dbt source
 freshness on input_coverage (`pgdt_verify`, task source_freshness, daily); a new year on a utility's page is the release watcher's (`pgdt_release_check`).
+
+`--report-sources <sources.json>` (#1816) is that task's second step: it reports each errored partition of dbt's result file to the metrics store as one gauge,
+`pgdt.source_stale.<source>.<table>.<utility>.<period>`, which conf/observability/statsd-mapping.yml maps and the rule PgdtSourceStale turns into one issue per source.
+dbt stays the judge; `report()` only names the partitions behind its verdict (see its docstring).
 """
 
 import datetime
+import json
+import os
 import pathlib
+import re
 import sys
+import zoneinfo
 
 import yaml
 
@@ -247,18 +255,225 @@ def load(catalogue=CATALOGUE):
     return rows(raw, published, checked), why
 
 
+# ---- the per-partition report of dbt source freshness (#1816) ------------------------------------------------------------------------------------------
+# The two files that declare dbt's sources, each freshness block among them (the rule is at the top of sources_inputs.yml), and dbt's own connection settings.
+SOURCE_FILES = (
+    ROOT / "dbt" / "models" / "sources.yml",
+    ROOT / "dbt" / "models" / "sources_inputs.yml",
+)
+DBT_PROJECT = ROOT / "dbt" / "dbt_project.yml"
+DBT_PROFILES = ROOT / "dbt" / "profiles.yml"
+# The zone the completeness queries end their periods in, and a monthly query's shape (the rule's); any other is yearly.
+JST = zoneinfo.ZoneInfo("Asia/Tokyo")
+MONTHLY = "date_trunc('month'"
+# The file is written by the same task's dbt run, limited to 10 minutes: an older one is an earlier run's.
+STALE_AFTER = datetime.timedelta(hours=1)
+# source, table, utility, period: statsd-mapping.yml's pgdt_source_stale. Each part matches LABEL, so no StatsD separator (. : |) reaches the exporter's glob.
+GAUGE = "pgdt.source_stale.{}.{}.{}.{}"
+LABEL = re.compile(r"[A-Za-z0-9_-]+")
+
+
+class ReportError(Exception):
+    """A pipeline fault, never a data verdict: the task is red."""
+
+
+def source_blocks(files=SOURCE_FILES):
+    """{(source, table): (the table's declaration, (schema, identifier))} for every source table the dbt catalogue's files declare."""
+    out = {}
+    for f in files:
+        for s in (yaml.safe_load(pathlib.Path(f).read_text(encoding="utf-8")) or {}).get(
+            "sources"
+        ) or []:
+            for t in s.get("tables") or []:
+                out[(s["name"], t["name"])] = (
+                    t,
+                    (s.get("schema", s["name"]), t.get("identifier", t["name"])),
+                )
+    return out
+
+
+def area_query(query):
+    """A completeness block's `loaded_at_query` per area: `utility,` prepended to its select list and `newest` where it says `min(newest)`, so each row is
+    one area and the end of the period after that area's newest. Nothing is typed: the block's own text, whitespace collapsed. `{{ this }}` stays for the
+    caller to bind as an identifier. ValueError when the query is not of the rule's shape (one select over {{ this }}, one min(newest) in its select list)."""
+    text = " ".join(str(query).split())
+    head, sep, rest = text.partition(" from ")
+    if (
+        not head.startswith("select ")
+        or head.count("min(newest)") != 1
+        or text.count("{{ this }}") != 1
+        or not sep
+    ):
+        raise ValueError(f"not a completeness query of the rule's shape: {text!r}")
+    return "select utility, " + head[len("select ") :].replace("min(newest)", "newest") + sep + rest
+
+
+def first_missing(end, monthly):
+    """The first period missing in an area, from the end of the period after its newest (the per-area query's value): `<YYYY-MM>` for a monthly block,
+    `FY<N>` for a yearly one. The period after the newest is the first missing one, and it ended at `end`."""
+    end = end.astimezone(JST)
+    if monthly:
+        year, month = (end.year, end.month - 1) if end.month > 1 else (end.year - 1, 12)
+        return f"{year:04d}-{month:02d}"
+    return f"FY{end.year - 1}"
+
+
+def _limit(block):
+    """The block's `error_after` as a duration (count and period, as dbt reads it)."""
+    after = block["freshness"]["error_after"]
+    return datetime.timedelta(**{f"{after['period']}s": after["count"]})
+
+
+def _aware(text, what):
+    """An aware datetime from ISO text, or ReportError."""
+    try:
+        stamp = datetime.datetime.fromisoformat(str(text))
+    except ValueError:
+        stamp = None
+    if stamp is None or stamp.tzinfo is None:
+        raise ReportError(f"{what}: {text!r} is not a timestamp with a time zone")
+    return stamp
+
+
+def stale_partitions(results, blocks, read, now):
+    """(gauges, faults) for dbt's `results`: each gauge (source, table, utility, period). pass and warn send nothing. An error on a load-time source is one
+    gauge, utility ALL, period loaded-<YYYYMMDD> (the date of max_loaded_at, JST). An error on a completeness source reads the block's query per area
+    (`read(statement)` gives rows of [utility, end]) and gives one gauge per area whose end is older than the block's own error_after. A runtime error,
+    or any status dbt does not define, is a fault."""
+    from psycopg import sql
+
+    gauges, faults = [], []
+    for r in results:
+        status, uid = r.get("status"), str(r.get("unique_id"))
+        if status in ("pass", "warn"):
+            continue
+        if status != "error":
+            faults.append(f"{uid}: {status}: {str(r.get('error') or r.get('message') or '')[:300]}")
+            continue
+        parts = uid.split(".")
+        if len(parts) != 4 or parts[0] != "source" or (parts[2], parts[3]) not in blocks:
+            raise ReportError(f"{uid}: no source of the catalogue's files")
+        source, table = parts[2], parts[3]
+        block, (schema, identifier) = blocks[(source, table)]
+        if "loaded_at_query" not in block:
+            loaded = _aware(r.get("max_loaded_at"), uid).astimezone(JST)
+            gauges.append((source, table, "ALL", f"loaded-{loaded:%Y%m%d}"))
+            continue
+        text = area_query(block["loaded_at_query"]).replace("{{ this }}", "{}")
+        statement = sql.SQL(text).format(sql.Identifier(schema, identifier))
+        limit, monthly = _limit(block), MONTHLY in block["loaded_at_query"]
+        behind = 0
+        for row in read(statement):
+            if len(row) != 2:
+                raise ReportError(f"{uid}: a per-area row is not [utility, end]: {len(row)} fields")
+            utility, end = row[0], _aware(row[1], f"{uid}, {row[0]}")
+            if now - end > limit:
+                gauges.append((source, table, utility, first_missing(end, monthly)))
+                behind += 1
+        if not behind:
+            print(f"{uid}: dbt says error, and no area is past {limit.days} days now; nothing sent")
+    return gauges, faults
+
+
+def report(path, read, send, now=None, files=SOURCE_FILES):
+    """The exit code of the task source_freshness: dbt's result file at `path` reported, one gauge per errored partition through `send(name)`.
+    0 when every result was reported, errors included: the data verdict is the store's alert, not the task's. 1 for a pipeline fault: the file missing,
+    unreadable or older than STALE_AFTER, a result of `runtime error`, a source the catalogue does not declare, or a query or row of the wrong shape."""
+    now = now or datetime.datetime.now(datetime.UTC)
+    try:
+        doc = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+        generated = _aware(doc["metadata"]["generated_at"], f"{path}: generated_at")
+        if now - generated > STALE_AFTER:
+            raise ReportError(
+                f"{path} was written at {generated:%Y-%m-%d %H:%M} UTC: an earlier run's, not this one's"
+            )
+        gauges, faults = stale_partitions(doc["results"], source_blocks(files), read, now)
+        for gauge in gauges:
+            if not all(LABEL.fullmatch(str(p)) for p in gauge):
+                raise ReportError(f"a label of {gauge} is not [A-Za-z0-9_-]+")
+    except (OSError, ValueError, KeyError, TypeError, ReportError) as e:
+        print(f"the freshness report failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return 1
+    for gauge in gauges:
+        name = GAUGE.format(*gauge)
+        send(name)
+        print(f"stale: {name}")
+    for fault in faults:
+        print(f"dbt could not judge {fault}", file=sys.stderr)
+    print(f"{len(gauges)} stale partitions reported from {len(doc['results'])} results")
+    return 1 if faults else 0
+
+
+def dbt_reader(target):
+    """`read(statement)` as `target` of dbt/profiles.yml logs in (the prod target's dbt_runner in pgdt_verify), through dt/db's driver route: the profile is
+    rendered from this environment as dbt renders it (its env_var calls), its host, port, database and user become DT_DSN and its password PGPASSWORD, both of
+    this process alone. The session options are the task's own PGOPTIONS (read only, pgdt_pins.dbt_task), which libpq sends with the login."""
+    import jinja2
+    from psycopg.conninfo import make_conninfo
+
+    def env_var(name, default=None):
+        return os.environ.get(name, default)
+
+    profile = yaml.safe_load(DBT_PROJECT.read_text(encoding="utf-8"))["profile"]
+    env = jinja2.Environment(autoescape=False)  # noqa: S701 - the profile is YAML, never HTML
+    env.filters["as_number"] = lambda v: v
+    rendered = env.from_string(DBT_PROFILES.read_text(encoding="utf-8")).render(env_var=env_var)
+    out = yaml.safe_load(rendered)[profile]["outputs"][target]
+    os.environ["DT_DSN"] = make_conninfo(
+        host=str(out["host"]),
+        port=str(out["port"]),
+        dbname=str(out["dbname"]),
+        user=str(out["user"]),
+    )
+    if out.get("password"):
+        os.environ["PGPASSWORD"] = str(out["password"])
+    from dt import db
+
+    return lambda statement: db.rows(statement)
+
+
+def statsd_sender():
+    """`send(name)`: a gauge of 1 to the StatsD host and port of Airflow's own [metrics] settings, which orchestration/wsl/airflow_env.sh exports and every
+    task inherits. UDP, as Airflow's own client sends. ReportError when either setting is unset."""
+    host = os.environ.get("AIRFLOW__METRICS__STATSD_HOST")
+    port = os.environ.get("AIRFLOW__METRICS__STATSD_PORT")
+    if not host or not port:
+        raise ReportError(
+            "AIRFLOW__METRICS__STATSD_HOST and _PORT (orchestration/wsl/airflow_env.sh) are not both set"
+        )
+    import statsd
+
+    client = statsd.StatsClient(host, int(port))
+    return lambda name: client.gauge(name, 1)
+
+
 def main(argv=None):
     """`python dt/publish/freshness_rows.py --results-jsonl PATH [--run-id R]`: the freshness rows as check-result rows (dt/publish/check_result.py), one per utility, written to a
     JSON lines file that db/pub/load_check_results.py appends to the check-result table. Reads the database as the default read-only role and writes the one file; nothing else.
-    It writes every row first, then names each `fail` row's area and detail on stderr and returns check_result.exit_code(): 1 when a row is `fail`, so the run is red."""
+    It writes every row first, then names each `fail` row's area and detail on stderr and returns check_result.exit_code(): 1 when a row is `fail`, so the run is red.
+    `--report-sources PATH --dbt-target T` instead reports dbt's freshness results (`report()`), reading as dbt's target T logs in."""
     import argparse
 
     from dt.publish import check_result
 
     ap = argparse.ArgumentParser(description=main.__doc__.split("\n")[0])
-    ap.add_argument("--results-jsonl", required=True)
+    what = ap.add_mutually_exclusive_group(required=True)
+    what.add_argument("--results-jsonl")
+    what.add_argument("--report-sources")
+    ap.add_argument("--dbt-target", default=None)
     ap.add_argument("--run-id", default=None)
     args = ap.parse_args(argv)
+    if args.report_sources:
+        if not args.dbt_target:
+            ap.error(
+                "--report-sources needs --dbt-target, the dbt target whose login reads the sources"
+            )
+        try:
+            send = statsd_sender()
+        except ReportError as e:
+            print(f"the freshness report failed: {e}", file=sys.stderr)
+            return 1
+        return report(args.report_sources, dbt_reader(args.dbt_target), send)
     block, why = load()
     if why:
         print(f"the view was not read: {why}")

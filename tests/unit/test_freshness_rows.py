@@ -143,3 +143,113 @@ def test_the_committed_block_is_what_the_rule_gives_for_its_own_figures():
     """The status in the file follows from the figures beside it; whether the loaded year was whole is the view's reading, which the file does not carry, so either reading may be the one."""
     for u, r in KEYS["freshness"].items():
         assert r["status"] in {fr.status_of(r["loaded_through_fy"], w, r["published_through_fy"], e)[0] for w in (True, False) for e in (True, False, None)}, u
+
+
+# ---- --report-sources (#1816): dbt's result file reported per partition, with a fake reader and sender ------------------------------------------------
+SOURCES_JSON = REPO / "tests" / "fixtures" / "dbt_sources_freshness.json"     # dbt 1.12's sources.json: area supply error, the flow input warn, FIT pass
+NOW = datetime.datetime(2026, 12, 23, 20, 30, tzinfo=datetime.UTC)
+# The per-area query's rows for area supply: KANSAI and KYUSHU hold nothing after March 2025 (their month after it, April, ended on 1 May 2025),
+# TEPCO is a month behind, inside 93 days.
+AREAS = [["KANSAI", "2025-05-01 00:00:00+09"], ["KYUSHU", "2025-05-01 00:00:00+09"], ["TEPCO", "2026-12-01 00:00:00+09"]]
+
+
+def _fake(rows=AREAS):
+    read, sent = [], []
+    return read, sent, (lambda statement: read.append(statement.as_string()) or rows), sent.append
+
+
+def _variant(tmp_path, **changes):
+    """The fixture with results changed by unique_id's last two parts, written to tmp_path."""
+    doc = json.loads(SOURCES_JSON.read_text(encoding="utf-8"))
+    for r in doc["results"]:
+        r.update(changes.get(".".join(r["unique_id"].split(".")[2:]), {}))
+    path = tmp_path / "sources.json"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    return path
+
+
+def test_two_areas_past_the_monthly_error_threshold_give_two_gauges_and_the_warn_and_pass_none():
+    read, sent, reader, send = _fake()
+    assert fr.report(SOURCES_JSON, reader, send, now=NOW) == 0                 # a data verdict is the store's alert, never a red task
+    assert sent == ["pgdt.source_stale.canonical_engine_inputs.v_pv_curtailment.KANSAI.2025-04",
+                    "pgdt.source_stale.canonical_engine_inputs.v_pv_curtailment.KYUSHU.2025-04"]
+    [statement] = read                                                         # one read, of the errored completeness source alone
+    assert statement.startswith("select utility, (date_trunc('month', newest) + interval '2 months') at time zone 'Asia/Tokyo' from ")
+    assert '"canonical"."v_pv_curtailment"' in statement and "min(" not in statement
+
+
+def test_the_period_is_the_first_missing_one_of_the_cadence():
+    end = datetime.datetime.fromisoformat("2026-04-01 00:00:00+09")
+    assert fr.first_missing(end, monthly=False) == "FY2025"                    # make_timestamptz(newest + 2, 4, 1): newest FY2024
+    assert fr.first_missing(end, monthly=True) == "2026-03"
+    assert fr.first_missing(datetime.datetime.fromisoformat("2026-01-01 00:00:00+09"), monthly=True) == "2025-12"
+
+
+def test_an_error_on_a_load_time_source_is_one_gauge_for_all_utilities_dated_by_its_load(tmp_path):
+    path = _variant(tmp_path, **{"canonical_engine_inputs.v_pv_curtailment": {"status": "pass"},
+                                 "public_data.fit_area_pv": {"status": "error", "max_loaded_at": "2026-01-31T16:00:00+00:00"}})
+    read, sent, reader, send = _fake()
+    assert fr.report(path, reader, send, now=NOW) == 0
+    assert sent == ["pgdt.source_stale.public_data.fit_area_pv.ALL.loaded-20260201"] and read == []   # the date in JST, nothing read
+
+
+@pytest.mark.parametrize("status", ["runtime error", "skipped"])
+def test_a_result_dbt_could_not_judge_fails_the_task_and_the_errors_are_still_reported(tmp_path, capsys, status):
+    path = _variant(tmp_path, **{"public_data.fit_area_pv": {"status": status, "error": "relation does not exist"}})
+    _, sent, reader, send = _fake()
+    assert fr.report(path, reader, send, now=NOW) == 1
+    assert len(sent) == 2 and "public_data.fit_area_pv" in capsys.readouterr().err
+
+
+def test_a_missing_stale_or_unreadable_file_fails_the_task_and_sends_nothing(tmp_path):
+    _, sent, reader, send = _fake()
+    assert fr.report(tmp_path / "absent.json", reader, send, now=NOW) == 1
+    assert fr.report(SOURCES_JSON, reader, send, now=NOW + datetime.timedelta(hours=2)) == 1   # an earlier run's file
+    (tmp_path / "torn.json").write_text("{\"metadata\":", encoding="utf-8")
+    assert fr.report(tmp_path / "torn.json", reader, send, now=NOW) == 1
+    assert sent == []
+
+
+def test_a_row_of_the_wrong_shape_or_label_is_a_fault_never_a_gauge():
+    for rows in ([["KANSAI"]], [["KAN.SAI", "2025-05-01 00:00:00+09"]], [["KANSAI", "2025-05-01 00:00:00"]]):
+        _, sent, reader, send = _fake(rows)
+        assert fr.report(SOURCES_JSON, reader, send, now=NOW) == 1 and sent == [], rows
+
+
+def test_the_rendering_refuses_a_query_not_of_the_rules_shape():
+    with pytest.raises(ValueError):
+        fr.area_query("select max(loaded_at) from {{ this }}")
+
+
+def test_the_reader_logs_in_as_the_dbt_targets_user_through_dt_db_with_its_password_apart(monkeypatch):
+    from dt import db
+    for name, value in (("DBT_PORT", "15432"), ("DBT_DBNAME", "pgdt_db"), ("DBT_ENV_SECRET_PASSWORD", "s3cret"), ("DT_DSN", ""), ("PGPASSWORD", "")):
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("DBT_HOST", raising=False)
+    got = []
+    monkeypatch.setattr(db, "rows", lambda statement: got.append(fr.os.environ["DT_DSN"]) or [])
+    assert fr.dbt_reader("prod")("select 1") == []
+    [dsn] = got
+    assert "user=dbt_runner" in dsn and "host=127.0.0.1" in dsn and "port=15432" in dsn and "dbname=pgdt_db" in dsn
+    assert "s3cret" not in dsn and fr.os.environ["PGPASSWORD"] == "s3cret"
+
+
+def test_the_sender_sends_a_gauge_of_one_to_airflows_own_statsd_settings(monkeypatch):
+    import types
+    calls = []
+
+    class Client:
+        def __init__(self, host, port):
+            calls.append((host, port))
+
+        def gauge(self, name, value):
+            calls.append((name, value))
+
+    monkeypatch.setitem(sys.modules, "statsd", types.SimpleNamespace(StatsClient=Client))
+    monkeypatch.setenv("AIRFLOW__METRICS__STATSD_HOST", "127.0.0.1")
+    monkeypatch.setenv("AIRFLOW__METRICS__STATSD_PORT", "19125")
+    fr.statsd_sender()("pgdt.source_stale.a.b.KANSAI.2025-04")
+    assert calls == [("127.0.0.1", 19125), ("pgdt.source_stale.a.b.KANSAI.2025-04", 1)]
+    monkeypatch.delenv("AIRFLOW__METRICS__STATSD_PORT")
+    with pytest.raises(fr.ReportError):
+        fr.statsd_sender()
