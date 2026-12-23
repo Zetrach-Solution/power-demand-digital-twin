@@ -300,12 +300,7 @@ export function ScenarioReport({
   const capacityMw = load.data?.operatingCapacityMw ?? reverse.data?.operatingCapacityMw ?? null;
   // It waits for every answer it reads (or its refusal), so no section is guessed.
   const waiting =
-    hourly.isPending ||
-    sources.isPending ||
-    load.isPending ||
-    reverse.isPending ||
-    built.isPending ||
-    year.isPending;
+    hourly.isPending || sources.isPending || load.isPending || reverse.isPending || built.isPending || year.isPending;
   const sections = useMemo(() => {
     if (!run || !kpis || waiting) return null;
     const unit = bundle.data?.units.find((u) => u.key === station);

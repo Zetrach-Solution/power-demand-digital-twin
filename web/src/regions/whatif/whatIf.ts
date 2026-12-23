@@ -1062,10 +1062,12 @@ export function reportOf(input: ReportInput, t: TFunction, lang: Lang): ReportSe
     ...scope.rows,
     ...(scope.hours === null
       ? []
-      : [[t("What-if, scope, hours"), t("What-if, scope, hours, value", { hours: nf(scope.hours, lang, 0) })] as [
-          string,
-          string,
-        ]]),
+      : [
+          [t("What-if, scope, hours"), t("What-if, scope, hours, value", { hours: nf(scope.hours, lang, 0) })] as [
+            string,
+            string,
+          ],
+        ]),
     [t("What-if, report, printed"), longDate(input.printedOn, lang)],
   ];
   const sections: ReportSection[] = [{ kind: "header", rows: header }];
