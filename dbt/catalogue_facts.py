@@ -19,7 +19,8 @@ dbt/models/exposures.yml has one marked block of the same kind, `api-routes`: th
 code calls.
 
 dbt/models/catalogue_inputs.md ends with the doc block `source_inventory` (#1401): one line per public source, from the inventory rows that
-`config.meta` of the source tables carry (`inventory`, `published_through`, `ingested_by`, `held`, `no_freshness`) and their freshness blocks.
+`config.meta` of the source tables carry (`inventory`, `published_through`, `ingested_by`, `held`, `no_freshness`, `completeness`) and their
+freshness blocks; a row's `completeness` names the source table whose `loaded_at_query` block checks it (#1397), and --check refuses one that has none.
 Each row's `release` says how the release watcher finds the latest fiscal year (releases(); #1408): a pattern read on its page, or, for a page a
 machine may not read, the loader's own test of its held files (`held`, with `utilities` for a test held per utility, one row each; #1764),
 and --check refuses a row without one.
@@ -315,8 +316,24 @@ def releases():
     return out
 
 
+def completeness_blocks():
+    """{source.table: table} of every dbt source table whose freshness is completeness, a `loaded_at_query` (the rule of sources_inputs.yml)."""
+    return {f"{s['name']}.{t['name']}": t for name in api_exposures.SOURCE_FILES
+            for s in yaml.safe_load((HERE / "models" / name).read_text(encoding="utf-8"))["sources"] for t in s["tables"]
+            if "loaded_at_query" in t and "freshness" in t}
+
+
+def completeness_problems():
+    """Why an inventory row's `completeness` names no relation with a `loaded_at_query` block; empty when each does."""
+    blocks = completeness_blocks()
+    return [f"the inventory row {t['config']['meta']['inventory']}: `completeness` names {c!r}, which has no loaded_at_query block"
+            for _, t in inventory() if (c := t["config"]["meta"].get("completeness")) is not None and c not in blocks]
+
+
 def inventory_doc():
-    """The doc block source_inventory: one line per public source, from the rows of `inventory()` and their freshness blocks."""
+    """The doc block source_inventory: one line per public source, from the rows of `inventory()` and their freshness blocks, with the
+    completeness block a row's `completeness` names."""
+    blocks = completeness_blocks()
     families = pgdt_loaders.FAMILIES
     publishers = yaml.safe_load(REGISTER.read_text(encoding="utf-8"))["publishers"]
     lines = ["{% docs source_inventory %}", "**Public sources: what each publisher has published, what PGDT holds, and how it is kept fresh**", "",
@@ -329,6 +346,10 @@ def inventory_doc():
         page = "the ten utilities' pages (orchestration/freshness_published.yaml)" if "utilities" in p else p["page"]
         f = t.get("freshness")
         fresh = f"warn after {f['warn_after']['count']} days, error after {f['error_after']['count']} days" if f else m["no_freshness"]
+        if m.get("completeness") in blocks:
+            c = blocks[m["completeness"]]["freshness"]
+            fresh += (f"; completeness on {m['completeness']}: warn after {c['warn_after']['count']} days, "
+                      f"error after {c['error_after']['count']}")
         cells = (f"{label} ({relation})", page, _published(p), _held(m["held"]), m["ingested_by"], fresh)
         lines.append("| " + " | ".join(_cell(c, "source page" if i == 1 else None) for i, c in enumerate(cells)) + " |")
     lines.append("{% enddocs %}")
@@ -532,7 +553,10 @@ def main(argv=None):
         for r in rules:
             where = r["inventory"] + (f" ({r['utility']})" if r["utility"] else "")
             print(f"the inventory row {where}: {r['problem']}; its `release` is written by hand in the dbt sources", file=sys.stderr)
-        return 1 if bad or rules or realm else 0
+        complete = completeness_problems()
+        for b in complete:
+            print(b + "; point it at a source table of the dbt sources with a loaded_at_query block", file=sys.stderr)
+        return 1 if bad or rules or realm or complete else 0
     sys.stdout.write(new)
     return 0
 
