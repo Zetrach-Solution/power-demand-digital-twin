@@ -210,8 +210,9 @@ def database(case=FIXTURE, defs=DEFS, areas=AREAS, build=True):
         con.execute(f"create table {table} (run_id varchar not null, key varchar not null, body json not null, primary key (run_id, key))")
         con.execute(f"insert into {table} values ('r0', 'opening_finding', '{{\"hour\": null}}')")  # noqa: S608 (the test's tables)
     con.execute("insert into pgdt_pub.metadata.build_info values ('r0')" + (", ('r1')" if build else ""))
-    for run, d in (("r0", DEFS), ("r1", defs)):
-        con.executemany("insert into pgdt_pub.metadata.build_definition values (?, ?, ?, null)", [(run, n, v) for n, v in d.items()])
+    con.executemany("insert into pgdt_pub.metadata.build_definition values ('r0', ?, ?, null)", list(DEFS.items()))   # another run's: not read
+    con.execute("create table stg_pub__build_values (name varchar, value varchar, unit varchar)")                     # the run's definitions (#1791)
+    con.executemany("insert into stg_pub__build_values values (?, ?, null)", list(defs.items()))
     for run, a, n in [("r0", a, n) for a, n in AREAS.items()] + [("r1", a, n) for a, n in areas.items()]:
         con.execute("insert into pgdt_pub.pub.area values (?, ?, ?)", [run, a, n])
     rows = [("r0", "TEPCO/t2", "TEPCO", 1, 1, np.zeros(HOURS, dtype="<f2").tobytes())]
@@ -225,9 +226,9 @@ def database(case=FIXTURE, defs=DEFS, areas=AREAS, build=True):
 
 
 def run_stage(con, run="r1"):
-    refs = {"pub_station": "pgdt_pub.pub.station", "pub_station_internal": "pgdt_pub.pub_internal.station_internal", "pub_area": "pgdt_pub.pub.area"}
-    sources = {"build_info": "pgdt_pub.metadata.build_info", "build_definition": "pgdt_pub.metadata.build_definition",
-               "estimated_net_flow": "pgdt_pub.pub.station_series"}
+    refs = {"pub_station": "pgdt_pub.pub.station", "pub_station_internal": "pgdt_pub.pub_internal.station_internal", "pub_area": "pgdt_pub.pub.area",
+            "stg_pub__build_values": "stg_pub__build_values"}
+    sources = {"build_info": "pgdt_pub.metadata.build_info", "estimated_net_flow": "pgdt_pub.pub.station_series"}
     dbt = types.SimpleNamespace(config=Config(run), ref=lambda name: con.table(refs[name]),
                                 source=lambda s, t: con.table(sources[t]) if s == "pgdt_pub" else pytest.fail(s))
     with without_dt():
@@ -405,7 +406,7 @@ def test_the_merge_inserts_a_second_build_changes_nothing_a_changed_definition_u
     assert build(con) == {"member": 3, "internal": 3} and problems(con, STOPS, SERVED) == []
     after = {a: table(con, a) for a in TABLES}
     assert build(con) == {"member": 3, "internal": 3} and {a: table(con, a) for a in TABLES} == after     # a second build changes nothing
-    con.execute("update pgdt_pub.metadata.build_definition set value = '100' where run_id = 'r1' and name = 'opening_finding_margin_pp'")
+    con.execute("update stg_pub__build_values set value = '100' where name = 'opening_finding_margin_pp'")
     build(con)
     for a in TABLES:
         was, now = ({k: b for run, k, b in rows if run == "r1"} for rows in (after[a], table(con, a)))

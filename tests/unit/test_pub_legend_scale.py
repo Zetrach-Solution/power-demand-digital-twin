@@ -163,7 +163,7 @@ def database(cases=None):
     con.execute("insert into pgdt_pub.metadata.build_definition values ('r0', 'legend_scale_mw', '20.0000', 'MW'), ('r0', 'run_sealed', 'r0', null),"
                 " ('r0', 'frames_sha256', 'ab', null), ('r1', 'frames_sha256', 'cd', null), ('r1', 'service_area_tolerance_deg', '0.0001', 'deg')")
     for name in ("stg_pub__service_area_definition", "stg_pub__frames_definition", "stg_pub__lens_definition",     # held by their own tests
-                 "stg_pub__headroom_definition"):                                                              # (#1580, #1591, #1609, #1671)
+                 "stg_pub__headroom_definition", "stg_pub__build_values"):                                     # (#1580, #1591, #1609, #1671, #1791)
         con.execute(f"create table {name} (name varchar, value varchar, unit varchar)")
     return con
 
@@ -248,7 +248,8 @@ DEF_REFS = REFS | {"stg_pub__legend_scale": "stg_pub__legend_scale", "pub_build_
                    "stg_pub__service_area_definition": "stg_pub__service_area_definition",   # the service areas', the frames' and the lenses'
                    "stg_pub__frames_definition": "stg_pub__frames_definition",               # definitions: empty here (#1580, #1591, #1609)
                    "stg_pub__lens_definition": "stg_pub__lens_definition",                   # and the headroom's (#1671)
-                   "stg_pub__headroom_definition": "stg_pub__headroom_definition"}
+                   "stg_pub__headroom_definition": "stg_pub__headroom_definition",
+                   "stg_pub__build_values": "stg_pub__build_values"}                         # and the build values' (#1791)
 
 
 def model_config():

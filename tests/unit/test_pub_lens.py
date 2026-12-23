@@ -271,7 +271,7 @@ def database(tmp_path, case=FIXTURE, build=True):
                    '{"type": "Point", "coordinates": [1.0, 2.0]}')""")
     con.execute("insert into pgdt_pub.pub.lens_frame values ('r0', 'prefecture', 'net', from_hex('00ff'))")
     for name in ("stg_pub__legend_scale", "stg_pub__service_area_definition", "stg_pub__frames_definition",    # the other definitions: their own tests'
-                 "stg_pub__headroom_definition"):
+                 "stg_pub__headroom_definition", "stg_pub__build_values"):
         con.execute(f"create table {name} (name varchar, value varchar, unit varchar)")
     write(tmp_path, case)
     return con
@@ -396,7 +396,8 @@ def test_the_python_model_its_config_and_its_columns(tmp_path):
 
 REFS = {"stg_pub__lens": "stg_pub__lens", "stg_pub__lens_frame": "stg_pub__lens_frame", "stg_pub__lens_definition": "stg_pub__lens_definition",
         "pub_lens_unit": "pgdt_pub.pub.lens_unit", "pub_lens_frame": "pgdt_pub.pub.lens_frame", "pub_build_definition": "pgdt_pub.metadata.build_definition",
-        **{n: n for n in ("stg_pub__legend_scale", "stg_pub__service_area_definition", "stg_pub__frames_definition", "stg_pub__headroom_definition")}}
+        **{n: n for n in ("stg_pub__legend_scale", "stg_pub__service_area_definition", "stg_pub__frames_definition", "stg_pub__headroom_definition",
+                          "stg_pub__build_values")}}
 MODELS = {"pub_lens_unit": (UNIT_MODEL, "pgdt_pub.pub.lens_unit"), "pub_lens_frame": (FRAME_MODEL, "pgdt_pub.pub.lens_frame")}
 
 
@@ -513,7 +514,9 @@ def test_the_runbook_builds_the_lenses_in_step_5_from_the_two_files_and_the_buil
         assert "PGDT_PUB_LENS_INPUTS=" in steps[step] and "PGDT_PUB_LENS_GEOMETRY=" in steps[step], step
     assert "stg_pub__lens" in section[section.index("# 5. each run"):]
     record = (REPO / "db" / "pub" / "load_build_record.py").read_text(encoding="utf-8")
-    assert "'lens_frame', 'lens_unit'," in record and '"lens_"' in record                         # the series' tables follow (#1613)
+    assert "'lens_frame', 'lens_unit'," in record                                                 # the series' tables follow (#1613)
+    stops = (DBT / "tests" / "pub_build" / "stg_pub__build_values_stops.sql").read_text(encoding="utf-8")
+    assert "ref('stg_pub__lens_definition')" in stops                                              # the lens_* rows are a stage's, not strays (#1791)
     assert record.index("DELETE FROM pub.lens_frame ") < record.index("DELETE FROM pub.lens_unit ") < record.index("DELETE FROM pub.finding ")
 
 
