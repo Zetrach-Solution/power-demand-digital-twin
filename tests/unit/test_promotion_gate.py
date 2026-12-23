@@ -230,7 +230,14 @@ def test_a_registered_version_is_tagged_and_no_alias_moves(store):
     result = G.gate(runs["better"], runs["champion"])
     assert result.model_version == "toy/2"
     tags = client.get_model_version("toy", "2").tags
-    assert tags["promotion_gate"] == "passed" and tags["promotion_gate_run_id"] == result.run_id
+    assert tags["validation_status"] == "validated" and tags["promotion_gate_run_id"] == result.run_id
+    assert "promotion_gate" not in tags  # the verdict is the run's tag; the version carries its status
+    failed = G.gate(runs["champion"], runs["better"])  # models:/toy@champion as the challenger, worse
+    assert not failed.passed and failed.model_version == "toy/1"
+    tags = client.get_model_version("toy", "1").tags
+    assert tags["validation_status"] == "rejected" and tags["promotion_gate_run_id"] == failed.run_id
+    found = client.search_model_versions("tags.validation_status = 'validated'")
+    assert [(v.name, str(v.version)) for v in found] == [("toy", "2")]
     assert client.get_registered_model("toy").aliases == {"champion": 1, "challenger": 2}
     assert (
         G.gate(runs["equal"], runs["champion"]).model_version is None

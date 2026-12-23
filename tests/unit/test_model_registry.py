@@ -78,6 +78,7 @@ def test_a_logged_pyfunc_is_registered_at_challenger(store):
     v = R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
     assert v.tags["git_sha"] == SHA and v.tags["image_digest"] == DIGEST
     assert v.tags[R.INPUT_SNAPSHOT_TAG] == SNAPSHOT and v.tags[R.MANIFEST_TAG] == MANIFEST
+    assert v.tags[R.VALIDATION_TAG] == R.PENDING
     model = client.get_registered_model("toy-candidates")
     assert model.tags["engine_class"] == "R"
     assert model.aliases == {"challenger": v.version} or model.aliases == {
@@ -97,6 +98,10 @@ def test_a_second_register_creates_no_version(store):
     again = R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
     assert again.version == first.version
     assert len(client.search_model_versions("name = 'toy-candidates'")) == 1
+    client.set_model_version_tag("toy-candidates", first.version, R.VALIDATION_TAG, R.VALIDATED)
+    R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
+    kept = client.get_model_version("toy-candidates", first.version)
+    assert kept.tags[R.VALIDATION_TAG] == R.VALIDATED  # a repeat registration never resets the status
     second = R.register(
         log_toy(tmp_path, exp).model_uri,
         "toy",
@@ -274,7 +279,8 @@ def gate_run(
     gate = client.create_run(exp, run_name="promotion-gate", tags=tags)
     client.set_terminated(gate.info.run_id)
     if tag_version:
-        client.set_model_version_tag("toy-candidates", version.version, R.GATE_TAG, verdict)
+        status = R.VALIDATED if passed else R.REJECTED
+        client.set_model_version_tag("toy-candidates", version.version, R.VALIDATION_TAG, status)
         client.set_model_version_tag(
             "toy-candidates", version.version, R.GATE_RUN_TAG, gate.info.run_id
         )
@@ -305,7 +311,12 @@ def test_a_passed_matching_gate_promotes_the_challenger(store):
     assert promoted.source == f"models:/toy-candidates/{v.version}"
     assert promoted.tags["git_sha"] == SHA and promoted.tags["image_digest"] == DIGEST
     assert promoted.tags[R.INPUT_SNAPSHOT_TAG] == SNAPSHOT and promoted.tags[R.MANIFEST_TAG] == MANIFEST
-    assert promoted.tags[R.GATE_TAG] == R.PASSED and promoted.tags[R.GATE_RUN_TAG] == gate
+    assert promoted.tags[R.VALIDATION_TAG] == R.VALIDATED and promoted.tags[R.GATE_RUN_TAG] == gate
+    assert R.GATE_TAG not in promoted.tags
+    found = client.search_model_versions(f"tags.{R.VALIDATION_TAG} = '{R.VALIDATED}'")
+    assert sorted((x.name, x.version) for x in found) == sorted(
+        [("toy-candidates", v.version), ("toy", promoted.version)]
+    )
     assert promoted.tags[R.PROMOTED_FROM] == f"toy-candidates/{v.version}"
     assert client.get_model_version_by_alias("toy", "champion").version == promoted.version
     assert R.resolve("toy", client=client) == (int(promoted.version), info.run_id, info.model_id)
@@ -348,13 +359,23 @@ def test_promote_refuses_a_gate_that_did_not_pass_or_finish(store):
 def test_promote_refuses_a_gate_that_is_not_the_challengers_latest(store):
     tmp_path, exp, client = store
     v, _ = candidate(tmp_path, exp, client)
-    _refused(client, gate_run(client, exp, v, tag_version=False)[0], "latest gate")
+    _refused(client, gate_run(client, exp, v, tag_version=False)[0], "'pending'.*not validated by")
     old, _, _ = gate_run(client, exp, v)
     gate_run(client, exp, v)  # a later gate of the same version
-    _refused(client, old, "latest gate")
+    _refused(client, old, "not validated by")
     later, _, _ = gate_run(client, exp, v, passed=False)
-    client.set_tag(later, R.GATE_TAG, R.PASSED)  # the run says passed, the version says failed
-    _refused(client, later, "latest gate")
+    client.set_tag(later, R.GATE_TAG, R.PASSED)  # the run says passed, the version says rejected
+    _refused(client, later, "validation_status='rejected'")
+
+
+def test_promote_refuses_a_version_gated_before_validation_status(store):
+    tmp_path, exp, client = store
+    v, _ = candidate(tmp_path, exp, client)
+    gate, _, _ = gate_run(client, exp, v, tag_version=False)
+    client.delete_model_version_tag("toy-candidates", v.version, R.VALIDATION_TAG)
+    client.set_model_version_tag("toy-candidates", v.version, R.GATE_TAG, R.PASSED)  # the old tag only
+    client.set_model_version_tag("toy-candidates", v.version, R.GATE_RUN_TAG, gate)
+    _refused(client, gate, "validation_status=None.*gated again")
 
 
 def test_promote_refuses_a_gate_of_another_version(store):
@@ -369,7 +390,7 @@ def test_promote_refuses_a_gate_of_another_version(store):
     newer, _ = candidate(tmp_path, exp, client)  # @challenger moved on after the gate
     client.set_tag(scored, R.MODEL_NAME_TAG, "toy-candidates")
     assert R.resolve("toy", "challenger", client=client)[0] == int(newer.version)
-    _refused(client, gate, "latest gate")
+    _refused(client, gate, "not validated by")
 
 
 def test_promote_refuses_a_gate_against_another_champion(store):

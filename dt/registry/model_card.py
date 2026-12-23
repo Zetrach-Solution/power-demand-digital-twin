@@ -56,6 +56,8 @@ def _facts(
             "git_commit": tags.get(tracking.GIT_TAG),
             "version_image_digest": version_tags.get("image_digest"),
             "version_git_sha": version_tags.get("git_sha"),
+            "version_validation_status": version_tags.get(model_registry.VALIDATION_TAG),
+            "version_promotion_gate_run_id": version_tags.get(model_registry.GATE_RUN_TAG),
             "engine": tags.get("engine"),
             "environment": tags.get("environment"),
             "promotable": tags.get("promotable"),

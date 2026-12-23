@@ -20,14 +20,15 @@ and moves `@champion` there, so the server, not only this code, refuses `@champi
 `register` creates the candidates model if it is missing, tagged `engine_class` (decision 0036), and a version from the model URI
 (`models:/m-...` from `log_model`, or `runs:/...`), tagged `git_sha` (the source run's `mlflow.source.git.commit`, read, never passed in),
 `input_snapshot_sha256` and `dbt_manifest_sha256` (the data the source run was fitted from, read from its tags the same way; a run with
-no input snapshot is refused, one with no manifest hash, logged outside dbt, records none) and `image_digest`; the verbs take the digest from the build's GHCR record (`--image-record`, `published_digest`), checked to be the
-registering commit's, never typed. It is idempotent: a version already registered from the same source is returned. `register` and `set_alias` refuse
+no input snapshot is refused, one with no manifest hash, logged outside dbt, records none), `image_digest` and `validation_status` =
+`pending` (the model inventory's field: the promotion gate sets it to `validated` or `rejected`, beside `promotion_gate_run_id`); the verbs take the digest from the build's GHCR record (`--image-record`, `published_digest`), checked to be the
+registering commit's, never typed. It is idempotent: a version already registered from the same source is returned untouched, its `validation_status` kept. `register` and `set_alias` refuse
 `@champion`: only `promote` and `rollback` move it, run as the promotion service account in a release the project lead approves (decision
 0080 point 4); nothing in validation, the pipelines or orchestration calls them.
 
 `promote` acts only on a passed gate run that matches the registry as it stands: the gate run (`dt/validate/promotion_gate.py`, through
-`dt/validate/challenger.py` `compare`) is finished, passed and names its characterization baseline; the version at `@challenger` carries
-that run as its latest gate; the gate's challenger run scored that version from a shadow run (`estimate_run_id`) of that version that
+`dt/validate/challenger.py` `compare`) is finished, passed and names its characterization baseline; the version at `@challenger` is
+`validation_status` = `validated` by that run (`promotion_gate_run_id`); the gate's challenger run scored that version from a shadow run (`estimate_run_id`) of that version that
 `dt/registry/estimate_job.py` `record` tagged `estimate_outputs=complete`, which it does only after dbt's output tests passed, over
 every area of `substation_load.config.AREAS` (its param `areas`), so a challenger predicted in the evaluation run, whose output no
 output test saw, never reaches `@champion`; and the gate's champion run scored the version now at
@@ -65,6 +66,13 @@ COPIED = re.compile(r"models:/([^/@]+)/([0-9]+)")
 PROMOTED_FROM = "promoted_from"
 # The tags the promotion gate (dt/validate/promotion_gate.py) and the comparison (dt/validate/challenger.py) record, read by `promote`.
 GATE_TAG, GATE_RUN_TAG, PASSED = "promotion_gate", "promotion_gate_run_id", "passed"
+# A version's validation status, the model inventory's field (SR 11-7): `pending` from `register`, `validated` or `rejected` from the gate.
+VALIDATION_TAG, PENDING, VALIDATED, REJECTED = (
+    "validation_status",
+    "pending",
+    "validated",
+    "rejected",
+)
 BASELINE_TAG, CHALLENGER_RUN_TAG, CHAMPION_RUN_TAG = (
     "baseline_run_id",
     "challenger_run_id",
@@ -222,7 +230,7 @@ def register(
         model_uri,
         run_id=run_id,
         model_id=model_id,
-        tags={"git_sha": git_sha, "image_digest": image_digest, **data},
+        tags={"git_sha": git_sha, "image_digest": image_digest, **data, VALIDATION_TAG: PENDING},
     )
     set_alias(name, alias, version.version, client=client)
     return version
@@ -333,10 +341,12 @@ def promote(name: str, *, gate_run_id: str, client: MlflowClient | None = None) 
             f"gate run {gate_run_id} names no {BASELINE_TAG}: a promotion is gated on the characterization baseline too"
         )
     version_tags = candidate.tags or {}
-    if version_tags.get(GATE_TAG) != PASSED or version_tags.get(GATE_RUN_TAG) != gate_run_id:
+    status = version_tags.get(VALIDATION_TAG)
+    if status != VALIDATED or version_tags.get(GATE_RUN_TAG) != gate_run_id:
         raise ValueError(
-            f"{held} version {candidate.version} (@{CHALLENGER}) is {GATE_TAG}={version_tags.get(GATE_TAG)!r} by gate run "
-            f"{version_tags.get(GATE_RUN_TAG)!r}: its latest gate is not a pass by {gate_run_id}"
+            f"{held} version {candidate.version} (@{CHALLENGER}) is {VALIDATION_TAG}={status!r} by gate run "
+            f"{version_tags.get(GATE_RUN_TAG)!r}, not {VALIDATED} by {gate_run_id}; a version gated before {VALIDATION_TAG} "
+            f"existed is gated again"
         )
     scored = _run(client, tags.get(CHALLENGER_RUN_TAG), "challenger").data.tags
     if (scored.get(MODEL_NAME_TAG), scored.get(MODEL_VERSION_TAG)) != (
