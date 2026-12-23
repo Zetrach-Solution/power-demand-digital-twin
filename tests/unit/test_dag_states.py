@@ -20,7 +20,7 @@ def _api(dags, *, token_status=200, list_status=200, page=None, asked=None):
         if asked is not None:
             asked.append((method, url, body, headers))
         if url.endswith("/auth/token"):
-            return token_status, {"access_token": "t0k"} if token_status == 201 else None
+            return token_status, {"access_token": "t0k"} if 200 <= token_status < 300 else None
         assert method == "GET" and headers == {"authorization": "Bearer t0k"}
         offset = int(url.rsplit("offset=", 1)[1])
         size = page or int(url.split("limit=")[1].split("&")[0])
@@ -83,9 +83,17 @@ def test_no_difference_sends_nothing_and_needs_no_statsd(monkeypatch):
     assert ds.main([]) == 0
 
 
-@pytest.mark.parametrize("why", ["no settings", "no password file", "two users", "token refused", "list refused", "not a list",
-                                 "no is_paused", "unreachable"])
-def test_a_live_state_that_cannot_be_read_fails_closed_naming_the_step(env, why, monkeypatch, capsys):
+@pytest.mark.parametrize(("why", "step"), [
+    ("no settings", "are not both set"),
+    ("no password file", "cannot be read as one user"),
+    ("two users", "cannot be read as one user"),
+    ("token refused", "no token from the Airflow API (status 401)"),
+    ("list refused", "did not list the DAGs (status 403)"),
+    ("not a list", "did not list the DAGs (status 200)"),
+    ("no is_paused", "listed a DAG without a dag_id and is_paused"),
+    ("unreachable", "cannot be reached (TimeoutError)"),
+])
+def test_a_live_state_that_cannot_be_read_fails_closed_naming_the_step(env, why, step, monkeypatch, capsys):
     request = _api(_all())
     if why == "no settings":
         env = {}
@@ -106,10 +114,12 @@ def test_a_live_state_that_cannot_be_read_fails_closed_naming_the_step(env, why,
             raise TimeoutError
     with pytest.raises(ReportError) as e:
         ds.live_dags(env, request)
-    assert "s3cret" not in str(e.value)
+    assert step in str(e.value) and "s3cret" not in str(e.value)
     read = ds.live_dags
     monkeypatch.setattr(ds, "live_dags", lambda: read(env, request))
-    assert ds.main([]) == 1 and capsys.readouterr().err.startswith("dag_states: ")
+    assert ds.main([]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("dag_states: ") and step in err
 
 
 def test_an_unreadable_git_folder_fails_closed(tmp_path, monkeypatch):
