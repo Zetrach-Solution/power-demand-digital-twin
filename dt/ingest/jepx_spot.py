@@ -20,6 +20,14 @@ The `system` row is not any area's price. The system price and an area price can
 prices are equal (2024-04-01 slot 38: system 15.00, every area 15.99). A consumer that needs an area's price reads
 that area's row.
 
+Landing (`--fetch`, #1796), which is not loading, reads no database: the spot page (OFFICIAL_URL) is read through
+dt/ingest/polite_http.py, and every fiscal year it names as `spot_summary_<FY>.csv` (`listed`) that is newer than the
+newest held year (no back-fill) and has ended (31 March FY+1 before today, Tokyo time) is asked of the page's own
+download form (FORM_URL, `post_form`). A body is kept only when parse() accepts it as that year; it is written once,
+and one line is appended to the retrieval log, never over an existing line. The exit is non-zero when the page failed
+or a year was refused. A landed file then waits for a reviewed pin (SO-5): every other run refuses, naming it, until
+`governance/data_manifest.py --write` is merged. Run by pgdt_load_jepx as `jepx_land`, before `jepx_spot`.
+
 Named consumer: the estimation seat's battery value prototype (#251). No engine reads the table.
 """
 
@@ -149,9 +157,11 @@ RAW = ("jepx", "spot_summary")  # data/jepx/spot_summary/spot_summary_<FY>.csv, 
 RETRIEVALS = "retrievals.jsonl"
 SOURCE_ID = "jepx_spot_summary"
 OFFICIAL_URL = "https://www.jepx.jp/electricpower/market-data/spot/"
-DOWNLOAD_URL = (
-    "https://www.jepx.jp/_download.php (POST dir=spot_summary, file=spot_summary_<FY>.csv)"
-)
+FORM_URL = "https://www.jepx.jp/_download.php"  # the page's own download form, a POST
+DIR_FIELD, FILE_FIELD = "dir", "file"  # its two fields: the folder, and the file name
+FORM_DIR = "spot_summary"
+FILE_NAME = re.compile(r"spot_summary_(\d{4})\.csv")  # one fiscal year's file, held or listed
+DOWNLOAD_URL = f"{FORM_URL} (POST {DIR_FIELD}={FORM_DIR}, {FILE_FIELD}=spot_summary_<FY>.csv)"
 LICENSE = (
     "JEPX site conditions (https://www.jepx.jp/disclaimer/, read 2026-10-27): copyright JEPX; use permitted with the "
     "source stated; no warranty; may change without notice; deep links refused except to the top page. Source: Japan "
@@ -322,7 +332,7 @@ def pinned_files(root):
     """{fiscal year: path} for every data/jepx/spot_summary/spot_summary_<FY>.csv."""
     found = {}
     for p in sorted(root.joinpath("data", *RAW).glob("spot_summary_*.csv")):
-        m = re.fullmatch(r"spot_summary_(\d{4})\.csv", p.name)
+        m = FILE_NAME.fullmatch(p.name)
         if m:
             found[int(m.group(1))] = p
     return found
@@ -350,9 +360,86 @@ def retrieval_dates(root, shas):
     return out
 
 
-def main(argv=None):
+# ---- the fetch: landing, not loading (#1796) ------------------------------------------------------
+FETCH_METHOD = "jepx_spot --fetch"
+
+
+def listed(markup):
+    """The fiscal years the page names as spot_summary_<FY>.csv, in order."""
+    return sorted({int(m.group(1)) for m in FILE_NAME.finditer(markup)})
+
+
+def fetch(root, client=None, now=None):
+    """Land every listed fiscal year newer than the newest held one whose 31 March has passed (Tokyo time), by the
+    page's download form, one request at a time through the polite client. A body parse() refuses writes nothing; no
+    file is overwritten; each landed file appends one line to the retrieval log. Returns (landed paths, refused,
+    failed pages)."""
+    import json
+    import pathlib
+    from zoneinfo import ZoneInfo
+
+    if client is None:
+        from dt.ingest.polite_http import PoliteClient
+
+        client = PoliteClient()
+
+    def clock():  # the time of each request, UTC; `now` is the tests'
+        return (now or dt.datetime.now(dt.UTC)).astimezone(dt.UTC)
+
+    today = clock().astimezone(ZoneInfo("Asia/Tokyo")).date()
+    folder = pathlib.Path(root).joinpath("data", *RAW)
+    held = pinned_files(pathlib.Path(root))
+    if not held:  # no back-fill: the newest held year is where landing starts
+        return [], [], [f"no held spot_summary_<FY>.csv under {folder} to start from"]
+    try:
+        markup, _ = client.get_page(OFFICIAL_URL)
+    except (RuntimeError, OSError) as e:
+        return [], [], [f"{OFFICIAL_URL}: {e}"]
+    landed, refused = [], []
+    for fy in listed(markup):
+        if fy <= max(held) or dt.date(fy + 1, 3, 31) >= today:
+            continue
+        name = f"spot_summary_{fy}.csv"
+        form = {DIR_FIELD: FORM_DIR, FILE_FIELD: name}
+        requested_at = clock()
+        try:
+            body, headers = client.post_form(FORM_URL, form)
+            parse(body, fy)
+        except (RuntimeError, OSError, Refused) as e:
+            refused.append(f"FY{fy} ({name}): {e}; nothing written")
+            continue
+        record = {
+            "requested_at": requested_at.isoformat(timespec="seconds"),
+            "status": 200,
+            "saved_as": name,
+            "sha256": sha256(body),
+            "url": FORM_URL,
+            "page": OFFICIAL_URL,
+            "form": form,
+            "size_bytes": len(body),
+            "last_modified": headers.get("last-modified"),
+            "etag": headers.get("etag"),
+            "method": FETCH_METHOD,
+        }
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            with open(folder / name, "xb") as fh:  # "x": a held file is never overwritten
+                fh.write(body)
+        except FileExistsError:
+            refused.append(f"FY{fy}: {name} exists; nothing overwritten")
+            continue
+        # The ledger is append-only: no existing line is rewritten.
+        with open(folder / RETRIEVALS, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        landed.append(folder / name)
+    return landed, refused, []
+
+
+def main(argv=None, client=None, root=None, now=None):
     """`--check` (the default) parses every pinned file and prints its counts and price ranges, with no database.
-    `--load` also writes, in an operator slot with ALLOW_DB_WRITE=1, resuming after any file already loaded."""
+    `--load` also writes, in an operator slot with ALLOW_DB_WRITE=1, resuming after any file already loaded.
+    `--fetch` lands the ended years the page lists after the newest held one (fetch) and does nothing else.
+    `client`, `root` and `now` are the tests'."""
     import json
     import os
     import pathlib
@@ -363,15 +450,38 @@ def main(argv=None):
         "--load" in argv and os.environ.get("ALLOW_DB_WRITE") != "1"
     ):  # before anything is read or opened
         raise SystemExit("[jepx] --load writes the database; set ALLOW_DB_WRITE=1 to mean it")
-    root = pathlib.Path(__file__).resolve().parents[2]
-    if str(root) not in sys.path:
-        sys.path.insert(0, str(root))
+    checkout = pathlib.Path(__file__).resolve().parents[2]
+    if str(checkout) not in sys.path:
+        sys.path.insert(0, str(checkout))
+    root = pathlib.Path(root) if root is not None else checkout
+    if "--fetch" in argv:
+        if "--load" in argv:
+            raise SystemExit("[jepx] --fetch takes no --load: it lands files and loads nothing")
+        landed, refused, failed = fetch(root, client, now)
+        for p in landed:
+            print(f"[jepx] landed {p.name} and its line in {RETRIEVALS}")
+        for line in refused + failed:
+            print(f"[jepx] refused {line}", file=sys.stderr)
+        return 1 if refused or failed else 0
     from dt.ingest import flow_source_hash as fsh
 
     manifest = fsh.load_manifest(root)
     paths = pinned_files(root)
     if not paths:
         raise SystemExit(f"[jepx] no file under {root.joinpath('data', *RAW)}")
+    data = root / "data"
+    unpinned = [
+        p.relative_to(data).as_posix()
+        for p in (*paths.values(), root.joinpath("data", *RAW, RETRIEVALS))
+        if manifest.get(p.relative_to(data).as_posix(), (None, None))[1]
+        != (fsh.file_sha256(p) if p.is_file() else None)
+    ]
+    if unpinned:  # the manifest is the only voucher (SO-5): a landed file waits for a reviewed pin
+        raise SystemExit(
+            "[jepx] nothing read or loaded: data/MANIFEST.yaml does not pin "
+            + ", ".join(unpinned)
+            + "; run `python governance/data_manifest.py --write` and merge the reviewed change"
+        )
     fsh.verified_sha256(root.joinpath("data", *RAW, RETRIEVALS), root, manifest)
     parsed = {}
     for fy, path in paths.items():

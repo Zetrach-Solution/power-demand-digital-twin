@@ -16,6 +16,7 @@ YAML does not declare.
 2. **one task per loader**, in the order FAMILIES lists them: the loader's module as it is run by hand, with the arguments that make it write.
    Each declares its tables as Airflow asset outlets (asset_name, asset_uri) and the family's published files as its inlet (source_asset), so the
    asset graph reads source -> loader -> table -> pgdt_dbt. A green loader task records an asset event for each table it declares.
+   A landing task (`--fetch`, no outlets, no database: `jepx_land`, `egc_land`, `area_supply_land`) comes first in its family.
 3. **Write-Audit-Publish**, in a family `wap` (flow, #1460): the loaders run with `--stage` and write the audit table (AUDIT_TABLE, their outlet);
    `audit` runs dbt's tests of it, read only; `publish` (dt/ingest/flow_publish.py) alone has the family's tables as outlets, so pgdt_dbt starts
    only after a green audit and a publish that wrote a year. `audit` runs unless a loader failed, so a run whose loaders all skipped publishes
@@ -193,6 +194,8 @@ FAMILIES = {
             "jepx",
             "JEPX's spot market summary files",
             (
+                # Landing, not loading (#1796): the ended years the spot page names after the newest held one; no database.
+                Loader("jepx_land", "dt.ingest.jepx_spot", 20, (), args="--fetch"),
                 Loader(
                     "jepx_spot",
                     "dt.ingest.jepx_spot",

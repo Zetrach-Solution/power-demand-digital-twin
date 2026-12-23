@@ -570,3 +570,13 @@ def test_the_egc_family_lands_first_with_no_outlets(loaders, monkeypatch):
     assert list(tasks) == ["due", "egc_land", "egc_sales"] and ("egc_land", "egc_sales") in edges
     assert tasks["egc_land"].kw["outlets"] == [] and "ALLOW_DB_WRITE=1" not in tasks["egc_land"].kw["bash_command"]
     assert tasks["egc_land"].kw["bash_command"].rstrip().endswith("-m dt.ingest.ingest_egc_voltage --fetch")
+
+
+def test_the_jepx_family_lands_first_with_no_outlets(loaders, monkeypatch):
+    land, load = loaders.FAMILIES["jepx"].loaders
+    assert (land.task_id, land.run, land.args, land.writes, land.fiscal_year, land.gated) == ("jepx_land", "dt.ingest.jepx_spot", "--fetch", (), False, False)
+    assert (load.task_id, load.args, load.gated) == ("jepx_spot", "--load", True)
+    _, tasks, edges, _ = _load(monkeypatch, DAGS / "pgdt_load_jepx.py")
+    assert list(tasks) == ["due", "jepx_land", "jepx_spot"] and ("jepx_land", "jepx_spot") in edges
+    assert tasks["jepx_land"].kw["outlets"] == [] and "ALLOW_DB_WRITE=1" not in tasks["jepx_land"].kw["bash_command"]
+    assert tasks["jepx_land"].kw["bash_command"].rstrip().endswith("-m dt.ingest.jepx_spot --fetch")

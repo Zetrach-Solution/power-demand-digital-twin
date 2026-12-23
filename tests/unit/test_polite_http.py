@@ -176,3 +176,53 @@ def test_a_reply_that_ignores_the_range_is_refused():
     c, _ = _client(whole, gap=0)
     with pytest.raises(RuntimeError, match="HTTP 200"):
         c.get_range("https://example.org/a.zip", 0, 4)
+
+
+class _FormSite(_Site):
+    """A fake site that also records the form a POST sends."""
+
+    def __call__(self, url, timeout, headers=None, data=None):
+        if data is None:
+            return super().__call__(url, timeout)
+        self.calls.append((url, data, (headers or {}).get("Content-Type")))
+        return _Resp(self.body, self.status, {"Last-Modified": "Mon"})
+
+
+FORM = "https://example.org/_download.php"
+
+
+def test_a_form_is_posted_url_encoded_under_the_same_rules():
+    site = _FormSite(robots=b"User-agent: *\nDisallow: /private/\n")
+    c, clock = _client(site, gap=6.0)
+    body, headers = c.post_form(FORM, {"dir": "spot_summary", "file": "spot_summary_2025.csv"})
+    assert body == b"a,b\n1,2\n" and headers == {"last-modified": "Mon"}
+    assert site.calls == ["https://example.org/robots.txt",
+                          (FORM, b"dir=spot_summary&file=spot_summary_2025.csv", "application/x-www-form-urlencoded")]
+    c.post_form(FORM, {"file": "x"})
+    assert clock.slept == [6.0, 6.0]                                    # robots, then each post: the gap between every two
+    with pytest.raises(RuntimeError, match="robots"):
+        c.post_form("https://example.org/private/_download.php", {"file": "x"})
+    assert len(site.calls) == 3                                         # the refused form was never sent
+
+
+def test_a_form_reply_that_is_not_a_file_is_refused():
+    for body, status, says in ((b"<!DOCTYPE html><html>login</html>", 200, "HTML"), (b"", 200, "empty"), (b"a,b\n", 503, "503")):
+        c, _ = _client(_FormSite(body=body, status=status), gap=0)
+        with pytest.raises(RuntimeError, match=says):
+            c.post_form(FORM, {"file": "x"})
+    for robots in (503, OSError("timed out")):
+        site = _FormSite(robots=robots)
+        with pytest.raises(RuntimeError, match="robots"):
+            _client(site, gap=0)[0].post_form(FORM, {"file": "x"})
+        assert site.calls == ["https://example.org/robots.txt"]         # the form was never sent
+
+
+def test_the_default_opener_posts_the_form_with_the_project_user_agent(monkeypatch):
+    seen = {}
+
+    def fake(req, timeout=None):
+        seen.update(ua=req.get_header("User-agent"), method=req.get_method(), data=req.data)
+        return _Resp(b"x")
+    monkeypatch.setattr(ph.urllib.request, "urlopen", fake)
+    ph._urlopen(FORM, 60, data=b"file=x")
+    assert seen == {"ua": ph.USER_AGENT, "method": "POST", "data": b"file=x"}
