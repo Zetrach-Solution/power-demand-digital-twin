@@ -431,5 +431,7 @@ def add_routes(router: APIRouter, store: Any, files: Any = None) -> None:
         return Response(
             content=body,
             media_type=media,
-            headers=api.attachment(station_list_export.file_name(ctx["scope"], found["built"], fmt)),
+            headers=api.attachment(
+                station_list_export.file_name(ctx["scope"], found["built"], fmt)
+            ),
         )

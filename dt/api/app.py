@@ -119,6 +119,8 @@ def attachment(name: str) -> dict[str, str]:
     if not DOWNLOAD_NAME.fullmatch(safe):
         raise ValueError("a download name outside the allow-list")
     return {"Content-Disposition": f'attachment; filename="{safe}"'}
+
+
 MEDIA_KEY, READS_KEY = (
     "x-media",
     "x-reads",
