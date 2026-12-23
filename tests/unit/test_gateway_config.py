@@ -796,6 +796,7 @@ def test_the_shell_is_revalidated_and_the_hashed_assets_are_immutable_in_the_tex
     base, web = _static_handles(load_caddy())
     assert re.search(r'@shell not path /assets/\*\n\s*header @shell Cache-Control "no-cache"', web)
     assert re.search(r'@assets path /assets/\*\n\s*header @assets Cache-Control "public, max-age=31536000, immutable"', web)
+    assert "try_files" not in web and re.search(r"@route \{\n\s*not path /assets/\*\n\s*not file\n\s*\}\n\s*rewrite @route /index\.html", web)
     assert not re.search(r'^\s*header Cache-Control', web, re.M), "a header line with no matcher runs after the matched ones and would overwrite the assets rule"
     assert 'root * /srv/basemap' in base and "file_server" in base and "Cache-Control \"public, max-age=31536000, immutable\"" in base
     assert "reverse_proxy" not in base and "Authorization" not in base                     # public static, like web/dist: nothing of ours is behind it
@@ -869,6 +870,8 @@ def test_a_real_caddy_serves_the_headers_and_a_range(tmp_path):
             assert status == 200 and body == b"<html>shell</html>" and h["Cache-Control"] == "no-cache", (path, status, h["Cache-Control"])
         status, h, _ = get("/assets/index-abc123.js")
         assert status == 200 and h["Cache-Control"] == immutable, h["Cache-Control"]                  # immutable, not no-cache: the rules match disjoint paths
+        status, h, body = get("/assets/index-gone.js")
+        assert status == 404 and body != b"<html>shell</html>"
         status, h, body = get("/basemap/jp-20261101.pmtiles", {"Range": "bytes=10-19"})
         assert status == 206 and body == bytes(range(10, 20)) and h["Content-Range"] == "bytes 10-19/1024", (status, h["Content-Range"])
         assert h["Cache-Control"] == immutable and h["Accept-Ranges"] == "bytes"
