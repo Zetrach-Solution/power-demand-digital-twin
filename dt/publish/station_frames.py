@@ -19,9 +19,8 @@ import hashlib
 import numpy as np
 
 from dt.core import disclosure_rules
-from dt.publish import hourly_export as he
+from dt.core.fiscal_calendar import fiscal_year_hours
 
-HOURS = he.HOURS
 VARIABLES = (
     "net",
     "pv",
@@ -55,19 +54,28 @@ class FramesStop(SystemExit):
     """A rule failed; raised before anything is sent to a database."""
 
 
-def blank_columns(frame, n):
+def hours_of(year):
+    """The hours of the run's fiscal year (its manifest's and build record's); a year that is not an integer stops."""
+    if type(year) is not int:
+        raise FramesStop(f"stop: the run's fiscal year is not recorded ({year!r})")
+    return fiscal_year_hours(year)
+
+
+def blank_columns(frame, n, year):
     """The set of columns that are NaN at every hour, from a frame's bytes (hour-major, n columns): what two frames of one rule over the same units must share."""
-    m = np.frombuffer(frame, dtype="<f2").reshape(HOURS, n)
+    m = np.frombuffer(frame, dtype="<f2").reshape(hours_of(year), n)
     return frozenset(np.flatnonzero(np.isnan(m).all(axis=0)).tolist())
 
 
-def build(keys, series_by_key, placed_by_key, variable="net"):
-    """(frame bytes, stats, definitions) for the units `keys` in column order. series_by_key: {key: 17,520 bytes of float16 of the `variable` series}; a unit not in it has no series.
-    The rule is the same for every variable: a unit is a gap when it has no series or no geometry, never by which variable is read, so the three frames have the same blank units."""
+def build(keys, series_by_key, placed_by_key, year, variable="net"):
+    """(frame bytes, stats, definitions) for the units `keys` in column order. series_by_key: {key: float16 bytes of the `variable` series, one value per hour of `year`};
+    a unit not in it has no series. The rule is the same for every variable: a unit is a gap when it has no series or no geometry, never by which variable is read, so the
+    three frames have the same blank units."""
+    hours = hours_of(year)
     n = len(keys)
     if n == 0 or len(set(keys)) != n:
         raise FramesStop("stop: the units are empty or one appears twice")
-    m = np.full((HOURS, n), np.nan, dtype="<f2")
+    m = np.full((hours, n), np.nan, dtype="<f2")
     hourly = blank = 0
     for c, key in enumerate(keys):
         run = series_by_key.get(key)
@@ -75,12 +83,12 @@ def build(keys, series_by_key, placed_by_key, variable="net"):
             blank += 1
             continue
         col = np.frombuffer(run, dtype="<f2")
-        if col.shape != (HOURS,) or not np.isfinite(col).all():
-            raise FramesStop(f"stop: {key} has a series that is not {HOURS} finite values")
+        if col.shape != (hours,) or not np.isfinite(col).all():
+            raise FramesStop(f"stop: {key} has a series that is not {hours} finite values")
         m[:, c] = col
         hourly += 1
     frame = np.ascontiguousarray(m).tobytes()
-    if len(frame) != HOURS * n * 2:
+    if len(frame) != hours * n * 2:
         raise FramesStop("stop: the frame is not hours x units x 2 bytes")
     named = {
         "frames_units": (str(n), "units"),

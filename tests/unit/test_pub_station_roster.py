@@ -293,7 +293,7 @@ def compiled(path, refs, run="r1", incremental=True, captured=None):
         (captured if captured is not None else {}).update(kw)
         return ""
     return jinja2.Environment().from_string(path.read_text(encoding="utf-8")).render(
-        fiscal_year_hours=CALENDAR.fiscal_year_hours,
+        fiscal_year_hours=CALENDAR.fiscal_year_hours, pub_run_fiscal_year=CALENDAR.pub_run_fiscal_year,
         var=VARS.__getitem__, config=config, ref=refs.get, env_var=lambda k, d="": {PUB["run_id_var"]: run}.get(k, d),
         is_incremental=lambda: incremental, execute=True, modules=types.SimpleNamespace(re=re),
         exceptions=types.SimpleNamespace(raise_compiler_error=lambda m: (_ for _ in ()).throw(CompilerError(m))))

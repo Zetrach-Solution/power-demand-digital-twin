@@ -1,7 +1,7 @@
 -- The stops of the served headroom that read the run's tables (#1671): one row per problem. The stage raises on every other stop.
 --   * a staged station has other than two flag rows, one load and one reverse, or other than one reverse row;
 --   * a staged or served duration curve is not the rule's: one two-byte value per hour of the run's fiscal year (dt/publish/headroom.py, float16
---     values; pub_target.fiscal_year, macros/fiscal_calendar.sql), or none;
+--     values; the run's build record's fiscal_year, macros/fiscal_calendar.sql), or none;
 --   * the run's pub.station_headroom, pub.headroom_load or pub.headroom_flags holds a row the stage does not. The merge deletes nothing (pub_build_w
 --     holds no DELETE on any of them), so a stray would stay, served; the remedy is the run's discard by the Operator (seal_run.py --discard
 --     removes the run's headroom first), then the record built again and steps 4 to 6 run.
@@ -9,7 +9,7 @@
 {{ config(tags=['pub_after_headroom']) }}
 {%- set pub = var('pub_target') %}
 {%- set run_id = env_var(pub.run_id_var, '') %}
-{%- set year_bytes = '2 * ' ~ fiscal_year_hours(pub.fiscal_year) %}
+{%- set year_bytes = '2 * ' ~ fiscal_year_hours(pub_run_fiscal_year(pub, run_id)) %}
 
 with staged as (
     select tbl, station_key, coalesce(kind, '') as kind, duration_curve from {{ ref('stg_pub__headroom') }}

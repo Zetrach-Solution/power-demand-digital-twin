@@ -82,14 +82,14 @@ def series(session, run_id, chunk=CHUNK):
         offset += chunk
 
 
-def build(lens_rule, inputs_bytes, geometry_bytes, series_rows, register):
-    """([unit row as COLUMNS], [(lens, variable, frame)], [(name, value, unit)]) of the run. Raises on every stop."""
+def build(lens_rule, inputs_bytes, geometry_bytes, series_rows, register, year):
+    """([unit row as COLUMNS], [(lens, variable, frame)], [(name, value, unit)]) of the run, over the hours of its recorded fiscal `year`. Raises on every stop."""
     strays = sorted(set(r["key"] for r in series_rows) - set(register))
     if strays:
         raise ValueError(f"pub.station_series holds {len(strays)} stations of the run that are not in its pub.station, first {strays[0]!r}")
     stops = (lens_rule.LensStop, sys.modules["dt.publish.lens_geometry"].GeometryStop)
     try:
-        prepared = lens_rule.prepare(json.loads(inputs_bytes.decode("utf-8")), json.loads(geometry_bytes.decode("utf-8")), series_rows, set(register))
+        prepared = lens_rule.prepare(json.loads(inputs_bytes.decode("utf-8")), json.loads(geometry_bytes.decode("utf-8")), series_rows, set(register), year)
     except stops as stop:
         raise ValueError(str(stop)) from None
     units = []
@@ -111,12 +111,13 @@ def model(dbt, session):
     dbt.source("pgdt_pub", "build_info").create_view("stg_pub__lens_build", replace=True)
     dbt.ref("pub_station").create_view("stg_pub__lens_roster", replace=True)
     dbt.source("pgdt_pub", "estimated_net_flow").create_view("stg_pub__lens_series", replace=True)
-    if session.execute("select count(*) from stg_pub__lens_build where run_id = ?", [run_id]).fetchall() != [(1,)]:
+    recorded = session.execute("select fiscal_year from stg_pub__lens_build where run_id = ?", [run_id]).fetchall()
+    if len(recorded) != 1:
         raise ValueError(f"run {run_id} is not in metadata.build_info: load the build record first")
     inputs_bytes = one_file("inputs", [r[0] for r in dbt.source("pub_inputs", "lens_inputs").project("content").fetchall()])
     geometry_bytes = one_file("geometry", [r[0] for r in dbt.source("pub_inputs", "lens_geometry").project("content").fetchall()])
     register = [r[0] for r in session.execute("select station_key from stg_pub__lens_roster where run_id = ?", [run_id]).fetchall()]
-    units, frames, definitions = build(lens_rule, inputs_bytes, geometry_bytes, series(session, run_id), register)
+    units, frames, definitions = build(lens_rule, inputs_bytes, geometry_bytes, series(session, run_id), register, recorded[0][0])
     session.execute(f"create or replace table {FRAMES} (lens varchar, variable varchar, frame blob)")
     session.executemany(f"insert into {FRAMES} values (?, ?, ?)", frames)  # noqa: S608 (a constant)
     session.execute(f"create or replace table {DEFINITIONS} (name varchar, value varchar, unit varchar)")

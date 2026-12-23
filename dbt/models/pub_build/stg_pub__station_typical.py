@@ -60,10 +60,14 @@ def model(dbt, session):
         raise ValueError(f"run id {run_id!r} is not a publication run id (seal.RUN_ID)")
     export, rule = rules(dbt.config.get("hourly_export_file"), dbt.config.get("station_typical_file"), dbt.config.get("fiscal_calendar_file"))
     dbt.source("pgdt_pub", "estimated_net_flow").create_view("stg_pub__station_typical_series", replace=True)
+    dbt.source("pgdt_pub", "build_info").create_view("stg_pub__station_typical_build", replace=True)
+    recorded = session.execute("select fiscal_year from stg_pub__station_typical_build where run_id = ?", [run_id]).fetchall()
+    if len(recorded) != 1:
+        raise ValueError(f"run {run_id} is not in metadata.build_info: load the build record first")
     session.execute(f"create or replace temp table stg_pub__station_typical_rows ({COLUMNS})")
     for part in series(session, run_id):
         try:
-            rows = rule.rows(part)
+            rows = rule.rows(part, recorded[0][0])
         except (rule.TypicalStop, export.ExportStop, SystemExit) as stop:     # the rules' stops; SystemExit also catches them from another copy of dt
             raise RuntimeError(str(stop)) from stop
         if rows:

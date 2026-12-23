@@ -47,7 +47,7 @@ SHA = "a" * 40
 H64 = "b" * 64
 VALUES = "# a comment\nBEGIN\nSET\nlong_feeder_radius_km|4|km\nlong_feeder_stations|5968|stations\nno_unit_row|7|\nROLLBACK\n"
 VERSION = "national_estimate.3"  # what champion_provenance gives: the registered model's name and version
-COLUMNS = ("run_id", "main_sha", "estimate_version", "tier_notes_sha256", "key_numbers_sha256")
+COLUMNS = ("run_id", "main_sha", "estimate_version", "tier_notes_sha256", "key_numbers_sha256", "fiscal_year")
 
 
 def _load(name, path):
@@ -95,11 +95,19 @@ def test_the_definitions_add_the_named_choice_in_byte_order_and_a_name_in_both_s
         br.definitions([("opening_finding_margin_pp", "3", "pp")])
 
 
-def test_the_info_checks_its_hashes_and_version():
-    assert br.info("r1", SHA, VERSION, H64, H64)["main_sha"] == SHA
-    for bad in (("r1", "abc", "v", H64, H64), ("r1", SHA, "v", "xyz", H64), ("r1", SHA, "v", H64, "z" * 64), ("r1", SHA, "bad version'", H64, H64)):
+def test_the_info_checks_its_hashes_version_and_year():
+    assert br.info("r1", SHA, VERSION, H64, H64, 2024)["main_sha"] == SHA and br.info("r1", SHA, VERSION, H64, H64, 2027)["fiscal_year"] == 2027
+    for bad in (("r1", "abc", "v", H64, H64, 2024), ("r1", SHA, "v", "xyz", H64, 2024), ("r1", SHA, "v", H64, "z" * 64, 2024),
+                ("r1", SHA, "bad version'", H64, H64, 2024), ("r1", SHA, "v", H64, H64, "2024"), ("r1", SHA, "v", H64, H64, None)):
         with pytest.raises(SystemExit):
             br.info(*bad)
+
+
+def test_the_year_is_the_export_manifests_and_a_manifest_without_one_stops():
+    assert br.export_year({"fiscal_year": 2027, "files": {}}) == 2027
+    for bad in ({}, {"fiscal_year": "2024"}, {"fiscal_year": True}, None):
+        with pytest.raises(br.RecordStop, match="records no fiscal_year"):
+            br.export_year(bad)
 
 
 def test_the_definitions_carry_the_run_ids_and_the_changelog_hash_derived_from_the_changelog():
@@ -172,7 +180,7 @@ def test_the_commit_and_the_version_are_the_champions_read_through_the_alias(reg
     champion("toy-engine")
     assert br.champion_provenance("toy-engine", client) == (SHA, "toy-engine.1")
     sha, version = br.champion_provenance("toy-engine", client)
-    assert br.info("r1", sha, version, H64, H64)["estimate_version"] == "toy-engine.1"
+    assert br.info("r1", sha, version, H64, H64, 2024)["estimate_version"] == "toy-engine.1"
 
 
 def test_no_champion_or_a_champion_whose_run_records_no_commit_stops(registry):
@@ -271,6 +279,8 @@ def old(base, tmp_path, monkeypatch, tier=LF, key=LF, provenance=(SHA, VERSION))
             raise provenance
         return provenance
     monkeypatch.setattr(br, "champion_provenance", provenance_of)
+    real = br.info                                                              # BASE's info had no year (#1924 added it): the loader gets BASE's five fields
+    monkeypatch.setattr(br, "info", lambda *a: {k: v for k, v in real(*a, FY).items() if k != "fiscal_year"})
     fake = Db()
     monkeypatch.setattr(apply_pub, "psql", fake)
     assert base.main(["--run-id", "r1", "--tier-notes", str(tier_path), "--key-numbers", str(key_path), "--engine", "national_estimate"]) == 0
@@ -286,10 +296,22 @@ def champion_file(tmp_path, main_sha=SHA, version=VERSION, text=None):
     return path
 
 
+FY = 2024                                                                           # the fixtures' export year
+
+
+def export_dir(folder, year=FY):
+    """The run's hourly export folder, holding the manifest alone: the record reads its fiscal year."""
+    export = pathlib.Path(folder) / "export"
+    export.mkdir(exist_ok=True)
+    (export / "manifest.json").write_text(json.dumps({"fiscal_year": year, "files": {}}), encoding="utf-8")
+    return str(export)
+
+
 class Config:                                                                       # dbt's `dbt.config`: called with the model's config, and read with get
-    def __init__(self, champion, tier, key, run="r1"):
+    def __init__(self, champion, tier, key, run="r1", export=None):
         self.seen = {}
-        self.values = {"run_id": run, "champion_file": champion, "tier_notes_file": tier, "key_number_file": key, "build_record_file": str(RULE)}
+        self.values = {"run_id": run, "champion_file": champion, "tier_notes_file": tier, "key_number_file": key, "build_record_file": str(RULE),
+                       "export_dir": export_dir(pathlib.Path(key).parent) if export is None else export}
 
     def __call__(self, **kw):
         self.seen.update(kw)
@@ -298,8 +320,8 @@ class Config:                                                                   
         return self.values[name]
 
 
-def run_stage(con, champion, tier, key, run="r1"):
-    dbt = types.SimpleNamespace(config=Config(champion, tier, key, run), ref=pytest.fail, source=pytest.fail)
+def run_stage(con, champion, tier, key, run="r1", export=None):
+    dbt = types.SimpleNamespace(config=Config(champion, tier, key, run, export), ref=pytest.fail, source=pytest.fail)
     return stage.model(dbt, con), dbt.config
 
 
@@ -314,7 +336,7 @@ def new(tmp_path, tier=LF, key=LF, main_sha=SHA, version=VERSION, run="r1", con=
 def test_the_stage_is_the_retired_loaders_row(case, base, tmp_path, monkeypatch):
     tier, key = CASES[case]
     want, got = old(base, tmp_path, monkeypatch, tier, key), new(tmp_path, tier, key)
-    assert got == want and got[:3] == ("r1", SHA, VERSION) and all(re.fullmatch(r"[0-9a-f]{64}", h) for h in got[3:])
+    assert got[:5] == want and got[:3] == ("r1", SHA, VERSION) and all(re.fullmatch(r"[0-9a-f]{64}", h) for h in got[3:5]) and got[5] == FY
     assert got[3] == br.file_sha256(tmp_path / "tier_notes.json") and got[4] == br.file_sha256(files(tmp_path, tier, key)[1], "lf")
     if key == CRLF:
         assert got[4] == br.file_sha256(tmp_path / "key_numbers.json", "lf") != br.file_sha256(tmp_path / "key_numbers.json")
@@ -356,10 +378,25 @@ def test_a_missing_or_malformed_champion_file_stops_the_stage(text, message, tmp
         new(tmp_path, run="r1'; drop")
 
 
-def test_the_rule_is_bases_and_the_stage_loads_on_the_standard_library():
+@pytest.mark.parametrize("manifest, message", [(None, "PGDT_PUB_EXPORT names no export folder"), ("not json", "is not JSON"),
+                                               ('{"files": {}}', "records no fiscal_year"), ('{"fiscal_year": "2024"}', "records no fiscal_year")])
+def test_a_missing_export_manifest_or_one_without_a_fiscal_year_stops_the_stage(manifest, message, tmp_path):
+    tier, key = files(tmp_path, LF, LF)
+    export = tmp_path / "bad_export"
+    if manifest is not None:
+        export.mkdir()
+        (export / "manifest.json").write_text(manifest, encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        run_stage(duckdb.connect(), str(champion_file(tmp_path)), str(tier), str(key), export=str(export))
+
+
+def test_the_rule_is_bases_but_the_records_year_and_the_stage_loads_on_the_standard_library():
     got = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE}:dt/publish/build_record.py"], capture_output=True, text=True, encoding="utf-8")
-    if got.returncode == 0:                                                     # the docstring changed; no line below it did
-        assert got.stdout.split('\n"""\n', 1)[1] == RULE.read_text(encoding="utf-8").split('\n"""\n', 1)[1]
+    if got.returncode == 0:                                                     # the docstring changed, and #1924 added the record's fiscal year; no other line did
+        body = RULE.read_text(encoding="utf-8").split('\n"""\n', 1)[1]
+        body = body.replace(body[body.index("def export_year("):body.index("def info(")], "").replace(", fiscal_year):\n", "):\n")
+        body = body.replace('    if type(fiscal_year) is not int:\n        raise RecordStop(f"stop: the fiscal year {fiscal_year!r} is not an integer")\n', "")
+        assert got.stdout.split('\n"""\n', 1)[1] == body.replace('        "fiscal_year": fiscal_year,\n', "")
     for path in (STAGE, RULE):
         imported = {line.split()[1].split(".")[0] for line in path.read_text(encoding="utf-8").splitlines() if line.startswith(("import ", "from "))}
         assert imported <= set(sys.stdlib_module_names), (path.name, imported)
@@ -373,6 +410,7 @@ def test_the_python_model_its_config_and_its_columns(tmp_path):
     models = {m["name"]: m["config"] for m in yaml.safe_load(PROPS.read_text(encoding="utf-8"))["models"]}
     cfg = models["stg_pub__build_info"]
     assert cfg["champion_file"] == "{{ env_var('PGDT_PUB_CHAMPION', '') }}" and cfg["tier_notes_file"] == "{{ env_var('PGDT_PUB_TIER_NOTES', '') }}"
+    assert cfg["export_dir"] == "{{ env_var('PGDT_PUB_EXPORT', '') }}" and [str(t) for t in relation.types][-1] == "INTEGER"
     assert cfg["run_id"] == "{{ env_var(var('pub_target').run_id_var, '') }}"
     assert all(cfg[k] == f"{{{{ var('pub_target').{k} }}}}" for k in ("build_record_file", "key_number_file"))
     assert (RULE.resolve(), KEY_NUMBERS.resolve()) == (REPO / "dt" / "publish" / "build_record.py", REPO / "docs" / "key_numbers.json")
@@ -391,7 +429,7 @@ def database():
     con.execute("attach ':memory:' as pgdt_pub")
     con.execute("create schema pgdt_pub.metadata")
     con.execute("create table pgdt_pub.metadata.build_info (run_id varchar primary key, main_sha varchar not null, estimate_version varchar not null,"
-                " tier_notes_sha256 varchar, key_numbers_sha256 varchar, built_at timestamptz not null)")
+                " tier_notes_sha256 varchar, key_numbers_sha256 varchar, built_at timestamptz not null, fiscal_year integer not null)")   # + migrate_pub_202612241700
     return con
 
 
@@ -401,10 +439,10 @@ def model_config():
     return captured | next(m["config"] for m in yaml.safe_load(PROPS.read_text(encoding="utf-8"))["models"] if m["name"] == "pub_build_info")
 
 
-def build(con, tmp_path, run, tier=LF):
+def build(con, tmp_path, run, tier=LF, year=FY):
     """The record step for the run: the stage, then the model's merge as dbt-duckdb runs it. Returns the merge count."""
     tier_path, key_path = files(tmp_path, tier, None)
-    run_stage(con, str(champion_file(tmp_path)), str(tier_path), str(key_path), run)
+    run_stage(con, str(champion_file(tmp_path)), str(tier_path), str(key_path), run, export=export_dir(tmp_path, year))
     con.execute("create or replace table stg_pub__build_info as select * from stg_pub__build_info_rows")
     con.execute("create or replace temp table pub_build_info__dbt_tmp as " + compiled(MODEL, REFS, run))
     return con.execute(merge_sql("pgdt_pub.metadata.build_info", "pub_build_info__dbt_tmp", model_config())).fetchone()[0]
@@ -432,6 +470,8 @@ def test_the_merge_inserts_a_second_build_changes_nothing_another_run_stays_and_
     assert build(con, tmp_path, "r1", tier=CRLF) == 0 and table(con) == after                                     # a record of other content: never overwritten,
     assert problems(con, "r1") == [("build_info: the run is recorded with other content (a run id names one build)", "r1")]   # and the test fails
     assert table(con, "r0") == other                                                                              # another run's record stays equal
+    assert build(con, tmp_path, "r1", year=2027) == 0 and table(con) == after and problems(con, "r1") != []         # nor by another year
+    assert build(con, tmp_path, "r27", year=2027) == 1 and table(con, "r27")[0][-1] == 2027 and other[0][-1] == FY  # each run records its export's year
 
 
 def test_the_model_never_creates_the_table_and_reads_the_run_id_from_the_environment():

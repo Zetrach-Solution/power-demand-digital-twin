@@ -69,8 +69,8 @@ def test_the_published_and_configured_fy2024_hours_are_the_calendars():
 def test_the_export_and_the_base_case_take_their_year_from_the_calendar():
     from pddt_scenarios import base_case, spec
 
-    assert hourly_export.HOURS == fiscal_year_hours(hourly_export.FISCAL_YEAR)
-    assert hourly_export.BLOCK_BYTES == hourly_export.HOURS * len(hourly_export.VARIABLES) * 2
+    assert not hasattr(hourly_export, "FISCAL_YEAR") and not hasattr(hourly_export, "HOURS")   # the export's year is its runs' own (#1924)
+    assert all(hourly_export.block_bytes(fy) == fiscal_year_hours(fy) * len(hourly_export.VARIABLES) * 2 for fy in (2024, 2027))
     assert base_case.HOURS == fiscal_year_hours(spec.PUBLISHED_WEATHER_YEAR)
 
 

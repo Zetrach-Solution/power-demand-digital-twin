@@ -172,7 +172,18 @@ def champion_provenance(engine, client=None):
     return sha, f"{engine}.{version}"
 
 
-def info(run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256):
+def export_year(manifest):
+    """The fiscal year the run's hourly export records in its manifest (dt/publish/hourly_export.py); the record keeps it, and every reader of the
+    build takes the year from the record. A manifest without one stops: the year is never assumed."""
+    year = manifest.get("fiscal_year") if isinstance(manifest, dict) else None
+    if type(year) is not int:
+        raise RecordStop(f"stop: the export's manifest records no fiscal_year ({year!r})")
+    return year
+
+
+def info(run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256, fiscal_year):
+    if type(fiscal_year) is not int:
+        raise RecordStop(f"stop: the fiscal year {fiscal_year!r} is not an integer")
     if not HEX40.fullmatch(main_sha):
         raise RecordStop(f"stop: main sha {main_sha!r} is not a full 40-character hash")
     for label, sha in (("tier notes", tier_notes_sha256), ("key numbers", key_numbers_sha256)):
@@ -186,4 +197,5 @@ def info(run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha2
         "estimate_version": estimate_version,
         "tier_notes_sha256": tier_notes_sha256,
         "key_numbers_sha256": key_numbers_sha256,
+        "fiscal_year": fiscal_year,
     }

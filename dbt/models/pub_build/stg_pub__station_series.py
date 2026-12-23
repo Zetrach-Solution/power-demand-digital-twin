@@ -46,7 +46,7 @@ def rules(product_text_file, station_card_file, hourly_export_file, station_seri
     return card, _module("pgdt_station_series", station_series_file)
 
 
-def plan(card, rule, run_id, export_dir, notes_bytes, roster):
+def plan(card, rule, run_id, export_dir, notes_bytes, roster, recorded_year):
     """[row as COLUMNS] of the run, in byte order of the key. Raises ValueError on every stop, the rule's SeriesStop raised again."""
     if not export_dir:
         raise ValueError("PGDT_PUB_EXPORT names no export folder: set it to the run's hourly export")
@@ -54,6 +54,8 @@ def plan(card, rule, run_id, export_dir, notes_bytes, roster):
     manifest = json.loads((export / "manifest.json").read_text(encoding="utf-8"))
     if hashlib.sha256(notes_bytes).hexdigest() != manifest.get("tier_notes_sha256"):
         raise ValueError("stop: these tier notes are not the ones the export was built with (sha256 differs)")
+    if manifest.get("fiscal_year") != recorded_year:
+        raise ValueError(f"stop: the export is of fiscal year {manifest.get('fiscal_year')!r} and run {run_id}'s build record of {recorded_year!r}")
     try:
         notes = card.check_notes(json.loads(notes_bytes.decode("utf-8")))
     except card.NotesError as stop:
@@ -62,7 +64,7 @@ def plan(card, rule, run_id, export_dir, notes_bytes, roster):
         raise ValueError(f"pub.station holds {len(set(roster))} stations of run {run_id} and the tier file {len(notes['stations'])}: build the roster from the"
                          " same tier file")
     try:
-        rows = rule.plan(notes, manifest["files"], lambda path: (export / path).read_bytes())
+        rows = rule.plan(notes, manifest, lambda path: (export / path).read_bytes())
     except rule.SeriesStop as stop:
         raise ValueError(str(stop)) from None
     return [(r["key"], r["net"], r["gross"], r["pv"], r["md5"], r["mean_net"], r["mean_pv"]) for r in rows]
@@ -77,13 +79,14 @@ def model(dbt, session):
                                                      "fiscal_calendar_file")))
     dbt.source("pgdt_pub", "build_info").create_view("stg_pub__station_series_build", replace=True)
     dbt.ref("pub_station").create_view("stg_pub__station_series_roster", replace=True)
-    if session.execute("select count(*) from stg_pub__station_series_build where run_id = ?", [run_id]).fetchall() != [(1,)]:
+    recorded = session.execute("select fiscal_year from stg_pub__station_series_build where run_id = ?", [run_id]).fetchall()
+    if len(recorded) != 1:
         raise ValueError(f"run {run_id} is not in metadata.build_info: load the build record first")
     contents = [r[0] for r in dbt.source("pub_inputs", "tier_notes_bytes").project("content").fetchall()]
     if len(contents) != 1 or not contents[0]:
         raise ValueError(f"the tier file is not one file with content ({len(contents)} read): set PGDT_PUB_TIER_NOTES to the run's file")
     roster = [r[0] for r in session.execute("select station_key from stg_pub__station_series_roster where run_id = ?", [run_id]).fetchall()]
-    rows = plan(card, rule, run_id, dbt.config.get("export_dir"), bytes(contents[0]), roster)
+    rows = plan(card, rule, run_id, dbt.config.get("export_dir"), bytes(contents[0]), roster, recorded[0][0])
     session.execute("create or replace temp table stg_pub__station_series_rows (station_key varchar, net blob, gross blob, pv blob, md5 varchar,"
                     " mean_net_mw float, mean_pv_mw float)")
     session.executemany("insert into stg_pub__station_series_rows values (?, ?, ?, ?, ?, ?, ?)", rows)

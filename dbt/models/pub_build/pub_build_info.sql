@@ -1,5 +1,5 @@
--- pgdt_pub's metadata.build_info for one publication run (epic #1395): the one row of stg_pub__build_info, the champion's commit and version and the two
--- file digests, with built_at the time of the build. Built by the pub target alone (macros/guards.sql, pgdt_assert_pub_target), for the unsealed run
+-- pgdt_pub's metadata.build_info for one publication run (epic #1395): the one row of stg_pub__build_info, the champion's commit and version, the two
+-- file digests and the export's fiscal year (#1924), with built_at the time of the build. Built by the pub target alone (macros/guards.sql, pgdt_assert_pub_target), for the unsealed run
 -- whose id is in the environment (var pub_target.run_id_var), as its own step before the run's build (tag pub_record, RUNBOOK's pub build): the guard
 -- refuses a selection that holds this model and any other model that writes pgdt_pub. Incremental merge on run_id, never fully refreshed: the table
 -- belongs to its migration (migrate_pub_001), and pub_build_w may select it and insert into it, never update or delete. The merge clauses are in
@@ -21,6 +21,7 @@ select
     s.estimate_version,
     s.tier_notes_sha256,
     s.key_numbers_sha256,
-    now() as built_at
+    now() as built_at,
+    cast(s.fiscal_year as integer) as fiscal_year
 from {{ ref('stg_pub__build_info') }} as s
 where s.run_id = '{{ run_id }}'
