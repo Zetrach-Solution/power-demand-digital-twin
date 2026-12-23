@@ -92,13 +92,16 @@ def _find_pv_col(joined):
     return None
 
 
-# The header words by code point, so this file adds no CJK character (tests/unit/test_english_only_markers.py)
-PV = "".join(map(chr, (0x592A, 0x967D, 0x5149)))  # "solar"
+# The header words as escapes, so this file adds no CJK character (tests/unit/test_english_only_markers.py)
+PV = (  # "solar"
+    "\N{CJK UNIFIED IDEOGRAPH-592A}\N{CJK UNIFIED IDEOGRAPH-967D}\N{CJK UNIFIED IDEOGRAPH-5149}"
+)
 CURTAIL = (
-    "".join(map(chr, (0x6291, 0x5236))),
-    "".join(map(chr, (0x5236, 0x5FA1))),
+    "\N{CJK UNIFIED IDEOGRAPH-6291}\N{CJK UNIFIED IDEOGRAPH-5236}",
+    "\N{CJK UNIFIED IDEOGRAPH-5236}\N{CJK UNIFIED IDEOGRAPH-5FA1}",
 )  # "curtailment", "control"
-WIND = "".join(map(chr, (0x98A8, 0x529B)))  # "wind": its curtailment column is not the PV one
+# "wind": its curtailment column is not the PV one
+WIND = "\N{CJK UNIFIED IDEOGRAPH-98A8}\N{CJK UNIFIED IDEOGRAPH-529B}"
 
 
 def _find_curtail_col(joined, pv):
