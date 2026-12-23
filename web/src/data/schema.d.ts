@@ -1394,6 +1394,12 @@ export interface components {
                      * @enum {string}
                      */
                     connection: "firm" | "flexible";
+                    /**
+                     * Non Firm Share
+                     * @description With a flexible connection, the share of the load that may be curtailed in any hour, a fraction; the rest is firm. 1, the default, may curtail all of it.
+                     * @default 1
+                     */
+                    non_firm_share: number;
                 };
                 /**
                  * AddPV
@@ -1897,6 +1903,12 @@ export interface components {
              * @enum {string}
              */
             connection: "firm" | "flexible";
+            /**
+             * Non Firm Share
+             * @description With a flexible connection, the share of the load that may be curtailed in any hour, a fraction; the rest is firm. 1, the default, may curtail all of it.
+             * @default 1
+             */
+            non_firm_share: number;
         };
         /**
          * AddPV

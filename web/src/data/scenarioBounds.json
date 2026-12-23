@@ -3,6 +3,11 @@
     "size_kw": {
       "minimum": 0,
       "maximum": 300000
+    },
+    "non_firm_share": {
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "default": 1
     }
   },
   "add_pv": {
