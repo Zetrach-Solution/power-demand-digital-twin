@@ -42,9 +42,7 @@ def test_it_is_a_reference_row_and_the_view_is_closed_to_public():
     assert "REVOKE ALL ON public_data.input_coverage FROM PUBLIC" in code
 
 
-def test_it_carries_no_transaction_control_and_names_its_reversal():
-    code = _code(SQL)
-    assert not re.search(r"\b(COMMIT|ROLLBACK)\b|\bBEGIN\s*;", code)       # the BEGIN inside the closing DO block is not control
+def test_it_names_its_reversal():
     assert "Reversal: DROP VIEW public_data.input_coverage" in SQL
 
 

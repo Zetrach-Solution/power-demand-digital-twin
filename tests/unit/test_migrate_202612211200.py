@@ -41,7 +41,6 @@ def _creation():
 
 
 def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert not re.search(r"^\s*(BEGIN|COMMIT|ROLLBACK)\s*;", _code(SQL), re.M | re.I)
     assert "IF now() = statement_timestamp() THEN" in _code(SQL)
 
 

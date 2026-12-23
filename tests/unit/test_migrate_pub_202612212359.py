@@ -32,14 +32,13 @@ def test_the_version_is_the_newest_and_flyway_takes_it():
     assert above.index(FILE.name) == above.index("migrate_pub_202612221200_product_text_build.sql") - 1 and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
 
 
-def test_it_runs_only_in_pgdt_pub_on_the_old_columns_with_nothing_depending_on_them_and_without_transaction_control():
+def test_it_runs_only_in_pgdt_pub_on_the_old_columns_with_nothing_depending_on_them():
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == ""
     assert "current_database() <> 'pgdt_pub'" in CODE[first : first + 400]
     pre = FLAT[: FLAT.index("SET ROLE pub_owner;")]
     assert "unnest(ARRAY['station', 'station_headroom', 'headroom_load']) t, unnest(ARRAY['capacity_mw', 'capacity_source']) c" in pre
     assert "pg_depend" in pre and "'pg_rewrite'::regclass, 'pg_proc'::regclass" in pre and "p.prosrc ~ '\\mcapacity_(mw|source)\\M'" in pre
-    assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE)
 
 
 def test_it_renames_exactly_the_six_columns_as_their_owner():

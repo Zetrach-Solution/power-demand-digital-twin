@@ -4700,9 +4700,9 @@ starts when the setting is unset or its file is wrong, when the DSN does not nam
 warehouse is not the warehouse of record (its `system_identifier`, read over that DSN, is not dbt's pin), or when the publication database
 is not `pgdt_pub`. It copies only the files above the baseline into a
 temporary folder and points Flyway there, so `db/pub`, `db/rollback` and `db/rehearsal` are never read as warehouse migrations.
-A migration above the baseline has no psql meta-command, no superuser statement, no `BEGIN` or `COMMIT`, and a file that needs
-`CREATE INDEX CONCURRENTLY` has a Flyway script configuration file beside it (`<file>.sql.conf`); `tests/unit/test_flyway_config.py`
-checks all of it. Flyway is the only route that applies a migration. 013 and 014 (the incident of 2026-07-28 and its reversal) are
+A migration runs in Flyway's one transaction: Squawk (`db/squawk.toml`) and the pre-commit hook `migration-not-in-a-transaction`
+refuse transaction control, `CONCURRENTLY`, `ALTER SYSTEM` and psql meta-commands in every migration file a pull request adds, and
+`tests/unit/test_flyway_config.py` refuses a statement only a superuser runs above the baseline. Flyway is the only route that applies a migration. 013 and 014 (the incident of 2026-07-28 and its reversal) are
 below the warehouse's baseline, so Flyway is never handed them; contract C26 holds that. `db/pub/apply_pub.py` is the pgdt_pub library
 the loaders share; it applies, lists and validates no migration. Flyway does not checksum pgdt_pub's files at or below its baseline
 (pub_001 to pub_011): the restore drill compares their recorded sha256 with this repository ("The publication database backup", step 5). A file above the baseline is rehearsed by hand before

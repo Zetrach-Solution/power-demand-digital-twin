@@ -35,11 +35,10 @@ def test_the_version_is_the_newest_of_both_databases_and_flyway_takes_it():
     assert above[above.index(FILE.name) + 1] == "migrate_pub_202612232100_scenario_result_hourly_storage.sql" and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
 
 
-def test_it_runs_only_in_pgdt_pub_after_the_run_table_once_without_transaction_control():
+def test_it_runs_only_in_pgdt_pub_after_the_run_table_once():
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first : first + 300]
     assert f"IF to_regclass('{TABLE}') IS NULL THEN" in FLAT and "already has the column base_build" in FLAT
-    assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE)
     assert "Reversal (before any build is relied on): REVOKE UPDATE (base_build) ON scenario.scenario_run FROM pub_scenario_runner;" in SQL
     assert f"ALTER TABLE {TABLE} DROP COLUMN base_build;" in SQL
 

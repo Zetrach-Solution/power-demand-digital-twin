@@ -1,7 +1,7 @@
 """migrate_202612210000 (the NDA tier's group role proprietary_ro retires; #728, #1122 B1): what needs no database.
 
 The database side is not run here: the superuser's rehearsal on the warehouse of record, in a rolled-back psql -1 transaction, proves it, and the
-file's own assertions hold its ending. These tests keep the file in the form Flyway and the superuser's psql -1 both run, keep the refusal and the
+file's own assertions hold its ending. These tests keep the refusal and the
 transaction check first, hold it to the one role it retires, with no CASCADE and no other role dropped, keep the non-superuser's run free of any
 change, and keep the header's superuser command line and its one-line reversal.
 """
@@ -32,10 +32,6 @@ def _retirement():
     code = _code(SQL)
     start = code.index("SELECT * INTO s FROM m202612210000_state;")
     return code[start: code.index("END $$;", start)]
-
-
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert not re.search(r"^\s*(BEGIN|COMMIT|ROLLBACK)\s*;", _code(SQL), re.M | re.I)
 
 
 def test_the_version_is_a_timestamp_and_the_newest_on_main():

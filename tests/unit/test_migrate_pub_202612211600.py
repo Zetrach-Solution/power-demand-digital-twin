@@ -39,7 +39,7 @@ def test_it_runs_only_in_pgdt_pub_after_the_runner_and_refuses_a_second_run():
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first : first + 300]
     assert "IF to_regclass('scenario.scenario_result_kpi') IS NOT NULL THEN" in FLAT and "rolname = 'pub_scenario_runner'" in FLAT
-    assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE) and "Reversal" in SQL
+    assert "Reversal" in SQL
     assert "CREATE ROLE" not in CODE                                                                            # no new login role
 
 

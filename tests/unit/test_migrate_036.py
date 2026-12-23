@@ -27,7 +27,7 @@ def test_it_changes_one_comment_and_nothing_else():
     code = _code(SQL)
     statements = [s.strip() for s in re.split(r";\s*(?:\n|$)", re.sub(r"DO \$\$.*?\$\$", "", code, flags=re.S)) if s.strip()]
     assert len(statements) == 1 and statements[0].startswith("COMMENT ON COLUMN grid.crosswalk_substation.station_key IS")
-    assert not re.search(r"\b(COMMIT|ROLLBACK|INSERT|UPDATE|DELETE|ALTER|DROP|GRANT|REVOKE|CREATE)\b", code)
+    assert not re.search(r"\b(INSERT|UPDATE|DELETE|ALTER|DROP|GRANT|REVOKE|CREATE)\b", code)
 
 
 def test_the_new_comment_keeps_the_57_and_names_no_validation_object():

@@ -28,7 +28,6 @@ def test_it_is_the_next_migration_and_runs_only_in_pgdt_pub():
     assert versions[versions.index("pub_011") - 1] == "pub_010"                 # the next one after pub_010 (pub_012 followed it)
     assert "current_database() <> 'pgdt_pub'" in CODE and "refuses to run in database" in CODE
     assert "to_regclass('metadata.check_result') IS NOT NULL" in CODE            # refuses a second run
-    assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE)            # no transaction control: apply_pub runs it with psql -1
     assert "Reversal" in SQL
 
 

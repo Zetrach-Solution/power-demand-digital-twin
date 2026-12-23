@@ -33,12 +33,11 @@ def test_the_version_is_above_every_migration_on_main():
     assert above.index(FILE.name) > above.index("migrate_pub_202612181611_scenario_runner_reads_base_case.sql") and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
 
 
-def test_it_runs_only_in_pgdt_pub_after_the_runners_role_without_transaction_control():
+def test_it_runs_only_in_pgdt_pub_after_the_runners_role():
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == ""
     assert "current_database() <> 'pgdt_pub'" in CODE[first : first + 300]
     assert "rolname = 'pub_scenario_runner'" in FLAT and "already has a radius_km column" in FLAT
-    assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE)
     assert "Reversal" in SQL and "ALTER TABLE pub_internal.station_internal DROP COLUMN radius_km" in SQL
     assert SQL.index("REVOKE USAGE ON SCHEMA pub_internal FROM pub_scenario_runner") < SQL.index("DROP COLUMN radius_km")
 

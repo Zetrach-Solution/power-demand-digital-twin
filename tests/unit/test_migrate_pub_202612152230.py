@@ -45,7 +45,6 @@ def test_it_runs_only_in_pgdt_pub_after_the_runs_table_and_only_once():
     assert "to_regclass('scenario.scenario_run') IS NULL" in FLAT
     assert "'pub_scenario_runner' = ANY (roles)" in FLAT  # a second run stops before it changes anything
     assert "has_database_privilege('pub_owner', current_database(), 'CONNECT WITH GRANT OPTION')" in FLAT
-    assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE)
     assert "Reversal" in SQL and "DROP ROLE pub_scenario_runner" in SQL
 
 

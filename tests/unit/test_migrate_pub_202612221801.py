@@ -35,12 +35,11 @@ def test_the_version_is_the_newest_below_the_station_roster_build_and_flyway_tak
     assert max(n for n in warehouse if n < 202612222100) < 202612221801
 
 
-def test_it_runs_only_in_pgdt_pub_once_and_without_transaction_control():
+def test_it_runs_only_in_pgdt_pub_once():
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first : first + 300]
     pre = FLAT[: FLAT.index("SET ROLE pub_owner;")]
     assert "has no CHECK named table_catalog_sensitivity_check" in pre and "already accepts internal" in pre
-    assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE)
 
 
 def test_the_check_accepts_internal_beside_the_retired_value_for_one_release_and_the_rows_are_rewritten_as_the_owner():
