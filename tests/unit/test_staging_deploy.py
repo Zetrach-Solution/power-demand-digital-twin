@@ -995,7 +995,10 @@ def test_the_production_host_values_are_read_from_the_host_env_file_and_each_che
     assert sd.host_served(sd.STAGING, setting=lambda name: pytest.fail(name)) == {}                   # staging reads nothing from the host
     with pytest.raises(sd.Stop) as e:
         sd.host_served(sd.PRODUCTION, setting={}.get, environ=environ, posix=False)
-    assert all(str(e.value).count(f"the host setting {n} is not set") == 1 for n in good)              # the origin named once, though read twice
+    assert str(e.value).count("the host setting PGDT_MEMBERS_SITE_ORIGIN is not set") == 1             # the origin named once, though read twice
+    for name in ("PGDT_MEMBERS_SITE_CERT", "PGDT_MEMBERS_SITE_KEY"):                                   # one file without the other is refused
+        with pytest.raises(sd.Stop, match=rf"the host setting {name} is not set .*set together \(the public mode\) or not at all"):
+            sd.host_served(sd.PRODUCTION, setting=dict(good, **{name: ""}).get, environ=environ, posix=False)
     for bad in ("http://members.example.test:8443", "https://members.example.test", "https://members.example.test:443",
                 "https://members.example.test:8443/", "https://members example.test:8443"):
         with pytest.raises(sd.Stop, match="is not the members' site origin https://<host>:8443"):
@@ -1011,6 +1014,48 @@ def test_the_production_host_values_are_read_from_the_host_env_file_and_each_che
         key.chmod(0o640)
         with pytest.raises(sd.Stop, match="a key another account may read: chmod 600"):
             sd.host_served(sd.PRODUCTION, setting=good.get, environ=environ)
+
+
+LOOPBACK_ORIGIN = "https://localhost:8443"
+LOOPBACK_VALUES = {"PGDT_PRD_ORIGIN": LOOPBACK_ORIGIN, "PGDT_PRD_HOST": "localhost", "PGDT_PRD_BIND": "127.0.0.1", "PGDT_PRD_TLS_CERT": "",
+                   "PGDT_PRD_TLS_KEY": ""}
+
+
+def test_with_no_certificate_production_serves_the_loopback_with_caddys_internal_ca_and_refuses_anything_else(tmp_path):
+    """#468: until the UPKI certificate, the certificate's absence is the switch: the bind 127.0.0.1, the origin https://localhost:8443 (an
+    internal certificate is made for a name), the two paths served empty. An address, a non-localhost origin or half a certificate is refused."""
+    environ = {"PGDT_HOST_ENV": str(tmp_path / "absent_host.env")}
+    for address in (None, "", "127.0.0.1"):
+        setting = {"PGDT_MEMBERS_SITE_ORIGIN": LOOPBACK_ORIGIN, "PGDT_MEMBERS_SITE_ADDRESS": address}.get
+        assert sd.host_served(sd.PRODUCTION, setting=setting, environ=environ, posix=False) == LOOPBACK_VALUES
+    assert sd.PRODUCTION.probe_connect(LOOPBACK_VALUES) == {"localhost": "127.0.0.1"}
+    assert sd.PRODUCTION.probe_urls(LOOPBACK_VALUES)[0] == LOOPBACK_ORIGIN + sd.promote.API_PROBE_PATH
+    with pytest.raises(sd.Stop, match=r"PGDT_MEMBERS_SITE_ADDRESS='192.0.2.10' with no certificate is refused"):
+        sd.host_served(sd.PRODUCTION, setting={"PGDT_MEMBERS_SITE_ORIGIN": LOOPBACK_ORIGIN, "PGDT_MEMBERS_SITE_ADDRESS": "192.0.2.10"}.get,
+                       environ=environ, posix=False)
+    with pytest.raises(sd.Stop, match=r"with no certificate is refused: the loopback mode's origin is https://localhost:8443"):
+        sd.host_served(sd.PRODUCTION, setting={"PGDT_MEMBERS_SITE_ORIGIN": PRD_ORIGIN}.get, environ=environ, posix=False)
+    cert = tmp_path / "site.crt"
+    cert.write_bytes(b"")
+    with pytest.raises(sd.Stop, match="PGDT_MEMBERS_SITE_KEY is not set"):
+        sd.host_served(sd.PRODUCTION, setting={"PGDT_MEMBERS_SITE_ORIGIN": LOOPBACK_ORIGIN, "PGDT_MEMBERS_SITE_CERT": str(cert)}.get,
+                       environ=environ, posix=False)
+    with pytest.raises(sd.Stop, match="PGDT_MEMBERS_SITE_CERT is not set"):
+        sd.host_served(sd.PRODUCTION, setting={"PGDT_MEMBERS_SITE_ORIGIN": LOOPBACK_ORIGIN, "PGDT_MEMBERS_SITE_KEY": str(cert)}.get,
+                       environ=environ, posix=False)
+
+
+def test_the_served_file_takes_empty_certificate_paths_only_on_the_loopback(tmp_path):
+    entry = {"tag": TAG1, "images": {n: f"{n}@{digest_of(n)}" for n in sd.OWN}, "volume": "pgdt-prd-pub-x", "basemap": "pgdt-prd-basemap-x"}
+    text = sd.served_text(entry, sd.PRODUCTION, LOOPBACK_VALUES)
+    assert "PGDT_PRD_TLS_CERT=\n" in text and "PGDT_PRD_TLS_KEY=\n" in text and "PGDT_PRD_BIND=127.0.0.1\n" in text
+    for name in ("PGDT_PRD_TLS_CERT", "PGDT_PRD_TLS_KEY"):
+        with pytest.raises(sd.Stop, match="not a plain value"):
+            sd.served_text(entry, sd.PRODUCTION, dict(PRD_VALUES, **{name: ""}))                         # an empty path beside a public bind
+    stage = tmp_path / "stage"
+    sd.user_deploy(make_bundle(tmp_path / "releases", TAG1), stage, production_host(tmp_path), prober=lambda: (True, "ok"), profile=sd.PRODUCTION,
+                   values=LOOPBACK_VALUES)
+    assert {k: served(stage)[k] for k in LOOPBACK_VALUES} == LOOPBACK_VALUES
 
 
 def test_a_production_deploy_with_a_missing_host_value_changes_nothing(tmp_path, monkeypatch):

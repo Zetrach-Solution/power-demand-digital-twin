@@ -1,4 +1,4 @@
-# The scheduled tasks of the Windows host, as they are registered (architecture review of 2026-11-26, section D item 4), the WSL timers of the transition backups (wsl_timers, until #468's rollback window ends), and the user services of the user-space host (user_host_services; its housekeeping timers are unit files of conf/deploy/systemd/common, decision 0079), then the services of its staging account pgdt-stg, stg_host_services, of its data platform account pgdt-svc, svc_host_services (its timers are unit files of conf/deploy/systemd/svc, decision 0079), and of its production account pgdt-prd, prd_host_services (its timers are unit files of conf/deploy/systemd/prd), at the end).
+# The scheduled tasks of the Windows host, as they are registered (architecture review of 2026-11-26, section D item 4), the WSL timers of the transition backups (wsl_timers, until #744's retirement of the Windows site), and the user services of the user-space host (user_host_services; its housekeeping timers are unit files of conf/deploy/systemd/common, decision 0079), then the services of its staging account pgdt-stg, stg_host_services, of its data platform account pgdt-svc, svc_host_services (its timers are unit files of conf/deploy/systemd/svc, decision 0079), and of its production account pgdt-prd, prd_host_services (its timers are unit files of conf/deploy/systemd/prd), at the end).
 # Checked by tests/unit/test_host_tasks.py (governance/host_tasks.py): the shape, the placeholders, and that every Healthchecks check of
 # infra/terraform/healthchecks local.checks is pinged by a task or a timer here or listed under pending_checks. CI cannot read the host, so the Lead
 # compares the live tasks with this file by the read-only command in RUNBOOK, "Host tasks", and applies a change with what `render` prints.
@@ -98,7 +98,7 @@ tasks:
 
   # ---- long-lived services (RUNBOOK, "The long-lived services"); svc_run.ps1 lives in the state folder, not in this repository (review B3)
   PGDT_Svc_ApiLan:
-    purpose: Kept api_lan (127.0.0.1:8001), the retired Windows members' site's rollback upstream, running; disabled since that site stopped on 2026-12-19, unregistered by #744
+    purpose: "Kept api_lan (127.0.0.1:8001), the retired Windows members' site's rollback upstream, running; disabled since that site stopped on 2026-12-19, unregistered by #744"
     enabled: false
     triggers: [at logon, every PT5M]
     account: operator
@@ -134,9 +134,9 @@ pending_checks:
 # outside infra/terraform/healthchecks local.checks), so a failed or missed backup of the serving stores alarms. The rest of the WSL
 # runtime retired with #744: its Airflow, MLflow, warehouse backup and liveness ping t0, and the seal task. The `lan` Keycloak's
 # timer and its check retired on 2026-12-21, after the Windows site and its Keycloak stopped on 2026-12-19 (RUNBOOK, "Host tasks").
-# Retire condition: after the #468 cut-over plus its rollback window (14 days, RUNBOOK "Production on ESI", The rollback window), when
-# the Windows site is no longer the way back. Then one pull request deletes this section and WSL_UNTIL_EXIT, and the Lead disables the
-# units and deletes their two checks (docs/runbook/members_site_cutover.md, phase 3).
+# Retire condition: #744's retirement of the Windows site (stopped since 2026-12-19; no way back to it, the project lead, 2026-12-23).
+# Then one pull request deletes this section and WSL_UNTIL_EXIT, and the Lead disables the units and deletes their two checks
+# (docs/runbook/members_site_cutover.md, The transition backups).
 # They run as systemd system units of the WSL service account pgdt since the A4 cut-over of 2026-12-01, rendered then from the text
 # below by `render --system-units`, which retired with #744: `%h/pgdt` is pgdt's home /var/lib/pgdt, and each .service also has
 # User=pgdt, Group=pgdt, UMask=0027, After=docker.service, and RequiresMountsFor= the backup folder it sets, a mount of its D: folder
@@ -149,7 +149,7 @@ wsl_timers:
     healthchecks: []
     enabled: true
     # Its check pub-backup-wsl is outside infra/terraform/healthchecks local.checks (so `healthchecks` is empty) and pinged
-    # (liveness_ping.WSL_UNTIL_EXIT). It retires with this section: after the #468 cut-over plus its rollback window.
+    # (liveness_ping.WSL_UNTIL_EXIT). It retires with this section: at #744's retirement of the Windows site.
     units:
       pgdt-pub-backup-wsl.service: |
         [Unit]
@@ -183,7 +183,7 @@ wsl_timers:
     healthchecks: []
     enabled: true
     # Its check offsite-backup-wsl is outside infra/terraform/healthchecks local.checks (so `healthchecks` is empty) and pinged
-    # (liveness_ping.WSL_UNTIL_EXIT). It retires with this section: after the #468 cut-over plus its rollback window; its slot then goes
+    # (liveness_ping.WSL_UNTIL_EXIT). It retires with this section: at #744's retirement of the Windows site; its slot then goes
     # to pgdt-prd's offsite-backup-prd, the one check of local.checks the account cannot hold until then (RUNBOOK, "The outside
     # dead-man switch (Healthchecks.io)", The free plan's limit).
     # Since to-do E13's cut-over the kinds are split by host, each kind with one writer on the remote: this account's host env file sets

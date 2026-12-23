@@ -113,7 +113,7 @@ def test_every_healthchecks_check_is_pinged_by_a_declared_task_or_timer_or_is_pe
     assert {"warehouse-backup-svc", "pub-backup-prd", "alerting-svc"} <= checks and "warehouse-backup" not in checks
     assert not {"members-site", "members-api", "docker-engine", "pub-database"} & checks           # retired with the blackbox exporter (#1117)
     assert not {"warehouse-backup-wsl", "keycloak-backup-wsl", "t0", "seal-backups"} & checks   # retired with the Windows exit (#744)
-    # the WSL checks of the transition backups are held on the account by hand, outside local.checks, until #468's rollback window ends
+    # the WSL checks of the transition backups are held on the account by hand, outside local.checks, until #744's retirement of the Windows site
     assert not {"pub-backup-wsl", "offsite-backup-wsl"} & checks
     pinged = ({k for t in d["tasks"].values() for k in t.get("healthchecks", [])}
               | {k for f in UNIT_FILES.glob("*/*.service") for k in re.findall(r"orchestration/liveness_ping\.py ([\w-]+)", f.read_text(encoding="utf-8"))})
@@ -141,6 +141,8 @@ def test_the_tasks_the_review_names_are_declared_and_the_ones_to_change_say_so()
     d = ht.load(DECLARED)
     for name in ("PGDT_Retention", "PGDT_Svc_ApiLan"):
         assert name in d["tasks"], name
+    api_lan = d["tasks"]["PGDT_Svc_ApiLan"]                    # the retired Windows site's rollback upstream, disabled since 2026-12-19 (#744)
+    assert api_lan["enabled"] is False and "2026-12-19" in api_lan["purpose"] and "#744" in api_lan["purpose"]
     for name in ("PGDT_LivenessPing",                                                                  # retired with the blackbox exporter (#1117)
                  "PGDT_PubBackup", "PGDT_AirflowDbBackup", "PGDT_KeycloakBackup", "${PGDT_LEGACY_TASK_PREFIX}Backup", "PGDT_SealBackups"):   # retired (#744)
         assert name not in d["tasks"], name
@@ -614,7 +616,7 @@ def test_a_malformed_wsl_timer_is_refused(tmp_path, change, message):
 
 
 def test_the_transition_backups_are_exactly_the_backups_of_the_serving_stores_and_their_off_site_copy():
-    """The review of #1031: until the #468 cut-over plus its rollback window, the WSL timers that back up the Windows host's pgdt_pub and
+    """The review of #1031: until #744's retirement of the Windows site, the WSL timers that back up the Windows host's pgdt_pub and
     copy it off-site stay declared and enabled, and nothing else of the WSL runtime does (its warehouse backup and
     liveness ping retired with #744, the `lan` Keycloak's backup on 2026-12-21). The retire condition is written where the section and the checks are."""
     d = ht.load(DECLARED)
@@ -624,7 +626,7 @@ def test_the_transition_backups_are_exactly_the_backups_of_the_serving_stores_an
     assert sorted(u for timer in kept.values() for u in timer["units"]) == sorted(
         f"pgdt-{n}-wsl.{kind}" for n in ("pub-backup", "offsite-backup") for kind in ("service", "timer"))
     text = DECLARED.read_text(encoding="utf-8")
-    assert "Retire condition: after the #468 cut-over plus its rollback window" in text
+    assert "Retire condition: #744's retirement of the Windows site" in text
 
 
 def test_a_wsl_unit_may_name_only_host_settings(tmp_path):
@@ -688,7 +690,7 @@ def test_the_role_prd_has_its_five_services_and_its_timers_are_unit_files(monkey
     for unit, (_, text) in prd.items():
         rc, out = _run(monkeypatch, capsys, ["render", unit])
         assert rc == 0 and out == text, unit
-        assert "127.0.0.1" not in text and "--publish 127." not in text, unit                  # nothing of production listens on the loopback
+        assert "127.0.0.1" not in text and "--publish 127." not in text, unit                  # the bind is the served file's, never a unit's literal
     assert {f.stem: "[Install]" in f.read_text(encoding="utf-8") for f in PRD_UNITS.glob("*.timer")} == {
         "pgdt-prd-keycloak-backup": True, "pgdt-prd-pub-backup": True, "pgdt-prd-offsite-backup": True, "pgdt-prd-check-results": True,
         "pgdt-prd-restore-drill": False, "pgdt-prd-offsite-drill": False, "pgdt-prd-quarantine-expiry": False,
@@ -696,6 +698,23 @@ def test_the_role_prd_has_its_five_services_and_its_timers_are_unit_files(monkey
     for stem, at in (("pgdt-prd-keycloak-backup", "01:45"), ("pgdt-prd-pub-backup", "02:50"), ("pgdt-prd-offsite-backup", "04:00")):
         when = [ln for ln in prd_unit(stem + ".timer").splitlines() if ln.startswith("OnCalendar=")]
         assert when == [f"OnCalendar=*-*-* {at}:00 Asia/Tokyo"], stem                         # the retired WSL timers' times (#744)
+
+
+def test_the_production_web_unit_takes_its_tls_from_the_served_file_and_publishes_only_on_the_served_bind():
+    """#468: a certificate path in the served file gives the site's certificate, mounted read-only; an empty one (the loopback mode, until the
+    UPKI certificate) gives Caddy's internal CA and no mount. Either way the proxy publishes 8443 on PGDT_PRD_BIND only."""
+    _, text = ht.user_host_units(ht.load(DECLARED), "prd")["pgdt-prd-web.service"]
+    start = next(ln for ln in text.splitlines() if ln.startswith("ExecStart="))
+    script = start.split("/bin/sh -c ", 1)[1]
+    public, loopback = script.split('if [ -n "$$PGDT_PRD_TLS_CERT" ]; then ', 1)[1].split("; else ", 1)
+    loopback, run = loopback.split("; fi; ", 1)
+    assert '--env "GATEWAY_TLS=/certs/site.crt /certs/site.key"' in public
+    assert 'type=bind,source="$$PGDT_PRD_TLS_CERT",target=/certs/site.crt,readonly' in public
+    assert 'type=bind,source="$$PGDT_PRD_TLS_KEY",target=/certs/site.key,readonly' in public
+    assert loopback == "set -- --env GATEWAY_TLS=internal" and "--mount" not in run and "GATEWAY_TLS" not in run
+    assert ' "$$@" ' in run and run.startswith("exec %h/bin/docker run ")
+    assert re.findall(r"--publish (\S+)", text) == ['"$$PGDT_PRD_BIND":8443:8443']
+    assert "certificate" in text and "internal CA" in text                                           # the Description names both modes
 
 
 def test_the_prd_backups_run_this_repositorys_scripts_against_the_production_containers():
