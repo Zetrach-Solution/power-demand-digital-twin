@@ -250,5 +250,77 @@
         { "position": 1, "type": "add_pv", "kpi": "added_energy_kwh", "scenario": 200 }
       ]
     }
+  ],
+  "about_pairs": "Two runs side by side (#1488, #1767): read by whatIf.test.ts (compareRuns, compareRunParts) and test_api_scenario_runs.py (scenario_export.compare_runs, compare_run_parts), so the comparison on screen and its file cannot drift. `want` and `parts` are null when the runs name different base cases. Rows as in `cases`.",
+  "pairs": [
+    {
+      "name": "one base case, an alias left out read as the default: the first run's year without the project, each run, the second less the first",
+      "station": "A/1",
+      "first": {
+        "base_case": { "model_name": "estimate", "weather_year": 2024 },
+        "rows": [["A/1", "overload_hours_base", 2], ["A/1", "overload_hours", 5], ["A/1", "0.add_load.added_energy_kwh", 100], ["B/2", "overload_hours", 9]]
+      },
+      "second": {
+        "base_case": { "model_name": "estimate", "alias": "champion", "weather_year": 2024 },
+        "rows": [["A/1", "overload_hours_base", 2], ["A/1", "overload_hours", 8], ["A/1", "0.add_load.added_energy_kwh", 200]]
+      },
+      "want": [
+        { "kpi": "overload_hours", "base": 2, "first": 5, "second": 8, "difference": 3 },
+        { "kpi": "added_energy_kwh", "base": null, "first": 100, "second": 200, "difference": 100 }
+      ],
+      "parts": []
+    },
+    {
+      "name": "a different alias: not set side by side",
+      "station": "A/1",
+      "first": {
+        "base_case": { "model_name": "estimate", "alias": "champion", "weather_year": 2024 },
+        "rows": [["A/1", "overload_hours", 5]]
+      },
+      "second": {
+        "base_case": { "model_name": "estimate", "alias": "challenger", "weather_year": 2024 },
+        "rows": [["A/1", "overload_hours", 8]]
+      },
+      "want": null,
+      "parts": null
+    },
+    {
+      "name": "a KPI one run lacks is empty on that side and in the difference, never zero, and a zero is kept as zero",
+      "station": "C/3",
+      "first": {
+        "base_case": { "model_name": "estimate", "weather_year": 2024 },
+        "rows": [["C/3", "reverse_flow_hours_base", 0], ["C/3", "reverse_flow_hours", 30], ["C/3", "curtailed_energy_kwh", 0]]
+      },
+      "second": {
+        "base_case": { "model_name": "estimate", "weather_year": 2024 },
+        "rows": [["C/3", "reverse_flow_hours_base", 0], ["C/3", "reverse_flow_hours", 20], ["C/3", "0.add_storage.charged_energy_kwh", 7]]
+      },
+      "want": [
+        { "kpi": "reverse_flow_hours", "base": 0, "first": 30, "second": 20, "difference": -10 },
+        { "kpi": "curtailed_energy_kwh", "base": null, "first": 0, "second": null, "difference": null },
+        { "kpi": "charged_energy_kwh", "base": null, "first": null, "second": 7, "difference": null }
+      ],
+      "parts": []
+    },
+    {
+      "name": "combined projects: parts paired by position, kind and KPI, a part one run lacks null on that side",
+      "station": "S1",
+      "first": {
+        "base_case": { "model_name": "estimate", "weather_year": 2024 },
+        "rows": [["S1", "reverse_flow_hours_base", 100], ["S1", "reverse_flow_hours", 300], ["S1", "0.add_pv.added_energy_kwh", 5000],
+                 ["S1", "1.add_storage.charged_energy_kwh", 700]]
+      },
+      "second": {
+        "base_case": { "model_name": "estimate", "weather_year": 2024 },
+        "rows": [["S1", "reverse_flow_hours_base", 100], ["S1", "reverse_flow_hours", 260], ["S1", "0.add_pv.added_energy_kwh", 6000],
+                 ["S1", "1.add_load.added_energy_kwh", 900]]
+      },
+      "want": [{ "kpi": "reverse_flow_hours", "base": 100, "first": 300, "second": 260, "difference": -40 }],
+      "parts": [
+        { "position": 0, "type": "add_pv", "kpi": "added_energy_kwh", "first": 5000, "second": 6000, "difference": 1000 },
+        { "position": 1, "type": "add_load", "kpi": "added_energy_kwh", "first": null, "second": 900, "difference": null },
+        { "position": 1, "type": "add_storage", "kpi": "charged_energy_kwh", "first": 700, "second": null, "difference": null }
+      ]
+    }
   ]
 }

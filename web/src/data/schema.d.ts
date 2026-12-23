@@ -815,7 +815,9 @@ export interface paths {
         /**
          * Submit a scenario spec as a run of the caller's organisation.
          * @description The write half of the Async Request-Reply pattern (decision 0081 points 3, 5.3 and 6), and the one route that is not GET. The body is a scenario
-         *     spec, validated with its bounds and its per-run cost cap; a body that is not a valid spec is 422. The organisation is the one the access token's
+         *     spec, validated with its bounds and its per-run cost cap; a body that is not a valid spec is 422. Types are matched exactly as the schema writes
+         *     them (a number sent as a string or a boolean, or a fraction for an integer, is not coerced), and a member name repeated in any object at any
+         *     level is 422. The organisation is the one the access token's
          *     `organization` claim names, and nothing else; a token that names no organisation, or more than one, is 403 with `refusedBy` organisation. If the
          *     organisation already has a queued, running or succeeded run of the same spec (the same spec hash: a default left out and the same value written
          *     out are one spec), that run is answered and nothing is inserted; a failed run is not reused. Otherwise a queued run is inserted, 429 when the
@@ -859,7 +861,8 @@ export interface paths {
          * Name or rename one of the caller's own scenario runs.
          * @description The partial update of a run (#1727; Google AIP-134) for its one member-set field, `display_name` (AIP-148), so a member tells several options at
          *     one substation apart. The name is never part of the spec or its hash. Surrounding whitespace is stripped; an empty name, or null, clears it. A name
-         *     is at most 80 characters and holds no control character; a body that is not exactly `{"display_name": ...}` is 422. Only the run's own submitter
+         *     is at most 80 characters and holds no control character; a body that is not exactly `{"display_name": ...}` is 422. Types are matched exactly as the
+         *     schema writes them, and a member name repeated at any level is 422. Only the run's own submitter
          *     may name it: a colleague's run, another organisation's run, an unknown run and a run id that is not a UUID all answer the status route's one 404.
          *     The status route's 403 and 503. Every request is recorded in the disclosure audit without the name. 200 answers the run as the status route does.
          *     Declared grain area_hourly, the coarsest: the answer carries no station data but the stations the member entered.
@@ -939,6 +942,14 @@ export interface paths {
          *     is in the file or its name, `pddt_whatif_<station>_<data date>_<spec hash, 8 characters>.csv` or `.geojson`. A screening delta, never a verdict.
          *     Every file made is recorded by the disclosure audit (organisation, spec hash, row count, SHA-256); 503 without a kept audit location or when the build
          *     lacks the file's copy rows. Declared grain station_summary.
+         *
+         *     With `compare`, another run of the organisation, the file is a scenario comparison (#1767): the two runs side by side as one CSV, never a
+         *     ranking. Columns `station_key`, `station_name`, `area`, `kpi`, `kpi_label`, `without_project` (the first run's), `first_run`, `second_run` and
+         *     `difference` (the second less the first), every station either run names in the register's order, then the part and connection rows paired by
+         *     position; a value a run lacks is empty, never zero. The header names each run's spec hash and project lines. Either run unknown or another
+         *     organisation's is the one 404, either not succeeded the 409 `not_ready`, runs on different base cases the 409 `different_base_case`, and
+         *     `compare` with `format=geojson` the fixed 400. The name is `pddt_whatif_compare_<station>_<data date>_<hash A, 8>_<hash B, 8>.csv`; the audit
+         *     names both spec hashes.
          */
         get: operations["getScenarioRunExport"];
         put?: never;
@@ -1513,6 +1524,11 @@ export interface components {
             message: string;
             /** @enum {string} */
             status: "queued" | "running" | "failed";
+        };
+        ScenarioRunsDifferentBaseCase: {
+            /** @enum {string} */
+            code: "different_base_case";
+            message: string;
         };
         ScenarioRunAccepted: {
             /** Format: uuid */
@@ -3166,6 +3182,8 @@ export interface operations {
             query?: {
                 format?: "csv" | "geojson";
                 lang?: "en" | "ja";
+                /** @description The second run of a scenario comparison, a UUID in its 36-character form, as the path's run id. */
+                compare?: string;
             };
             header?: never;
             path: {
@@ -3189,13 +3207,13 @@ export interface operations {
             400: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description the run has not succeeded */
+            /** @description a run has not succeeded, or the two runs of a comparison name different base cases */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ScenarioRunNotReady"];
+                    "application/json": components["schemas"]["ScenarioRunNotReady"] | components["schemas"]["ScenarioRunsDifferentBaseCase"];
                 };
             };
             503: components["responses"]["Error"];

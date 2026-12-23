@@ -778,6 +778,7 @@ EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {bu
                "What-if, kind, demand": "Added load", "What-if, kind, storage": "Storage", "What-if, kind, pv": "Added PV",
                "Footer, caveat": "Estimates by this project.", "Series export, terms": "For the member's own use.",
                "What-if, connection": "Connection", "What-if, connection, firm": "Firm", "What-if, connection, flexible": "Flexible",
+               scenario_export.FIRST_RUN: "First run {hash}.", scenario_export.SECOND_RUN: "Second run {hash}.",
                **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.KPIS},
                **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()}}
 
@@ -901,6 +902,78 @@ def test_the_export_route_declares_its_reads_the_station_lists_and_the_organisat
     route = next(r for r in make_app().routes if getattr(r, "path", "") == EXPORT)
     assert route.openapi_extra == {api.GRAIN_KEY: "station_summary", api.READS_KEY: scenarios.EXPORT_READS, api.MEDIA_KEY: "bytes",
                                    api.READS_ORGANISATION_KEY: ["scenario.scenario_run", "scenario.scenario_result_kpi"]}
+
+
+# ---- two runs side by side as a file: the export with compare (#1767) --------------------------------------------------------------------------
+SECOND = str(uuid.UUID(int=6))
+SECOND_KPIS = [{"station_id": s, "kpi": k, "value": v} for s, k, v in (
+    ("A/1", "overload_hours_base", 2.0), ("A/1", "overload_hours", 7.0), ("A/1", "0.add_load.added_energy_kwh", 300.0),
+    ("B/1", "overload_hours_base", 1.0), ("B/1", "overload_hours", 4.0))]
+
+
+@pytest.fixture
+def compared(exported):
+    """`exported` with SECOND, another succeeded run of ORG on DONE's base case, 2000 kW at A/1."""
+    runs = exported.runs
+    runs.rows[SECOND] = runs.rows[DONE] | {"run_id": uuid.UUID(SECOND), "spec_hash": "h6"}
+    runs.kpi_rows[SECOND] = SECOND_KPIS
+    runs.specs[SECOND] = EXPORT_SPEC | {"modifications": [EXPORT_SPEC["modifications"][0] | {"size_kw": 2000.0}]}
+    return exported
+
+
+def test_the_comparison_pairs_as_the_tab_does_on_the_shared_pairs():
+    pairs = json.loads((REPO / "tests" / "fixtures" / "scenario_compare_cases.json").read_text(encoding="utf-8"))["pairs"]
+    assert len(pairs) >= 4
+    for p in pairs:
+        first, second = ({"kpis": [{"station_id": s, "kpi": k, "value": v} for s, k, v in p[side]["rows"]], "base_case": p[side]["base_case"]}
+                         for side in ("first", "second"))
+        assert scenario_export.compare_runs(first, second, p["station"]) == p["want"], p["name"]
+        assert scenario_export.compare_run_parts(first, second, p["station"]) == p["parts"], p["name"]
+
+
+def test_two_runs_on_one_base_case_are_one_csv_of_the_comparisons_rows_in_register_order(compared, audit):
+    status, headers, body = compared(query=f"compare={SECOND}&lang=en")
+    assert status == 200 and headers[b"content-type"] == b"text/csv; charset=utf-8"
+    assert headers[b"content-disposition"] == b'attachment; filename="pddt_whatif_compare_A_1_2026-10-22_h3_h6.csv"'
+    notes, rows = hourly_file(body)
+    assert notes == ["# What-if screening result, data as of 2026-10-22.",
+                     "# First run h3.", "# Project as entered: Added load at A/1, 5000 kW.", "# Connection: Firm",
+                     "# Second run h6.", "# Project as entered: Added load at A/1, 2000 kW.", "# Connection: Firm",
+                     "# A screening result on an estimate.", "# Estimates by this project.", "# For the member's own use."]
+    assert tuple(rows[0]) == scenario_export.COMPARE_COLUMNS
+    assert rows[1:] == [                                                                         # register order, then a key the register lacks
+        ["B/1", "Bee", "B", "overload_hours", "label overload_hours", "1", "1", "4", "3"],
+        ["A/1", "Alpha", "A", "overload_hours", "label overload_hours", "2", "5", "7", "2"],
+        ["A/1", "Alpha", "A", "added_energy_kwh", "label added_energy_kwh", "", "100", "300", "200"],
+        ["Z/9", "", "", "overload_hours", "label overload_hours", "", "3", "", ""],                # the second run lacks it: empty, never zero
+    ]
+    base = EXPORT_SPEC["base_case"]
+    for station in ("B/1", "A/1", "Z/9"):                                                         # exactly compare_runs' rows
+        want = scenario_export.compare_runs({"kpis": EXPORT_KPIS, "base_case": base}, {"kpis": SECOND_KPIS, "base_case": base}, station)
+        got = [r[3:] for r in rows[1:] if r[0] == station]
+        assert got == [[w["kpi"], f"label {w['kpi']}", *("" if w[f] is None else f"{w[f]:g}" for f in ("base", "first", "second", "difference"))]
+                       for w in want]
+    [line] = audit()
+    assert line["grain"] == "station_summary" and line["allowed"] and line["actor"] == "u1"
+    assert line["what"] == (f"scenario comparison export csv: organisation {ORG}, specs h3 and h6, 4 rows, "
+                            f"sha256 {hashlib.sha256(body).hexdigest()}")
+
+
+def test_the_comparison_answers_the_one_404_409_not_ready_and_409_different_base_case_and_records_nothing(compared, audit):
+    answers = [compared(query=f"compare={r}")[::2] for r in (THEIRS_DONE, UNKNOWN)] + [compared(UNKNOWN, query=f"compare={SECOND}")[::2]]
+    assert {a[0] for a in answers} == {404} and len(set(answers)) == 1 and json.loads(answers[0][1]) == scenarios.NOT_FOUND
+    status, _, body = compared(query=f"compare={MINE}")                                         # MINE is running
+    assert status == 409 and json.loads(body) == {**NOT_READY_BODY, "status": "running"}
+    compared.runs.specs[SECOND] = compared.runs.specs[SECOND] | {"base_case": EXPORT_SPEC["base_case"] | {"alias": "challenger"}}
+    status, _, body = compared(query=f"compare={SECOND}")
+    assert status == 409 and json.loads(body) == scenarios.DIFFERENT_BASE_CASE and json.loads(body)["code"] == "different_base_case"
+    assert audit() == []
+
+
+@pytest.mark.parametrize("query", [f"compare={SECOND}&format=geojson", f"compare={SECOND}&compare={SECOND}", "compare=not-a-uuid", "compare="])
+def test_compare_with_geojson_a_repeat_or_a_malformed_id_is_the_fixed_400_and_the_store_is_never_asked(compared, audit, query):
+    status, _, body = compared(query=query)
+    assert status == 400 and compared.runs.calls == [] and json.loads(body)["code"] == "bad-request" and audit() == []
 
 
 # ---- the hours as a file: GET /v1/scenarios/runs/{run_id}/hourly/export (#1650) ---------------------------------------------------------------
@@ -1157,6 +1230,23 @@ def test_a_combined_projects_file_adds_its_part_rows_and_a_one_part_file_has_non
     one = scenario_export.render("geojson", copy, EXPORT_SPEC, **(common | {"kpi_rows": EXPORT_KPIS}))[0]
     assert not any(k.startswith("part") for f in json.loads(one)["features"] for k in f["properties"])
     assert b"part1" not in scenario_export.render("csv", copy, EXPORT_SPEC, **(common | {"kpi_rows": EXPORT_KPIS}))[0]
+
+
+def test_the_comparison_pairs_each_added_loads_connection_rows_by_position_after_the_kpis():
+    """#1767: a firm load against a flexible one at one station: the firm size side by side, the flexible run's curtailment with the first run empty."""
+    copy = EXPORT_COPY | {"What-if, file, part": "Part {n}, {kind}: {kpi}"}
+    (firm, firm_rows), (flexible, flexible_rows) = _case("a firm load alone"), _case("a flexible load")
+    base = EXPORT_SPEC["base_case"]
+    runs = [{"spec": {"modifications": _mods(c)}, "digest": d, "kpis": r, "base_case": base}
+            for c, r, d in ((firm, firm_rows, "hA"), (flexible, flexible_rows, "hB"))]
+    body, count = scenario_export.render_compare(copy, *runs, built="2026-12-22", register=[])
+    _, rows = hourly_file(body)
+    assert [r[3:] for r in rows[1:]][-4:] == [
+        ["part1.firm_size_kw", "Part 1, Added load: label firm_size_kw", "", "50", "50", "0"],
+        ["part1.load_curtailed_hours", "Part 1, Added load: label load_curtailed_hours", "", "", "6935", ""],
+        ["part1.load_curtailed_energy_kwh", "Part 1, Added load: label load_curtailed_energy_kwh", "", "", "69350", ""],
+        ["part1.load_curtailed_share", "Part 1, Added load: label load_curtailed_share", "", "", "0.131944", ""],
+    ] and count == len(rows) - 1
 
 
 def _connection_file(name_start, fmt):

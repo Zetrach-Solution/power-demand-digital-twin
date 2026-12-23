@@ -8,6 +8,7 @@ import { SERVED_COPY } from "@/data/strings.served";
 import { HOURS, type ScenarioKpiRow, type ScenarioRunListed } from "@/data/types";
 import { windowDuration } from "@/lib/derivedViews";
 import { createI18n } from "@/i18n";
+import type { BaseCase, ComparedRun, CompareRunsPartRow, CompareRunsRow } from "./compare";
 import {
   type CompareRow,
   FIELDS,
@@ -681,6 +682,29 @@ describe("the compare view's rows", () => {
     for (const c of cases) {
       expect(compareRows(rowsOf(c), c.station), c.name).toEqual(c.want);
       expect(partRows(rowsOf(c), c.station), c.name).toEqual(c.parts);
+    }
+  });
+  it("pair two runs as the comparison file's compare_runs and compare_run_parts do (#1767)", () => {
+    const { pairs } = JSON.parse(
+      readFileSync(join(__dirname, "../../../../tests/fixtures/scenario_compare_cases.json"), "utf8"),
+    ) as {
+      pairs: {
+        name: string;
+        station: string;
+        first: { base_case: BaseCase; rows: [string, string, number][] };
+        second: { base_case: BaseCase; rows: [string, string, number][] };
+        want: CompareRunsRow[] | null;
+        parts: CompareRunsPartRow[] | null;
+      }[];
+    };
+    expect(pairs.length).toBeGreaterThanOrEqual(4);
+    for (const p of pairs) {
+      const [a, b] = [p.first, p.second].map((s) => ({
+        kpis: s.rows.map(([station_id, kpi, value]) => ({ station_id, kpi, value })),
+        base_case: s.base_case,
+      })) as [ComparedRun, ComparedRun];
+      expect(compareRuns(a, b, p.station), p.name).toEqual(p.want);
+      expect(compareRunParts(a, b, p.station), p.name).toEqual(p.parts);
     }
   });
   it("read each added load's connection rows as the result file's connection_rows does (#1694)", () => {

@@ -23,6 +23,10 @@ flexible added load, empty for a run served before them) and, only on the served
 the same block with workbench's "Series export, sign", "What-if, hourly, curtailed", and "What-if, hourly, different base case" where the without
 and with columns are empty.
 
+The comparison file (#1767, the same route with `compare`, `render_compare`) is two runs on one base case side by side, CSV only, paired as the
+tab's scenario comparison pairs them (`compare_runs`, `compare_run_parts`): `without_project` the first run's, then `first_run`, `second_run` and
+`difference`, the second less the first. Never a ranking: the rows keep the register's and the tab's order, and no column marks a run.
+
 The CSV and GeoJSON writers, the cell escaping and the geometry are the station-list export's (dt/api/station_list_export.py); nothing is copied.
 """
 
@@ -108,13 +112,20 @@ HOURLY_COPY_KEYS = COPY_KEYS + (
     "workbench.Series export, sign",
 )
 KW_PER_MW = 1000.0
+# The comparison file (#1767): two runs side by side, the result file's columns with each run's value and the second less the first.
+COMPARE_COLUMNS = (*COLUMNS[:6], "first_run", "second_run", "difference")
+FIRST_RUN, SECOND_RUN = "What-if, file, first run", "What-if, file, second run"
+COMPARE_COPY_KEYS = COPY_KEYS + (f"headroom.{FIRST_RUN}", f"headroom.{SECOND_RUN}")
 
 
 def request_problem(query: Any) -> bool:
-    """True for a query the route refuses: a value outside csv|geojson and en|ja. A name the contract does not declare and a repeat are refused
-    before the route (the ParameterValidator, app.py)."""
+    """True for a query the route refuses: a value outside csv|geojson and en|ja, or a comparison (`compare`) asked for as GeoJSON. A name the
+    contract does not declare and a repeat are refused before the route (the ParameterValidator, app.py)."""
+    fmt = query.get("format", "csv")
     return bool(
-        query.get("format", "csv") not in sle.FORMATS or query.get("lang", "en") not in sle.LANGS
+        fmt not in sle.FORMATS
+        or query.get("lang", "en") not in sle.LANGS
+        or ("compare" in query and fmt != "csv")
     )
 
 
@@ -172,6 +183,61 @@ def part_rows(rows: Sequence[Mapping[str, Any]], station: str) -> list[dict[str,
     ]
 
 
+def same_base_case(a: Mapping[str, Any] | None, b: Mapping[str, Any] | None) -> bool:
+    """The web's `sameBaseCase` (web/src/regions/whatif/compare.ts): one model, alias (champion when none is written) and weather year; a missing one
+    is not the same."""
+    if not a or not b:
+        return False
+
+    def key(c: Mapping[str, Any]) -> tuple[Any, ...]:
+        alias = c.get("alias")
+        return (c.get("model_name"), "champion" if alias is None else alias, c.get("weather_year"))
+
+    return key(a) == key(b)
+
+
+def _side_by_side(
+    a: Mapping[tuple[Any, ...], Mapping[str, Any]],
+    b: Mapping[tuple[Any, ...], Mapping[str, Any]],
+    order: Any,
+) -> list[dict[str, Any]]:
+    """The rows of two runs by key, in `order`: each key's fields, `first` and `second` (None where a run lacks it) and the second less the first."""
+    out = []
+    for k in sorted({**a, **b}, key=order):
+        x, y = (a[k]["scenario"] if k in a else None), (b[k]["scenario"] if k in b else None)
+        row = {f: v for f, v in {**b.get(k, {}), **a.get(k, {})}.items() if f != "scenario"}
+        out.append(
+            row | {"first": x, "second": y, "difference": None if x is None or y is None else y - x}
+        )
+    return out
+
+
+def compare_runs(
+    first: Mapping[str, Any], second: Mapping[str, Any], station: str
+) -> list[dict[str, Any]] | None:
+    """The web's `compareRuns`: two runs ({kpis, base_case}) at one station, per KPI either serves {kpi, base, first, second, difference}, base the
+    first run's `<kpi>_base`. None when they name different base cases."""
+    if not same_base_case(first["base_case"], second["base_case"]):
+        return None
+    a = {(r["kpi"],): r for r in compare_rows(first["kpis"], station)}
+    b = {(r["kpi"],): r for r in compare_rows(second["kpis"], station)}
+    rows = _side_by_side(a, b, lambda k: KPIS.index(k[0]))
+    return [r | {"base": a.get((r["kpi"],), {}).get("base")} for r in rows]
+
+
+def compare_run_parts(
+    first: Mapping[str, Any], second: Mapping[str, Any], station: str
+) -> list[dict[str, Any]] | None:
+    """The web's `compareRunParts`: the two runs' part rows paired by position, kind and KPI, in that order; None on different base cases."""
+    if not same_base_case(first["base_case"], second["base_case"]):
+        return None
+
+    def by(run: Mapping[str, Any]) -> dict[tuple[Any, ...], Mapping[str, Any]]:
+        return {(p["position"], p["type"], p["kpi"]): p for p in part_rows(run["kpis"], station)}
+
+    return _side_by_side(by(first), by(second), lambda k: (k[0], k[1], KPIS.index(k[2])))
+
+
 def _connection(m: Mapping[str, Any]) -> str:
     """An added load's connection; the API leaves the default, firm, unwritten."""
     return str(m.get("connection") or "firm")
@@ -206,13 +272,20 @@ def connection_rows(
 
 
 def file_name(
-    spec: Mapping[str, Any], built: str, digest: str, fmt: str, stem: str = "whatif"
+    spec: Mapping[str, Any],
+    built: str,
+    digest: str,
+    fmt: str,
+    stem: str = "whatif",
+    second: str | None = None,
 ) -> str:
-    """pddt_<stem>_<station>_<data date>_<spec hash[:8]>.<ext>, the stem `whatif` (the KPI file) or `whatif_hourly` (the hourly file); the station of
-    the first modification, its characters outside [A-Za-z0-9_-] as `_`."""
+    """pddt_<stem>_<station>_<data date>_<spec hash[:8]>.<ext>, the stem `whatif` (the KPI file), `whatif_hourly` (the hourly file) or
+    `whatif_compare` (a comparison, its second run's hash[:8] after the first's); the station of the first modification, its characters outside
+    [A-Za-z0-9_-] as `_`."""
     mods = spec.get("modifications") or [{}]
     station = re.sub(r"[^A-Za-z0-9_-]+", "_", str(mods[0].get("station_id") or "none"))
-    return f"pddt_{stem}_{station}_{built}_{digest[:8]}.{fmt}"
+    tail = digest[:8] if second is None else f"{digest[:8]}_{second[:8]}"
+    return f"pddt_{stem}_{station}_{built}_{tail}.{fmt}"
 
 
 def _entered(v: Any) -> Any:
@@ -226,6 +299,25 @@ def header(
     """The header block, every sentence a copy row: the data date, each modification as entered (kind, station, size and unit) and an added load's
     connection ("What-if, connection" and its value, joined as the tab's assumptions join a label and its value), the spec hash, the What-if
     caveat, the footer caveat and the terms."""
+    return [
+        ("title", sle.fill(copy["What-if, file, title"], built=built)),
+        *_projects(copy, spec),
+        ("spec", sle.fill(copy["What-if, file, spec"], hash=digest)),
+        *_closing(copy),
+    ]
+
+
+def _closing(copy: Mapping[str, str]) -> list[tuple[str, str]]:
+    """The header block's last rows, every file's: the What-if caveat, the footer caveat and the terms."""
+    return [
+        ("caveat", sle.fill(copy["What-if, caveat"])),
+        ("footer", sle.fill(copy["Footer, caveat"])),
+        ("terms", sle.fill(copy["Series export, terms"])),
+    ]
+
+
+def _projects(copy: Mapping[str, str], spec: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """Each modification as entered and an added load's connection, as `header` lists them."""
     projects: list[tuple[str, str]] = []
     for i, m in enumerate(spec.get("modifications") or []):
         line = sle.fill(
@@ -239,14 +331,7 @@ def header(
         if m.get("type") == "add_load":
             label, value = copy["What-if, connection"], copy[CONNECTION_ROW[_connection(m)]]
             projects.append((f"connection{i}", f"{sle.fill(label)}: {sle.fill(value)}"))
-    return [
-        ("title", sle.fill(copy["What-if, file, title"], built=built)),
-        *projects,
-        ("spec", sle.fill(copy["What-if, file, spec"], hash=digest)),
-        ("caveat", sle.fill(copy["What-if, caveat"])),
-        ("footer", sle.fill(copy["Footer, caveat"])),
-        ("terms", sle.fill(copy["Series export, terms"])),
-    ]
+    return projects
 
 
 def stations(
@@ -274,20 +359,17 @@ def _values(copy: Mapping[str, str], s: Mapping[str, Any], c: Mapping[str, Any])
     """A CSV row of a compare row, or of a part or connection row (it has a position): `part<n>.<kpi>`, labelled "What-if, file, part", with no
     base. A connection row is an added load's, its KPI labelled by its "What-if, flexible" row."""
     base, scenario = c.get("base"), c["scenario"]
+    return [*_named(copy, s, c), base, scenario, None if base is None else scenario - base]
+
+
+def _named(copy: Mapping[str, str], s: Mapping[str, Any], c: Mapping[str, Any]) -> list[Any]:
+    """A row's first five cells: the station's key, name and area, the KPI's name in the file and its label."""
     label = copy[CONNECTION_KPIS.get(c["kpi"], f"What-if, kpi, {c['kpi']}")]
     if "position" in c:
         kind = copy.get(KIND_ROW.get(c.get("type", "add_load"), ""), c.get("type", "add_load"))
         label = sle.fill(copy["What-if, file, part"], n=c["position"] + 1, kind=kind, kpi=label)
-    return [
-        s["station_key"],
-        s["name"],
-        s["utility"],
-        _part_kpi(c) if "position" in c else c["kpi"],
-        label,
-        base,
-        scenario,
-        None if base is None else scenario - base,
-    ]
+    kpi = _part_kpi(c) if "position" in c else c["kpi"]
+    return [s["station_key"], s["name"], s["utility"], kpi, label]
 
 
 def render(
@@ -327,6 +409,51 @@ def render(
         values += [own.get(k) for k in part_columns]
         features.append((sle.geometry_of(s), values))
     return sle.write_geojson(block, built, columns, features), len(features)
+
+
+def render_compare(
+    copy: Mapping[str, str],
+    first: Mapping[str, Any],
+    second: Mapping[str, Any],
+    *,
+    built: str,
+    register: Sequence[Mapping[str, Any]],
+) -> tuple[bytes, int]:
+    """(the comparison file's bytes, its row count, #1767): two runs on one base case, each {spec, digest, kpis, base_case}, as one CSV of
+    COMPARE_COLUMNS. Every station either run names, in the register's order (`stations`); at each, `compare_runs`' rows, then `compare_run_parts`'
+    and each added load's connection rows paired by position, as the run file has them. A value a run lacks is an empty cell, never zero; the rows
+    are never ordered by a value. The header names each run's spec hash and project lines."""
+    block = [
+        ("title", sle.fill(copy["What-if, file, title"], built=built)),
+        ("first", sle.fill(copy[FIRST_RUN], hash=first["digest"])),
+        *_projects(copy, first["spec"]),
+        ("second", sle.fill(copy[SECOND_RUN], hash=second["digest"])),
+        *_projects(copy, second["spec"]),
+        *_closing(copy),
+    ]
+
+    def connections(run: Mapping[str, Any], key: str) -> dict[tuple[Any, ...], Mapping[str, Any]]:
+        found = connection_rows(run["kpis"], key, run["spec"].get("modifications") or [])
+        return {(c["position"], c["kpi"]): c for c in found}
+
+    order = list(CONNECTION_KPIS)
+    rows = []
+    for s in stations([*first["kpis"], *second["kpis"]], register):
+        key = s["station_key"]
+        paired = [
+            *(compare_runs(first, second, key) or []),
+            *(compare_run_parts(first, second, key) or []),
+            *_side_by_side(
+                connections(first, key),
+                connections(second, key),
+                lambda k: (k[0], order.index(k[1])),
+            ),
+        ]
+        rows += [
+            [*_named(copy, s, c), c.get("base"), c["first"], c["second"], c["difference"]]
+            for c in paired
+        ]
+    return sle.write_csv(block, COMPARE_COLUMNS, rows), len(rows)
 
 
 def render_hourly(

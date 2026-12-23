@@ -142,12 +142,14 @@ export function createApiData(baseUrl: string, fetchImpl?: typeof fetch): GridDa
       const r = await raw(baseUrl, fetchImpl, "/v1/export/stations", { ...scopeQuery(s), format, lang });
       return { text: await r.text(), filename: nameOf(r, `pgdt_${s.scope}.${format}`) };
     },
-    getScenarioExport: async (run_id, format, lang) => {
+    getScenarioExport: async (run_id, format, lang, compare) => {
       const r = await raw(baseUrl, fetchImpl, `/v1/scenarios/runs/${encodeURIComponent(run_id)}/export`, {
         format,
         lang,
+        ...(compare === undefined ? {} : { compare }),
       });
-      return { text: await r.text(), filename: nameOf(r, `pddt_whatif.${format}`) };
+      const stem = compare === undefined ? "pddt_whatif" : "pddt_whatif_compare";
+      return { text: await r.text(), filename: nameOf(r, `${stem}.${format}`) };
     },
     getScenarioRunHourlyExport: async (run_id, lang) => {
       const r = await raw(baseUrl, fetchImpl, `/v1/scenarios/runs/${encodeURIComponent(run_id)}/hourly/export`, {

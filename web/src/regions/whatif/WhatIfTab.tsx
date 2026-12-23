@@ -64,6 +64,7 @@ import {
   type Profile,
 } from "./whatIf";
 import { ScenarioHourly } from "./ScenarioHourly";
+import { CompareReport, type ComparedRunHead } from "./CompareReport";
 import { ScenarioReport } from "./ScenarioReport";
 import { SensitivityCurve } from "./SensitivityCurve";
 import { StorageHint } from "./StorageHint";
@@ -902,6 +903,27 @@ function CompareRunsView({
   const kinds = sidesOf(projects.map((p) => p.kind));
   const { figure, change } = figuresOf(t, lang);
   const cell = (v: number | null, kpi: string) => (v === null ? "" : figure(v, kpi));
+  // The file and the printed page (#1767): the same two runs, the headroom once and each run's project lines.
+  const load = useHeadroom(station, "load").data;
+  const reverse = useHeadroom(station, "reverse").data;
+  const [failed, setFailed] = useState(false);
+  const save = async () => {
+    setFailed(false);
+    try {
+      const file = await gridData.getScenarioExport(first.run_id, "csv", lang, second.run_id);
+      downloadFile(file.filename, file.text, "text/csv");
+    } catch {
+      setFailed(true);
+    }
+  };
+  const runHeads = ([first, second] as const).map((r, i) => ({
+    heading: t(i === 0 ? "What-if, file, first run" : "What-if, file, second run", { hash: r.spec_hash }),
+    lines: projectsAt(r, station).map((m) => projectText(t, m, lang)),
+  })) as [ComparedRunHead, ComparedRunHead];
+  const headroomLines = kinds.map((k): [string, string] => {
+    const h = k === "load" ? load : reverse;
+    return [t(HEADROOM_ROW[k]), h ? withMW(h.reached90, lang) : t("What-if, headroom, none")];
+  });
   return (
     <section className="space-y-2" data-testid="whatif-compare-runs" aria-labelledby={heading}>
       <h3 id={heading} className="font-semibold">
@@ -978,6 +1000,29 @@ function CompareRunsView({
               </tbody>
             ))}
           </table>
+        </div>
+      )}
+      {rows && rows.length > 0 && (
+        <div className="space-y-1" data-testid="whatif-compare-download">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={button()} onClick={() => void save()} data-testid="whatif-compare-csv">
+              {t("What-if, compare, download")}
+            </button>
+            <CompareReport
+              runs={runHeads}
+              rows={rows}
+              parts={parts}
+              headroom={headroomLines}
+              station={station}
+              createdAt={second.created_at}
+              lang={lang}
+            />
+          </div>
+          {failed && (
+            <p role="alert" data-testid="whatif-compare-download-failed">
+              {t("Export, not created", { ns: "workbench-controls" })}
+            </p>
+          )}
         </div>
       )}
       <button type="button" className={button()} onClick={onEnd} data-testid="whatif-compare-end">

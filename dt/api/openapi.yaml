@@ -802,18 +802,36 @@ paths:
         is in the file or its name, `pddt_whatif_<station>_<data date>_<spec hash, 8 characters>.csv` or `.geojson`. A screening delta, never a verdict.
         Every file made is recorded by the disclosure audit (organisation, spec hash, row count, SHA-256); 503 without a kept audit location or when the build
         lacks the file's copy rows. Declared grain station_summary.
+
+        With `compare`, another run of the organisation, the file is a scenario comparison (#1767): the two runs side by side as one CSV, never a
+        ranking. Columns `station_key`, `station_name`, `area`, `kpi`, `kpi_label`, `without_project` (the first run's), `first_run`, `second_run` and
+        `difference` (the second less the first), every station either run names in the register's order, then the part and connection rows paired by
+        position; a value a run lacks is empty, never zero. The header names each run's spec hash and project lines. Either run unknown or another
+        organisation's is the one 404, either not succeeded the 409 `not_ready`, runs on different base cases the 409 `different_base_case`, and
+        `compare` with `format=geojson` the fixed 400. The name is `pddt_whatif_compare_<station>_<data date>_<hash A, 8>_<hash B, 8>.csv`; the audit
+        names both spec hashes.
       parameters:
         - {$ref: "#/components/parameters/ScenarioRunId"}
         - {name: format, in: query, required: false, schema: {type: string, enum: [csv, geojson], default: csv}}
         - {name: lang, in: query, required: false, schema: {type: string, enum: [en, ja], default: en}}
+        - name: compare
+          in: query
+          required: false
+          schema: {type: string, format: uuid, maxLength: 36, pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"}
+          description: The second run of a scenario comparison, a UUID in its 36-character form, as the path's run id.
       responses:
         "200": {description: the file, content: {text/csv: {schema: {type: string}}, application/geo+json: {schema: {type: object}}}}
         "400": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
         "409":
-          description: the run has not succeeded
-          content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRunNotReady"}}}
+          description: a run has not succeeded, or the two runs of a comparison name different base cases
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: "#/components/schemas/ScenarioRunNotReady"}
+                  - {$ref: "#/components/schemas/ScenarioRunsDifferentBaseCase"}
         "503": {$ref: "#/components/responses/Error"}
   /v1/scenarios/runs/{run_id}/hourly/export:
     get:
@@ -1256,6 +1274,13 @@ components:
         code: {type: string, enum: [not_ready]}
         message: {type: string}
         status: {type: string, enum: [queued, running, failed]}
+    ScenarioRunsDifferentBaseCase:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: {type: string, enum: [different_base_case]}
+        message: {type: string}
     ScenarioRunAccepted:
       type: object
       additionalProperties: false

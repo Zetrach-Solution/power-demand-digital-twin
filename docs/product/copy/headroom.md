@@ -542,6 +542,14 @@ first. The rows live here, not in a file of their own, because the tab is part o
   headed by its project row in the order ticked, and "What-if, compare, difference", the second less the first. A KPI
   one run lacks is empty on that side and in the difference, never zero. No mark picks the smaller value. Two runs on
   different base cases read "What-if, compare, different base case" and no table. "What-if, compare, end" closes it.
+- **The comparison as a file and a page** ([#1767](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1767)):
+  under the comparison's table, "What-if, compare, download" fetches GET /v1/scenarios/runs/{run_id}/export with
+  `compare`, the second run: one row per station and KPI, without the project, each run and the difference, second less
+  first. Its `#` header block is the result file's with "What-if, file, first run" and "What-if, file, second run"
+  (`{hash}`, the run's spec hash), each followed by that run's "What-if, file, project" rows. "What-if, compare, print"
+  prints one A4 page titled "What-if, compare, report": the substation, the data date, each run's project rows, the
+  table at the substation, the headroom once, "What-if, report, caveat" and "What-if, report, footer". Never a ranking:
+  no mark picks a value and no row is ordered by one.
 - **Combined project** ([#1493](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1493)): "What-if,
   add part" appends a part and "What-if, remove part" drops one; each part is headed "What-if, part" (`{n}`, its place
   in the order). "What-if, order" states the composition rule in one line. The result keeps the scenario's KPIs in the
@@ -674,6 +682,11 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, compare, difference | Difference, second run less first |
 | What-if, compare, different base case | These runs were screened on different published estimates, so they are not set side by side. Run both projects again to compare them. |
 | What-if, compare, end | Stop comparing |
+| What-if, compare, download | Download the comparison (CSV) |
+| What-if, compare, print | Print the comparison |
+| What-if, compare, report | Comparison report, indicative: two runs at one substation side by side, neither a pre-application report nor a connection study |
+| What-if, file, first run | First run: scenario spec {hash}. |
+| What-if, file, second run | Second run: scenario spec {hash}. |
 | What-if, part | Part {n} |
 | What-if, add part | Add a part |
 | What-if, remove part | Remove part {n} |
@@ -865,6 +878,11 @@ JA UI copy:
 | What-if, compare, difference | 差(後の試算から先の試算を引いた値) |
 | What-if, compare, different base case | もとにした推計が異なる試算どうしのため、並べて示しません。比べるには、両方の事業をもう一度試算してください。 |
 | What-if, compare, end | 比較を終える |
+| What-if, compare, download | 比較をダウンロード(CSV) |
+| What-if, compare, print | 比較を印刷 |
+| What-if, compare, report | 比較レポート(目安):1つの配変での2件の試算を並べたものです。事前相談の回答でも接続検討でもありません |
+| What-if, file, first run | 先の試算:試算の条件 {hash}。 |
+| What-if, file, second run | 後の試算:試算の条件 {hash}。 |
 | What-if, part | 要素{n} |
 | What-if, add part | 要素を追加 |
 | What-if, remove part | 要素{n}を除く |
