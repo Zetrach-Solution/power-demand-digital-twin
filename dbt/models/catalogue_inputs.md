@@ -344,13 +344,24 @@
 {% enddocs %}
 
 {% docs personal_data_inventory %}
-**Personal data: the declared columns that hold a member's data, by class (var personal_data_classes)**
+**Personal data: what PDDT holds of a member, by class (var personal_data_classes), with its retention as configured**
 
-| Table | Column | Class | Written by the API |
-|---|---|---|---|
-| metadata.access_log | path | member_text | dt/api/store.py INSERT_LOG |
-| metadata.access_log | subject | pseudonymous_id | dt/api/store.py INSERT_LOG |
-| scenario.scenario_run | spec_json | member_text | dt/api/store.py SCENARIO_INSERT |
-| scenario.scenario_run | subject | pseudonymous_id | dt/api/store.py SCENARIO_INSERT |
-| scenario.scenario_run | display_name | member_text | dt/api/store.py SCENARIO_RENAME |
+| Store | Table or record | Field | Class | Retention as configured | Written by |
+|---|---|---|---|---|---|
+| pgdt_pub | metadata.access_log | path | member_text | none configured | dt/api/store.py INSERT_LOG |
+| pgdt_pub | metadata.access_log | subject | pseudonymous_id | none configured | dt/api/store.py INSERT_LOG |
+| pgdt_pub | scenario.scenario_run | spec_json | member_text | none configured | dt/api/store.py SCENARIO_INSERT |
+| pgdt_pub | scenario.scenario_run | subject | pseudonymous_id | none configured | dt/api/store.py SCENARIO_INSERT |
+| pgdt_pub | scenario.scenario_run | display_name | member_text | none configured | dt/api/store.py SCENARIO_RENAME |
+| identity provider (conf/gateway/realm-pgdt.json) | user profile | username | pseudonymous_id | none configured | Keycloak |
+| identity provider (conf/gateway/realm-pgdt.json) | user profile | email | direct_identifier | none configured | Keycloak |
+| identity provider (conf/gateway/realm-pgdt.json) | user profile | firstName | direct_identifier | none configured | Keycloak |
+| identity provider (conf/gateway/realm-pgdt.json) | user profile | lastName | direct_identifier | none configured | Keycloak |
+| identity provider (conf/gateway/realm-pgdt.json) | login events | userId | pseudonymous_id | 90 days | Keycloak |
+| identity provider (conf/gateway/realm-pgdt.json) | login events | ipAddress | network_identifier | 90 days | Keycloak |
+| identity provider (conf/gateway/realm-pgdt.json) | login events | sessionId | pseudonymous_id | 90 days | Keycloak |
+| identity provider (conf/gateway/realm-pgdt.json) | admin events | userId | pseudonymous_id | none configured | Keycloak |
+| identity provider (conf/gateway/realm-pgdt.json) | admin events | ipAddress | network_identifier | none configured | Keycloak |
+
+The gateway's logs and every backup copy are outside this inventory.
 {% enddocs %}
