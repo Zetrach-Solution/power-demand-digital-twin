@@ -223,3 +223,16 @@ def test_every_area_writes_its_own_table_literally():
 def test_the_data_directory_can_be_pointed_elsewhere(monkeypatch, tmp_path):
     monkeypatch.setenv("DT_DATA_DIR", str(tmp_path))
     assert s.data_dir() == tmp_path
+
+
+def test_every_table_the_loader_writes_is_declared_in_dbt_with_its_columns_in_order():
+    """#1938: the loader's areas, with Chugoku's twin, are the declared <area>_syscapa sources, and each of the seven declares COLS in order,
+    so a new area or column in the loader fails here until dbt/models/sources.yml declares it."""
+    import yaml
+
+    sources = yaml.safe_load((pathlib.Path(__file__).resolve().parents[2] / "dbt" / "models" / "sources.yml").read_text(encoding="utf-8"))
+    public = {t["name"]: t for src in sources["sources"] if src["name"] == "public_data" for t in src["tables"]}
+    declared = {name.removesuffix("_syscapa") for name in public if name.endswith("_syscapa")}
+    assert declared == {*s.AREAS, "chugoku"}
+    for area in s.AREAS:
+        assert [c["name"] for c in public[f"{area}_syscapa"]["columns"]] == s.COLS, area

@@ -347,6 +347,91 @@ sources:
                  ingested_by: "pgdt_load_registers: dt.ingest.ingest_chugoku_syscapa, dt.ingest.ingest_tepco_yosochoryu, dt.ingest.ingest_kansai_official_roster",
                  held: "CHUGOKU updated 26 June 2026; TEPCO created 30 April 2026; KANSAI as of 23 June 2026", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
         description: "Chugoku's published available-capacity list, every winding"
+      # The other seven utilities' published available-capacity lists, the "L1" layer dt/foundation/build_canonical_roster.py builds the register
+      # from (P3c to P3i). dt.ingest.ingest_official_syscapa loads them by hand; its COLS is their column list, which a unit test holds equal to
+      # the columns below. Chugoku's `registers` row is the one inventory row of these lists, so the seven carry no `inventory` key of their own.
+      - name: chubu_syscapa
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "not recorded",
+                 published_through: {fiscal_year: null, checked: null, page: "https://powergrid.chuden.co.jp/goannai/hatsuden_kouri/takuso_kyokyu/rule/"},
+                 ingested_by: "by hand: dt.ingest.ingest_official_syscapa", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+        description: "Chubu's published available-capacity list, one row per distribution-substation transformer entry"
+        columns: &syscapa_columns
+          - name: area_no
+            data_type: text
+            description: "The utility's section or list the row was published in, as the loader codes it."
+          - name: station_no
+            data_type: text
+            description: "The station's number as the list publishes it."
+          - name: station_name
+            data_type: text
+            description: "The station's name as published, with any suffix after the substation word removed."
+          - name: v_pri_kv
+            data_type: numeric
+            description: "The primary voltage, in kV."
+          - name: v_sec_kv
+            data_type: numeric
+            description: "The secondary voltage, in kV."
+          - name: n_banks
+            data_type: numeric
+            description: "The number of transformer banks."
+          - name: equip_cap_mw
+            data_type: numeric
+            description: "The installed transformer capacity, in MW."
+          - name: op_cap_mw
+            data_type: numeric
+            description: "The operating capacity, in MW."
+          - name: yoso_mw
+            data_type: numeric
+            description: "The forecast power flow, in MW, as published; null where the list has none."
+          - name: aki_mw
+            data_type: numeric
+            description: "The available capacity, in MW."
+          - name: aki_upper_mw
+            data_type: numeric
+            description: "The list's second available-capacity column, headed as the upper-level figure, in MW; null where the list has no such column."
+      - name: hokkaido_syscapa
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "not recorded",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.hepco.co.jp/network/con_service/public_document/bid_info.html"},
+                 ingested_by: "by hand: dt.ingest.ingest_official_syscapa", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+        description: "Hokkaido's published available-capacity list, one row per distribution-substation transformer entry"
+        columns: *syscapa_columns
+      - name: hokuriku_syscapa
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "not recorded",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.rikuden.co.jp/nw_notification/U_154seiyaku.html"},
+                 ingested_by: "by hand: dt.ingest.ingest_official_syscapa", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+        description: "Hokuriku's published available-capacity list, one row per distribution-substation transformer entry"
+        columns: *syscapa_columns
+      - name: kyushu_syscapa
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "not recorded",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.kyuden.co.jp/td/service/wheeling/disclosure.html"},
+                 ingested_by: "by hand: dt.ingest.ingest_official_syscapa", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+        description: "Kyushu's published available-capacity list, one row per distribution-substation transformer entry"
+        columns: *syscapa_columns
+      - name: okinawa_syscapa
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "not recorded",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.okiden.co.jp/business-support/service/juyo-and-sohaiden/index.html"},
+                 ingested_by: "by hand: dt.ingest.ingest_official_syscapa", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+        description: "Okinawa's published available-capacity list, one row per distribution-substation transformer entry"
+        columns: *syscapa_columns
+      - name: shikoku_syscapa
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "not recorded",
+                 published_through: {fiscal_year: null, checked: null, page: "https://www.yonden.co.jp/nw/line_access/data.html"},
+                 ingested_by: "by hand: dt.ingest.ingest_official_syscapa", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+        description: "Shikoku's published available-capacity list, one row per distribution-substation transformer entry"
+        columns: *syscapa_columns
+      - name: tohoku_syscapa
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "not recorded",
+                 published_through: {fiscal_year: null, checked: null, page: "https://nw.tohoku-epco.co.jp/consignment/system/demand/"},
+                 ingested_by: "by hand: dt.ingest.ingest_official_syscapa", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+        description: "Tohoku's published available-capacity list, one row per distribution-substation transformer entry"
+        columns: *syscapa_columns
       - name: fit_area_pv
         config:
           meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: "quarterly", source: "migrate_043", inventory: "fit_area",
