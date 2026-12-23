@@ -19,7 +19,7 @@ sources:
       served_from: pgdt_pub
     tables:
       - name: build_info
-        description: "One row per build of the publication database: what its content was built from. Written with the build record (db/pub/load_build_record.py), which every dbt build of the run (target pub) and every remaining loader needs first."
+        description: "One row per build of the publication database: what its content was built from. Written by the build record's loader (db/pub/load_build_record.py), which every dbt build of the run (target pub) needs first."
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the build serves."}
           - {name: main_sha, data_type: text, description: "The commit of the repository the build was made from."}
@@ -28,7 +28,7 @@ sources:
           - {name: key_numbers_sha256, data_type: text, description: "The SHA-256 hash of docs/key_numbers.json at build time."}
           - {name: built_at, data_type: timestamp with time zone, description: "When the build was made."}
       - name: build_definition
-        description: "The named definitions a build records with its run, such as a simplification tolerance or a radius: a definition, never a result. Written by the build record's loader (db/pub/load_build_record.py) and by dbt (target pub, pub_build_definition: the legend scale, the service areas, the frames, the lenses and the headroom map)."
+        description: "The named definitions a build records with its run, such as a simplification tolerance or a radius: a definition, never a result. Written by dbt (target pub, pub_build_definition: the build values, the named choices and the estimate run ids, the legend scale, the service areas, the frames, the lenses and the headroom map) and by the seal (run_sealed)."
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the definition belongs to."}
           - {name: name, data_type: text, description: "The definition's name."}

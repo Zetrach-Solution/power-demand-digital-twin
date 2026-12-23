@@ -1,5 +1,5 @@
--- What metadata.build_definition records for the run being built is the stages' (#1557, #1580, #1591, #1609, #1671): one row per definition of the
--- legend scale, the service areas, the member frames, the lenses or the headroom map that the run does not record, and one per definition it records
+-- What metadata.build_definition records for the run being built is the stages' (#1557, #1580, #1591, #1609, #1671, #1791): one row per definition of
+-- the legend scale, the service areas, the member frames, the lenses, the headroom map or the build values that the run does not record, and one per definition it records
 -- with another value or unit. The merge never overwrites, so an older value recorded before this build is caught here.
 {{ config(tags=['pub_after_headroom']) }}
 {%- set run_id = env_var(var('pub_target').run_id_var, '') %}
@@ -18,6 +18,8 @@ staged as (
     select name, value, unit from {{ ref('stg_pub__lens_definition') }}
     union all
     select name, value, unit from {{ ref('stg_pub__headroom_definition') }}
+    union all
+    select name, value, unit from {{ ref('stg_pub__build_values') }}
 )
 
 select 'build_definition: the run does not record the definition' as problem, s.name

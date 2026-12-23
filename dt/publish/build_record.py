@@ -1,5 +1,6 @@
-"""The record a build leaves in the publication database before anything else is loaded: metadata.build_info (one row per run) and metadata.build_definition (named
-definitions and counts the run was built with). The ten areas of pub.area are dbt's (dt/publish/area_lines.py area_rows, dbt/models/pub_build/pub_area.sql; #1549).
+"""The record a build leaves in the publication database: metadata.build_info (one row per run, written first by db/pub/load_build_record.py from `info`) and
+metadata.build_definition (named definitions and counts the run was built with). The definitions' rule, `parse_values`, `NAMED` and `definitions`, is
+loaded by file path by dbt's stage dbt/models/pub_build/stg_pub__build_values.py, which pub_build_definition merges into the run's rows (#1791).
 
 Nothing here touches a database. A figure is never typed here: the counts come from the Operator's output of db/pub/build_values.sql (`name|value|unit` lines), the two
 hashes are of the files themselves, the commit and the estimate version are the champion's (`champion_provenance`: the run behind `models:/<engine>@champion`, decision

@@ -302,7 +302,7 @@ def database(roster=None, build=True, version=VERSION):
     con.execute("insert into pgdt_pub.pub.headroom_load values ('r0', 'Z/9', 5, 'opcap_mva', 1, false, false, 2, 0, 3, 0.5, from_hex('003c'), '2026-10-22', 'c')")
     con.execute("insert into pgdt_pub.pub.headroom_flags values ('r0', 'Z/9', 'load', 'model estimate', null), ('r0', 'Z/9', 'reverse', 'model estimate', null)")
     con.execute("insert into pgdt_pub.metadata.build_definition values ('r0', 'headroom_map_scale_mw', '2', 'MW')")
-    for name in ("stg_pub__legend_scale", "stg_pub__service_area_definition", "stg_pub__frames_definition", "stg_pub__lens_definition"):
+    for name in ("stg_pub__legend_scale", "stg_pub__service_area_definition", "stg_pub__frames_definition", "stg_pub__lens_definition", "stg_pub__build_values"):
         con.execute(f"create table {name} (name varchar, value varchar, unit varchar)")
     return con
 
@@ -399,7 +399,8 @@ def test_the_python_model_its_config_its_columns_and_its_imports(tmp_path):
 
 REFS = {"stg_pub__headroom": "stg_pub__headroom", "stg_pub__headroom_definition": "stg_pub__headroom_definition",
         **{n: f"pgdt_pub.pub.{n.removeprefix('pub_')}" for n in MODEL_FILES}, "pub_build_definition": "pgdt_pub.metadata.build_definition",
-        **{n: n for n in ("stg_pub__legend_scale", "stg_pub__service_area_definition", "stg_pub__frames_definition", "stg_pub__lens_definition")}}
+        **{n: n for n in ("stg_pub__legend_scale", "stg_pub__service_area_definition", "stg_pub__frames_definition", "stg_pub__lens_definition",
+                          "stg_pub__build_values")}}
 
 
 def model_config(name):
@@ -487,10 +488,10 @@ def test_the_models_merge_on_their_keys_in_step_6_and_never_create_their_tables(
 
 def test_every_reader_of_the_build_definitions_runs_in_step_6_with_them():
     # pub_build_definition writes in step 6, so a dbt test that read it in step 5 would find a fresh run's definitions missing and stop the build;
-    # no model refs it (the finding stage reads the build record's own definitions through the source)
+    # no model refs it (the finding stage reads its definitions from their stage, stg_pub__build_values, #1791)
     texts = {p: p.read_text(encoding="utf-8") for p in (*TESTS.glob("*.sql"), *(DBT / "models").rglob("*.sql"), *(DBT / "models").rglob("*.py"))}
     readers = {p.name: text for p, text in texts.items() if re.search(r"""ref\(\s*['"]pub_build_definition['"]\s*\)""", text)}
-    assert set(readers) == {"pub_build_definition_is_the_stage.sql", "pub_frames_hash_is_recorded.sql"}
+    assert set(readers) == {"pub_build_definition_is_the_stage.sql", "pub_frames_hash_is_recorded.sql", "stg_pub__build_values_stops.sql"}
     for name, text in readers.items():
         assert "config(tags=['pub_after_headroom'])" in text, name
 

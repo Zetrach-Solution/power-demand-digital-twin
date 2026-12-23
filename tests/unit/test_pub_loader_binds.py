@@ -3,8 +3,7 @@
 For every statement this part converted, the text sent (dt.db.bind, as apply_pub.psql binds) is compared with the text the old code built by
 interpolation, for recorded-looking run ids. The old builders are copied below from the code before the change. Where the text changes on purpose,
 the test names the change:
-- a hand-joined `IN ('a', 'b')` list is now `= ANY('{a,b}')` (make_snapshot's privileges and discovery, restore_drill's table list), and
-  load_build_record's committed read-back passes its names as `'{a,b}'::text[]` instead of `ARRAY['a', 'b']::text[]`;
+- a hand-joined `IN ('a', 'b')` list is now `= ANY('{a,b}')` (make_snapshot's privileges and discovery, restore_drill's table list);
 - a table name read from the catalogue is now a quoted identifier, `"pub"."station"` for pub.station (make_snapshot's fingerprints, other-run counts and
   COPY, restore_drill's row count, load_build_record's rollback guard).
 Those statements are the ones the pull request lists for the Lead's level-2 and level-3 proof. No database."""
@@ -148,44 +147,29 @@ def test_the_drill_lists_its_tables_with_an_array_and_counts_a_quoted_table(monk
 
 
 # ---- db/pub/load_build_record.py -----------------------------------------------------------------------------------------------------------------
-def old_build_readback(run_id, with_join):
+def old_build_readback(run_id):
     tab = "chr(9)"
-    info = (f"SELECT 'info' || {tab} || concat_ws({tab}, run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256) FROM metadata.build_info"
+    return (f"SELECT 'info' || {tab} || concat_ws({tab}, run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256) FROM metadata.build_info"
             f" WHERE run_id = '{run_id}';\n")
-    if with_join:
-        definition = (f"SELECT 'definition' || {tab} || concat_ws({tab}, d.name, d.value, coalesce(d.unit, '\\N')) FROM metadata.build_definition d JOIN bd_in USING (name)"
-                      f" WHERE d.run_id = '{run_id}' ORDER BY d.name COLLATE \"C\";\n")
-    else:
-        definition = (f"SELECT 'definition' || {tab} || concat_ws({tab}, name, value, coalesce(unit, '\\N')) FROM metadata.build_definition"
-                      f" WHERE run_id = '{run_id}' AND name = ANY(%NAMES%) ORDER BY name COLLATE \"C\";\n")
-    return info + definition
 
 
 @pytest.mark.parametrize("run", PUB_RUNS)
 def test_the_build_record_load_is_the_old_text(run, pub):
+    # the loader writes metadata.build_info alone: the definitions' COPY, their upsert and their read-back are dbt's (stg_pub__build_values, #1791)
     info = br.info(run, SHA, "national_estimate.3", H64, H64)
     ic = ("run_id", "main_sha", "estimate_version", "tier_notes_sha256", "key_numbers_sha256")
-    definitions = [{"name": "long_feeder_stations", "value": "12", "unit": "stations"}, {"name": "note", "value": "it's a test", "unit": None}]
     for commit in (False, True):
-        assert lbr.script(run, info, definitions, commit) == (
+        assert lbr.script(info, commit) == (
             "BEGIN;\nSET LOCAL statement_timeout = '5min';\n"
-            "CREATE TEMP TABLE bd_in (name text PRIMARY KEY, value text, unit text) ON COMMIT DROP;\n"
-            "COPY bd_in (name, value, unit) FROM STDIN;\n" + apply_pub.copy_block(definitions, ("name", "value", "unit")) + "\\.\n"
             f"INSERT INTO metadata.build_info ({', '.join(ic)}, built_at) VALUES ("
             + ", ".join("'" + info[c] + "'" for c in ic) + ", now()) ON CONFLICT (run_id) DO NOTHING;\n"
-            f"INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT '{run}', name, value, unit FROM bd_in\n"
-            " ON CONFLICT (run_id, name) DO UPDATE SET value = EXCLUDED.value, unit = EXCLUDED.unit;\n"
-            + old_build_readback(run, with_join=True) + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
-    p = pub("", "", "", "pub\tstation\n", "0", "")
-    lbr.committed_lines("pgdt_pub", run, definitions)
+            + old_build_readback(run) + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
+    assert lbr.readback_sql(run) == old_build_readback(run)
+    p = pub("", "pub\tstation\n", "0", "")
     lbr.existing_info("pgdt_pub", run)
-    lbr.existing_definitions("pgdt_pub", run)
     lbr.main(["--run-id", run, "--rollback"])
-    names = "ARRAY['long_feeder_stations', 'note']::text[]"
-    assert p.sql[0] == old_build_readback(run, with_join=False).replace("%NAMES%", names).replace(names, "'{long_feeder_stations,note}'::text[]")
-    assert p.sql[1:3] == [f"SELECT concat_ws(chr(9), run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256) FROM metadata.build_info WHERE run_id = '{run}'",
-                          f"SELECT concat_ws(chr(9), name, value, coalesce(unit, '{chr(92)}N')) FROM metadata.build_definition WHERE run_id = '{run}' ORDER BY name COLLATE \"C\""]
-    assert p.sql[4] == f"SELECT count(*) FROM {quoted('pub.station')} WHERE run_id = '{run}'"
+    assert p.sql[0] == f"SELECT concat_ws(chr(9), run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256) FROM metadata.build_info WHERE run_id = '{run}'"
+    assert p.sql[2] == f"SELECT count(*) FROM {quoted('pub.station')} WHERE run_id = '{run}'"
     assert p.data == [f"BEGIN;\nDELETE FROM pub.station_headroom WHERE run_id = '{run}';\nDELETE FROM pub.headroom_load WHERE run_id = '{run}';\n"  # the retired
                       f"DELETE FROM pub.headroom_flags WHERE run_id = '{run}';\n"                                                           # headroom loader's (#1671)
                       f"DELETE FROM pub.station_rank WHERE run_id = '{run}';\nDELETE FROM pub_internal.station_rank_strict WHERE run_id = '{run}';\n"   # the

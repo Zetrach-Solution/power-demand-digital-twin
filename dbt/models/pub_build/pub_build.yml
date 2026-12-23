@@ -263,12 +263,33 @@ models:
       - {name: value, description: "The scale in MW, as text with four decimals."}
       - {name: unit, description: "The scale's unit: MW."}
 
+  - name: stg_pub__build_values
+    description: >-
+      The run's build values, named choices and estimate run ids as build definitions: dt/publish/build_record.py (parse_values, NAMED, definitions),
+      loaded by file path with dt/publish/hourly_export.py, applied to the Operator's output of db/pub/build_values.sql (PGDT_PUB_BUILD_VALUES) and
+      docs/changelog/estimate.md. A Python model: the run not in metadata.build_info, no values file, and every stop of the rule (a line that is not a
+      build value, a repeated name, a non-zero exit code, a clash with a named definition, a claim naming an estimate tag) fail the build here. Its first
+      reader is stg_pub__finding, so it runs in step 5 (tag pub_after_series), and step 6 builds it again for pub_build_definition. A table of the pub
+      target's in-memory catalog: nothing of it reaches pgdt_pub.
+    config:
+      tags: [pub_after_series]
+      run_id: "{{ env_var(var('pub_target').run_id_var, '') }}"
+      values_file: "{{ env_var('PGDT_PUB_BUILD_VALUES', '') }}"
+      build_record_file: "{{ var('pub_target').build_record_file }}"
+      hourly_export_file: "{{ var('pub_target').hourly_export_file }}"
+      estimate_changelog_file: "{{ var('pub_target').estimate_changelog_file }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: name, description: "The definition's name."}
+      - {name: value, description: "The definition's value, as text."}
+      - {name: unit, description: "The definition's unit, or null."}
+
   - name: pub_build_definition
     description: >-
-      A run's build definitions that dbt derives, in metadata.build_definition: the rows of stg_pub__legend_scale, stg_pub__service_area_definition,
-      stg_pub__frames_definition, stg_pub__lens_definition and stg_pub__headroom_definition, merged on (run_id, name). A
-      definition the run does not hold is inserted; one it holds is never overwritten, and no row is deleted. Built by dbt (target pub), after the
-      run's headroom is in the lake (tag pub_after_headroom, step 6); the table's other writers are the build record's and the seal's.
+      A run's build definitions, in metadata.build_definition: the rows of stg_pub__build_values, stg_pub__legend_scale,
+      stg_pub__service_area_definition, stg_pub__frames_definition, stg_pub__lens_definition and stg_pub__headroom_definition, merged on (run_id,
+      name). A definition the run does not hold is inserted; one it holds is never overwritten, and no row is deleted. Built by dbt (target pub), after
+      the run's headroom is in the lake (tag pub_after_headroom, step 6); the table's other writer is the seal (run_sealed).
     config:
       schema: metadata
       tags: [pub_after_headroom]
@@ -598,7 +619,7 @@ models:
     description: >-
       The run's findings of both audiences: dt/publish/findings.py, loaded by file path, applied to the run's pub.station (utility, rank_eligible_member)
       and pub_internal.station_internal (rank_eligible_strict), its pub.area order, the float16 net of pub.station_series, read in key order, and its
-      three named build definitions. A Python model: the run not in metadata.build_info, no area, a missing or malformed definition, a strict station
+      three named build definitions, read from stg_pub__build_values. A Python model: the run not in metadata.build_info, no area, a missing or malformed definition, a strict station
       outside the member set, a member station with no series, a member body holding a key only the strict side may carry (dt/api/disclose.py's
       MEMBER_HIDDEN among them), and every stop of the rule fail the build here. It reads the series, so it runs after they are loaded (tag
       pub_after_series). A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub.

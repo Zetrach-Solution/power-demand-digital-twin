@@ -8,7 +8,7 @@ under empty dt and dt.api modules where none exist. The sets and the area are th
 pub_internal.station_internal (rank_eligible_strict), as dbt's roster build wrote them; the area order is the run's pub.area, north_south then utility in
 byte order; the value is the float16 net of pub.station_series (source pgdt_pub.estimated_net_flow) for the run, read in key order and CHUNK stations
 per request; the margin and the two agreed flags are the run's named build definitions (opening_finding_margin_pp, opening_finding_agreed,
-share_below_zero_rule_agreed), which load_build_record.py records. Each stop raises ValueError, so `dbt build` fails at this stage and nothing is
+share_below_zero_rule_agreed), read from stg_pub__build_values, the stage pub_build_definition records them from in step 6 (#1791). Each stop raises ValueError, so `dbt build` fails at this stage and nothing is
 written: the run not in metadata.build_info, no area, a missing or malformed definition, a strict station outside the member set, a member station with
 no series, a member body holding a key only the strict side may carry, and every stop of the rule (FindingStop, raised again).
 
@@ -151,7 +151,7 @@ def model(dbt, session):
         raise ValueError(f"run id {run_id!r} is not a publication run id (seal.RUN_ID)")
     findings_rule, disclose = rule(dbt.config.get("findings_file"), dbt.config.get("disclose_file"))
     dbt.source("pgdt_pub", "build_info").create_view("stg_pub__finding_build", replace=True)
-    dbt.source("pgdt_pub", "build_definition").create_view("stg_pub__finding_definition", replace=True)
+    dbt.ref("stg_pub__build_values").create_view("stg_pub__finding_definition", replace=True)
     dbt.ref("pub_station").create_view("stg_pub__finding_roster", replace=True)
     dbt.ref("pub_station_internal").create_view("stg_pub__finding_internal", replace=True)
     dbt.ref("pub_area").create_view("stg_pub__finding_area", replace=True)
@@ -163,8 +163,7 @@ def model(dbt, session):
                             [run_id]).fetchall()
     areas = session.execute("select north_south, utility from stg_pub__finding_area where run_id = ?", [run_id]).fetchall()
     area_order = [u for _, u in sorted(areas, key=lambda a: (a[0], a[1].encode("utf-8")))]
-    definitions = dict(session.execute("select name, value from stg_pub__finding_definition where run_id = ? and name in (?, ?, ?)",
-                                       [run_id, *DEFINITIONS]).fetchall())
+    definitions = dict(session.execute("select name, value from stg_pub__finding_definition where name in (?, ?, ?)", list(DEFINITIONS)).fetchall())
     out = rows(findings_rule, disclose.MEMBER_HIDDEN, flags, series(session, run_id), area_order, definitions, run_id)
     session.execute("create or replace temp table stg_pub__finding_rows (audience varchar, key varchar, body varchar)")
     session.executemany("insert into stg_pub__finding_rows values (?, ?, ?)", out)

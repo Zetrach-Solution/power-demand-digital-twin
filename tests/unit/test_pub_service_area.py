@@ -262,7 +262,8 @@ def test_the_python_model_its_config_and_its_source(tmp_path):
 REFS = {"stg_pub__service_area": "stg_pub__service_area", "stg_pub__service_area_definition": "stg_pub__service_area_definition",
         "stg_pub__legend_scale": "stg_pub__legend_scale", "pub_service_area": "pgdt_pub.pub.service_area", "pub_station": "pgdt_pub.pub.station",
         "pub_build_definition": "pgdt_pub.metadata.build_definition", "stg_pub__frames_definition": "stg_pub__frames_definition",
-        "stg_pub__lens_definition": "stg_pub__lens_definition", "stg_pub__headroom_definition": "stg_pub__headroom_definition"}
+        "stg_pub__lens_definition": "stg_pub__lens_definition", "stg_pub__headroom_definition": "stg_pub__headroom_definition",
+        "stg_pub__build_values": "stg_pub__build_values"}
 
 
 def database(tmp_path, lines=FIXTURE):
@@ -282,7 +283,7 @@ def database(tmp_path, lines=FIXTURE):
     con.execute("create or replace table stg_pub__service_area as select * from stg_pub__service_area_rows")
     con.execute("create or replace table stg_pub__service_area_definition as " + compiled(DEFINITION_STAGE, REFS))
     for name in ("stg_pub__legend_scale", "stg_pub__frames_definition", "stg_pub__lens_definition",   # empty here, held by their own tests
-                 "stg_pub__headroom_definition"):                                                     # (#1591, #1609, #1671)
+                 "stg_pub__headroom_definition", "stg_pub__build_values"):                            # (#1591, #1609, #1671, #1791)
         con.execute(f"create or replace table {name} (name varchar, value varchar, unit varchar)")
     return con
 
