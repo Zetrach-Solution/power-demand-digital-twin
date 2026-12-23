@@ -2,12 +2,12 @@ version: 2
 
 # FIT PV capacity for every fiscal year (#1548, epic #1397): a slice of the strangler cutover of the hand-built size bands. The model derives what
 # dt/foundation/build_fit_regional.py derived once, for the quarter ending 2024-09-30, for every 30 September snapshot the loader holds.
-# tests/fit_pv_installed_capacity_reconciles_with_the_fy2024_seed.sql holds its FY2024 sums equal to the seed the engine reads today. No model reads it
-# yet: the size-band input moves to it once that test is green on the warehouse. Names in the fixtures below are YAML Unicode escapes (the language
+# tests/fit_pv_installed_capacity_reconciles_with_the_fy2024_seed.sql holds its FY2024 sums equal to the seed the production engine reads today. The
+# engine input substation_load_pv_registry_size_bands reads it (#1641). Names in the fixtures below are YAML Unicode escapes (the language
 # rule): the prefecture Shizuoka, its Sunto district's Shimizu town (a TEPCO exception), the city Hamamatsu (Chubu, the default) and the total row.
 models:
   - name: fit_pv_installed_capacity
-    description: "FIT PV capacity in operation (installed new plus installed transferred) by fiscal year and Table B municipality label, AC, in kW, in four size bands, with the utility area of the municipality. Fiscal year N is ANRE's Table B snapshot of N-09-30; a year without one has no row. Internal; no consumer reads it yet."
+    description: "FIT PV capacity in operation (installed new plus installed transferred) by fiscal year and Table B municipality label, AC, in kW, in four size bands, with the utility area of the municipality. Fiscal year N is ANRE's Table B snapshot of N-09-30; a year without one has no row. Internal; read by the engine input substation_load_pv_registry_size_bands."
     config:
       contract:
         enforced: true
