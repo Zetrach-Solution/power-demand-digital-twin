@@ -63,6 +63,13 @@ export function mockHandlers(audience: Audience, base = "http://127.0.0.1:18960"
     http.get(url("/v1/scenarios/runs/:runId"), async ({ params }) =>
       data.getScenarioRun(String(params.runId)).then((r) => HttpResponse.json(r satisfies S["ScenarioRun"]), refusal),
     ),
+    // The rename of a member's own run (#1727): the fixture's rules, its 404 and 422.
+    http.patch(url("/v1/scenarios/runs/:runId"), async ({ params, request }) => {
+      const body = (await request.json().catch(() => null)) as S["ScenarioRunUpdate"] | null;
+      return data
+        .renameScenarioRun(String(params.runId), body?.display_name ?? null)
+        .then((r) => HttpResponse.json(r satisfies S["ScenarioRun"]), refusal);
+    }),
     http.get(url("/v1/scenarios/runs/:runId/kpis"), async ({ params, request }) =>
       data
         .getScenarioKpis(String(params.runId), q(request).get("cursor") ?? undefined)

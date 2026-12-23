@@ -604,6 +604,7 @@ describe("the focus when a comparison ends", () => {
     updated_at: "2026-12-01T00:00:00Z",
     modifications: [{ type: "add_pv", station_id: station, size_kw: 1000 }],
     base_case: null,
+    display_name: null,
   });
   it("goes to the second pick's tick while the list draws it", () => {
     expect(focusAfterCompare(["a", "b"], [listed("a"), listed("b")], "A/1")).toBe("b");
@@ -1122,12 +1123,19 @@ describe("the scenario report (#1667)", () => {
     mods = [load],
     kpis = single,
     marginMw = 10 as number | null,
-    lang = "en" as const,
-  }: { mods?: Modification[]; kpis?: ScenarioKpiRow[]; marginMw?: number | null; lang?: "en" | "ja" } = {}) => {
+    lang = "en" as "en" | "ja",
+    displayName = null as string | null,
+  }: {
+    mods?: Modification[];
+    kpis?: ScenarioKpiRow[];
+    marginMw?: number | null;
+    lang?: "en" | "ja";
+    displayName?: string | null;
+  } = {}) => {
     const t = createI18n(SERVED_COPY, {}, lang).getFixedT(lang, "headroom");
     const sections = reportOf(
       {
-        run: { modifications: mods, base_case, spec_hash: "abc123" },
+        run: { modifications: mods, base_case, spec_hash: "abc123", display_name: displayName },
         kpis,
         station: "A/1",
         name: "Station One",
@@ -1151,6 +1159,19 @@ describe("the scenario report (#1667)", () => {
     expect(header).toEqual(["Station One (A/1)", "Area A", "2024", "20 October 2026", "22 December 2026"]);
     const caveat = sections.at(-1)!;
     expect(caveat.kind === "caveat" && caveat.text).toBe(t("headroom-indicative.caveat", { ns: "claims" }));
+  });
+  it("starts the header with the run's name when the member gave one, in either language, and leaves the row out when not (#1727)", async () => {
+    const name = "Storage 2 h <b>east</b> 試算";
+    for (const lang of ["en", "ja"] as const) {
+      const { sections, t } = await report({ lang, displayName: name });
+      const header = sections[0]!.kind === "header" ? sections[0]!.rows : [];
+      expect(header[0]).toEqual([t("What-if, report, name"), name]); // the member's words as they are: text, never markup
+      expect(header.slice(1).map(([k]) => k)[0]).toBe(t("What-if, report, substation"));
+    }
+    const { sections, t } = await report();
+    const header = sections[0]!.kind === "header" ? sections[0]!.rows : [];
+    expect(header.map(([k]) => k)).not.toContain(t("What-if, report, name"));
+    expect(header[0]![0]).toBe(t("What-if, report, substation"));
   });
   it("leaves out the grid and the limiting hour with no margin, and the hint when the run has none", async () => {
     const { kinds } = await report({ marginMw: null });

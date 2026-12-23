@@ -3,10 +3,12 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { useHeadroom, useMyScenarioRuns, useScenarioHourly, useScenarioRun } from "@/data/hooks";
+import { ApiError } from "@/data/api";
 import { gridData } from "@/data/index";
-import { SCENARIO_RUNS, notServed } from "@/data/scenario";
+import { SCENARIO_RUNS, notServed, scenarioRunQuery } from "@/data/scenario";
 import type { HeadroomKind, Lang, ScenarioRunListed, ScenarioSpec, StationExportFormat } from "@/data/types";
 import { button } from "@/lib/controlStyles";
+import { cn } from "@/lib/utils";
 import { downloadFile } from "@/lib/export";
 import { nf } from "@/lib/time";
 import { withMW } from "@/lib/units";
@@ -657,24 +659,33 @@ function MyScenarios({
                   {t("What-if, compare, select")}
                 </label>
               )}
-              <button
-                type="button"
-                id={`${heading}-${r.run_id}`}
-                className="w-full rounded-ctl border border-line px-2 py-1 text-left hover:bg-surface max-desk:min-h-11"
-                onClick={() => onOpen(r)}
-                data-testid="whatif-run"
-                data-run={r.run_id}
-                data-status={r.status}
-              >
-                <span className="block text-xs text-mute">
-                  {when.format(new Date(r.created_at))} · {t(`What-if, status, ${r.status}`)}
-                </span>
-                {(r.modifications ?? []).map((m, i) => (
-                  <span key={i} className="block">
-                    {projectText(t, m, lang)}
+              <div className="w-full space-y-1">
+                <button
+                  type="button"
+                  id={`${heading}-${r.run_id}`}
+                  className="w-full rounded-ctl border border-line px-2 py-1 text-left hover:bg-surface max-desk:min-h-11"
+                  onClick={() => onOpen(r)}
+                  data-testid="whatif-run"
+                  data-run={r.run_id}
+                  data-status={r.status}
+                >
+                  {/* The member's own words (#1727), rendered as text only. */}
+                  {r.display_name && (
+                    <span className="block font-semibold break-words" data-testid="whatif-run-name">
+                      {r.display_name}
+                    </span>
+                  )}
+                  <span className="block text-xs text-mute">
+                    {when.format(new Date(r.created_at))} · {t(`What-if, status, ${r.status}`)}
                   </span>
-                ))}
-              </button>
+                  {(r.modifications ?? []).map((m, i) => (
+                    <span key={i} className="block">
+                      {projectText(t, m, lang)}
+                    </span>
+                  ))}
+                </button>
+                <RenameRun run={r} />
+              </div>
             </li>
           ))}
         </ul>
@@ -691,6 +702,111 @@ function MyScenarios({
         </button>
       )}
     </section>
+  );
+}
+
+/** The longest name a run takes (the column's CHECK, migrate_pub_202612231700). */
+const NAME_MAX = 80;
+
+/**
+ * A run's "Rename" (#1727): an inline field with Save and Cancel. Escape cancels; closing returns focus to the Rename button (WCAG 2.4.3). A saved name
+ * replaces the run in its status query and reloads the list, so the row and the report show it; a refusal is announced in the field's alert.
+ */
+function RenameRun({ run }: { run: ScenarioRunListed }) {
+  const { t } = useTranslation("headroom");
+  const client = useQueryClient();
+  const field = useId();
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const opener = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const opened = useRef(false);
+  const rename = useMutation({
+    mutationFn: (name: string) => gridData.renameScenarioRun(run.run_id, name.trim() || null),
+    onSuccess: async (saved) => {
+      client.setQueryData(scenarioRunQuery(gridData, run.run_id).queryKey, saved);
+      setEditing(false);
+      await client.invalidateQueries({ queryKey: SCENARIO_RUNS });
+    },
+  });
+  useEffect(() => {
+    if (editing) input.current?.focus();
+    else if (opened.current) opener.current?.focus();
+    opened.current = editing;
+  }, [editing]);
+  const cancel = () => {
+    rename.reset();
+    setEditing(false);
+  };
+  if (!editing)
+    return (
+      <button
+        ref={opener}
+        type="button"
+        className={button()}
+        onClick={() => {
+          setText(run.display_name ?? "");
+          setEditing(true);
+        }}
+        aria-describedby={`${field}-run`}
+        data-testid="whatif-run-rename"
+        data-run={run.run_id}
+      >
+        {t("What-if, rename")}
+        <span id={`${field}-run`} hidden>
+          {run.display_name ?? ""}
+        </span>
+      </button>
+    );
+  return (
+    <form
+      className="flex flex-wrap items-end gap-2"
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        rename.mutate(text);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          cancel();
+        }
+      }}
+      data-testid="whatif-run-rename-form"
+    >
+      <label htmlFor={field} className="block w-full text-xs">
+        {t("What-if, rename, field", { max: NAME_MAX })}
+      </label>
+      <input
+        ref={input}
+        id={field}
+        type="text"
+        maxLength={NAME_MAX}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        className="min-w-0 flex-1 rounded-ctl border border-line px-2 py-1 max-desk:min-h-11"
+        aria-invalid={rename.isError || undefined}
+        aria-describedby={rename.isError ? `${field}-refused` : undefined}
+        data-testid="whatif-run-rename-input"
+      />
+      <button
+        type="submit"
+        className={cn(button(true), "w-auto")}
+        disabled={rename.isPending}
+        data-testid="whatif-run-rename-save"
+      >
+        {t("What-if, rename, save")}
+      </button>
+      <button type="button" className={cn(button(), "w-auto")} onClick={cancel} data-testid="whatif-run-rename-cancel">
+        {t("What-if, rename, cancel")}
+      </button>
+      <p id={`${field}-refused`} role="alert" className="w-full text-xs" data-testid="whatif-run-rename-refused">
+        {rename.isError
+          ? rename.error instanceof ApiError && rename.error.status === 422
+            ? t("What-if, rename, refused", { max: NAME_MAX })
+            : t(refusalRow(rename.error))
+          : ""}
+      </p>
+    </form>
   );
 }
 

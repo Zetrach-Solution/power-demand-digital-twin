@@ -717,7 +717,7 @@ export type ReportSection =
 
 /** What the scenario report reads: only what the What-if tab already holds for a succeeded run. */
 export interface ReportInput {
-  run: Pick<ScenarioRunListed, "modifications" | "base_case" | "spec_hash">;
+  run: Pick<ScenarioRunListed, "modifications" | "base_case" | "spec_hash"> & { display_name?: string | null };
   kpis: ScenarioKpiRow[];
   station: string;
   name?: string | undefined;
@@ -732,8 +732,8 @@ export interface ReportInput {
 }
 
 /**
- * The scenario report (#1667): one A4 page of a member's own succeeded run, its sections in order, each from the tab's own helper: the header (station,
- * area, weather year, data date, the day printed), the parts as entered (`assumptionsOf`), base against scenario (`compareRows`, `partRows`), the limiting
+ * The scenario report (#1667): one A4 page of a member's own succeeded run, its sections in order, each from the tab's own helper: the header (the run's
+ * name when it has one, station, area, weather year, data date, the day printed), the parts as entered (`assumptionsOf`), base against scenario (`compareRows`, `partRows`), the limiting
  * hour, the storage hint, the limiting side's month-by-hour grid, the sources (`assumptionsOf`) and the claim's caveat. A section with no input is left out,
  * never shown as zero. One run at one station: nothing is ordered across stations.
  */
@@ -751,6 +751,8 @@ export function reportOf(input: ReportInput, t: TFunction, lang: Lang): ReportSe
   ];
   const sourceRows = rest.filter((r) => !elsewhere.some((k) => t(k) === r.label));
   const header: [string, string][] = [
+    // The member's name of the run comes first when it has one (#1727): the option the page is about.
+    ...(run.display_name ? [[t("What-if, report, name"), run.display_name] as [string, string]] : []),
     [t("What-if, report, substation"), name ? t("What-if, assumptions, station", { name, key: station }) : station],
     ...(area ? [[t("What-if, report, area"), area] as [string, string]] : []),
     ...(run.base_case

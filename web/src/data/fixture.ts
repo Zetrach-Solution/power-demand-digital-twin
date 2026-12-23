@@ -608,7 +608,12 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
     return i;
   };
   // The organisation's scenario runs, as the write route keeps them: one per spec, so a second submit of the same spec answers the first run.
-  type Kept = { run: Omit<ScenarioRun, "modifications" | "base_case">; spec: ScenarioSpec; polls: number };
+  type Kept = {
+    run: Omit<ScenarioRun, "modifications" | "base_case" | "display_name">;
+    spec: ScenarioSpec;
+    polls: number;
+    name?: string | null;
+  };
   const runs = new Map<string, Kept>(JSON.parse(kept?.getItem(KEPT_RUNS) ?? "[]") as [string, Kept][]);
   const keep = () => kept?.setItem(KEPT_RUNS, JSON.stringify([...runs]));
   const runOf = (id: string) => {
@@ -621,6 +626,7 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
     ...r.run,
     modifications: r.spec.modifications ?? [],
     base_case: r.spec.base_case ?? null,
+    display_name: r.name ?? null,
   });
   // A synthetic model name, never a registered one; the weather year is the one the fixture's series start in, as a published build's FY.
   const baseCase = {
@@ -697,6 +703,17 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
         runs: all.slice(from, from + RUNS_PAGE).map(answerOf),
         next_page_token: from + RUNS_PAGE < all.length ? String(from + RUNS_PAGE) : null,
       };
+    },
+    // The rename route's rules (#1727): stripped, empty is null, 80 characters at most, no control character (422), the member's own run (404).
+    renameScenarioRun: async (id, displayName) => {
+      const r = runOf(id);
+      const name = displayName?.trim() || null;
+      // eslint-disable-next-line no-control-regex
+      if (name && ([...name].length > 80 || /[\u0000-\u001f\u007f-\u009f]/.test(name)))
+        throw new ApiError(422, { code: "invalid", message: "the body is not a valid display name" });
+      r.name = name;
+      keep();
+      return answerOf(r);
     },
     // Two rows a page, so a page follows `next`. The values are synthetic, from the fixture's own series: never a real figure.
     getScenarioKpis: async (id, cursor) => {
