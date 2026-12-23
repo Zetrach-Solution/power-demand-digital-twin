@@ -491,6 +491,12 @@ export interface MonthHourGrid {
   pastDays: Record<GridSide, number[][]>;
 }
 
+/** The month-by-hour cell of hour `h` of the year (hour 0 is `START`, midnight JST): its month, April 0, and its hour of the day. */
+const monthHourOf = (h: number): [number, number] => {
+  const d = new Date(START + h * 3_600_000);
+  return [(d.getUTCMonth() + 9) % 12, d.getUTCHours()];
+};
+
 /**
  * The month-by-hour headroom (#1659), the 576 profile of hosting-capacity maps: for each month, April first, and each hour of the day (hour 0 is `START`,
  * midnight JST), the least slack of the year with the project, `limitingHour`'s own, `marginMw - with` for load and `with + marginMw` for reverse flow, and
@@ -508,9 +514,7 @@ export function monthHourHeadroom(year: HourlyYear): MonthHourGrid | null {
   for (let h = 0; h < year.with.length; h++) {
     const v = year.with[h]!;
     if (!Number.isFinite(v)) continue;
-    const d = new Date(START + h * 3_600_000);
-    const month = (d.getUTCMonth() + 9) % 12; // April is 0
-    const hour = d.getUTCHours();
+    const [month, hour] = monthHourOf(h);
     for (const [side, slack] of [
       ["load", m - v],
       ["reverse", v + m],
@@ -521,6 +525,29 @@ export function monthHourHeadroom(year: HourlyYear): MonthHourGrid | null {
       if (slack < 0) past[hour] = past[hour]! + 1;
     }
   }
+  return grid;
+}
+
+/** The month-by-hour curtailment of one profile: per cell (12 months from April by 24 hours of the day, JST), the energy curtailed in kWh and the hours with any. */
+export interface MonthHourCurtailment {
+  energyKwh: number[][];
+  hours: number[][];
+}
+
+/**
+ * The month-by-hour curtailment (#1713): one curtailment profile in kW, hour 0 first, summed into `monthHourHeadroom`'s cells, so the cells' energy is the
+ * profile's sum (one hour of kW is that many kWh). An hour of 0 kW adds no hour to its cell. Null for a null profile (a run stored before the profiles).
+ */
+export function monthHourCurtailment(series: readonly number[] | null | undefined): MonthHourCurtailment | null {
+  if (!series) return null;
+  const cells = () => Array.from({ length: 12 }, () => new Array<number>(24).fill(0));
+  const grid = { energyKwh: cells(), hours: cells() };
+  series.forEach((kw, h) => {
+    const [month, hour] = monthHourOf(h);
+    const [energy, hours] = [grid.energyKwh[month]!, grid.hours[month]!];
+    energy[hour] = energy[hour]! + kw;
+    if (kw > 0) hours[hour] = hours[hour]! + 1;
+  });
   return grid;
 }
 

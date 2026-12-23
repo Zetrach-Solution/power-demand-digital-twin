@@ -1477,6 +1477,10 @@ export interface components {
             demand_kw: number[];
             /** @description The change of PV, kW. */
             pv_kw: number[];
+            /** @description What curtailment takes from the added PV, kW, hour by hour; null for a run stored before the curtailment profiles. */
+            pv_curtailed_kw: number[] | null;
+            /** @description What curtailment takes from the flexible loads, kW, hour by hour; null for a run stored before the curtailment profiles. */
+            load_curtailed_kw: number[] | null;
             /** @description The share of the station's operating capacity the run's overload and curtailment are read against (pddt_scenarios.base_case.OPERATING_MARGIN). */
             operating_margin: number;
         };

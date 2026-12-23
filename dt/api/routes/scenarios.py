@@ -92,6 +92,16 @@ HOURLY_EXPORT_READS = [*EXPORT_READS, "pub.station_series", "metadata.build_defi
 log = logging.getLogger(__name__)
 
 
+# The curtailment profiles of the hourly route (#1713): a run served before them (#1704) holds null in their columns.
+CURTAILED = ("pv_curtailed_kw", "load_curtailed_kw")
+
+
+def curtailed(rows: list[dict[str, Any]], column: str) -> list[Any] | None:
+    """The column's values in hour order, or None when any row holds none: an empty column never becomes zeros."""
+    values = [r.get(column) for r in rows]
+    return None if any(v is None for v in values) else values
+
+
 def utc_text(value: Any) -> str:
     """A timestamp as ISO 8601 in UTC, `2026-12-15T01:02:03.000004Z`. A timestamp without a zone is taken as UTC (the column is timestamptz)."""
     if not isinstance(value, datetime.datetime):
@@ -357,7 +367,7 @@ def add_routes(
     )  # one station's delta, hour by hour: the series routes' grain
     def scenario_run_hourly(request: Request, run_id: str, key: str) -> Any:
         """The hourly delta of one succeeded scenario run of the caller's organisation at one station: run_id, spec_hash, station_id and net_flow_kw,
-        demand_kw and pv_kw, one value per hour of the base case's year, and operating_margin, the engine's share of the operating capacity its overload
+        demand_kw and pv_kw, one value per hour of the base case's year, pv_curtailed_kw and load_curtailed_kw likewise or null (`curtailed`), and operating_margin, the engine's share of the operating capacity its overload
         and curtailment are read against (`pddt_scenarios.base_case.OPERATING_MARGIN`). The KPI route's 403, 404, 409 `not_ready` and 503; 404 for a station the run
         does not hold, 404 `not_served` for a run whose hours were not served (over the serving bound); 400 for any parameter."""
         organisation = request.scope.get("organisation")
@@ -382,6 +392,7 @@ def add_routes(
             "spec_hash": row["spec_hash"],
             "station_id": key,
             **{c: [r[c] for r in rows] for c in ("net_flow_kw", "demand_kw", "pv_kw")},
+            **{c: curtailed(rows, c) for c in CURTAILED},
             "operating_margin": OPERATING_MARGIN,
         }
 

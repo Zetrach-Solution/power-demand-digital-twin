@@ -408,9 +408,24 @@ def hourly(app, run_id, key="A/1", query="", **claims):   # the ASGI path is the
 def test_a_succeeded_runs_station_answers_its_three_series_in_hour_order():
     runs = FakeRuns()
     status, body = hourly(make_app(runs), DONE)
-    assert status == 200 and set(body) == {"run_id", "spec_hash", "station_id", "net_flow_kw", "demand_kw", "pv_kw", "operating_margin"}
+    assert status == 200 and set(body) == {"run_id", "spec_hash", "station_id", "net_flow_kw", "demand_kw", "pv_kw", "pv_curtailed_kw",
+                                           "load_curtailed_kw", "operating_margin"}
     assert (body["run_id"], body["spec_hash"], body["station_id"]) == (DONE, "h3", "A/1") and runs.calls[0] == (ORG, DONE, "A/1")
     assert body["net_flow_kw"] == [r["net_flow_kw"] for r in HOURLY_ROWS] and len(body["demand_kw"]) == len(body["pv_kw"]) == 8760
+
+
+def test_the_curtailment_profiles_are_served_in_hour_order_and_a_run_stored_before_them_answers_null():
+    runs = FakeRuns()
+    body = hourly(make_app(runs), DONE)[1]                                          # HOURLY_ROWS predate them: null, never zeros
+    assert body["pv_curtailed_kw"] is None and body["load_curtailed_kw"] is None
+    curtailed = [r | {"pv_curtailed_kw": float(h % 7), "load_curtailed_kw": 0.25 * h} for h, r in enumerate(HOURLY_ROWS)]
+    runs.hourly_rows[DONE] = {"A/1": curtailed}
+    status, body = hourly(make_app(runs), DONE)
+    assert status == 200 and body["pv_curtailed_kw"] == [float(h % 7) for h in range(8760)]
+    assert body["load_curtailed_kw"] == [0.25 * h for h in range(8760)]
+    runs.hourly_rows[DONE] = {"A/1": [r | {"load_curtailed_kw": None} if r["hour"] == 9 else r for r in curtailed]}
+    body = hourly(make_app(runs), DONE)[1]                                          # one null row: the whole series is null
+    assert body["load_curtailed_kw"] is None and body["pv_curtailed_kw"] == [float(h % 7) for h in range(8760)]
 
 
 def test_the_hourly_answer_carries_the_engines_operating_margin_read_from_its_module():
@@ -453,6 +468,9 @@ def test_the_hourly_route_declares_the_series_grain_and_its_organisation_scoped_
     # bound parameters, no organisation WHERE: row-level security is the only organisation filter
     for sql in (pubstore.SCENARIO_HOURLY, pubstore.SCENARIO_HOURLY_SERVED):
         assert "organisation" not in sql and "%s" in sql and "'" not in sql
+    # the route and the file read one projection (#1713)
+    for sql in (pubstore.SCENARIO_HOURLY, pubstore.SCENARIO_HOURLY_ALL):
+        assert pubstore.SCENARIO_HOURLY_COLUMNS in sql and all(c in sql for c in scenarios.CURTAILED)
 
 
 # ---- my scenarios: GET /v1/scenarios/runs (#1478) -----------------------------------------------------------------------------------------------

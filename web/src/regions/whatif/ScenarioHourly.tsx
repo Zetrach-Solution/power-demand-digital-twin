@@ -21,11 +21,14 @@ import {
   hourlyWithProject,
   limitingHour,
   limitingRows,
+  monthHourCurtailment,
   monthHourHeadroom,
   monthlyExtremes,
   type GridSide,
   type LimitingHour,
+  type Modification,
   type MonthExtremes,
+  type MonthHourCurtailment,
   type MonthHourGrid,
 } from "./whatIf";
 
@@ -275,6 +278,148 @@ function MonthHourTable({
   );
 }
 
+/** A curtailment profile of the hourly answer, as the grid's switch names it, and its copy row. */
+type CurtailSide = "load" | "pv";
+const CURTAIL_SIDE = { load: "What-if, curtailment grid, flexible", pv: "What-if, curtailment grid, pv" } as const;
+const energyOf = (g: MonthHourCurtailment | null) => (g ? g.energyKwh.flat().reduce((s, v) => s + v, 0) : 0);
+
+/**
+ * When curtailment falls (#1713): the month-by-hour curtailment of a run with a flexible load or an added PV at the station, a 12 × 24 table as
+ * `MonthHourTable` draws it, each cell its energy shaded on the table's own scale, with its hours in words. With both profiles a switch picks one, opening
+ * on the side with more curtailed energy. A profile the run did not store (a run from before them) or a year with no hour curtailed draws one line, no
+ * table. Nothing for a run with neither part. A screening estimate at one substation: no cell is ranked.
+ */
+function CurtailmentGrid({
+  series,
+  mods,
+  dots,
+  lang,
+}: {
+  series: { load_curtailed_kw: number[] | null; pv_curtailed_kw: number[] | null };
+  mods: Modification[];
+  dots: boolean;
+  lang: Lang;
+}) {
+  const { t } = useTranslation("headroom");
+  const heading = useId();
+  const [picked, setPicked] = useState<CurtailSide | null>(null);
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const sides = (["load", "pv"] as const).filter((s) =>
+    mods.some((m) => (s === "pv" ? m.type === "add_pv" : m.type === "add_load" && m.connection === "flexible")),
+  );
+  if (sides.length === 0) return null;
+  const grids = {
+    load: monthHourCurtailment(series.load_curtailed_kw),
+    pv: monthHourCurtailment(series.pv_curtailed_kw),
+  };
+  const opening = sides.reduce((best, s) => (energyOf(grids[s]) > energyOf(grids[best]) ? s : best));
+  const side = picked !== null && sides.includes(picked) ? picked : opening;
+  const before = sides.some((s) => grids[s] === null);
+  const none = !before && sides.every((s) => energyOf(grids[s]) === 0);
+  const grid = grids[side];
+  const colour = box ? mapRamp(box, dots) : null;
+  const top = grid ? Math.max(...grid.energyKwh.flat()) : 0;
+  const month = new Intl.DateTimeFormat(lang === "ja" ? "ja-JP" : "en-GB", { timeZone: "UTC", month: "short" });
+  const caption = t("What-if, curtailment grid, caption", {
+    side: t(CURTAIL_SIDE[side]),
+    unit: t("What-if, unit, energy"),
+  });
+  const shade = (kwh: number) => {
+    if (!colour || !(kwh > 0)) return undefined;
+    const [r, g, b] = colour(kwh, top);
+    return { backgroundColor: `rgb(${r} ${g} ${b} / ${SHADE_ALPHA})` };
+  };
+  return (
+    <section className="space-y-1 text-xs" data-testid="whatif-curtail" data-side={side} aria-labelledby={heading}>
+      <h5 id={heading} className="font-medium">
+        {t("What-if, curtailment grid")}
+      </h5>
+      {before || none || !grid ? (
+        <p data-testid={before ? "whatif-curtail-before" : "whatif-curtail-none"}>
+          {t(before ? "What-if, curtailment grid, before" : "What-if, curtailment grid, none")}
+        </p>
+      ) : (
+        <>
+          <p className="text-mute">{t("What-if, curtailment grid, intro")}</p>
+          {sides.length > 1 && (
+            <div className="flex" role="group" aria-label={t("What-if, curtailment grid, side")}>
+              {sides.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className={segment(side === s)}
+                  aria-pressed={side === s}
+                  onClick={() => setPicked(s)}
+                  data-testid={`whatif-curtail-${s}`}
+                >
+                  {t(CURTAIL_SIDE[s])}
+                </button>
+              ))}
+            </div>
+          )}
+          {/* The caption is drawn above the box, which scrolls sideways; the table keeps it for a screen reader. */}
+          <p className="font-medium" aria-hidden="true">
+            {caption}
+          </p>
+          <div ref={setBox} className="max-w-full overflow-x-auto" tabIndex={0} role="region" aria-label={caption}>
+            <table className="border-collapse text-right tabular-nums">
+              <caption className="sr-only">{caption}</caption>
+              <thead>
+                <tr>
+                  <th scope="col" className="sticky left-0 bg-surface pr-1 text-left">
+                    {t("What-if, hourly, month")}
+                  </th>
+                  {Array.from({ length: 24 }, (_, h) => (
+                    <th key={h} scope="col" className="px-1 font-normal text-mute">
+                      {String(h).padStart(2, "0")}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {grid.energyKwh.map((row, m) => (
+                  <tr key={m}>
+                    <th scope="row" className="sticky left-0 whitespace-nowrap bg-surface pr-1 text-left font-normal">
+                      {month.format(new Date(Date.UTC(2024, 3 + m, 1)))}
+                    </th>
+                    {row.map((kwh, h) => {
+                      const hours = grid.hours[m]![h]!;
+                      return (
+                        <td
+                          key={h}
+                          className="whitespace-nowrap px-1"
+                          style={shade(kwh)}
+                          data-testid="whatif-curtail-cell"
+                          data-kwh={kwh}
+                          data-hours={hours}
+                        >
+                          {nf(kwh, lang, 0)}
+                          {hours > 0 && (
+                            <>
+                              <span aria-hidden="true">
+                                {" "}
+                                {t("What-if, curtailment grid, hours", { hours: nf(hours, lang, 0) })}
+                              </span>
+                              <span className="sr-only">
+                                {t("What-if, curtailment grid, hours, read", { hours: nf(hours, lang, 0) })}
+                              </span>
+                            </>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      <p className="text-mute">{t("What-if, flexible, caveat")}</p>
+    </section>
+  );
+}
+
 /**
  * Which hours (#1564): a succeeded run's net flow at the station over the base case's year, without the project and with it, as a duration curve against
  * the operating margin either way and as a day by hour heat map on the net-flow map's own scale, each after a table of the months. The year with the
@@ -285,12 +430,14 @@ export function ScenarioHourly({
   station,
   served,
   run,
+  mods,
   lang,
 }: {
   runId: string;
   station: string;
   served: ScenarioBaseCase | undefined;
   run: ScenarioRunListed["base_case"] | undefined;
+  mods: Modification[];
   lang: Lang;
 }) {
   const { t } = useTranslation("headroom");
@@ -340,6 +487,7 @@ export function ScenarioHourly({
             lang={lang}
           />
         )}
+        <CurtailmentGrid series={hourly.data!} mods={mods} dots={dots} lang={lang} />
         <MonthTable
           months={months}
           caption={t("What-if, hourly, months")}

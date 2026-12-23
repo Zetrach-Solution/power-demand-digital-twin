@@ -339,6 +339,7 @@ export function WhatIfTab() {
           station={focus}
           served={base.data}
           run={all.find((r) => r.run_id === runId)?.base_case}
+          mods={shown}
           lang={lang}
         />
       )}
