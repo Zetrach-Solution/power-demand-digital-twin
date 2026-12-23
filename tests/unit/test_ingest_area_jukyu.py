@@ -254,7 +254,7 @@ def _months(first, last):
 def test_fetch_lands_every_ended_month_not_held_with_its_record_and_a_second_run_requests_nothing(
     tmp_path,
 ):
-    for name in ("hokkaido", "shikoku", "okinawa"):
+    for name in ("hokkaido", "shikoku", "okinawa", "hokuriku"):
         (tmp_path / f"eria_jukyu_202504_{jukyu.AREA[name]:02d}.csv").write_bytes(b"held")
     (tmp_path / "tohoku_eria_jukyu_202504_02.csv").write_bytes(
         b"held"
@@ -264,9 +264,14 @@ def test_fetch_lands_every_ended_month_not_held_with_its_record_and_a_second_run
     newest = {"hokkaido": "202611", "tohoku": "202610", "shikoku": "202611", "okinawa": "202611"}
     want = [
         f"eria_jukyu_{ym}_{jukyu.AREA[n]:02d}.csv"
-        for n in jukyu.LISTINGS
+        for n in newest
         for ym in _months("202505", newest[n])
-    ]
+    ]  # the four listing pages' requests, as before Hokuriku joined
+    hokuriku = [
+        f"eria_jukyu_{ym}_05.csv" for ym in _months("202404", "202611") if ym != "202504"
+    ]  # the template, from TEMPLATE_SINCE to the month before the one linked, less the held month
+    assert list(jukyu.LISTINGS)[-1] == "hokuriku"
+    want += hokuriku
     assert [u.rsplit("/", 1)[1] for u in client.files] == want
     assert sorted(
         p.name for p in tmp_path.glob("eria_jukyu_*.csv") if "_202504_" not in p.name
@@ -297,11 +302,23 @@ def test_fetch_lands_every_ended_month_not_held_with_its_record_and_a_second_run
         "etag": '"abc"',
         "method": "ingest_area_jukyu --fetch",
     }
+    templated = json.loads((tmp_path / "eria_jukyu_202505_05.json").read_text(encoding="utf-8"))
+    assert (
+        templated["url"] == "https://www.rikuden.co.jp/nw/denki-yoho/csv/eria_jukyu_202505_05.csv"
+    )
+    assert templated["page"] == jukyu.LISTINGS["hokuriku"] and templated["utility"] == "hokuriku"
     again = Client()
     assert jukyu.main(["--fetch"], folder=tmp_path, client=again, now=NOW) == 0
     assert again.files == []
 
 
+@pytest.fixture
+def untemplated(monkeypatch):
+    """No page is a template, so a blank page lists nothing rather than failing: the tests that serve one utility alone."""
+    monkeypatch.setattr(jukyu, "TEMPLATE_SINCE", {})
+
+
+@pytest.mark.usefixtures("untemplated")
 @pytest.mark.parametrize(
     "body, said",
     [
@@ -320,7 +337,7 @@ def test_a_body_that_is_not_its_month_writes_nothing_and_is_named(tmp_path, caps
     assert "eria_jukyu_202505_02.csv" in err and said in err
 
 
-def test_an_href_of_another_area_is_ignored_and_named(tmp_path, capsys):
+def test_an_href_of_another_area_is_ignored_and_named(tmp_path, capsys, untemplated):
     pages = {u: "<html></html>" for u in jukyu.LISTINGS.values()}
     pages[jukyu.LISTINGS["shikoku"]] = '<a href="csv/eria_jukyu_202505_07.csv">x</a>'
     client = Client(pages)
@@ -337,7 +354,7 @@ def test_a_failed_page_is_named_the_others_go_on_and_the_exit_is_non_zero(tmp_pa
     assert jukyu.LISTINGS["hokkaido"] in capsys.readouterr().err
 
 
-def test_a_file_already_written_is_never_overwritten(tmp_path):
+def test_a_file_already_written_is_never_overwritten(tmp_path, untemplated):
     record = tmp_path / "area" / "eria_jukyu_202505_02.json"
     record.parent.mkdir()
     record.write_text("{}", encoding="utf-8")  # a record with no file: neither is written
@@ -347,6 +364,63 @@ def test_a_file_already_written_is_never_overwritten(tmp_path):
     assert landed == [] and failed == [] and "nothing overwritten" in refused[0]
     assert [p.name for p in record.parent.iterdir()] == [record.name]
     assert record.read_text(encoding="utf-8") == "{}"
+
+
+def test_since_keeps_a_linked_months_own_url_and_fills_only_up_to_the_newest_linked_month():
+    page = "https://example.org/area/page.html"
+    markup = (
+        '<a href="csv/eria_jukyu_202503_05.csv">x</a>'
+        '<a href="/old/eria_jukyu_202501_05.csv">x</a>'
+        '<a href="csv/eria_jukyu_202502_06.csv">x</a>'
+    )
+    assert jukyu.listed(markup, page, 5) == {
+        "202503": "https://example.org/area/csv/eria_jukyu_202503_05.csv",
+        "202501": "https://example.org/old/eria_jukyu_202501_05.csv",
+    }  # without since, as before
+    assert jukyu.listed(markup, page, 5, since="202411") == {
+        "202411": "https://example.org/area/csv/eria_jukyu_202411_05.csv",
+        "202412": "https://example.org/area/csv/eria_jukyu_202412_05.csv",
+        "202501": "https://example.org/old/eria_jukyu_202501_05.csv",
+        "202502": "https://example.org/area/csv/eria_jukyu_202502_05.csv",
+        "202503": "https://example.org/area/csv/eria_jukyu_202503_05.csv",
+    }
+    assert jukyu.listed("<html></html>", page, 5, since="202404") == {}
+
+
+def test_a_templated_page_with_no_anchor_of_its_area_is_a_failed_page_and_the_others_land(
+    tmp_path, capsys
+):
+    client = Client()
+    client.pages[jukyu.LISTINGS["hokuriku"]] = '<a href="csv/eria_jukyu_202612_06.csv">x</a>'
+    assert jukyu.main(["--fetch"], folder=tmp_path, client=client, now=NOW) == 1
+    assert client.files and not [u for u in client.files if u.endswith("_05.csv")]
+    assert not list(tmp_path.glob("eria_jukyu_*_05.*"))
+    assert list(tmp_path.glob("eria_jukyu_*_08.csv"))
+    err = capsys.readouterr().err
+    assert (
+        f"hokuriku: {jukyu.LISTINGS['hokuriku']}: links no eria_jukyu file of area 05, so the template has no anchor"
+        in err
+    )
+
+
+def test_a_templated_month_that_answers_404_is_refused_by_name_and_nothing_is_written(
+    tmp_path, capsys
+):
+    missing = "https://www.rikuden.co.jp/nw/denki-yoho/csv/eria_jukyu_202407_05.csv"
+
+    class Gone(Client):
+        def get(self, url):
+            if url == missing:
+                self.files.append(url)
+                raise RuntimeError(f"{url}: HTTP 404")
+            return super().get(url)
+
+    client = Gone()
+    assert jukyu.main(["--fetch"], folder=tmp_path, client=client, now=NOW) == 1
+    assert missing in client.files
+    assert not list(tmp_path.glob("eria_jukyu_202407_05.*"))
+    assert (tmp_path / "eria_jukyu_202408_05.csv").exists()
+    assert "eria_jukyu_202407_05.csv" in capsys.readouterr().err
 
 
 def test_fetch_takes_no_year_and_no_area(tmp_path):
