@@ -100,6 +100,8 @@ for (const lang of ["en", "ja"] as const)
             .evaluate((el) => el.closest("[inert]") !== null),
           id,
         ).toBe(true);
+      // The sheet open with the focus inside, for the report.
+      await info.attach(`screen-sheet-${lang}.png`, { body: await page.screenshot(), contentType: "image/png" });
       await page.keyboard.press("Escape");
       await expect(panel(page)).toHaveCount(0);
       expect(await inertCount(page)).toBe(0);
