@@ -247,6 +247,40 @@ def test_the_order_of_a_load_and_a_pv_matters_by_hand():
     assert apply_delta(base, pv_first).net_flow_kw[10:15] == pytest.approx([50, -25, -30, -25, 50])
 
 
+def test_a_load_listed_before_the_pv_raises_its_firm_size_and_one_listed_after_leaves_it():
+    # The PV is sized on the frame it is given. Alone, or before the load: D1's station, firm size 30 kW (hour 12, (-60 + 90) / 1).
+    # After a flat 60 kW load the frame in hours 10 to 14 is 80, 50, 0, 50, 80 kW: (net + 90) / shape is 850, 280, 90, 280, 850 kW, so 90 kW.
+    base = _station()
+    load = AddLoad(station_id="S1", size_kw=60)
+    added_pv = AddPV(station_id="S1", size_kw=150)
+    alone = run(base, _spec(added_pv)).kpis["0.add_pv.firm_size_kw"]
+    assert alone == pytest.approx(30)
+    assert run(base, _spec(load, added_pv)).kpis["1.add_pv.firm_size_kw"] == pytest.approx(90)
+    assert run(base, _spec(added_pv, load)).kpis["0.add_pv.firm_size_kw"] == alone
+
+
+@given(base_cases(), _size, _size)
+def test_the_pv_firm_size_adds_one_kpi_and_leaves_every_other_as_it_was(
+    base: BaseCase, pv_kw: float, load_kw: float
+):
+    # Every KPI but the firm size is the pre-#1801 expression, recomputed here from D1's documented rule.
+    spec = _spec(AddLoad(station_id="S1", size_kw=load_kw), AddPV(station_id="S1", size_kw=pv_kw))
+    kpis = run(base, spec).kpis
+    frame = apply_delta(base, run(base, _spec(spec.modifications[0])))
+    net, limit = frame.net_flow_kw, frame.limit_kw
+    added = pv_kw * (base.pv_kw / base.pv_kw.max())
+    scenario_net = np.maximum(net - added, np.minimum(net, -limit))
+    curtailed = np.minimum(added, np.maximum(0.0, (added - net) - limit))
+    assert {k: v for k, v in kpis.items() if k.startswith("1.add_pv.")} == {
+        "1.add_pv.reverse_flow_hours_base": float(np.count_nonzero(net < 0)),
+        "1.add_pv.reverse_flow_hours": float(np.count_nonzero(scenario_net < 0)),
+        "1.add_pv.added_energy_kwh": float(added.sum()),
+        "1.add_pv.curtailed_energy_kwh": float(curtailed.sum()),
+        "1.add_pv.firm_size_kw": kpis["1.add_pv.firm_size_kw"],
+    }
+    assert kpis["curtailed_energy_kwh"] == float(curtailed.sum())
+
+
 def test_the_order_of_a_storage_and_a_pv_matters_by_hand():
     # The margin is 90 kW. The base net flow in hours 10 to 14 is 20, -10, -60, -10, 20 kW and 40 kW in the other 19 hours; PV is zero
     # outside hours 10 to 14. Storage of 30 kW for 2 hours, 60 kWh, efficiency 1; 150 kW of PV adds 30, 75, 150, 75, 30 kW.
