@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
-import { useHeadroom, useMyScenarioRuns, useScenarioHourly, useScenarioRun } from "@/data/hooks";
+import { useBuild, useHeadroom, useMyScenarioRuns, useScenarioHourly, useScenarioRun } from "@/data/hooks";
 import { ApiError } from "@/data/api";
 import { gridData } from "@/data/index";
 import { SCENARIO_RUNS, notServed, scenarioRunKey } from "@/data/scenario";
@@ -43,6 +43,7 @@ import {
   partRows,
   projectOf,
   projectsAt,
+  refreshedLine,
   refusalRow,
   sameBaseCase,
   shownParts,
@@ -143,6 +144,7 @@ export function WhatIfTab() {
   // A scenario comparison's two runs, in the order ticked (#1488); a third tick replaces the older one.
   const [picks, setPicks] = useState(() => picksOf(params));
   const listed = useMyScenarioRuns();
+  const built = useBuild();
   const queries = useQueryClient();
   // A submit's parts are taken as the shown run's only once it is accepted: a refused one leaves the run shown and its parts as they were.
   const submit = useMutation({
@@ -238,6 +240,7 @@ export function WhatIfTab() {
   // The run shown, from its own status answer, never from the list's loaded pages: a run opened from its address need not be on them (#1726).
   const shown = shownParts(submitted, run.data, focus);
   const loads = kpis.data ? loadConnectionsOf(kpis.data, focus, shown) : [];
+  const refreshed = refreshedLine(run.data, built.data?.builtAt, t, lang);
   const setPart = (i: number, p: Partial<Part>) => setParts(parts.map((q, j) => (j === i ? { ...q, ...p } : q)));
 
   const onSubmit = (e: FormEvent) => {
@@ -320,6 +323,12 @@ export function WhatIfTab() {
           </p>
         )}
       </div>
+      {/* A run screened on an earlier build says so above its result (#1742); Run screens the parts in the form on the current one. */}
+      {!comparing && refreshed && (
+        <p role="status" className="font-semibold" data-testid="whatif-base-refreshed">
+          {refreshed}
+        </p>
+      )}
       {comparing && (
         <CompareRunsView first={pair[0]!} second={pair[1]!} station={focus} lang={lang} onEnd={endCompare} />
       )}
@@ -342,6 +351,7 @@ export function WhatIfTab() {
           station={focus}
           served={base.data}
           run={run.data?.base_case}
+          current={run.data?.base_case_current ?? null}
           mods={shown}
           lang={lang}
         />

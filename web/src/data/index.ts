@@ -19,9 +19,15 @@ const apiUrl = import.meta.env.VITE_API_URL as string | undefined;
 
 const openingAgreed = import.meta.env.DEV && new URLSearchParams(window.location.search).get("opening") === "agreed";
 
+// A development build can play a newer build sealed since the runs kept were screened: ?scenarioBase=refreshed marks every run stored before the page load as
+// screened on an earlier build (#1742).
+const baseRefreshed = import.meta.env.DEV && new URLSearchParams(window.location.search).get("scenarioBase") === "refreshed";
+
 // The fixture keeps its scenario runs in the tab's sessionStorage, so a reload finds them again as the database keeps them (#1478).
 const base: GridData =
-  apiUrl !== undefined ? createApiData(apiUrl) : createFixtureData(audience, openingAgreed, window.sessionStorage);
+  apiUrl !== undefined
+    ? createApiData(apiUrl)
+    : createFixtureData(audience, openingAgreed, window.sessionStorage, baseRefreshed);
 
 // A development build can play the series export's refusals, to see each state the page words: ?seriesExport=503, 413, 403, 500, 500-once (a failure that the retry clears), or slow (a file that takes a moment).
 const playedRefusal = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("seriesExport") : null;

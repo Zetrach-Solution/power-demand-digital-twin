@@ -262,6 +262,8 @@ describe("useScenarioRun's queries", () => {
       modifications: [],
       base_case: null,
       display_name: null,
+      base_case_current: null,
+      base_built_on: null,
     });
     expect((await poll<ScenarioRun>(scenarioRunQuery(data, "r"))).delays).toEqual([]);
   });

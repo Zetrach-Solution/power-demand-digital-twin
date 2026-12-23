@@ -1292,6 +1292,13 @@ export interface components {
             weather_year: number;
         };
         ScenarioRun: {
+            /** @description Whether the build the run's base case was read from is still the newest sealed build (#1742): false when a newer one has been sealed since, so its change is not added to the served year and a re-run screens it anew; null when the run records no build. */
+            base_case_current: boolean | null;
+            /**
+             * Format: date
+             * @description The date, in Japan time, of the build the run's base case was read from; null when the run records none.
+             */
+            base_built_on: string | null;
             /** @description The member's name of the run (#1727, Google AIP-148), set with the update route; null until one is given. Not part of the spec or its hash. */
             display_name: string | null;
             /** Format: uuid */
