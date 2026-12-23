@@ -224,7 +224,7 @@ SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticke
             "PgdtAirflowMetricsUnseen": "ticket", "PgdtAirflowDagRunFailed": "ticket", "PgdtAirflowTriggeredDagRunFailed": "ticket",
             "PgdtAirflowDagStale": "ticket",
             "PgdtAirflowDagImportErrors": "ticket", "PgdtAirflowDagsOutOfSync": "ticket", "PgdtAirflowDagDrift": "ticket",
-            "PgdtMetricsStoreReloadFailed": "ticket", "PgdtAlertRouterReloadFailed": "ticket",
+            "PgdtLineageNotReceived": "ticket", "PgdtMetricsStoreReloadFailed": "ticket", "PgdtAlertRouterReloadFailed": "ticket",
             "PgdtRuleEvaluationFailing": "page", "PgdtRuleEvaluationsMissed": "ticket",
             "PgdtSourceStale": "ticket", "PgdtPublisherPageUnread": "ticket"}
 # The team of a Healthchecks check's alert: grid for a check of the production account (its name ends -prd), data-platform for the rest.
@@ -266,7 +266,10 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
     assert ALERTS["PgdtPublisherPageUnread"]["expr"] == "max by (inventory, utility, status) (pgdt_release_unread) == 1"
     # #1892: a DAG Airflow's API lists otherwise than git declares (missing, extra or paused) is an incident about that DAG, one issue per DAG
     assert ALERTS["PgdtAirflowDagDrift"]["labels"] == {"severity": "ticket", "team": "data-platform", "service": "{{ $labels.dag_id }}"}
-    assert ALERTS["PgdtAirflowDagDrift"]["expr"] == "max by (dag_id, state) (pgdt_airflow_dag_drift) == 1"
+    assert ALERTS["PgdtAirflowDagDrift"]["expr"] == 'max by (dag_id, state) (pgdt_airflow_dag_drift{state!="no_lineage"}) == 1'
+    # #1960: a DAG run that left no Marquez run is the lineage service's incident, one issue per DAG, and not a DAG drift
+    assert ALERTS["PgdtLineageNotReceived"]["labels"] == {"severity": "ticket", "team": "data-platform", "service": "lineage"}
+    assert ALERTS["PgdtLineageNotReceived"]["expr"] == 'max by (dag_id) (pgdt_airflow_dag_drift{state="no_lineage"}) == 1'
 
 
 BURN_ROWS = {"FastBurn": {(14.4, "1h", "5m"), (6.0, "6h", "30m")}, "SlowBurn": {(1.0, "3d", "6h")}}   # SRE Workbook, "Alerting on SLOs"

@@ -15,7 +15,8 @@
 #                                              a publisher page or held folder the release watcher could not read for a year, a gauge of 1 sent by
 #                                              pgdt_release_check's task check (dt/ingest/release_check.py --report, #1885) each morning it stays
 #                                              unread; its ttl drops it a day and two hours after the last send, so a good read ends it;
-#   pgdt.airflow_dag_drift.<state>.<dag_id>    a DAG Airflow's API lists otherwise than git declares (state missing, extra or paused), a gauge of 1
+#   pgdt.airflow_dag_drift.<state>.<dag_id>    a DAG Airflow's API lists otherwise than git declares (state missing, extra or paused), or whose
+#                                              newest finished run left no run in Marquez (state no_lineage, #1960), a gauge of 1
 #                                              sent by pgdt_verify's task dag_states (dt/publish/dag_states.py, #1892) each morning it lasts; its
 #                                              ttl drops it a day and two hours after the last send, so a deploy or an unpause ends it;
 #   anything else                              dropped (task names, pools, executors), the cardinality bound: a new metric enters only here.

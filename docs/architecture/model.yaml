@@ -477,7 +477,8 @@ relations:
   member_web: {from: member, to: web, verb: Views maps and series, protocol: HTTPS}
   stakeholders_web: {from: stakeholders, to: web, verb: Reads results, protocol: HTTPS}
   dbt_builds: {from: dbt, to: warehouse_db, verb: Builds models, protocol: SQL}
-  # parked until the acceptance read after the first deploy that starts Marquez's units on pgdt-svc (#1543: declared enabled, Airflow's unit sets PGDT_LINEAGE=on; RUNBOOK, "Lineage on ESI (Marquez)").
+  # parked until the acceptance read is green on pgdt-svc: pgdt_verify's task dag_states finds no DAG whose newest finished run left no Marquez run (#1960,
+  # dt/publish/dag_states.py; #1543: Marquez's units declared enabled, Airflow's unit sets PGDT_LINEAGE=on; RUNBOOK, "Lineage on ESI (Marquez)"). Then it turns running.
   airflow_lineage: {from: airflow, to: marquez, verb: Sends run events, protocol: OpenLineage, status: parked,
                     to_be: {status: running}}
   checks_warehouse: {from: checks, to: warehouse_db, verb: "Checks contracts, goldens", protocol: "SQL, read-only"}

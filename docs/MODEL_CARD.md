@@ -478,7 +478,7 @@ ongoing monitoring under Manage and Measure, outcomes analysis under Measure.
 | a written AI policy | none | Govern | A.2 AI policy | Accountability | gap |
 | uncertainty outside TEPCO | none (limit 8) | Measure | A.6 life cycle | Safety | gap |
 | training for buyers | none | Govern | A.8 information for interested parties | Education and literacy | gap |
-| data lineage | the Marquez units of `pgdt-svc` (`conf/deploy/host_tasks.yaml`; RUNBOOK, "Lineage on ESI (Marquez)"), started by the deploy, and fed by Airflow's OpenLineage provider (its unit sets `PGDT_LINEAGE=on`) from every production DAG, each script task's warehouse tables as assets and each task run's commit; and by dbt-ol, through which `pgdt_dbt` runs its build, one job per dbt model under the task run | Map, Govern | A.7 data | Transparency | built, running from the next deploy (the Lead records the acceptance read) |
+| data lineage | the Marquez units of `pgdt-svc` (`conf/deploy/host_tasks.yaml`; RUNBOOK, "Lineage on ESI (Marquez)"), started by the deploy, and fed by Airflow's OpenLineage provider (its unit sets `PGDT_LINEAGE=on`) from every production DAG, each script task's warehouse tables as assets and each task run's commit; and by dbt-ol, through which `pgdt_dbt` runs its build, one job per dbt model under the task run | Map, Govern | A.7 data | Transparency | built, running from the next deploy; the acceptance read is `pgdt_verify`'s task `dag_states` each morning (`dt/publish/dag_states.py`: a DAG whose newest finished run left no Marquez run opens `PgdtLineageNotReceived`) |
 | the open third-party terms | `docs/product/copy/register-sources.md` | Govern | A.10 third parties | Accountability | gap |
 
 ### NIST AI RMF 1.0: the four functions
