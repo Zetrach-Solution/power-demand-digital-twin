@@ -726,6 +726,19 @@ def test_a_shadow_runs_output_is_scored_as_the_prediction_and_reused(arena, prom
     assert again.challenger_run_id == shadowed.challenger_run_id and len(evaluations(ring)) == scored
 
 
+def test_a_predicted_scoring_never_reuses_a_shadow_runs_scoring(arena, promoted, ring, tmp_path):
+    """A shadow run's scoring carries the predicted scoring's whole reuse key plus `estimate_run_id`: a regressed shadow output scored
+    first must not become the predicted scoring's run."""
+    from substation_load.config import AREAS
+
+    run_id = shadow(promoted, tmp_path / "out", areas=AREAS, long=rows(*outputs(1.05, pv_peak=4.0)))
+    shadowed = compare(arena, promoted["second"], estimate_run_id=run_id, areas=AREAS)
+    assert not shadowed.gate.passed
+    predicted = compare(arena, promoted["second"], areas=AREAS)
+    assert predicted.challenger_run_id != shadowed.challenger_run_id and predicted.gate.passed
+    assert CH.ESTIMATE_RUN_TAG not in ring.get_run(predicted.challenger_run_id).data.tags
+
+
 @pytest.mark.parametrize(
     ("change", "match"),
     [

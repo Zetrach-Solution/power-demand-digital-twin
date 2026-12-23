@@ -273,14 +273,15 @@ def key_map_digest(key_map: Mapping[tuple[str, str], str] | None) -> str:
     return hashlib.sha256(json.dumps(triples).encode("utf-8")).hexdigest()
 
 
-def reusable(client, filters: Mapping[str, str]) -> str | None:
-    """The latest FINISHED evaluation run in EXPERIMENT whose tags are `filters`, by `search_runs`, or None."""
+def reusable(client, filters: Mapping[str, str | None]) -> str | None:
+    """The latest FINISHED evaluation run in EXPERIMENT whose tags are `filters`, by `search_runs`, or None. A tag whose filter is None
+    must be absent from the run (`IS NULL`)."""
     experiment = client.get_experiment_by_name(EXPERIMENT)
     if experiment is None:
         return None
     if any("'" in str(v) for v in filters.values()):
         raise ValueError(f"a quote in {sorted(filters)}: the run search cannot match it")
-    clauses = [f"tags.{k} = '{v}'" for k, v in filters.items()]
+    clauses = [f"tags.{k} IS NULL" if v is None else f"tags.{k} = '{v}'" for k, v in filters.items()]
     found = client.search_runs(
         [experiment.experiment_id],
         " and ".join([*clauses, "attributes.status = 'FINISHED'"]),
@@ -356,7 +357,7 @@ def score(
     run is tagged `in_sample`, the set's tags, `model_name`, `model_version`, `input_snapshot_sha256`, `dbt_manifest_sha256`,
     `dbt_run_results_sha256`, `key_map_sha256` and `areas`, and logs each input's hash (`input_snapshot.json`). A FINISHED run of the same
     version on the same set name, version and digest, `kpi_set`, protocol, input snapshot, dbt manifest and run results, key map and
-    areas is returned instead of a new one, unless `rescore`. ValueError for truth that is
+    areas, and the same shadow run or (predicting) none, is returned instead of a new one, unless `rescore`. ValueError for truth that is
     not the set's, an alias that is not set, or an empty input folder."""
     import mlflow
 
@@ -389,7 +390,9 @@ def score(
     }
     if estimate_run_id:
         key[ESTIMATE_RUN_TAG] = estimate_run_id
-    if not rescore and (run_id := reusable(client, key)):
+    # A predicted run reuses only a predicted run: a shadow run's scoring carries the same key plus `estimate_run_id`.
+    wanted = key if estimate_run_id else {**key, ESTIMATE_RUN_TAG: None}
+    if not rescore and (run_id := reusable(client, wanted)):
         return run_id
     shadow = (
         shadow_rows(
