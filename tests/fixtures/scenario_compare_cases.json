@@ -1,5 +1,5 @@
 {
-  "about": "How a scenario run's KPI rows pair into the What-if compare rows and part rows: read by web/src/regions/whatif/whatIf.test.ts (compareRows, partRows) and tests/unit/test_api_scenario_runs.py (dt/api/scenario_export.compare_rows, part_rows), so the tab and the file cannot drift (#1467, #1493). Each row is [station_id, kpi, value], a KPI row's fields in order: kept as a list so that C16b's sniff (governance/data_files.py) reads no station key object. `parts` is empty for a run of one part. `modifications` (the spec's, in the order entered, each at the case's station: the readers add its station_id, for the same sniff) and `connections` are optional, absent meaning []: `connections` is each added load's connection rows, read by whatIf.test.ts (loadConnectionsOf) and test_api_scenario_runs.py (scenario_export.connection_rows) alike (#1694). The two-part cases, the flexible case and the firm-load cases carry the engine's own figures for the hand-built station of tests/unit/test_scenario_engine.py, which test_api_scenario_runs.py checks against pddt_scenarios.engine.run.",
+  "about": "How a scenario run's KPI rows pair into the What-if compare rows and part rows: read by web/src/regions/whatif/whatIf.test.ts (compareRows, partRows) and tests/unit/test_api_scenario_runs.py (dt/api/scenario_export.compare_rows, part_rows), so the tab and the file cannot drift (#1467, #1493). Each row is [station_id, kpi, value], a KPI row's fields in order: kept as a list so that C16b's sniff (governance/data_files.py) reads no station key object. `parts` is empty for a run of one part. `modifications` (the spec's, in the order entered, each at the case's station: the readers add its station_id, for the same sniff) and `connections` are optional, absent meaning []: `connections` is each added load's and added PV's connection rows (an added PV's connection null, #1801), read by whatIf.test.ts (loadConnectionsOf) and test_api_scenario_runs.py (scenario_export.connection_rows) alike (#1694). The two-part cases, the flexible case, the firm-load cases and the PV case carry the engine's own figures for the hand-built station of tests/unit/test_scenario_engine.py, which test_api_scenario_runs.py checks against pddt_scenarios.engine.run.",
   "cases": [
     {
       "name": "a KPI with its base, one without a base alone, a modification's own KPI by its bare name, and the station's rows only",
@@ -135,10 +135,10 @@
       "parts": [],
       "modifications": [{ "type": "add_load", "size_kw": 60, "connection": "flexible" }],
       "connections": [
-        { "position": 0, "connection": "flexible", "kpi": "firm_size_kw", "scenario": 50 },
-        { "position": 0, "connection": "flexible", "kpi": "load_curtailed_hours", "scenario": 6935 },
-        { "position": 0, "connection": "flexible", "kpi": "load_curtailed_energy_kwh", "scenario": 69350 },
-        { "position": 0, "connection": "flexible", "kpi": "load_curtailed_share", "scenario": 0.13194444444444445 }
+        { "position": 0, "type": "add_load", "connection": "flexible", "kpi": "firm_size_kw", "scenario": 50 },
+        { "position": 0, "type": "add_load", "connection": "flexible", "kpi": "load_curtailed_hours", "scenario": 6935 },
+        { "position": 0, "type": "add_load", "connection": "flexible", "kpi": "load_curtailed_energy_kwh", "scenario": 69350 },
+        { "position": 0, "type": "add_load", "connection": "flexible", "kpi": "load_curtailed_share", "scenario": 0.13194444444444445 }
       ]
     },
     {
@@ -158,7 +158,27 @@
       ],
       "parts": [],
       "modifications": [{ "type": "add_load", "size_kw": 60 }],
-      "connections": [{ "position": 0, "connection": "firm", "kpi": "firm_size_kw", "scenario": 50 }]
+      "connections": [{ "position": 0, "type": "add_load", "connection": "firm", "kpi": "firm_size_kw", "scenario": 50 }]
+    },
+    {
+      "name": "a PV alone: its firm size is its one connection row, with no connection and no curtailment row, and its KPIs stay compare rows",
+      "station": "S1",
+      "rows": [
+        ["S1", "reverse_flow_hours_base", 1095],
+        ["S1", "reverse_flow_hours", 1825],
+        ["S1", "curtailed_energy_kwh", 43800],
+        ["S1", "0.add_pv.added_energy_kwh", 131400],
+        ["S1", "0.add_pv.curtailed_energy_kwh", 43800],
+        ["S1", "0.add_pv.firm_size_kw", 30]
+      ],
+      "want": [
+        { "kpi": "reverse_flow_hours", "base": 1095, "scenario": 1825 },
+        { "kpi": "added_energy_kwh", "base": null, "scenario": 131400 },
+        { "kpi": "curtailed_energy_kwh", "base": null, "scenario": 43800 }
+      ],
+      "parts": [],
+      "modifications": [{ "type": "add_pv", "size_kw": 150 }],
+      "connections": [{ "position": 0, "type": "add_pv", "connection": null, "kpi": "firm_size_kw", "scenario": 30 }]
     },
     {
       "name": "two loads, firm then flexible: each its own firm size, and the flexible one, last in, alone curtailed",
@@ -189,11 +209,11 @@
         { "type": "add_load", "size_kw": 30, "connection": "flexible" }
       ],
       "connections": [
-        { "position": 0, "connection": "firm", "kpi": "firm_size_kw", "scenario": 50 },
-        { "position": 1, "connection": "flexible", "kpi": "firm_size_kw", "scenario": 20 },
-        { "position": 1, "connection": "flexible", "kpi": "load_curtailed_hours", "scenario": 6935 },
-        { "position": 1, "connection": "flexible", "kpi": "load_curtailed_energy_kwh", "scenario": 69350 },
-        { "position": 1, "connection": "flexible", "kpi": "load_curtailed_share", "scenario": 0.2638888888888889 }
+        { "position": 0, "type": "add_load", "connection": "firm", "kpi": "firm_size_kw", "scenario": 50 },
+        { "position": 1, "type": "add_load", "connection": "flexible", "kpi": "firm_size_kw", "scenario": 20 },
+        { "position": 1, "type": "add_load", "connection": "flexible", "kpi": "load_curtailed_hours", "scenario": 6935 },
+        { "position": 1, "type": "add_load", "connection": "flexible", "kpi": "load_curtailed_energy_kwh", "scenario": 69350 },
+        { "position": 1, "type": "add_load", "connection": "flexible", "kpi": "load_curtailed_share", "scenario": 0.2638888888888889 }
       ]
     },
     {

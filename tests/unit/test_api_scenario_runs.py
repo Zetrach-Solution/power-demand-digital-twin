@@ -785,7 +785,7 @@ EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {bu
                "What-if, connection": "Connection", "What-if, connection, firm": "Firm", "What-if, connection, flexible": "Flexible",
                "What-if, connection, share": "Non-firm share (%)", scenario_export.FIRST_RUN: "First run {hash}.", scenario_export.SECOND_RUN: "Second run {hash}.",
                **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.KPIS},
-               **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()}}
+               **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()}, scenario_export.PV_FIRM_SIZE: "label pv firm_size_kw"}
 
 
 class ExportDb(ListDb):
@@ -1198,7 +1198,7 @@ def test_the_file_pairs_the_kpis_as_the_tab_does_on_the_shared_cases():
 
 @pytest.mark.parametrize("name_start, kinds", [("two parts, PV then storage", ("pv", "storage")), ("the same two parts, storage then PV", ("storage", "pv")),
                                                ("load then PV", ("load", "pv")), ("a flexible load", ("flexible",)), ("a firm load alone", ("load",)),
-                                               ("two loads, firm then flexible", ("half", "half flexible"))])
+                                               ("two loads, firm then flexible", ("half", "half flexible")), ("a PV alone", ("pv",))])
 def test_the_combined_cases_are_the_engines_own_figures_on_its_hand_built_station(name_start, kinds):
     from test_scenario_engine import _spec, _station
 
@@ -1306,6 +1306,19 @@ def test_a_firm_runs_files_carry_its_firm_size_alone_and_a_combined_ones_follow_
     props = _connection_file("two loads, firm then flexible", "geojson")
     assert [k for k in props if k.startswith("part")] == ["part1.added_energy_kwh", "part1.firm_size_kw", "part2.added_energy_kwh", "part2.firm_size_kw",
                                                           "part2.load_curtailed_hours", "part2.load_curtailed_energy_kwh", "part2.load_curtailed_share"]
+
+
+def test_a_pv_runs_files_carry_its_firm_size_under_its_own_label_and_no_connection_line():
+    """#1801: an added PV's firm size is its one connection row, labelled "What-if, pv, firm size", and its header names no connection."""
+    notes, lines = _connection_file("a PV alone", "csv")
+    assert not any(n.startswith("# Connection") for n in notes)
+    assert [r[3:] for r in lines] == [
+        ["reverse_flow_hours", "label reverse_flow_hours", "1095", "1825", "730"],
+        ["added_energy_kwh", "label added_energy_kwh", "", "131400", ""],
+        ["curtailed_energy_kwh", "label curtailed_energy_kwh", "", "43800", ""],
+        ["part1.firm_size_kw", "Part 1, Added PV: label pv firm_size_kw", "", "30", ""],
+    ]
+    assert [k for k in _connection_file("a PV alone", "geojson") if k.startswith("part")] == ["part1.firm_size_kw"]
 
 
 def test_a_flexible_runs_hourly_file_names_its_connection_and_carries_its_curtailment_profile_beside_the_served_load():

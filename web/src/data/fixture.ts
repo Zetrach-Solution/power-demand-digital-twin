@@ -1,11 +1,11 @@
 import {
-  CONNECTION_KPI_ROW,
   LOAD_CURTAILED,
   SWEEP_KPIS,
   SWEEP_PERCENT,
   compareRows,
   compareRunParts,
   compareRuns,
+  connectionKpiRow,
   connectionKpis,
   loadConnectionsOf,
   sameBaseCase,
@@ -392,9 +392,14 @@ function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
   if (m.type === "add_pv") {
     const peak = Math.max(...y.pv) || 1;
     const scenario = Float32Array.from(y.net, (v, h) => v - ((y.pv[h] ?? 0) / peak) * (m.size_kw / 1000));
+    // The firm size (#1801) against the stand-in margin mirrored to reverse flow, the year's own highest net flow: d1_added_pv's min((net + limit) / shape)
+    // over the hours with PV, in kW. Only the figure: the fixture still curtails no added PV.
+    const limit = Math.max(...y.net);
+    const bounds = Array.from(y.pv, (v, h) => (v > 0 ? (((y.net[h] ?? 0) + limit) * 1000 * peak) / v : Infinity));
     return [
       row("added_energy_kwh", (y.pv.reduce((s, v) => s + v, 0) / peak) * m.size_kw),
       row("curtailed_energy_kwh", 0),
+      row("firm_size_kw", Math.min(Math.max(Math.min(...bounds), 0), SIZE_KW_MAX)),
       row("reverse_flow_hours", countBelow(scenario, 0)),
       row("reverse_flow_hours_base", countBelow(y.net, 0)),
     ];
@@ -942,8 +947,8 @@ export function createFixtureData(
         const connected = loadConnectionsOf(rows, s, r.spec.modifications ?? []).flatMap((l) =>
           connectionKpis(l).map(({ kpi, value }) => {
             const label = copy["What-if, file, part"]!.replace("{n}", String(l.position + 1))
-              .replace("{kind}", copy["What-if, kind, demand"]!)
-              .replace("{kpi}", copy[CONNECTION_KPI_ROW[kpi]]!);
+              .replace("{kind}", copy[l.type === "add_pv" ? "What-if, kind, pv" : "What-if, kind, demand"]!)
+              .replace("{kpi}", copy[connectionKpiRow(l.type, kpi)]!);
             return [s, u.name, u.area, `part${l.position + 1}.${kpi}`, label, null, value, null];
           }),
         );

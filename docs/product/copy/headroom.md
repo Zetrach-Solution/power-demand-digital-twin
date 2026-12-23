@@ -581,6 +581,10 @@ first. The rows live here, not in a file of their own, because the tab is part o
   load's "What-if, connection, share" field, in percent, 100 by default, with "What-if, connection, share, hint" under
   it; a firm load shows none. Every load's "What-if, flexible" table adds "What-if, flexible, share needed", in
   percent. The assumptions, the result file's header and the A4 parts name a share under 100 percent.
+- **PV firm size** ([#1801](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1801)): under a
+  succeeded run, each added PV has its own table in the "What-if, flexible" section, headed by its project row, with
+  one row, "What-if, pv, firm size" in "What-if, unit, power". It has no connection and no curtailment rows; the
+  result file carries the same row. Never called hosting capacity.
 - **Scenario assumptions** ([#1643](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1643)): under
   a succeeded run, "What-if, assumptions" lists what the run was screened with, one row per input as "What-if,
   assumptions, item" and "What-if, assumptions, value". Each part is "What-if, part" with the export header's "What-if,
@@ -720,6 +724,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, efficiency sensitivity, column | {kpi} ({unit}) |
 | What-if, flexible | Firm size and curtailment |
 | What-if, flexible, firm size | Firm size: the largest load of this shape that adds no hour above the operating margin |
+| What-if, pv, firm size | Firm size: the largest PV of this shape that is never curtailed at the operating margin |
 | What-if, flexible, hours | Hours curtailed |
 | What-if, flexible, energy | Energy curtailed |
 | What-if, flexible, share | Share of the load's energy curtailed |
@@ -923,6 +928,7 @@ JA UI copy:
 | What-if, efficiency sensitivity, column | {kpi}({unit}) |
 | What-if, flexible | ファーム容量と抑制 |
 | What-if, flexible, firm size | ファーム容量:運用マージンを超える時間を生じない、この形の負荷の最大の規模 |
+| What-if, pv, firm size | ファーム容量:運用マージンで一度も抑制されない、この形の太陽光発電の最大の規模 |
 | What-if, flexible, hours | 抑制される時間 |
 | What-if, flexible, energy | 抑制される電力量 |
 | What-if, flexible, share | 負荷の電力量のうち抑制される割合 |

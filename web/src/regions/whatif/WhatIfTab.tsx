@@ -596,8 +596,8 @@ function PartResults({ rows, mods, lang }: { rows: PartRow[]; mods: Modification
 }
 
 /**
- * Each added load's firm size and, on a flexible connection, the hours, energy and share of it curtailed (#1681): one table per load, headed by its project
- * row, and the caveat once. Figures only: no mark says a size fits, and no load is ranked.
+ * Each added load's firm size and, on a flexible connection, the hours, energy and share of it curtailed (#1681), and each added PV's firm size (#1801): one
+ * table per part, headed by its project row, and the caveat once. Figures only: no mark says a size fits, and no part is ranked.
  */
 function LoadConnections({
   loads,
@@ -623,9 +623,10 @@ function LoadConnections({
           className="w-full text-left text-xs"
           data-testid="whatif-flexible-part"
           data-position={l.position}
-          data-connection={l.connection}
+          data-type={l.type}
+          data-connection={l.connection ?? undefined}
         >
-          <caption className="text-left font-medium">{partHead(t, lang, l.position, "add_load", mods)}</caption>
+          <caption className="text-left font-medium">{partHead(t, lang, l.position, l.type, mods)}</caption>
           <tbody>
             {connectionRowsOf(l, t, lang).map((r) => (
               <tr key={r.kpi} data-testid="whatif-flexible-kpi" data-kpi={r.kpi}>

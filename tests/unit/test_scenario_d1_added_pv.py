@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from hypothesis import given
+from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from pddt_scenarios.base_case import OPERATING_MARGIN, BaseCase, apply_delta
 from pddt_scenarios.d1_added_pv import AddPV, apply
+from pddt_scenarios.limits import SIZE_KW_MAX
+from pddt_scenarios.sizing import ROUNDING
 from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
 
 _size = st.floats(min_value=0, max_value=50_000, allow_nan=False, allow_infinity=False)
@@ -52,6 +54,17 @@ def test_the_curtailment_profile_sums_to_the_curtailed_energy_and_stays_within_t
     assert not np.any(delta.load_curtailed_kw)
 
 
+@given(base_cases())
+def test_a_pv_of_its_firm_size_is_not_curtailed_and_one_a_little_larger_is(base: BaseCase):
+    firm_size = apply(base, AddPV(station_id="S1", size_kw=0)).kpis["firm_size_kw"]
+    at = apply(base, AddPV(station_id="S1", size_kw=firm_size)).kpis
+    assert at["firm_size_kw"] == firm_size  # the frame, not the size, sets it
+    assert at["curtailed_energy_kwh"] <= ROUNDING * max(at["added_energy_kwh"], 1.0)
+    assume(firm_size + 1e-6 <= SIZE_KW_MAX)
+    above = apply(base, AddPV(station_id="S1", size_kw=firm_size + 1e-6)).kpis
+    assert above["curtailed_energy_kwh"] > 0
+
+
 def _station(demand_kw: float, pv_day: dict[int, float], capacity_kva: float) -> BaseCase:
     """A station whose every day is the same: constant demand, and PV in the hours given (hour of day: kW), zero in the others."""
     pv = tile_day([pv_day.get(h, 0.0) for h in range(24)])
@@ -81,6 +94,25 @@ def test_curtailment_by_hand():
     assert np.array_equal(scenario.net_flow_kw[15:24], base.net_flow_kw[15:24])
 
 
+def test_the_firm_size_by_hand():
+    # The station of test_curtailment_by_hand: limit 90 kW, net flow 20, -10, -60, -10, 20 kW and shape 0.2, 0.5, 1, 0.5, 0.2 in hours
+    # 10 to 14. (net + limit) / shape: 550, 160, 30, 160, 550 kW, so the firm size is 30 kW, set by hour 12; the hours of no PV bound nothing.
+    base = _station(40, {10: 20, 11: 50, 12: 100, 13: 50, 14: 20}, 100)
+    assert apply(base, AddPV(station_id="S1", size_kw=150)).kpis["firm_size_kw"] == pytest.approx(30)
+    assert apply(base, AddPV(station_id="S1", size_kw=0)).kpis["firm_size_kw"] == pytest.approx(30)
+    assert apply(base, AddPV(station_id="S1", size_kw=30)).kpis["curtailed_energy_kwh"] == 0
+    # A station that never exports and whose margin is large: the firm size is the model's cap.
+    assert apply(_station(40, {12: 1}, 2e9), AddPV(station_id="S1", size_kw=1)).kpis[
+        "firm_size_kw"
+    ] == SIZE_KW_MAX
+
+
+def test_an_hour_already_beyond_the_reverse_margin_gives_a_firm_size_of_0():
+    # The station of the test below: hour 12 already exports 160 kW against a 90 kW limit, so any added PV is curtailed there.
+    base = _station(40, {11: 100, 12: 200, 13: 100}, 100)
+    assert apply(base, AddPV(station_id="S1", size_kw=50)).kpis["firm_size_kw"] == 0
+
+
 def test_the_added_pv_is_curtailed_first_last_in_first_out():
     # Capacity 100 kVA, limit 90 kW. Demand 40 kW; base PV in hours 11 to 13 is 100, 200, 100 kW, so the base net flow there is
     # -60, -160, -60 kW: hour 12 already exports 70 kW beyond the limit, and that excess is the base case's, not the added PV's.
@@ -99,6 +131,7 @@ def test_a_station_without_pv_has_no_profile_to_shape_added_pv():
     with pytest.raises(ValueError, match="no PV"):
         apply(base, AddPV(station_id="S1", size_kw=10))
     assert apply(base, AddPV(station_id="S1", size_kw=0)).is_empty()
+    assert "firm_size_kw" not in apply(base, AddPV(station_id="S1", size_kw=0)).kpis
 
 
 def test_a_modification_for_another_station_is_refused():

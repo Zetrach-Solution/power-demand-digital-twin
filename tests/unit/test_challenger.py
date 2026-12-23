@@ -191,10 +191,17 @@ def onboard(store, label, truth=TRUTH, **kwargs):
     )
 
 
+# The candidates model's aliases as each onboarding in this module left them, by version: a later onboarding (the injected regression)
+# moves `@challenger`, and xdist's worksteal may run it first on the same worker.
+ALIASES_AT_ONBOARDING: dict[str, dict[str, int]] = {}
+
+
 @pytest.fixture(scope="module")
 def known(store):
     """A challenger 5 % over the truth whose PV still has one shape per area."""
-    return onboard(store, "known", scale=1.05)
+    result = onboard(store, "known", scale=1.05)
+    ALIASES_AT_ONBOARDING[result.version] = dict(store[0].get_registered_model(R.candidates(CH.NAME)).aliases)
+    return result
 
 
 def test_the_version_is_at_challenger_with_its_signature_and_tags(store, known):
@@ -204,7 +211,7 @@ def test_the_version_is_at_challenger_with_its_signature_and_tags(store, known):
     assert mlflow.models.get_model_info(f"models:/{held}/{known.version}").signature == pyfunc.SIGNATURE
     assert version.tags["git_sha"] == SHA and version.tags["image_digest"] == DIGEST
     assert client.get_registered_model(held).tags["engine_class"] == pyfunc.ENGINE_CLASS == "R"
-    assert client.get_registered_model(held).aliases[R.CHALLENGER] == int(known.version)
+    assert ALIASES_AT_ONBOARDING[known.version][R.CHALLENGER] == int(known.version)
 
 
 def test_champion_is_never_set_or_moved(store, known):
@@ -259,6 +266,7 @@ def test_an_injected_regression_fails_the_gate(store, known):
     client = store[0]
     result = onboard(store, "regressed", scale=1.05, pv_peak=4.0)  # PV peak twice the bound at one substation
     assert int(result.version) > int(known.version)
+    assert client.get_registered_model(R.candidates(CH.NAME)).aliases[R.CHALLENGER] == int(result.version)
     assert all(m >= 0 for m in result.gate.margins.values()), "better on every KPI"
     assert not result.gate.passed and len(result.gate.regressions) == 1
     assert "pv_peak_within_capacity" in result.gate.regressions[0]

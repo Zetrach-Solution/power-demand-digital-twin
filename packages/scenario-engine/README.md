@@ -14,7 +14,8 @@ Airflow DAG `scenario_run` calls its steps and it imports nothing of Airflow.
   PV in kW) and the operating capacity in kVA.
 - `run(base_case, spec)` (`pddt_scenarios.engine`): the spec's modifications applied in order, each to the base case as modified by the
   ones before it, composed into one delta with scenario-level KPIs. The order matters because D1 curtails the last PV in first.
-- D1, added PV (`pddt_scenarios.d1_added_pv`, entry point `add_pv`).
+- D1, added PV (`pddt_scenarios.d1_added_pv`, entry point `add_pv`): reverse-flow hours and the added PV curtailed against the
+  operating margin, last in, first out, and its firm size: the largest PV of its shape that the margin never curtails on its frame.
 - D2, added load (`pddt_scenarios.d2_added_load`, entry point `add_load`): a flat load or one shaped by the base case's demand, with
   forward overload hours and energy above the operating margin (`OPERATING_MARGIN` in `pddt_scenarios.base_case`, shared with D1).
   Its connection is firm or flexible; a flexible load may name its non-firm share, the part that may be curtailed, and every load

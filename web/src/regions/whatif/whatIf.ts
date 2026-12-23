@@ -17,10 +17,10 @@ import { windowDuration } from "@/lib/derivedViews";
 import { START, hourParts, longDate, nf } from "@/lib/time";
 import { MW } from "@/lib/units";
 import {
-  CONNECTION_KPI_ROW,
   LOAD_CURTAILED,
   SWEEP_KPIS,
   compareRows,
+  connectionKpiRow,
   connectionKpis,
   partRows,
   sameBaseCase,
@@ -813,8 +813,8 @@ export function figuresOf(t: TFunction, lang: Lang) {
 }
 
 /**
- * An added load's connection figures as the tab prints them, the one formatting any other printed view reuses: {kpi, label, value}, the firm size in
- * "What-if, unit, power", the hours and energy as `figuresOf` gives them, the share in percent. A figure the run lacks has no row.
+ * An added load's or added PV's connection figures as the tab prints them, the one formatting any other printed view reuses: {kpi, label, value}, the firm
+ * size in "What-if, unit, power" under its type's row, the hours and energy as `figuresOf` gives them, the share in percent. A figure the run lacks has no row.
  */
 export function connectionRowsOf(l: LoadConnection, t: TFunction, lang: Lang) {
   const { figure } = figuresOf(t, lang);
@@ -826,7 +826,7 @@ export function connectionRowsOf(l: LoadConnection, t: TFunction, lang: Lang) {
         : figure(v, kpi);
   return connectionKpis(l).map(({ kpi, value }) => ({
     kpi,
-    label: t(CONNECTION_KPI_ROW[kpi]),
+    label: t(connectionKpiRow(l.type, kpi)),
     value: valueOf(kpi, value),
   }));
 }
@@ -944,6 +944,7 @@ export {
   compareRows,
   compareRunParts,
   compareRuns,
+  connectionKpiRow,
   connectionKpis,
   loadConnectionsOf,
   partRows,

@@ -12,7 +12,11 @@ the base case's flow stands. In each hour, with `net` the base case's net flow, 
     scenario net flow = max(net - added, min(net, -limit))
     curtailed         = min(added, max(0, (added - net) - limit))
 
-A screening delta against the base case, not a connection study or a utility's curtailment estimate. The operating capacity in kVA is
+The part reports its firm size: the largest size of its shape that the margin never curtails on this frame. Nothing is curtailed while
+`size_kw * shape <= net + limit` in every hour the shape produces in, so the firm size is `min((net + limit) / shape)` over those hours:
+D2's rule with the sign of the reverse side. An hour that already exports beyond the margin gives 0.
+
+A screening delta against the base case, not a connection study, a hosting capacity or a utility's curtailment estimate. The operating capacity in kVA is
 compared with flows in kW at unity power factor.
 """
 
@@ -57,7 +61,9 @@ def apply(base_case: BaseCase, spec: AddPV) -> Delta:
     - `reverse_flow_hours_base`: hours whose base-case net flow is below zero (a count of hours);
     - `reverse_flow_hours`: hours whose scenario net flow, after curtailment, is below zero (a count of hours);
     - `added_energy_kwh`: the added PV's energy before curtailment, in kWh;
-    - `curtailed_energy_kwh`: the added PV's energy curtailed against the operating margin, in kWh.
+    - `curtailed_energy_kwh`: the added PV's energy curtailed against the operating margin, in kWh;
+    - `firm_size_kw`: the largest size of this shape that the operating margin never curtails on this frame, in kW, floored at 0 and capped
+      at `limits.SIZE_KW_MAX`; absent when the base case has no PV, as there is then no shape to size.
 
     Raises ValueError when the spec names another station, or adds PV where the base case has no PV to shape it.
     """
@@ -71,12 +77,25 @@ def apply(base_case: BaseCase, spec: AddPV) -> Delta:
         raise ValueError(
             f"station {base_case.station_id!r}: the base case has no PV, so there is no profile to shape added PV"
         )
-    added = spec.size_kw * (base_case.pv_kw / peak) if peak > 0 else np.zeros_like(net)
+    shape = base_case.pv_kw / peak if peak > 0 else np.zeros_like(net)
+    added = spec.size_kw * shape
     limit = base_case.limit_kw
 
     scenario_net = np.maximum(net - added, np.minimum(net, -limit))
     curtailed = np.minimum(added, np.maximum(0.0, (added - net) - limit))
     net_delta = scenario_net - net
+    kpis = {
+        "reverse_flow_hours_base": float(np.count_nonzero(net < 0)),
+        "reverse_flow_hours": float(np.count_nonzero(scenario_net < 0)),
+        "added_energy_kwh": float(added.sum()),
+        "curtailed_energy_kwh": float(curtailed.sum()),
+    }
+    if peak > 0:
+        produces = shape > 0
+        # An hour of a vanishing share of the peak bounds nothing: its quotient overflows to infinity, as in D2.
+        with np.errstate(over="ignore"):
+            firm = float(np.min((net[produces] + limit) / shape[produces]))
+        kpis["firm_size_kw"] = min(max(firm, 0.0), SIZE_KW_MAX)
 
     return Delta(
         station_id=base_case.station_id,
@@ -84,12 +103,7 @@ def apply(base_case: BaseCase, spec: AddPV) -> Delta:
         demand_kw=np.zeros_like(net),
         pv_kw=-net_delta,
         pv_curtailed_kw=curtailed,
-        kpis={
-            "reverse_flow_hours_base": float(np.count_nonzero(net < 0)),
-            "reverse_flow_hours": float(np.count_nonzero(scenario_net < 0)),
-            "added_energy_kwh": float(added.sum()),
-            "curtailed_energy_kwh": float(curtailed.sum()),
-        },
+        kpis=kpis,
     )
 
 
