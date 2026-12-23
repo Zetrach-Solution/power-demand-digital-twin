@@ -218,7 +218,7 @@ models:
       +materialized: view
       +contract:
         enforced: true
-      # The engine's login, pgdt_engine, alone reads its inputs (decision 0089, the project lead's), on the prod target only: SELECT by dbt's grants, and
+      # The engine's login, pgdt_engine, alone reads its inputs (decision 0089, proposed), on the prod target only: SELECT by dbt's grants, and
       # USAGE on the schema by a post-hook, which runs only when a model is built, never under the read-only dbt test.
       substation_load:
         +grants:
