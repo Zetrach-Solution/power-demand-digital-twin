@@ -523,8 +523,8 @@ first. The rows live here, not in a file of their own, because the tab is part o
   shows "What-if, profile, file, read"; a re-opened run's profile, "What-if, profile, file, carried". A file with
   problems lists them under the input, one row per line of the file ("number", "columns", "below", "above",
   "refused") or for the whole file ("count", "zero", "size", "refused, whole"), at most twenty then "What-if, profile,
-  file, more". `{min}`, `{max}` and `{bytes}` come from the API's bounds. Until a file passes, "What-if, submit,
-  profile" sits under Run. A refusal of the profile's hours by the service is listed the same way, never in its own words.
+  file, more". `{min}`, `{max}` and `{bytes}` come from the API's bounds. Until a file with no problem is read,
+  "What-if, submit, profile" sits under Run. A refusal of the profile's hours by the service is listed the same way, never in its own words.
 - **The result as a file** ([#1467](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1467)): "What-if,
   download, csv" and "geojson" fetch GET /v1/scenarios/runs/{run_id}/export. The file's `#` header block is "What-if,
   file, title" (`{built}`, the data date), "What-if, file, project" once per modification (`{kind}` a "What-if, kind"
@@ -725,7 +725,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, submit | Run |
 | What-if, submit, blocked | To run, enter a value in range for: {fields}. |
 | What-if, submit, order | To run, change the order of the parts: {problems}. |
-| What-if, submit, profile | To run, choose a file that passes every check for: {fields}. |
+| What-if, submit, profile | To run, choose a file with no problem listed under it for: {fields}. |
 | What-if, order, pv after store | an added PV comes after a store that runs in peak shaving or captures curtailed PV, so list the added PV above the store |
 | What-if, order, capture without pv | a store set to capture curtailed PV has no added PV above it, so list an added PV above it or choose another way for it to run |
 | What-if, order, second capture | a second store is set to capture curtailed PV, and only one can, so choose another way for this one to run |
@@ -976,7 +976,7 @@ JA UI copy:
 | What-if, submit | 試算する |
 | What-if, submit, blocked | {fields}に範囲内の値を入力すると試算できます。 |
 | What-if, submit, order | 要素の順を変えると試算できます:{problems}。 |
-| What-if, submit, profile | {fields}に、すべての確認を通るファイルを選ぶと試算できます。 |
+| What-if, submit, profile | {fields}に、下に問題が1つも示されないファイルを選ぶと試算できます。 |
 | What-if, order, pv after store | ピークカット運転または抑制される太陽光発電で充電する蓄電池の後に太陽光発電の追加が並んでいるため、太陽光発電の追加を蓄電池の上に並べてください |
 | What-if, order, capture without pv | 抑制される太陽光発電で充電する蓄電池の上に太陽光発電の追加がないため、太陽光発電の追加をその上に並べるか、別の運転方法を選んでください |
 | What-if, order, second capture | 抑制される太陽光発電で充電する蓄電池は1つだけのため、この蓄電池には別の運転方法を選んでください |
