@@ -168,8 +168,13 @@ def test_a_removal_that_fails_is_loud_and_names_the_label():
     assert "pgdt_holdrows_w" in str(failed.value) and LABEL in str(failed.value)
 
 
-def test_the_image_is_the_projects_digest_pin():
-    assert IMAGE.startswith("postgres:16@sha256:") and len(IMAGE.split("@sha256:")[1]) == 64
+def test_the_image_is_the_keycloak_db_pin_and_the_stacks_only_postgres():
+    # the text search above could match a comment or a second service; the parsed compose file says which service runs which image
+    import yaml
+
+    services = yaml.safe_load((REPO / "conf" / "gateway" / "compose.yaml").read_text(encoding="utf-8"))["services"]
+    assert services["keycloak-db"]["image"] == IMAGE
+    assert [s for s, v in services.items() if str(v.get("image", "")).startswith("postgres:")] == ["keycloak-db"]
 
 
 class _FlakyRegistry(_Docker):
