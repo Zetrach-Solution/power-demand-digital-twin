@@ -731,7 +731,8 @@ def test_a_predicted_scoring_never_reuses_a_shadow_runs_scoring(arena, promoted,
     first must not become the predicted scoring's run."""
     from substation_load.config import AREAS
 
-    run_id = shadow(promoted, tmp_path / "out", areas=AREAS, long=rows(*outputs(1.05, pv_peak=4.0)))
+    regressed = rows(*outputs(1.05, pv_peak=4.0))  # PV peak twice the bound at one substation
+    run_id = shadow(promoted, tmp_path / "out", areas=AREAS, long=regressed)
     shadowed = compare(arena, promoted["second"], estimate_run_id=run_id, areas=AREAS)
     assert not shadowed.gate.passed
     predicted = compare(arena, promoted["second"], areas=AREAS)

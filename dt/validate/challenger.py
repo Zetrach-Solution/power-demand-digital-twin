@@ -281,7 +281,9 @@ def reusable(client, filters: Mapping[str, str | None]) -> str | None:
         return None
     if any("'" in str(v) for v in filters.values()):
         raise ValueError(f"a quote in {sorted(filters)}: the run search cannot match it")
-    clauses = [f"tags.{k} IS NULL" if v is None else f"tags.{k} = '{v}'" for k, v in filters.items()]
+    clauses = [
+        f"tags.{k} IS NULL" if v is None else f"tags.{k} = '{v}'" for k, v in filters.items()
+    ]
     found = client.search_runs(
         [experiment.experiment_id],
         " and ".join([*clauses, "attributes.status = 'FINISHED'"]),
@@ -390,8 +392,8 @@ def score(
     }
     if estimate_run_id:
         key[ESTIMATE_RUN_TAG] = estimate_run_id
-    # A predicted run reuses only a predicted run: a shadow run's scoring carries the same key plus `estimate_run_id`.
-    wanted = key if estimate_run_id else {**key, ESTIMATE_RUN_TAG: None}
+    # A predicted scoring reuses only a predicted one: a shadow run's has the same key and `estimate_run_id`.
+    wanted: Mapping[str, str | None] = key if estimate_run_id else {**key, ESTIMATE_RUN_TAG: None}
     if not rescore and (run_id := reusable(client, wanted)):
         return run_id
     shadow = (
