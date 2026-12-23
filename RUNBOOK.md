@@ -164,7 +164,9 @@ threshold is one StatsD gauge `pgdt.source_stale.<source>.<table>.<utility>.<per
 naming every utility and period (docs/runbook/alerts.md); the fix is a load, never a threshold edit. The task stays green on such a verdict and
 is red only for a fault of the pipeline: dbt itself failing, a `runtime error`, or a missing or stale results file. What is loaded beside what each utility
 has published is `pgdt_check_results` (`dt/publish/freshness_rows.py`, daily, served on `GET /v1/checks`); a new year on a publisher's page is
-`pgdt_release_check`'s asset event. elementary (`dbt/packages.yml`) is on for the `estimate` target alone (the output tests of
+`pgdt_release_check`'s asset event. Its leaf comes from `pgdt_partition_maintenance` (daily, once Flyway has applied
+`db/migrate_202612241200_premake_fiscal_year_partitions.sql`), which makes the next two fiscal years' leaves above the newest year holding a row; the
+flow loaders read their years from the catalogue, so a new year needs no code edit (#1904). elementary (`dbt/packages.yml`) is on for the `estimate` target alone (the output tests of
 `estimate_run`, below "A shadow run"), whose DuckDB file holds its history. On the warehouse it is off: its models (in `dbt_dev_elementary` and
 `dbt_prod_elementary`) and its five tests on warehouse models (`schema_changes` and `volume_anomalies`, severity warn, each `enabled: false`) wait for
 those two schemas. Neither dbt login may create a schema, and neither may Flyway's `pgdt_migrator`: the superuser creates the two once by

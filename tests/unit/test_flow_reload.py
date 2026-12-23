@@ -29,6 +29,8 @@ from dt.ingest import flow_reload as fr  # noqa: E402
 # every database test runs in a schema named for this process, so two copies of the suite cannot collide (IWA-150)
 SCH = "fr_test_" + uuid.uuid4().hex[:8]
 H1, H2 = "1" * 64, "2" * 64          # two source_sha256 values: the same file name with different bytes
+# the leaf years the throwaway schema makes, as migrate_074 made them; the loader reads a utility's from the catalogue (fr.catalogue_years)
+HELD = tuple(range(2018, 2026))
 
 LOADERS = ["ingest_flow_measured_fy2024.py", "ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py"]
 
@@ -123,10 +125,10 @@ def test_a_spill_file_name_that_is_not_plain_or_has_no_sha256_is_refused():
 
 
 def test_years_without_a_leaf_are_refused_not_sent_to_the_default_partition():
+    with pytest.raises(ValueError, match="no leaf partition"):
+        fr.build_script("TEPCO", 2026, "x\n", leaf_years=HELD)
     with pytest.raises(ValueError):
-        fr.build_script("TEPCO", 2026, "x\n")
-    with pytest.raises(ValueError):
-        fr.build_script("TEPCO", 2025, "x\n", {2026: ["f.csv"]})
+        fr.build_script("TEPCO", 2025, "x\n", {2026: ["f.csv"]}, leaf_years=HELD)
 
 
 def test_a_utility_or_schema_that_is_not_a_plain_name_is_refused():
@@ -148,6 +150,8 @@ class _FakeDb:
         self.flagged, self.rc, self.script = flagged, rc, None
 
     def rows(self, sql):
+        if "pg_inherits" in sql:                                    # the catalogue's leaf years (fr.catalogue_years)
+            return [[str(y)] for y in HELD]
         return [[str(a), b] for a, b in self.flagged]
 
     def psql(self, args, input=None, capture_output=True):
@@ -302,7 +306,7 @@ def _partitions(util, schema="fr_test"):
     """What migrate_074 declares for one utility, as DDL local to this file: the throwaway schema has its own partitions."""
     ul = util.lower()
     ddl = [f"CREATE TABLE {schema}.flow_measured_{ul} PARTITION OF {schema}.flow_measured FOR VALUES IN ('{util}') PARTITION BY RANGE (fiscal_year);"]
-    ddl += [f"CREATE TABLE {fr.leaf(util, y, schema)} PARTITION OF {schema}.flow_measured_{ul} FOR VALUES FROM ({y}) TO ({y + 1});" for y in fr.LEAF_YEARS]
+    ddl += [f"CREATE TABLE {fr.leaf(util, y, schema)} PARTITION OF {schema}.flow_measured_{ul} FOR VALUES FROM ({y}) TO ({y + 1});" for y in HELD]
     ddl.append(f"CREATE TABLE {schema}.flow_measured_{ul}_rest PARTITION OF {schema}.flow_measured_{ul} DEFAULT;")
     return "\n".join(ddl)
 
@@ -517,15 +521,15 @@ def test_require_names_the_needed_partitions_and_issues_no_ddl():
     for name in ("fr_test.flow_measured_tohoku", fr.leaf("TOHOKU", 2023, "fr_test"), fr.leaf("TOHOKU", 2024, "fr_test")):
         assert f"'{name}'" in sql
     assert fr.leaf("TOHOKU", 2025, "fr_test") not in sql          # only the leaves the load needs
-    assert "migrate_074" in sql and "RAISE EXCEPTION" in sql
+    assert "pgdt_partition_maintenance" in sql and "migrate_074" not in sql and "RAISE EXCEPTION" in sql
     assert not re.search(r"\b(CREATE|ALTER|DROP|EXECUTE|TRUNCATE|INSERT|DELETE|UPDATE)\b", sql)
     with pytest.raises(ValueError):
-        fr.require_sql("TOHOKU", [2030])                          # a year outside LEAF_YEARS is refused
+        fr.require_sql("TOHOKU", [2030], leaf_years=HELD)         # a year with no leaf in the catalogue is refused
 
 
 def test_a_reload_into_existing_partitions_needs_no_create_privilege(live_db):
     # The loader role has no DDL (loader_role_privileges note). Once the partitions exist, require_sql runs as a role
-    # with USAGE only and succeeds; with one leaf missing it raises the migrate_074 message, not a privilege error.
+    # with USAGE only and succeeds; with one leaf missing it raises the message naming the maintenance DAG, not a privilege error.
     role = SCH + "_noddl"
     out, err = _run([
         f"CREATE ROLE {role} NOLOGIN;", f"GRANT USAGE ON SCHEMA fr_test TO {role};",
@@ -536,7 +540,7 @@ def test_a_reload_into_existing_partitions_needs_no_create_privilege(live_db):
     ])
     f = _facts(out)
     assert f.get("existing") == "ok", (out, err)
-    assert "missing" not in f and "migrate_074" in err and "flow_measured_chugoku_fy2025" in err, (out, err)
+    assert "missing" not in f and "pgdt_partition_maintenance" in err and "flow_measured_chugoku_fy2025" in err, (out, err)
     assert "permission denied" not in err, (out, err)
 
 
@@ -724,13 +728,15 @@ def _r(fy, eid, ts, flow="1.0", src="f.csv"):
 
 def test_a_load_other_than_fy2024_drops_its_fy2024_rows_and_a_last_hour_with_no_leaf():
     fy23 = [_r(2023, "a#1", "2024-03-31 23:00:00"), _r(2024, "a#1", "2024-04-01 00:00:00")]   # Tohoku's FY2023 last hour
-    kept, dropped = fr.outside_the_year(2023, fy23)
+    kept, dropped = fr.outside_the_year(2023, fy23, HELD)
     assert kept == fy23[:1] and dropped == fy23[1:]
     fy25 = [_r(2025, "a#1", "2026-03-31 23:00:00"), _r(2026, "a#1", "2026-04-01 00:00:00"),
             _r(2026, "a#1", "2026-04-01 01:00:00")]
-    kept, dropped = fr.outside_the_year(2025, fy25)
+    kept, dropped = fr.outside_the_year(2025, fy25, HELD)
     assert dropped == fy25[1:2] and kept == [fy25[0], fy25[2]]     # an hour past the boundary is still refused (_check)
-    assert fr.outside_the_year(2024, fy23 + fy25) == (fy23 + fy25, [])          # FY2024 keeps everything
+    assert fr.outside_the_year(2024, fy23 + fy25, HELD) == (fy23 + fy25, [])    # FY2024 keeps everything
+    # once the catalogue holds the next year's leaf, the last hour is kept as a spill into it
+    assert fr.outside_the_year(2025, fy25[:2], (*HELD, 2026)) == (fy25[:2], [])
 
 
 def test_a_row_dated_in_fy2024_that_is_not_the_years_last_hour_is_refused_not_dropped():
@@ -739,13 +745,13 @@ def test_a_row_dated_in_fy2024_that_is_not_the_years_last_hour_is_refused_not_dr
     fy25 = [_r(2025, "a#1", "2025-12-31 23:00:00"), _r(2024, "a#1", "2025-01-01 00:00:00"),
             _r(2024, "a#1", "2025-03-31 23:00:00")]
     with pytest.raises(ValueError, match="2 rows of a FY2025 load are dated in FY2024"):
-        fr.outside_the_year(2025, fy25)
+        fr.outside_the_year(2025, fy25, HELD)
     fy23 = [_r(2023, "a#1", "2024-03-31 23:00:00"), _r(2024, "a#1", "2024-04-01 01:00:00")]  # past the last hour
     with pytest.raises(ValueError, match="not its last hour .2024-04-01 00:00:00."):
-        fr.outside_the_year(2023, fy23)
+        fr.outside_the_year(2023, fy23, HELD)
     fy22 = [_r(2022, "a#1", "2023-03-31 23:00:00"), _r(2024, "a#1", "2024-06-01 00:00:00")]
     with pytest.raises(ValueError, match="dated in FY2024"):
-        fr.outside_the_year(2022, fy22)
+        fr.outside_the_year(2022, fy22, HELD)
 
 
 def test_rows_digest_ignores_order_and_sees_a_changed_value():
@@ -788,7 +794,8 @@ def test_the_stage_writes_only_the_audit_table_with_no_flag_capture_no_declarati
 def test_run_reload_with_stage_reads_no_flags_and_sends_the_stage_with_its_after_sql():
     class Db(_FakeDb):
         def rows(self, sql):
-            raise AssertionError("a stage reads no flags")
+            assert "pg_inherits" in sql, "a stage reads no flags"                               # only the catalogue's leaf years
+            return super().rows(sql)
     d = Db([])
     years, n = fr.run_reload(d, "CHUGOKU", [_staged()], 2025, after_sql="SELECT 'AFTER';", stage=True)
     assert (years, n) == ([2025], 0) and "COPY public_data.flow_measured_audit" in d.script
@@ -813,6 +820,8 @@ class _PublishDb:
         self.batches, self.staged, self.scripts = batches, staged, []
 
     def rows(self, sql):
+        if "pg_inherits" in sql:                                                                 # the catalogue's leaf years
+            return [[str(y)] for y in HELD]
         return [list(b) for b in self.batches] if "flow_measured_audit" in sql else []
 
     def psql(self, args, input=None, capture_output=True):
@@ -911,24 +920,36 @@ def test_stage_then_publish_leaves_flow_measured_and_the_flags_as_a_direct_reloa
         db.psql(["-q"], input=f"DROP SCHEMA IF EXISTS {direct} CASCADE; DROP SCHEMA IF EXISTS {staged} CASCADE;".encode(), capture_output=True)
 
 
-# ---- the leaf years: FY2018 to FY2025 ---------------------------------------------------------------------------------
-def test_every_collected_year_from_fy2018_to_fy2025_has_a_leaf_and_the_years_around_them_are_refused():
-    assert fr.LEAF_YEARS == tuple(range(2018, 2026))
-    fr._check("CHUBU", list(range(2018, 2026)), "public_data")                    # no error
-    for outside in (2017, 2026):
-        with pytest.raises(ValueError, match="no leaf partition"):
-            fr._check("CHUBU", [outside], "public_data")
-    sql = fr.require_sql("CHUBU", list(range(2018, 2026)), "fr_test")
-    assert all(fr.leaf("CHUBU", y, "fr_test") in sql for y in range(2018, 2026))
-    assert fr.leaf("CHUBU", 2017, "fr_test") not in sql and fr.leaf("CHUBU", 2026, "fr_test") not in sql
+# ---- the leaf years come from the catalogue, never a list (#1904) -----------------------------------------------------------
+def test_the_years_a_utility_may_load_are_its_leaves_in_the_catalogue_and_the_years_around_them_are_refused():
+    assert not re.search(r"range\(\d{4}", _src("flow_reload.py"))                    # no year list in the loader
+    query = fr.catalogue_years_query("CHUBU", "fr_test")
+    assert "pg_inherits" in query and "pg_get_expr(c.relpartbound, c.oid)" in query and "'fr_test.flow_measured_chubu'" in query
+    with pytest.raises(ValueError):
+        fr.catalogue_years_query("CHUBU'; DROP", "fr_test")
+    years = fr.catalogue_years(_FakeDb([]), "CHUBU")
+    assert years == HELD
+    fr._check("CHUBU", list(years), "public_data", years)                          # no error
+    for outside in (min(years) - 1, max(years) + 1):
+        with pytest.raises(ValueError, match="no leaf partition.*pgdt_partition_maintenance"):
+            fr._check("CHUBU", [outside], "public_data", years)
+    fr._check("CHUBU", [max(years) + 1], "public_data", (*years, max(years) + 1))  # a leaf the maintenance made: no code edit
+    sql = fr.require_sql("CHUBU", list(years), "fr_test")
+    assert all(fr.leaf("CHUBU", y, "fr_test") in sql for y in years)
+    assert fr.leaf("CHUBU", min(years) - 1, "fr_test") not in sql and fr.leaf("CHUBU", max(years) + 1, "fr_test") not in sql
+
+
+def test_the_publish_passes_the_catalogues_years_to_the_reload():
+    src = _src("flow_publish.py")
+    assert "leaf_years=fr.catalogue_years(db, util, schema)" in src
 
 
 def test_an_older_years_last_hour_is_kept_as_a_spill_into_the_next_leaf_and_only_fy2025s_is_dropped():
     fy22 = [_r(2022, "a#1", "2023-03-31 23:00:00"), _r(2023, "a#1", "2023-04-01 00:00:00")]  # Tohoku's FY2022, hour-ending
-    assert fr.outside_the_year(2022, fy22) == (fy22, [])
+    assert fr.outside_the_year(2022, fy22, HELD) == (fy22, [])
     assert fr.spill_plan(2022, fy22) == {2023: [("f.csv", H1)]}
     fy25 = [_r(2025, "a#1", "2026-03-31 23:00:00"), _r(2026, "a#1", "2026-04-01 00:00:00")]
-    assert fr.outside_the_year(2025, fy25) == (fy25[:1], fy25[1:])
+    assert fr.outside_the_year(2025, fy25, HELD) == (fy25[:1], fy25[1:])
 
 
 

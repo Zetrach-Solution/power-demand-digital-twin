@@ -558,8 +558,8 @@ def test_the_expected_dags_are_the_daily_ones_each_with_a_window_of_a_day_and_it
               for f in pgdt_loaders.FAMILIES.values() for s in [pgdt_loaders.dag_kwargs(f, "", sdk)["schedule"]]}
     assert clocks == dict.fromkeys(loaders, pgdt_loaders.CLOCK)
     assert cr.cron_every(pgdt_loaders.CLOCK) == "P1D" and len(loaders) == 17
-    assert daily == {"pgdt_check_results", "pgdt_verify", "pgdt_pipeline", "pgdt_release_check"}
-    assert set(windows) == daily | loaders and len(windows) == 21
+    assert daily == {"pgdt_check_results", "pgdt_verify", "pgdt_pipeline", "pgdt_release_check", "pgdt_partition_maintenance"}
+    assert set(windows) == daily | loaders and len(windows) == 22
     limits: dict = {}
     for name, task in tasks.items():
         dag_id = name.split(".", 1)[0]

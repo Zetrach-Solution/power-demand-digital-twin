@@ -156,6 +156,8 @@ class _Db:
         self.batches, self.staged, self.scripts = list(batches), list(staged), []
 
     def rows(self, sql):
+        if "pg_inherits" in sql:                                            # the catalogue's leaf years (flow_reload.catalogue_years)
+            return [[str(y)] for y in (YEAR - 1, YEAR, YEAR + 1)]
         return [list(b) for b in self.batches] if "flow_measured_audit" in sql else []
 
     def psql(self, args, input=None, capture_output=True):

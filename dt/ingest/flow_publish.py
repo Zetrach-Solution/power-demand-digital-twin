@@ -46,7 +46,8 @@ def publish_one(
     schema=fr.SCHEMA,
     meta_schema="metadata",
 ):
-    """Reload the staged rows of (util, year) into flow_measured, after checking them against the staged batch's digest."""
+    """Reload the staged rows of (util, year) into flow_measured, after checking them against the staged batch's digest. The years the
+    utility can take are its leaves, read from the catalogue (#1904): a year the maintenance DAG has made a leaf for loads with no code edit."""
     rows = fr.staged_rows(db, util, year, schema)
     if not digest or fr.staged_digest(rows) != digest:
         raise SystemExit(
@@ -69,6 +70,7 @@ def publish_one(
         schema=schema,
         after_sql=after,
         meta_schema=meta_schema,
+        leaf_years=fr.catalogue_years(db, util, schema),
     )
 
 

@@ -1,7 +1,8 @@
 """migrate_074 (the partitions of public_data.flow_measured, declared in a migration and not by the flow loader): what needs no database.
 
 The database side is not run here: applying the file on pgdt-db proves it. These tests keep the refusal, the lock timeout before the first DDL,
-the utility codes and years tied to migrate_008 and to flow_reload.LEAF_YEARS, and every CREATE guarded by to_regclass, with no DROP and no DETACH.
+the utility codes tied to migrate_008, one year range in both loops, and every CREATE guarded by to_regclass, with no DROP and no DETACH. The
+loader no longer holds a year list (#1904): it reads its leaves from the catalogue, and pgdt_partition_maintenance makes the next ones.
 """
 
 import pathlib
@@ -47,16 +48,15 @@ def test_the_precondition_comes_before_the_first_create():
     assert "partstrat = 'l'" in code
 
 
-def test_the_utility_codes_are_migrate_008s_and_the_years_are_the_loaders():
+def test_the_utility_codes_are_migrate_008s_and_both_loops_cover_one_year_range():
     mine, theirs = _utilities(SQL), _utilities(M008)
     assert len(theirs) == 1 and len(mine) == 2                         # the creating loop and the asserting loop
     assert mine[0] == mine[1] == theirs[0]
     assert len(re.findall(r"'[A-Z]+'", theirs[0])) == 10
     ranges = re.findall(r"FOR y IN (\d+)\.\.(\d+) LOOP", _code(SQL))
-    # LEAF_YEARS is read from the loader's source, so this file imports no ingest code
-    declared = re.search(r"^LEAF_YEARS = tuple\(range\((\d+), (\d+)\)\)$", LOADER, re.M)
-    first, stop = int(declared.group(1)), int(declared.group(2))
-    assert ranges == [(str(first), str(stop - 1))] * 2
+    assert len(ranges) == 2 and ranges[0] == ranges[1]
+    # the loader types no year list: its years are the catalogue's (flow_reload.catalogue_years)
+    assert "catalogue_years" in LOADER and not re.search(r"tuple\(range\(\d{4}", LOADER)
 
 
 def test_every_create_is_guarded_by_to_regclass_and_nothing_is_dropped_or_detached():
