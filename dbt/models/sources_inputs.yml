@@ -793,10 +793,16 @@ sources:
             description: "The operating capacity, in MW."
           - name: aki_mw
             description: "The available capacity the utility's list publishes, in MW (read by the conformed model dim_substation)."
+          - name: lon
+            description: "The longitude of the station's point, WGS84 degrees, as the roster build resolved it (read by dim_substation)."
+          - name: lat
+            description: "The latitude of the station's point, WGS84 degrees, as the roster build resolved it (read by dim_substation)."
           - name: src_capacity
             description: "The source id, in the source catalogue, of the document the capacities were read from (read by dim_substation)."
           - name: src_aki
             description: "The source id, in the source catalogue, of the document the available capacity was read from (read by dim_substation)."
+          - name: src_coord
+            description: "The source id, in the source catalogue, of the document the station's point was read from; empty where the build resolved none (read by dim_substation)."
           - name: doc_date
             description: "The date the utility's list states, its edition (read by dim_substation)."
           - name: roster_no
