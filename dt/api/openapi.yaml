@@ -1188,7 +1188,7 @@ components:
     ScenarioRunHourly:
       type: object
       additionalProperties: false
-      required: [run_id, spec_hash, station_id, net_flow_kw, demand_kw, pv_kw, operating_margin]
+      required: [run_id, spec_hash, station_id, net_flow_kw, demand_kw, pv_kw, pv_curtailed_kw, load_curtailed_kw, operating_margin]
       properties:
         run_id: {type: string, format: uuid}
         spec_hash: {type: string, description: "The run's scenario version, the hash of its specification."}
@@ -1196,6 +1196,8 @@ components:
         net_flow_kw: {type: array, items: {type: number}, minItems: 8760, maxItems: 8760, description: "The change of net flow, kW, hour 0 first."}
         demand_kw: {type: array, items: {type: number}, minItems: 8760, maxItems: 8760, description: "The change of demand, kW."}
         pv_kw: {type: array, items: {type: number}, minItems: 8760, maxItems: 8760, description: "The change of PV, kW."}
+        pv_curtailed_kw: {type: [array, "null"], items: {type: number}, description: "What curtailment takes from the added PV, kW, hour by hour; null for a run stored before the curtailment profiles."}
+        load_curtailed_kw: {type: [array, "null"], items: {type: number}, description: "What curtailment takes from the flexible loads, kW, hour by hour; null for a run stored before the curtailment profiles."}
         operating_margin: {type: number, description: "The share of the station's operating capacity the run's overload and curtailment are read against (pddt_scenarios.base_case.OPERATING_MARGIN)."}
     ScenarioRunKpis:
       type: object
