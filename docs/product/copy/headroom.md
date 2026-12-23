@@ -586,11 +586,21 @@ first. The rows live here, not in a file of their own, because the tab is part o
   curtailment grid, hours, read", when its hours are above zero; a cell with none is 0 with no hours. A run stored before the profiles shows "What-if, curtailment grid, before"; a run
   curtailed in no hour, "What-if, curtailment grid, none"; neither draws a table. A screening estimate at one
   substation: no best hour, no order.
+- **Curtailment duration curve** ([#1757](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1757)):
+  under the month-by-hour curtailment, and on the same runs, "What-if, curtailment duration" heads a section,
+  "What-if, curtailment duration, intro" before it. A table captioned "What-if, curtailment duration, caption" comes
+  first: its first column, "What-if, curtailment duration, hours", is 1, 10, 50, 100, 250, 500, 1,000 and 2,000 hours,
+  cut at the profile's own curtailed hours; each profile's column is "What-if, curtailment duration, column" (`{side}`,
+  "What-if, curtailment grid, flexible" or "pv"; `{unit}`, "What-if, unit, power"). The chart after it, labelled
+  "What-if, curtailment duration, chart", draws one line per profile with a curtailed hour, hours of the year on x and
+  "What-if, unit, power" on y. A run stored before the profiles reuses "What-if, curtailment grid, before"; a run
+  curtailed in no hour, "What-if, curtailment grid, none". A screening estimate at one substation: no order.
 - **Scenario report** ([#1667](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1667)): "What-if,
   report, print", beside the downloads of a succeeded run, prints one A4 page titled "What-if, report": "What-if,
   report, substation", "What-if, report, area", the weather year, the data date and "What-if, report, printed"; then
   "What-if, report, parts", "What-if, report, kpis", "What-if, report, limiting", "What-if, report, storage", "What-if,
-  report, monthhour" (`{side}` as in "What-if, monthhour"), "What-if, report, sources" and "What-if, report, caveat",
+  report, monthhour" (`{side}` as in "What-if, monthhour"), "What-if, report, curtailment" (the tab's curtailment
+  duration table, when a profile has a curtailed hour), "What-if, report, sources" and "What-if, report, caveat",
   each with the tab's own rows. A section with no input is left out, never shown as zero. Every page carries "What-if,
   report, footer" (`{built}`, the data date). One run at one substation: no verdict, no order.
 
@@ -707,6 +717,13 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, curtailment grid, hours, read | curtailed in {hours} hours |
 | What-if, curtailment grid, before | This run was stored before hourly curtailment was kept. Run it again to see when its curtailment falls. |
 | What-if, curtailment grid, none | No hour of this run is curtailed. |
+| What-if, curtailment duration | How deep and how often curtailment goes |
+| What-if, curtailment duration, intro | Each profile's hourly curtailment over the year, sorted from highest to lowest: the power curtailed in at least so many hours. One substation's year, from the estimate: not a utility's curtailment forecast or offer. |
+| What-if, curtailment duration, caption | Power curtailed in at least so many hours a year |
+| What-if, curtailment duration, hours | Hours a year |
+| What-if, curtailment duration, column | {side} ({unit}) |
+| What-if, curtailment duration, chart | Curtailment duration curve: the power curtailed against the hours of the year, highest first |
+| What-if, report, curtailment | Curtailment duration (indicative) |
 | What-if, hourly, month | Month |
 | What-if, hourly, highest | {side}, highest |
 | What-if, hourly, lowest | {side}, lowest |
@@ -891,6 +908,13 @@ JA UI copy:
 | What-if, curtailment grid, hours, read | 抑制される時間は{hours}時間 |
 | What-if, curtailment grid, before | この試算は、時刻別の抑制を保存する前に実行されました。抑制が生じる時期を見るには、もう一度試算してください。 |
 | What-if, curtailment grid, none | この試算では、抑制される時間はありません。 |
+| What-if, curtailment duration | 抑制の深さと頻度 |
+| What-if, curtailment duration, intro | 1年間の時刻別の抑制を、大きい順に並べたものです。表の値は、少なくともその時間数にわたって抑制される電力です。推計にもとづく1つの配変の1年分であり、電力会社の抑制見通しや提示ではありません。 |
+| What-if, curtailment duration, caption | 年間の時間数ごとの、少なくともその時間にわたって抑制される電力 |
+| What-if, curtailment duration, hours | 年間の時間数 |
+| What-if, curtailment duration, column | {side}({unit}) |
+| What-if, curtailment duration, chart | 抑制の持続曲線:抑制される電力を大きい順に、年間の時間に対して描いたもの |
+| What-if, report, curtailment | 抑制の持続曲線(目安) |
 | What-if, hourly, month | 月 |
 | What-if, hourly, highest | {side}の最大 |
 | What-if, hourly, lowest | {side}の最小 |
