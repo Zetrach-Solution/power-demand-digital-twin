@@ -1,8 +1,6 @@
-"""conf/deploy/staging_deploy.py and the `deploy` job of .github/workflows/build_images.yml (decision 0051, slice 3): staging runs the digests recorded for the merged
-commit, on the members' site's compose file, and records a staging deployment with both digests.
+"""conf/deploy/staging_deploy.py: staging and production on ESI, each on a user-space host (bundle, rollback, show, rebuild, expire, images).
 
-No docker, no git, no network: the host, GitHub and the probe are injected. What runs on the runner is the same code with the real docker and release_up.sh.
-Staging on a user-space host (bundle, rollback, show) is tested the same way: rootless Docker, systemd and sops are a stand-in, the bundle a folder of small files.
+No docker, no git, no network: rootless Docker, systemd and sops are a stand-in, the bundle a folder of small files, GitHub and the probe are injected.
 """
 import hashlib
 import importlib.util
@@ -28,105 +26,14 @@ def digest_of(text):
     return "sha256:" + hashlib.sha256(text.encode()).hexdigest()
 
 
-def record(sha):
-    images = {n: {"digest": digest_of(n + sha), "tag": f"{n}:{sha}", "repo_digests": [], "built_by": sha} for n in ("pgdt-api", "pgdt-web", "pgdt-pubdb")}
-    images["pgdt-pubdb"]["dockerfile_blob"] = "1" * 40
-    return {"schema": 1, "commit": sha, "source": "https://github.com/o/r", "run": "https://run/1", "built_at": "2026-11-25T00:00:00Z", "images": images}
-
-
-class FakeHost:
-    def __init__(self, head=A, images=None, holders=(), volume=True, code=0):
-        self._head, self.holders, self.volume, self.code = head, list(holders), volume, code
-        self.images = set(images if images is not None else [digest_of(n + A) for n in ("pgdt-api", "pgdt-web")])
-        self.calls = []
-
-    def head(self):
-        return self._head
-
-    def image_id(self, ref):
-        d = ref.split("@", 1)[1] if "@" in ref else None
-        return d if d in self.images else None
-
-    def port_projects(self, port):
-        self.calls.append(("ps", port))
-        return self.holders
-
-    def volume_exists(self, name):
-        self.calls.append(("volume", name))
-        return self.volume
-
-    def release_up(self, env):
-        self.calls.append(("up", dict(env)))
-        return self.code
-
-
-class FakeGitHub:
-    def __init__(self):
-        self.calls = []
-
-    def call(self, method, path, body=None, ok_missing=False):
-        self.calls.append((method, path, body))
-        return {"id": 42} if path == "/deployments" else {}
-
-    def states(self):
-        return [b["state"] for m, p, b in self.calls if p.endswith("/statuses")]
-
-
-@pytest.fixture
-def folder(tmp_path):
-    sd.digests.write(tmp_path, record(A))
-    return tmp_path
-
-
-def run(folder, host=None, gh=None, probe=(True, "answered 200 200")):
-    return sd.deploy(A, folder, host or FakeHost(), gh, "https://run/2", prober=lambda: probe)
-
-
-# ---- the rules ----
-
-def test_the_committed_staging_identity_is_prods_stack_definition_on_the_loopback():
-    staging, lan = sd.identity("staging"), sd.identity("lan")
-    assert sd.identity_problems(staging, lan) == []
-    assert "compose file" in " ".join(sd.identity_problems({**staging, "GATEWAY_COMPOSE_FILE": "compose.yaml"}, lan))
-    assert "bind" in " ".join(sd.identity_problems({**staging, "GATEWAY_BIND": "0.0.0.0"}, lan))
-    assert "18443" in " ".join(sd.identity_problems({**staging, "GATEWAY_PORT": "8443"}, lan))
-    assert "shares" in " ".join(sd.identity_problems({**staging, "KEYCLOAK_VOLUME": lan["KEYCLOAK_VOLUME"]}, lan))
-
-
-def test_the_deploy_hands_compose_the_two_pins_and_the_commit_as_the_tag():
-    rec = record(A)
-    assert sd.release_env(rec) == {"PGDT_API_IMAGE": "pgdt-api@" + rec["images"]["pgdt-api"]["digest"],
-                                   "PGDT_WEB_IMAGE": "pgdt-web@" + rec["images"]["pgdt-web"]["digest"], "PGDT_IMAGE_TAG": A}
-    assert "PGDT_PUBDB_IMAGE" not in sd.release_env(rec)                     # compose.lan.yaml has no publication database
-
-
-def test_the_staging_deployment_record_carries_both_digests():
-    rec = record(A)
-    body = sd.deployment_body(rec, "https://run/2")
-    assert (body["environment"], body["task"], body["ref"], body["production_environment"], body["required_contexts"]) == ("staging", "deploy:images", A, False, [])
-    assert body["payload"]["images"] == {n: rec["images"][n]["digest"] for n in ("pgdt-api", "pgdt-web")} and body["payload"]["commit"] == A
-    assert len(body["description"]) <= 140 and rec["images"]["pgdt-web"]["digest"][:19] in body["description"]
-    assert sd.TASK == sd.promote.STAGING_TASK and sd.ENVIRONMENT == sd.promote.STAGING_ENVIRONMENT       # what promote.py looks for
-
-
-def test_only_another_project_on_the_port_is_a_holder():
-    assert sd.foreign_holders(["pgdt_staging", "pgdt_staging"], "pgdt_staging") == []
-    assert sd.foreign_holders(["pgdt_gateway_dryrun", "pgdt_staging", ""], "pgdt_staging") == ["(no project)", "pgdt_gateway_dryrun"]
-
-
-def test_git_bash_is_found_and_the_wsl_launcher_is_never_used():
-    env = {"ProgramFiles": "C:\\Program Files"}
-    assert sd.git_bash(which=lambda n: "C:\\Windows\\System32\\bash.exe", environ=env, windows=True, exists=lambda p: p.endswith("Git\\bin\\bash.exe")).endswith("Git\\bin\\bash.exe")
-    assert sd.git_bash(which=lambda n: "C:\\Windows\\System32\\bash.exe", environ=env, windows=True, exists=lambda p: False) is None
-    assert sd.git_bash(which=lambda n: "/usr/bin/bash", environ={}, windows=False) == "/usr/bin/bash"
-
+# ---- the deploy-time probe ----
 
 def test_the_probe_is_retried_while_the_proxy_starts():
     answers = iter([(False, "URLError"), (False, "answered 502 200"), (True, "answered 200 200")])
     slept = []
     assert sd.probe(check=lambda: next(answers), sleep=slept.append, wait=3) == (True, "answered 200 200") and slept == [3, 3]
     assert sd.probe(attempts=2, check=lambda: (False, "answered 502 502"), sleep=lambda s: None) == (False, "answered 502 502")
-    assert sd.PROBE[0] == "https://localhost:18443/api/v1/copy" and "openid-connect/auth?client_id=pgdt-web" in sd.PROBE[1]
+    assert sd.USER_PROBE == ("https://localhost:18443/api/v1/copy", "https://localhost:18443/")
 
 
 def test_the_probe_is_the_probe_modules_with_the_members_sites_timeout_and_user_agent(monkeypatch):
@@ -137,62 +44,10 @@ def test_the_probe_is_the_probe_modules_with_the_members_sites_timeout_and_user_
         return True, "answered 200 200"
     monkeypatch.setattr(sd.probes, "probe_urls", probe_urls)
     assert sd.probe(sleep=lambda s: None) == (True, "answered 200 200")
-    assert seen == [(sd.PROBE, 15, "pgdt-promote", None, None)]
+    assert seen == [(sd.USER_PROBE, 15, "pgdt-promote", None, None)]               # staging's URLs unless a profile gives its own
 
 
-# ---- the deploy ----
-
-def test_a_deploy_starts_the_recorded_digests_probes_and_records_success(folder):
-    host, gh = FakeHost(), FakeGitHub()
-    assert run(folder, host, gh)["commit"] == A
-    up = [c for c in host.calls if c[0] == "up"]
-    assert len(up) == 1 and up[0][1] == sd.release_env(record(A))
-    assert [c[0] for c in host.calls] == ["ps", "volume", "up"]                                  # every check before the stack is touched
-    assert gh.calls[0][1] == "/deployments" and gh.calls[0][2]["payload"]["images"]["pgdt-api"] == digest_of("pgdt-api" + A)
-    assert gh.states() == ["in_progress", "success"]
-    assert all(b["environment"] == "staging" and b["environment_url"] == "https://localhost:18443" for m, p, b in gh.calls if p.endswith("/statuses"))
-
-
-def test_without_a_record_flag_nothing_is_recorded(folder):
-    host = FakeHost()
-    run(folder, host, None)
-    assert [c[0] for c in host.calls] == ["ps", "volume", "up"]
-
-
-@pytest.mark.parametrize("case,want", [
-    ("another checkout", "this checkout"),
-    ("no record", "no image record"),
-    ("image gone", "not in the local image store"),
-    ("dryrun holds the port", "pgdt_gateway_dryrun"),
-    ("no keycloak volume", "does not exist"),
-])
-def test_a_refusal_starts_nothing_and_records_nothing(folder, tmp_path, case, want):
-    host, gh = FakeHost(), FakeGitHub()
-    target = folder
-    if case == "another checkout":
-        host._head = B
-    elif case == "no record":
-        target = tmp_path / "empty"
-    elif case == "image gone":
-        host.images.discard(digest_of("pgdt-web" + A))
-    elif case == "dryrun holds the port":
-        host.holders = ["pgdt_gateway_dryrun"]
-    elif case == "no keycloak volume":
-        host.volume = False
-    with pytest.raises(sd.Stop, match=want) as e:
-        sd.deploy(A, target, host, gh, "", prober=lambda: (True, "ok"))
-    assert not [c for c in host.calls if c[0] == "up"] and gh.calls == []
-    if case in ("dryrun holds the port", "no keycloak volume"):
-        assert "Retire the dryrun staging stack" in str(e.value)                                  # the message names the Operator's step
-
-
-@pytest.mark.parametrize("code,probe,want", [(1, (True, "answered 200 200"), "exited 1"), (0, (False, "answered 502 200"), "did not answer 200")])
-def test_a_failed_start_or_probe_is_recorded_as_failure(folder, code, probe, want):
-    host, gh = FakeHost(code=code), FakeGitHub()
-    with pytest.raises(sd.Stop, match=want):
-        run(folder, host, gh, probe)
-    assert gh.states() == ["in_progress", "failure"]
-
+# ---- the script ----
 
 def test_the_deploy_never_swaps_a_folder_and_names_no_host_path():
     text = (ROOT / "conf" / "deploy" / "staging_deploy.py").read_text(encoding="utf-8")
@@ -200,22 +55,15 @@ def test_the_deploy_never_swaps_a_folder_and_names_no_host_path():
     assert not any(s in text for s in ("C:\\", "C:/", "D:/", "/c/Users", "pgdt_scratch"))
 
 
-# ---- the workflow ----
-
-def test_the_deploy_job_follows_the_build_on_its_runner_in_its_group_and_may_write_only_deployments():
-    text = (ROOT / ".github" / "workflows" / "build_images.yml").read_text(encoding="utf-8")
-    wf = yaml.safe_load(text)
-    assert wf["concurrency"] == {"group": "build-images", "cancel-in-progress": False}             # one build and deploy at a time, in merge order
-    assert wf["permissions"] == {"contents": "read"}
-    job = wf["jobs"]["deploy"]
-    assert job["needs"] == "build" and job["if"].startswith("${{ (github.ref == 'refs/heads/main') && ")
-    assert job["runs-on"] == wf["jobs"]["build"]["runs-on"] == ["self-hosted", "deploy-staging"]  # the image store the build wrote
-    assert job["permissions"] == {"contents": "read", "deployments": "write"} and "environment" not in job
-    step = job["steps"][-1]
-    assert step["env"]["DEPLOY_SHA"] == "${{ github.sha }}" and step["env"]["GITHUB_TOKEN"] == "${{ github.token }}"
-    assert "staging_deploy.py deploy --sha $env:DEPLOY_SHA --record" in step["run"] and "${{" not in step["run"]
-    assert "secrets." not in text and "docker push" not in text and "workflow_run" not in (wf.get("on") or wf.get(True))
-    assert re.search(r"actions/checkout@[0-9a-f]{40}", text)
+def test_the_windows_staging_deploy_is_gone():
+    """The Windows staging stack and its deploy retired on 2026-12-23 (#744): staging and production run on ESI only, so no build workflow job starts a stack
+    and this script has no `deploy` command and reads no host image record."""
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "build_images.yml").read_text(encoding="utf-8"))
+    assert set(wf["jobs"]) == {"publish"}
+    text = (ROOT / "conf" / "deploy" / "staging_deploy.py").read_text(encoding="utf-8")
+    assert "release_up.sh" not in text and "records_dir" not in text and "deploy-staging" not in text
+    with pytest.raises(SystemExit):
+        sd.main(["deploy", "--sha", "a" * 40])
 
 
 # ---- staging on a user-space host (RUNBOOK, "Staging on ESI"): bundle, rollback, show ----

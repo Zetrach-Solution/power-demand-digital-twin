@@ -1,26 +1,16 @@
-# Build once (decision 0051, slice 2): every push to main builds pgdt-api and pgdt-web from that commit, once, labels them with the commit
-# (org.opencontainers.image.revision = the commit, org.opencontainers.image.source = the repository) and records their content digests on this host. pgdt-pubdb is built
-# only when no recorded image was built from the same db/Dockerfile. What it builds, checks and writes is in conf/deploy/image_digests.py; the digests go into the run's
-# summary and into one record file per commit.
-#
-# Supply chain, in the same job and the same record: an SPDX JSON SBOM of each image (syft), grype's vulnerability findings for that SBOM, and the build's provenance
-# (the commit, this run's id, attempt and URL, the runner, each Dockerfile's base images by digest and the sha256 of each lock file). They go into the record's
-# folder (`<commit>.json` and `<commit>/`) and into a run artifact. syft and grype are Anchore's release binaries at an exact version, fetched by the job and checked
-# against the sha256 pinned below before they run; neither sends an image anywhere, and grype downloads only its vulnerability database.
-#
-# GHCR (#497; decision 0051, slice 7): the `publish` job builds the same two images again on a GitHub-hosted runner (the repository is public, so it costs
-# nothing), and with them the substation load engine's batch image pgdt-substation-load (packages/substation-load/Dockerfile, its own folder as the build
-# context; decision 0080, #1101: dt/registry/model_registry.py `register` takes its digest), pushes the three to ghcr.io/zetrach-solution/pgdt-api,
-# pgdt-web and pgdt-substation-load tagged by the commit, attests each digest's build provenance with GitHub's artifact
-# attestations (actions/attest; Sigstore, stored with this repository and pushed beside the image) and uploads the record `image-digests.json` (the commit, each image and its
-# digest; conf/deploy/image_digests.py `published`) as the run artifact `image-digests`. A later job reads it by run id with its own job token. The
-# pgdt-api and pgdt-web are built from the same commit and Dockerfiles as the host's, but they are a second build with digests of their own: until the Windows staging
-# deploy and the promotion record retire (#803, #799 slice 2), the host build and its records stay, and they are what staging (18443) and `promote` read.
-# The retire condition of `build` and `deploy`: no job and no tool reads PGDT_IMAGE_RECORDS any more; the host's fetch of syft and grype goes with `build`.
-# The GHCR images' own supply chain, in `publish`: an SPDX JSON SBOM of each pushed digest (anchore/sbom-action, syft), attested as an SBOM attestation (actions/attest,
+# Build once, promote by digest (decision 0051; #497): every push to main builds pgdt-api, pgdt-web and the substation load engine's batch image
+# pgdt-substation-load once, on a GitHub-hosted runner (the repository is public, so it costs nothing), and pushes them to ghcr.io/zetrach-solution/pgdt-api,
+# pgdt-web and pgdt-substation-load tagged by the commit (org.opencontainers.image.revision = the commit, org.opencontainers.image.source = the repository).
+# The engine's context is its own folder, packages/substation-load (decision 0080, #1101: dt/registry/model_registry.py `register` takes its digest).
+# The job attests each digest's build provenance with GitHub's artifact attestations (actions/attest; Sigstore, stored with this repository and pushed beside
+# the image) and uploads the record `image-digests.json` (the commit, each image and its digest; conf/deploy/image_digests.py `published`) as the run
+# artifact `image-digests`. That record is the deployment gate: promote.yml downloads it by run id with its own job token, verifies each digest's provenance,
+# scans it and promotes only the digests it names (conf/deploy/promote.py); staging and production on ESI pull those digests from GHCR, provenance verified
+# first (conf/deploy/staging_deploy.py images). Nothing is built twice and nothing runs on the Windows host.
+# The images' supply chain: an SPDX JSON SBOM of each pushed digest (anchore/sbom-action, syft), attested as an SBOM attestation (actions/attest,
 # stored with this repository; pushed beside the image only when the repository variable PGDT_SBOM_PUSH_TO_REGISTRY is `true`, unset until the project lead's GO for
 # that push) and scanned by grype (anchore/scan-action) with the promotion's configuration (`image_digests.py grype-config`: findings with a fix only, cutoff
-# critical), which reports only, as the host build does, and never holds the record; the job summary counts the critical findings with a fix per image. The
+# critical), which reports only and never holds the record; the job summary counts the critical findings with a fix per image. The
 # release gate is promote.yml's scan of the same digests (#1414). The SBOMs and the findings are the run artifact `image-supply-chain`. syft and grype are the
 # versions the two actions pin at their pinned commits.
 # The packages are public by the project lead's ruling of 2026-12-11 (decision 0051's log; the project lead's GO, recorded on #497:
@@ -29,116 +19,18 @@
 # pgdt-substation-load is public by the project lead's GO of 2026-12-19, recorded on #1101 (https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1101#issuecomment-7862309475):
 # its src/ is code plus published_calibration.json, the submitted manuscript's parameter table (Appendix A), public on main since #1108.
 #
-# Staging deploys itself (decision 0051, slice 3; rule A of 2026-11-22): the `deploy` job then starts the committed `staging` identity (compose.lan.yaml, the members'
-# site's own stack definition) at the digests just recorded, probes https://localhost:18443 and records a GitHub Deployment in the environment `staging` with both
-# digests. What it checks and runs is in conf/deploy/staging_deploy.py. The members' site (8443) is not touched here: the Lead promotes a digest there.
-# The deploy is a job of this workflow, not a workflow of its own triggered by this one: it reads the record of `github.sha`, the commit the build job built, and the
-# concurrency group below holds both jobs, so one merge is built and deployed before the next starts and staging only moves forward, one deploy per recorded digest.
-# (A `workflow_run` trigger would run on the default branch's newest commit, not necessarily the one built, in a group of its own.)
-#
-# Only pushes to main, which are code a pull request already went through, and a dispatch from main: no pull request reaches this runner, which has Docker (Zetrach-Solution/power-grid-dt-history#1809).
-# It reads the repository, builds into the host's own image store (until the registry of slice 7) and writes the record into the folder that PGDT_IMAGE_RECORDS names in the
-# runner's environment, outside the repository; there is no default, and the job stops when it is unset. The deploy reads the operator's secrets file through
-# PGDT_ENV_DIR, also from the runner's environment. This workflow holds no secret; the `publish` job's token writes only its three packages and their
-# attestations, and the `deploy` job's only deployment records.
+# Only pushes to main, which are code a pull request already went through: no pull request and no dispatch reaches this workflow. It holds no secret; the
+# job's token writes only its three packages and their attestations.
 name: build images
 
 on:
   push:
     branches: [main]
-  workflow_dispatch:
-
-defaults:
-  run:
-    # The same shell declaration as gates.yml: the runner's generated .ps1 files are refused by the machine's execution policy.
-    shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
-
-concurrency:
-  # One build and deploy at a time, and none is cancelled: a build cut off after `docker build` would leave images with no record, and a deploy cut off half way would
-  # leave staging half started. A later push waits its turn and builds and deploys its own commit.
-  group: build-images
-  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: build pgdt-api and pgdt-web once and record their digests
-    # Only main: a dispatch from another branch would build that branch's code on a runner with Docker.
-    if: ${{ (github.ref == 'refs/heads/main') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    # The runner that holds the staging deploy: Docker and the image store that staging and prod run from. The label moves to `deploy` with the deploy job's.
-    runs-on: [self-hosted, deploy-staging]
-    timeout-minutes: 60
-    env:
-      # The scanners: exact releases, each checked against the sha256 GitHub lists for that release asset (the windows_amd64 zip), released at least two weeks before
-      # they were pinned. A change of version changes both lines of that tool in one pull request.
-      SYFT_VERSION: "1.57.1"
-      SYFT_SHA256: 3a01fe865076bb548352195b77e88fa4649277861ea458efe165c3a810b6dcc7
-      GRYPE_VERSION: "0.121.3"
-      GRYPE_SHA256: 3007a5afea25c60030a49d6c24d4e5abb6c94c0dbeed7ea303eb26df8e900c18
-      # No threshold: main's build reports only, so an advisory published tomorrow never stops an unrelated merge. The release gate is the promotion (#1414).
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: the Python environment from the lock file, the repository installed
-        uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
-
-      - name: fetch syft and grype and check them against their pinned sha256
-        # The zip is kept in the runner's tool cache and checked again on every run; the binaries are unpacked from the checked zip each time, so a changed file in the
-        # cache is never run. A zip whose sha256 differs is deleted and the job stops.
-        run: |
-          $ErrorActionPreference = "Stop"
-          $ProgressPreference = "SilentlyContinue"
-          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-          $tools = @(@{ name = "syft"; version = $env:SYFT_VERSION; sha256 = $env:SYFT_SHA256 }, @{ name = "grype"; version = $env:GRYPE_VERSION; sha256 = $env:GRYPE_SHA256 })
-          foreach ($t in $tools) {
-            $dir = Join-Path $env:RUNNER_TOOL_CACHE "pgdt-scan\$($t.name)-$($t.version)"
-            $asset = "$($t.name)_$($t.version)_windows_amd64.zip"
-            $zip = Join-Path $dir $asset
-            New-Item -ItemType Directory -Force $dir | Out-Null
-            if (-not (Test-Path $zip) -or (Get-FileHash -Algorithm SHA256 $zip).Hash -ne $t.sha256) {
-              Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/anchore/$($t.name)/releases/download/v$($t.version)/$asset" -OutFile $zip
-            }
-            $got = (Get-FileHash -Algorithm SHA256 $zip).Hash
-            if ($got -ne $t.sha256) { Remove-Item -Force $zip; Write-Output "$asset has sha256 $got, not the pinned $($t.sha256)"; exit 1 }
-            $bin = Join-Path $dir "bin"
-            if (Test-Path $bin) { Remove-Item -Recurse -Force $bin }
-            Expand-Archive -Path $zip -DestinationPath $bin
-            Write-Output "$($t.name) $($t.version): $asset sha256 $got"
-          }
-
-      - name: build this commit once, make its SBOMs and scans, and record the digests and the provenance
-        # The values reach the script through the environment, not through the script text.
-        env:
-          BUILD_SHA: ${{ github.sha }}
-          BUILD_SOURCE: ${{ github.server_url }}/${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          PYTHONIOENCODING: utf-8
-          GRYPE_DB_CACHE_DIR: ${{ runner.tool_cache }}/pgdt-scan/grype-db
-          GRYPE_CHECK_FOR_APP_UPDATE: "false"
-          SYFT_CHECK_FOR_APP_UPDATE: "false"
-        run: |
-          $syft = Join-Path $env:RUNNER_TOOL_CACHE "pgdt-scan\syft-$env:SYFT_VERSION\bin\syft.exe"
-          $grype = Join-Path $env:RUNNER_TOOL_CACHE "pgdt-scan\grype-$env:GRYPE_VERSION\bin\grype.exe"
-          $out = Join-Path $env:RUNNER_TEMP "image-supply-chain"
-          .venv/Scripts/python.exe conf/deploy/image_digests.py build --sha $env:BUILD_SHA --source $env:BUILD_SOURCE --run $env:RUN_URL --summary $env:GITHUB_STEP_SUMMARY --syft $syft --grype $grype --artifacts $out
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: keep the record, the SBOMs and the findings as a run artifact
-        # Also when the build step failed: that is when the findings are read. The host folder stays the record of truth, so a full artifact quota (shared with
-        # GitHub Packages on the account's plan) never stops a merge, and the copy is kept seven days.
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
-        with:
-          name: image-supply-chain-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/image-supply-chain
-          if-no-files-found: warn
-          retention-days: 7
-
   publish:
     name: publish pgdt-api, pgdt-web and pgdt-substation-load to GHCR, attest them and record their digests
     # A push to main only: a dispatch or a later run of the same commit would build again and move the commit's tag to new digests (build once).
@@ -388,31 +280,3 @@ jobs:
             ${{ runner.temp }}/grype-pgdt-*.json
           if-no-files-found: warn
           retention-days: 90
-
-  deploy:
-    name: deploy the recorded digests to staging (18443)
-    needs: build
-    if: ${{ (github.ref == 'refs/heads/main') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    # The same runner as the build: the images are in its local store until the registry of slice 7.
-    runs-on: [self-hosted, deploy-staging]
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      deployments: write          # the staging deployment record, and nothing else
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: the Python environment from the lock file, the repository installed
-        uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
-
-      - name: start staging at this commit's digests, probe it and record it
-        env:
-          DEPLOY_SHA: ${{ github.sha }}
-          GITHUB_TOKEN: ${{ github.token }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          PYTHONIOENCODING: utf-8
-        run: |
-          .venv/Scripts/python.exe conf/deploy/staging_deploy.py deploy --sha $env:DEPLOY_SHA --record --summary $env:GITHUB_STEP_SUMMARY
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

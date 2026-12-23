@@ -1,7 +1,7 @@
-"""conf/deploy/image_digests.py and .github/workflows/build_images.yml (decision 0051, slice 2): build once per merge, name each image by its digest, keep the record.
+"""conf/deploy/image_digests.py and .github/workflows/build_images.yml (decision 0051): build once per merge, name each image by its digest, keep the record:
+the GHCR publish record the promotion reads, and the host records of the retired Windows build that build_bundle.py --from-record still reads.
 
-No docker, no git, no network: the image store, the builds and the checkout are injected. What runs on the runner is the same code with the real docker; its first run on main
-is where the pin form is proven against the host's own image store (the step stops when a pin does not resolve or compose renders something else).
+No docker, no git, no network: the image store, the builds and the checkout are injected.
 """
 import hashlib
 import importlib.util
@@ -402,52 +402,16 @@ def test_a_build_whose_result_cannot_be_pinned_writes_no_record(tmp_path, checko
 
 # ---- the workflow ----------------------------------------------------------------------------------------------------------------------------------------------------------
 
-def test_the_workflow_builds_main_only_on_the_staging_runner_one_at_a_time_and_holds_no_secret():
+def test_the_workflow_runs_on_a_push_to_main_only_with_one_hosted_job_and_holds_no_secret():
+    """Build once, promote by digest: every merge to main is published to GHCR once, by one job on a GitHub-hosted runner. No pull request and no dispatch
+    reaches it, no job runs on the Windows host (retired, #744), and no group serialises the runs: each commit pushes its own tag, so none is skipped."""
     text = (ROOT / ".github" / "workflows" / "build_images.yml").read_text(encoding="utf-8")
     wf = yaml.safe_load(text)
     on = wf.get("on") or wf.get(True)
-    assert set(on) == {"push", "workflow_dispatch"} and on["push"] == {"branches": ["main"]}      # never a pull request: this runner has Docker (Zetrach-Solution/power-grid-dt-history#1809); every merge, no path filter
-    assert wf["permissions"] == {"contents": "read"}
-    assert wf["concurrency"] == {"group": "build-images", "cancel-in-progress": False}
-    job = wf["jobs"]["build"]
-    assert job["if"].startswith("${{ (github.ref == 'refs/heads/main') && ")                                 # a dispatch from another branch builds nothing
-    assert job["runs-on"] == ["self-hosted", "deploy-staging"]
-    uses = [s.get("uses", "") for s in job["steps"]]
-    assert uses[0].startswith("actions/checkout@") and re.search(r"@[0-9a-f]{40}\s", text) and "./.github/actions/setup-pgdt" in uses
-    step = next(s for s in job["steps"] if "image_digests.py build" in s.get("run", ""))
-    assert step["env"]["BUILD_SHA"] == "${{ github.sha }}" and step["env"]["BUILD_SOURCE"] == "${{ github.server_url }}/${{ github.repository }}"
-    assert "image_digests.py build --sha $env:BUILD_SHA --source $env:BUILD_SOURCE" in step["run"] and "--summary $env:GITHUB_STEP_SUMMARY" in step["run"]
-    assert "${{" not in step["run"] and "secrets." not in text and "docker push" not in text and "docker login" not in text
-
-
-def test_the_workflow_fetches_the_scanners_at_an_exact_version_checked_by_sha256_and_keeps_what_they_made():
-    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "build_images.yml").read_text(encoding="utf-8"))
-    job = wf["jobs"]["build"]
-    env = job["env"]
-    for tool in ("SYFT", "GRYPE"):
-        assert re.fullmatch(r"\d+\.\d+\.\d+", env[f"{tool}_VERSION"]), tool                           # an exact release, never `latest` or a range
-        assert re.fullmatch(r"[0-9a-f]{64}", env[f"{tool}_SHA256"]), tool
-    assert "SCAN_FAIL_ON" not in env                                                                              # main reports only; the gate is the promotion's (#1414)
-    steps = job["steps"]
-    names = [s.get("name", s.get("uses", "")) for s in steps]
-    fetch = next(s for s in steps if "Get-FileHash" in s.get("run", ""))
-    build = next(s for s in steps if "image_digests.py build" in s.get("run", ""))
-    keep = next(s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@"))
-    assert steps.index(fetch) < steps.index(build) < steps.index(keep), names
-    run = fetch["run"]
-    assert "https://github.com/anchore/$($t.name)/releases/download/v$($t.version)/$asset" in run and "_windows_amd64.zip" in run
-    assert "$env:SYFT_SHA256" in run and "$env:GRYPE_SHA256" in run and "-ne $t.sha256" in run and "exit 1" in run
-    assert run.index("Get-FileHash -Algorithm SHA256 $zip).Hash\n") < run.index("Expand-Archive")                # checked before anything is unpacked
-    assert "${{" not in run
-    for flag in ("--syft $syft", "--grype $grype", "--artifacts $out"):
-        assert flag in build["run"], flag
-    assert "--fail-on" not in build["run"]
-    assert build["env"]["GRYPE_CHECK_FOR_APP_UPDATE"] == "false" and build["env"]["SYFT_CHECK_FOR_APP_UPDATE"] == "false"
-    assert build["env"]["GRYPE_DB_CACHE_DIR"].startswith("${{ runner.tool_cache }}/")
-    assert keep["if"] == "${{ !cancelled() }}" and keep["continue-on-error"] is True                             # kept when the threshold stopped the job too
-    assert keep["with"]["path"] == "${{ runner.temp }}/image-supply-chain" and "Join-Path $env:RUNNER_TEMP \"image-supply-chain\"" in build["run"]
-    assert "github.run_attempt" in keep["with"]["name"] and keep["with"]["retention-days"] <= 7
-    assert "attest" not in json.dumps(job)                                                                        # the host build is not attested; the GHCR images are
+    assert on == {"push": {"branches": ["main"]}}                                                          # every merge, no path filter, never a pull request
+    assert wf["permissions"] == {"contents": "read"} and "concurrency" not in wf and "defaults" not in wf
+    assert set(wf["jobs"]) == {"publish"} and "needs" not in wf["jobs"]["publish"]
+    assert "self-hosted" not in text and "PGDT_IMAGE_RECORDS" not in text and "secrets." not in text
 
 
 # ---- the GHCR publish (#497; decision 0051, slice 7) ----------------------------------------------------------------------------------------------------------------------

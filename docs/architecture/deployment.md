@@ -62,12 +62,12 @@ for a failed or stale DAG (decision 0086), a DAG file that does not import, or a
 
 A merge reaches the members in two moves, and only the second needs a person.
 
-1. **Every merge is built once and deployed to staging.** `.github/workflows/build_images.yml` builds `pgdt-api` and `pgdt-web`, records
-   their digests, deploys them to the Windows staging stack (`pgdt_staging`, 127.0.0.1:18443) and writes the staging deployment record
-   (decision 0051, slices 2 and 3). Its `publish` job builds the same commit on a GitHub-hosted runner and pushes the images to GHCR with
-   their attestations (slice 7). Staging on ESI serves a release bundle deployed by the Lead with `conf/deploy/staging_deploy.py bundle`.
-2. **Promotion is a dispatch and an approval.** The Lead dispatches `.github/workflows/promote.yml` (`promote` with a tag and the commit
-   staging served, or `rollback`). One approval per release (#981): its `plan` job only checks and writes nothing, and its `gate` job,
+1. **Every merge is built once and published.** The `publish` job of `.github/workflows/build_images.yml` builds `pgdt-api`, `pgdt-web`
+   and `pgdt-substation-load` on a GitHub-hosted runner, pushes them to GHCR with their attestations and keeps their digest record, the
+   deployment gate of a promotion (decision 0051, slices 2 and 7). Staging on ESI serves a commit's GHCR digests
+   (`conf/deploy/staging_deploy.py images`) or a release bundle (`bundle`), deployed by the Lead.
+2. **Promotion is a dispatch and an approval.** The Lead dispatches `.github/workflows/promote.yml` (`promote` with a tag and a main commit,
+   whose GHCR publish record it promotes, or `rollback`). One approval per release (#981): its `plan` job only checks and writes nothing, and its `gate` job,
    the one job in the GitHub environment `production`, waits for the approval of its one reviewer (deployments from `main` only;
    `infra/terraform/github`, applied with Terraform; RUNBOOK, "GitHub settings as code (Terraform)"). Then `record`, on a GitHub-hosted
    runner and the only job whose token writes contents, cuts the tag and writes the record; no self-hosted job holds `contents: write`.
@@ -75,8 +75,8 @@ A merge reaches the members in two moves, and only the second needs a person.
    `host_tasks.py migrate` (Flyway), restarts Airflow, checks its health and records the outcome (decision 0073; RUNBOOK, "Deploying to an
    ESI account"). The runner polls GitHub outbound; its runner group admits `promote.yml` on `main` alone, and its job-started hook
    (`orchestration/host/deploy_runner_hook.sh`) refuses any other job. For a `grid` release the deploy is the Lead's step until slice 4 of
-   decision 0051: on the Windows host `release_up.sh lan up` at the digests the record printed, and on ESI production
-   `staging_deploy.py bundle --environment production`.
+   decision 0051: as `pgdt-prd`, `staging_deploy.py images --environment production --release <tag>` serves the GHCR references the record
+   names.
 
 A rollback is `promote.yml rollback`, which records the previous successful target; `staging_deploy.py rollback` puts an ESI account's
 previous release back.
@@ -88,7 +88,6 @@ What still runs there serves the members until the cut-over, or is its way back.
 | Part | Where | What |
 |---|---|---|
 | `pgdt_gateway_lan` | Docker Desktop (in WSL2); `conf/gateway/compose.lan.yaml` with `env/lan.env` (decision 0051, slice 1) | the members' site on the members' site address:8443 with a supplied leaf certificate: Caddy, Keycloak (dev-file store) and the API from the grid-0.6.0 release images. The running containers were started from copies outside the repository and retire at the next `grid` promotion (RUNBOOK, "Retire the outside copies") |
-| `pgdt_staging` | the same compose file with `env/staging.env` | staging at each merge's recorded digests on 127.0.0.1:18443, with its own Keycloak; that Keycloak is backed up only by hand before a change (RUNBOOK, "The gateway's administration") |
 | `pgdt_pub` | `docker-compose.yml`, 127.0.0.1:55433 | the publication database both gateway stacks read |
 | `pgdt-db` | `docker-compose.yml`, 127.0.0.1:5432 | the warehouse frozen at E13's T0, read-only (RUNBOOK, "Freezing the Windows warehouse"); the warehouse of record is on `pgdt-svc` |
 | `pgdt_lineage` | no longer in the repository: Marquez moves to the units of `pgdt-svc` (#1319) | Marquez on loopback, receiving no event; stopped by the Lead once Marquez on ESI answers; its volume stays until ESI has held 30 days of events, and deleting it is the project lead's one-way door |
@@ -103,18 +102,16 @@ Release bundles go to `D:\pgdt_release\TAG`. The folders of the frozen warehouse
 
 | Runner | Label | Account | Jobs |
 |---|---|---|---|
-| `pgdt-svc` (the deploy runner: the user unit `pgdt-svc-runner`, `runsvc.sh` of `~/actions-runner`) | pgdt-svc (with linux, x64) | `pgdt-svc`, outbound HTTPS only; a runner group of its own restricted to this repository and to `promote.yml` on main | `promote.yml`'s `gate` and `deploy` for a `data-platform` promotion or rollback. A job queued while the runner is down waits up to 24 hours in GitHub's queue |
+| `pgdt-svc` (the deploy runner: the user unit `pgdt-svc-runner`, `runsvc.sh` of `~/actions-runner`) | pgdt-svc (with linux, x64) | `pgdt-svc`, outbound HTTPS only; a runner group of its own restricted to this repository and to `promote.yml` on main | `promote.yml`'s `gate` for a `data-platform` promotion or rollback and for every `finish` (a `grid` success is probed on the members' site's address on ESI), and its `deploy`. A job queued while the runner is down waits up to 24 hours in GitHub's queue |
 | `pgdt-esi-db-<stamp>` (the runner pool on ESI, `pgdt-runner-scaler`: one container per job, at most six; RUNBOOK, "Runner pool on ESI") | esi-db (with linux, x64) | `dev` in a container of the account's rootless Docker, on the network `pgdt-dev`; no Docker socket; the development database as `pgdt_ci_ro` only; the egress allowlist | the jobs that need the database: the gates workflow's database job (on request) and the database agent job's `work` (`claude_db.yml`) |
-| the session runner of the Windows host (`${PGDT_SESSION_RUNNER_2}` in `.github/runners.yaml`, task `GitHubActionsRunner_PGDT_unit2`), being retired | deploy-staging | the logged-on account | `build_images.yml`'s build and staging deploy, and `promote.yml`'s `gate` for a `grid` promotion or rollback or a `finish`, which probes the Windows members' site; they move off it with #803 and #799 |
-| `pgdt-deploy` (Windows service) | deploy | NETWORK SERVICE | none yet |
-| `pgdt-ai-1` (Windows service) | pgdt-ai | `.\pgdt-ai` | none: no workflow selects `pgdt-ai` |
 
 GitHub-hosted `ubuntu-latest` runs every job that needs neither the database nor a host (the project lead, 2026-12-09; the repository
 is public, so they cost nothing): the required check `unit tests (no database)`, `web` and `changes` of `gates.yml`, the whole suite on main
 (`full_suite.yml`), the end-to-end shards (`e2e.yml`), the reviewer, the agent jobs and their dispatcher, the GHCR `publish` job, the
-`status` job of `promote.yml` and the dependency review (`supply_chain.yml`).
+`status` and `plan` jobs of `promote.yml` and its `gate` for a `grid` promotion or rollback, and the dependency review (`supply_chain.yml`).
+The Windows host runs no runner.
 
 The intended labels of each runner are recorded in `.github/runners.yaml`. `tests/unit/test_runner_labels.py` (`governance/runner_labels.py`)
-holds it on every pull request: no runner with a deploy label (`deploy`, `deploy-staging`, `pgdt-svc`) can take a job a pull request
+holds it on every pull request: no runner with a deploy label (`DEPLOY_LABELS`) can take a job a pull request
 reaches, no such job selects a deploy label or runs Docker on a self-hosted runner, and every label set a workflow selects is declared.
 CI cannot read the live labels or the live units, so the Lead compares them with these files (RUNBOOK, "Runner labels" and "Host tasks").

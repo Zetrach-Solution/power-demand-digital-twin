@@ -11,9 +11,11 @@
 Run by .github/workflows/promote.yml with the job's token (GITHUB_TOKEN, GITHUB_REPOSITORY); it talks to the GitHub REST API only. The plan job runs the command with
 `--check` before the approval and writes nothing; after the approval the record job runs it and writes, and a re-run of that job takes over its earlier attempt's record
 (taken_over). It never changes the members' site (8443): it records the promotion and prints the host steps, the Lead's for grid; the deploy job runs a data-platform
-release's on pgdt-svc (decision 0073). A recorded grid success needs the site to answer the RUNBOOK's availability probe. A grid record carries the digests staging served
-of its commit (decision 0051, slice 5) and `ghcr`, the GHCR references the release gate verified and scanned (#1414), which production's `staging_deploy.py images
---release` alone admits (ghcr_of); a rollback copies its target's; a data-platform record carries none. The checks are plan_promote's, plan_rollback's and plan_finish's.
+release's on pgdt-svc (decision 0073). A recorded grid success needs the site to answer the RUNBOOK's availability probe. Build once, promote by digest: the
+deployment gate of a grid promotion is the commit's GHCR publish record (build_images.yml's `publish` job, read by ghcr_refs), and its record carries `ghcr`, the
+GHCR references the release gate verified and scanned (#1414), and `images`, their pgdt-api and pgdt-web digests (decision 0051, slice 5), which production's
+`staging_deploy.py images --release` alone admits (ghcr_of); a rollback copies its target's; a data-platform record carries none. No staging deployment record is
+required: staging on ESI is walked before a promotion, but its deploy log is not a gate. The checks are plan_promote's, plan_rollback's and plan_finish's.
 """
 import argparse
 import base64
@@ -29,14 +31,13 @@ import urllib.parse
 import urllib.request
 
 ENVIRONMENT = "production"
-STAGING_ENVIRONMENT, STAGING_TASK = "staging", "deploy:images"      # the staging deployment record (conf/deploy/staging_deploy.py)
 TASKS = ("promote", "rollback")
 TERMINAL = ("success", "failure", "error")
 TAG = re.compile(r"^(grid|data-platform)-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 ANY_PRODUCT_TAG = re.compile(r"^(grid|data-platform|estimate)-([0-9]+)\.([0-9]+)\.([0-9]+)$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 RUN_LOG = re.compile(r"/actions/runs/([0-9]+)(?:/attempts/([0-9]+))?/?$")     # a status's log_url: the run, and the attempt, that wrote it
-# The members' site's availability probe, as RUNBOOK.md "Service levels" gives it (read-only); staging_deploy.py asks PROBE_PATHS on staging. The site's
+# The members' site's availability probe, as RUNBOOK.md "Service levels" gives it (read-only); staging_deploy.py's production profile asks the same paths. The site's
 # address is the host setting MEMBERS_SITE_SETTING (conf/deploy/host.env.template, read by dt/paths.py). Unset, there is no probe, so no grid success.
 MEMBERS_SITE_SETTING, MEMBERS_PORT = "PGDT_MEMBERS_SITE_ADDRESS", 8443
 API_PROBE_PATH = "/api/v1/copy"
@@ -54,7 +55,7 @@ PIN_VARS = {"pgdt-api": "PGDT_API_IMAGE", "pgdt-web": "PGDT_WEB_IMAGE"}
 DIGEST_PRODUCTS = ("grid",)
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 RELEASE_UP = "PGDT_ENV_DIR=<folder of secrets files> ./conf/gateway/release_up.sh lan up"
-GHCR_DEPLOY = "python conf/deploy/staging_deploy.py images --environment production --release {tag}"   # the record's `ghcr`, verified first (#1414); #468 makes it the deploy
+GHCR_DEPLOY = "python conf/deploy/staging_deploy.py images --environment production --release {tag}"   # the grid deploy: the record's `ghcr`, verified first (#1414)
 GHCR_REF = re.compile(r"ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}")   # a GHCR image by digest, never a tag
 
 
@@ -126,7 +127,7 @@ def changelog_has_entry(text, tag):
 
 
 def images_of(deployment):
-    """The digests a production or staging record carries, or None when it carries none (a production record made before slice 5, or a data-platform one). A
+    """The digests a production record carries, or None when it carries none (a production record made before slice 5, or a data-platform one). A
     payload that names them in any other form is Refused: a record that cannot be read is never taken as one with no digests."""
     images = (deployment.get("payload") or {}).get("images")
     if images is None:
@@ -149,20 +150,22 @@ def pins(images):
     return {PIN_VARS[n]: f"{n}@{images[n]}" for n in IMAGES}
 
 
-def served_images(staging, sha):
-    """The digests of the served staging record of sha (staging_served), or Refused: a grid promotion and a grid rollback take only what staging served."""
-    if staging is None:
-        raise Refused(f"staging has no successful deployment record of {sha[:10]} (environment `{STAGING_ENVIRONMENT}`, task `{STAGING_TASK}`)")
-    images = images_of(staging)
-    if images is None:
-        raise Refused(f"the staging deployment record {staging.get('id')} of {sha[:10]} carries no image digests, so there is none to promote (decision 0051, slices 3 and 5)")
-    return images
+def published_images(ghcr, sha):
+    """The pgdt-api and pgdt-web digests of sha's GHCR publish record (ghcr_refs: `api` and `web`, each `<repository>@sha256:<digest>`), or Refused: a grid
+    promotion takes only the digests build_images.yml's publish job pushed and attested (build once, promote by digest)."""
+    if not ghcr:
+        raise Refused(f"there is no published GHCR record of {sha[:10]}: only images build_images.yml published and attested are promoted (#1414)")
+    refs = {"pgdt-api": ghcr.get("api"), "pgdt-web": ghcr.get("web")}
+    if not all(GHCR_REF.fullmatch(str(r)) for r in refs.values()):
+        raise Refused(f"the published GHCR record of {sha[:10]} names pgdt-api and pgdt-web as {refs!r}, not as ghcr.io references pinned by @sha256:")
+    return {n: r.split("@", 1)[1] for n, r in refs.items()}
 
 
-def plan_promote(tag, sha, *, existing_tags, on_main, changelog_text, staging, deployments, first_changelog=None):
-    """What `promote` will do, or Refused. existing_tags maps each tag name to the commit it points to (None when not read). staging is the served staging record
-    of the sha (staging_served), or None when staging never served it; a grid promotion takes its digests. first_changelog is the product's changelog as the
-    history first holds it (GitHub.first_file), the floor of check_version_is_next."""
+def plan_promote(tag, sha, *, existing_tags, on_main, changelog_text, deployments, published=None, first_changelog=None):
+    """What `promote` will do, or Refused. existing_tags maps each tag name to the commit it points to (None when not read). published returns the commit's
+    GHCR references (ghcr_refs), called only for a grid promotion that passed every other check: its record is the deployment gate, and the plan takes its
+    references and their digests. first_changelog is the product's changelog as the history first holds it (GitHub.first_file), the floor of
+    check_version_is_next."""
     product, _ = parse_tag(tag)
     check_sha(sha)
     create_tag = True
@@ -179,12 +182,10 @@ def plan_promote(tag, sha, *, existing_tags, on_main, changelog_text, staging, d
         raise Refused(f"{sha[:10]} is not on main: a release tag goes only on a main commit (decision 0026 point 2)")
     if not changelog_has_entry(changelog_text, tag):
         raise Refused(f"docs/changelog/{product}.md at {sha[:10]} has no entry `## [{tag}]`: the entry comes first (decision 0026 point 5)")
-    if staging is None:
-        raise Refused(f"staging has no successful deployment record of {sha[:10]}: promote only a build that was served and walked on 18443 "
-                      "(the deploy job of build_images.yml records it)")
-    plan ={"action": "promote", "tag": tag, "sha": sha, "product": product, "create_tag": create_tag}
+    plan = {"action": "promote", "tag": tag, "sha": sha, "product": product, "create_tag": create_tag}
     if product in DIGEST_PRODUCTS:
-        plan["images"] = served_images(staging, sha)
+        plan["ghcr"] = published() if published else None
+        plan["images"] = published_images(plan["ghcr"], sha)
     return plan
 
 
@@ -212,25 +213,17 @@ def attempt_url(run_url, environ=None):
     return f"{run_url.rstrip('/')}/attempts/{attempt}" if run_url and attempt else run_url
 
 
-def staging_served(deployments, sha):
-    """The newest staging deployment record of this commit that ended in success (its newest terminal status), or None. Actions' own deployments (task `deploy`)
-    do not count. Its payload's `images` are the digests staging served (conf/deploy/staging_deploy.py deployment_body)."""
-    served = [d for d in deployments
-              if d.get("environment") == STAGING_ENVIRONMENT and d.get("task") == STAGING_TASK and d.get("sha") == sha and outcome(d) == "success"]
-    return max(served, key=lambda d: (d.get("created_at") or "", d.get("id") or 0)) if served else None
-
-
 def recorded(deployments):
     """This workflow's own records (task promote or rollback in `production`), newest first. Actions' own deployment of the job's environment is not one."""
     mine = [d for d in deployments if d.get("task") in TASKS and d.get("environment") == ENVIRONMENT]
     return sorted(mine, key=lambda d: (d.get("created_at") or "", d.get("id") or 0), reverse=True)
 
 
-def plan_rollback(deployments, served=None, by_tag=False):
+def plan_rollback(deployments, by_tag=False):
     """The rollback target and what to redeploy, or Refused. The target is read from the records, never typed: the newest earlier successful deployment of the
-    current one's product whose tag differs and was never rolled back from, so a second rollback goes one release further back. A grid target's digests are copied
-    from its record and compared with what staging served of its commit: served(sha) gives that staging record (GitHub.staging_served), and only a test passes
-    none. by_tag is the fallback for a target recorded before digests (grid-0.6.0)."""
+    current one's product whose tag differs and was never rolled back from, so a second rollback goes one release further back. A grid target's digests and its
+    GHCR references are copied from its record; production on ESI serves only a record's GHCR references, so a grid target with digests but none is refused.
+    by_tag is the fallback for a target recorded before digests (grid-0.6.0)."""
     recs = recorded(deployments)
     if not recs:
         raise Refused("there is no recorded production deployment to roll back")
@@ -256,12 +249,11 @@ def plan_rollback(deployments, served=None, by_tag=False):
         return plan
     if by_tag:
         raise Refused(f"{target['ref']} (deployment {target['id']}) carries its digests, so it is redeployed by digest: run rollback without by_tag")
-    if served is not None:
-        named = served_images(served(target["sha"]), target["sha"])
-        for n in IMAGES:
-            if named[n] != images[n]:
-                raise Refused(f"{n} {images[n]} of deployment {target['id']} is not what staging served: the staging record of {target['sha'][:10]} names {named[n]}")
-    plan["images"], plan["ghcr"] = images, ghcr_of(target)      # the target's GHCR references, when its record carries them
+    ghcr = ghcr_of(target)
+    if ghcr is None:
+        raise Refused(f"{target['ref']} (deployment {target['id']}) carries no GHCR references: it was recorded before the release gate (#1414), and production "
+                      "on ESI serves only the GHCR references a record names (staging_deploy.py images --release)")
+    plan["images"], plan["ghcr"] = images, ghcr
     return plan
 
 
@@ -308,19 +300,18 @@ def deploy_steps(plan, deployment_id):
     tag, sha = plan["tag"], plan["sha"]
     finish = f"Actions > promote > Run workflow: action finish, deployment_id {deployment_id}, outcome success or failure"
     if plan["product"] == "grid":
-        values = "; ".join(f"`{k}={v}`" for k, v in release_env(plan).items())
-        start = f"From a clean checkout of {release_checkout(plan)} (not the main checkout, not a copy of conf/gateway): `{RELEASE_UP}`."
         if plan.get("by_tag"):
+            values = "; ".join(f"`{k}={v}`" for k, v in release_env(plan).items())
+            start = f"From a clean checkout of {release_checkout(plan)} (not the main checkout, not a copy of conf/gateway): `{RELEASE_UP}`."
             steps = [f"{tag} was recorded before production records carried digests: it is redeployed by its tag, from its release bundle (the fallback; RUNBOOK).",
                      f"On the host: `cd \"$PGDT_RELEASE_DIR/{tag}\" && sh load.sh` (PGDT_RELEASE_DIR is the release folder of the host env file, "
                      f"conf/deploy/host.env.template; checks MANIFEST.sha256, loads the images tagged {tag}).",
                      f"In the lan secrets file ($PGDT_ENV_DIR/lan.secrets.env), replacing any earlier values: {values}.",
                      start + f" {tag} carries no compose.lan.yaml, so the stack definition is the one of {release_checkout(plan)} and only the images are {tag}'s."]
         else:
-            steps = [f"Nothing is built: the images were built once when {sha[:10]} merged and are in this host's image store "
-                     f"(`python conf/deploy/image_digests.py show --sha {sha}`).",
-                     f"In the lan secrets file ($PGDT_ENV_DIR/lan.secrets.env), replacing any earlier values: {values}.",
-                     start] + ([f"Or, on ESI, the verified GHCR path (#468 retires the line above): `{GHCR_DEPLOY.format(tag=tag)}`."] if plan.get("ghcr") else [])
+            steps = [f"Nothing is built: the images were built once when {sha[:10]} merged and pushed to GHCR, where this record names them by digest.",
+                     f"On ESI, as pgdt-prd: `{GHCR_DEPLOY.format(tag=tag)}` (it verifies each digest's build provenance, pulls it and serves it; "
+                     "RUNBOOK, \"Production on ESI\")."]
         return steps + ["Probe it (RUNBOOK.md, Service levels): both availability URLs answer 200.",
                         finish + " (success is recorded only when the probe answers)."]
     return [
@@ -392,9 +383,6 @@ class GitHub:
 
     def with_statuses(self, deps):
         return [{**d, "statuses": self.paged(f"/deployments/{d['id']}/statuses")} for d in deps]
-
-    def staging_served(self, sha):
-        return staging_served(self.with_statuses(self.paged(f"/deployments?environment={STAGING_ENVIRONMENT}&task={urllib.parse.quote(STAGING_TASK)}&sha={sha}")), sha)
 
     def deployments(self):
         return self.with_statuses(d for d in self.paged(f"/deployments?environment={ENVIRONMENT}") if d.get("task") in TASKS)
@@ -506,10 +494,12 @@ def record(gh, plan, run_url):
     lines = [f"## {plan['action']} {plan['tag']} ({plan['sha']})", "", f"Recorded deployment {deployment_id} in `{ENVIRONMENT}`, status in_progress.", ""]
     if plan["action"] == "rollback":
         lines += [f"Rolls back {plan['rolled_back_from_tag']} (deployment {plan['rolled_back_from']}) to {plan['tag']} (deployment {plan['target_deployment']}).", ""]
-    if plan["product"] in DIGEST_PRODUCTS:
-        what = "The digests this record carries" if plan.get("images") else "By tag, the fallback: this record carries no digests"
-        lines += [f"{what}. The lan secrets file holds:", "", "```"] + [f"{k}={v}" for k, v in release_env(plan).items()] + ["```", "",
-                  f"Then, from a clean checkout of {release_checkout(plan)}:", "", "```", RELEASE_UP, "```", ""]
+    if plan["product"] in DIGEST_PRODUCTS and plan.get("ghcr"):
+        lines += ["The GHCR references this record carries (the release gate verified and scanned them):", "", "```"] + \
+                 [f"{k}={v}" for k, v in plan["ghcr"].items()] + ["```", ""]
+    elif plan["product"] in DIGEST_PRODUCTS:
+        lines += ["By tag, the fallback: this record carries no digests. The lan secrets file holds:", "", "```"] + [f"{k}={v}" for k, v in release_env(plan).items()] + \
+                 ["```", "", f"Then, from a clean checkout of {release_checkout(plan)}:", "", "```", RELEASE_UP, "```", ""]
     lines += ["The deploy step, which this job does not run:" if plan["product"] in DIGEST_PRODUCTS else "The deploy, which the deploy job runs next:", ""] + [f"{i}. {s}" for i, s in enumerate(deploy_steps(plan, deployment_id), 1)]
     summary(lines)
     return deployment_id
@@ -525,10 +515,9 @@ def cmd_promote(gh, tag, sha, run_url, check=False, published=None):
     if tag in tags:
         tags[tag] = gh.tag_commit(tag)
     changelog = f"docs/changelog/{product}.md"
-    plan = plan_promote(tag, sha, existing_tags=tags, on_main=gh.on_main(sha), changelog_text=gh.file_at(changelog, sha),
-                        staging=gh.staging_served(sha), deployments=deployments,
+    plan = plan_promote(tag, sha, existing_tags=tags, on_main=gh.on_main(sha), changelog_text=gh.file_at(changelog, sha), deployments=deployments,
+                        published=lambda: ghcr_refs(published, sha),     # a grid promotion without its published record is refused
                         first_changelog=None if tag in tags else gh.first_file(changelog, sha))
-    plan["ghcr"] = ghcr_refs(published, sha) if product in DIGEST_PRODUCTS else None   # a grid promotion without its published record is refused
     if check:
         return checked("promote", tag, plan.get("ghcr"))
     if plan["create_tag"]:
@@ -546,12 +535,12 @@ def cmd_rollback(gh, run_url, by_tag=False, check=False):
     deployments = gh.deployments()
     if taken_over(deployments, run_url):
         return 0
-    plan = plan_rollback(deployments, served=gh.staging_served, by_tag=by_tag)
+    plan = plan_rollback(deployments, by_tag=by_tag)
     return checked("rollback", plan["tag"]) if check else 0 if record(gh, plan, run_url) else 1
 
 
 def cmd_finish(gh, deployment_id, result, run_url, check=False):
-    log_url = attempt_url(run_url)          # with --check, the probe is the gate's, on the members' site's host, after the approval
+    log_url = attempt_url(run_url)          # with --check, the probe is the gate's, on pgdt-svc on ESI, after the approval
     plan = plan_finish(gh.deployments(), deployment_id, result, probe=(lambda: (True, "not run by the check")) if check else probe_members, run=run_of(log_url))
     if check:
         return checked("finish", plan["tag"])

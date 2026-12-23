@@ -1,14 +1,9 @@
-# The intended custom labels of each self-hosted runner of this repository (Zetrach-Solution/power-grid-dt-history#1851). GitHub's own labels (self-hosted, Windows, X64) are left out.
-# Checked by tests/unit/test_runner_labels.py (governance/runner_labels.py): no runner with a deploy label (`deploy`, `deploy-staging`, `pgdt-svc`) can take a job a
+# The intended custom labels of each self-hosted runner of this repository (Zetrach-Solution/power-grid-dt-history#1851). GitHub's own labels (self-hosted, Linux, X64) are left out.
+# Checked by tests/unit/test_runner_labels.py (governance/runner_labels.py): no runner with a deploy label (governance/runner_labels.py DEPLOY_LABELS) can take a job a
 # pull request reaches, and every label set a workflow selects is held here. CI cannot read the live labels,
-# so the Operator compares them with this file by the read-only command in RUNBOOK, "Runner labels". The accounts and the jobs: docs/architecture/deployment.md.
-# A runner registered, removed or relabelled changes this file in the same pull request. The runner of the logged-on session carries a
-# retired name the repository does not write: it is declared by a placeholder, ${NAME}, that compare resolves from the host setting NAME
-# (conf/deploy/host.env.template).
+# so the Lead compares them with this file by the read-only command in RUNBOOK, "Runner labels". The accounts and the jobs: docs/architecture/deployment.md.
+# A runner registered, removed or relabelled changes this file in the same pull request. Every self-hosted runner is on ESI; the Windows host runs none.
 
 runners:
-  pgdt-ai-1:           {labels: [pgdt-ai]}              # .\pgdt-ai; no workflow selects pgdt-ai (the reviewer runs on GitHub-hosted runners)
-  pgdt-deploy:         {labels: [deploy]}               # NETWORK SERVICE (orchestration/register_deploy_runner.ps1); takes the staging deploy next
   pgdt-esi-db-pool:    {labels: [esi-db]}               # the runner pool on ESI (E10 step 2): one ephemeral container per queued job labelled esi-db, named pgdt-esi-db-<stamp>, at most six; the jobs that need the database alone (tests/unit/test_runner_labels.py, DATABASE_JOBS: the gates workflow's database job and the agent job's `work`); on the docker network pgdt-dev with the read-only role's files mounted read-only; runner group esi, this repository only. Every job that needs no database runs on GitHub-hosted runners (2026-12-09)
-  pgdt-svc:            {labels: [pgdt-svc]}             # the deploy runner of the ESI account pgdt-svc (decision 0073): the user unit pgdt-svc-runner.service, registered under that account in a runner group of its own restricted to this repository and to promote.yml on main; its job-started hook (orchestration/host/deploy_runner_hook.sh) refuses every other job. Takes promote.yml's gate and deploy jobs for a data-platform promotion or rollback alone. pgdt-svc is in governance/runner_labels.py DEPLOY_LABELS since #857
-  ${PGDT_SESSION_RUNNER_2}:  {labels: [deploy-staging]}     # the logged-on session; the image build, the staging deploy and the production records. Live it still carries `unit`, which no job selects, until the Operator's step (RUNBOOK, "Runner labels")
+  pgdt-svc:            {labels: [pgdt-svc]}             # the deploy runner of the ESI account pgdt-svc (decision 0073): the user unit pgdt-svc-runner.service, registered under that account in a runner group of its own restricted to this repository and to promote.yml on main; its job-started hook (orchestration/host/deploy_runner_hook.sh) refuses every other job. Takes promote.yml's gate for a data-platform promotion or rollback and for every finish (a grid success is probed on the members' site's address on ESI), and its deploy job. pgdt-svc is in governance/runner_labels.py DEPLOY_LABELS since #857
