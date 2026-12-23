@@ -1,0 +1,176 @@
+# Prometheus's own unit tests of the Airflow alerts of rules.yaml whose cases span a day (#1847, #1904): `promtool test rules
+# conf/observability/rules.airflow.test.yaml`, which tests/unit/test_observability_config.py runs where promtool is on PATH, beside
+# rules.test.yaml and rules.burn-rate.test.yaml. A triggered DAG's failure resolves a day after the last one, and a DAG is stale after its
+# window of 25 hours or more, so each case runs past 1,500 minutes.
+#
+# promtool evaluates every rule of rules.yaml at each evaluation_interval up to a case's last eval_time: one evaluation every 5 minutes here,
+# not every minute as in rules.test.yaml, keeps the run inside the test's timeout. No alert here has a `for`, and every eval_time is a
+# multiple of 5 minutes. A run's end is recorded at the evaluations that see it: on this step, the one evaluation at or just after it.
+rule_files: [rules.yaml]
+evaluation_interval: 5m
+
+tests:
+  # #1847, a triggered DAG. scenario_run and pgdt_verify (scheduled) take the same input: a failure at 10m, on a series new while the store
+  # scrapes the exporter (recorded at 10m), then a success at 12m (recorded at 15m). pgdt_verify keeps the newest-run rule: firing at 10m,
+  # resolved by the success. scenario_run never opens PgdtAirflowDagRunFailed; PgdtAirflowTriggeredDagRunFailed fires from the failure and
+  # resolves a day after its last recorded end (10m + 1,440m): firing at 1,390m (23 h after the failure), resolved at 1,510m (25 h after).
+  - interval: 1m
+    input_series:
+      - series: 'up{job="airflow", instance="127.0.0.1:19102"}'
+        values: '1+0x1520'
+      - series: 'airflow_dagrun_duration_seconds_count{job="airflow", instance="127.0.0.1:19102", dag_id="scenario_run", status="failed"}'
+        values: '_x10 1+0x1510'
+      - series: 'airflow_dagrun_duration_seconds_count{job="airflow", instance="127.0.0.1:19102", dag_id="scenario_run", status="success"}'
+        values: '1+0x11 2+0x1508'
+      - series: 'airflow_dagrun_duration_seconds_count{job="airflow", instance="127.0.0.1:19102", dag_id="pgdt_verify", status="failed"}'
+        values: '_x10 1+0x1510'
+      - series: 'airflow_dagrun_duration_seconds_count{job="airflow", instance="127.0.0.1:19102", dag_id="pgdt_verify", status="success"}'
+        values: '1+0x11 2+0x1508'
+    promql_expr_test:
+      - expr: 'pgdt:airflow_dag_triggered:info'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'pgdt:airflow_dag_triggered:info{dag_id="estimate_run"}'
+            value: 1
+          - labels: 'pgdt:airflow_dag_triggered:info{dag_id="pgdt_dbt"}'
+            value: 1
+          - labels: 'pgdt:airflow_dag_triggered:info{dag_id="scenario_run"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PgdtAirflowDagRunFailed
+        exp_alerts:
+          - exp_labels: {dag_id: pgdt_verify, severity: ticket, team: data-platform, service: pgdt_verify}
+            exp_annotations:
+              summary: "the newest run of the Airflow DAG pgdt_verify failed; its task logs in the Airflow UI say why, and its next success resolves this"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagrunfailed"
+      - eval_time: 20m                      # the success at 12m is newer than the failure
+        alertname: PgdtAirflowDagRunFailed
+        exp_alerts: []
+      - eval_time: 20m                      # 10 minutes after the failure, the success at 12m notwithstanding
+        alertname: PgdtAirflowTriggeredDagRunFailed
+        exp_alerts:
+          - exp_labels: {dag_id: scenario_run, severity: ticket, team: data-platform, service: scenario_run}
+            exp_annotations:
+              summary: "a run of the triggered Airflow DAG scenario_run failed, the last at 1970-01-01 00:10:00 +0000 UTC; the Airflow UI's failed runs of the last day say which and why, and this resolves a day after the last failure"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowtriggereddagrunfailed"
+      - eval_time: 1390m
+        alertname: PgdtAirflowTriggeredDagRunFailed
+        exp_alerts:
+          - exp_labels: {dag_id: scenario_run, severity: ticket, team: data-platform, service: scenario_run}
+            exp_annotations:
+              summary: "a run of the triggered Airflow DAG scenario_run failed, the last at 1970-01-01 00:10:00 +0000 UTC; the Airflow UI's failed runs of the last day say which and why, and this resolves a day after the last failure"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowtriggereddagrunfailed"
+      - eval_time: 1510m
+        alertname: PgdtAirflowTriggeredDagRunFailed
+        exp_alerts: []
+
+  # #1847, repeated failures of a triggered DAG. pgdt_dbt fails at 10m (recorded at 10m) and again at 190m, 3 hours later (its count grows
+  # within the 5-minute window: recorded at 190m): one alert throughout, its time the newer failure's from 190m; still firing at 1,500m, a
+  # day after the first failure, and resolved at 1,640m, a day after the second. PgdtAirflowDagRunFailed never fires for it.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="airflow", instance="127.0.0.1:19102"}'
+        values: '1+0x1650'
+      - series: 'airflow_dagrun_duration_seconds_count{job="airflow", instance="127.0.0.1:19102", dag_id="pgdt_dbt", status="failed"}'
+        values: '_x10 1+0x179 2+0x1460'
+    alert_rule_test:
+      - eval_time: 200m
+        alertname: PgdtAirflowDagRunFailed
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: PgdtAirflowTriggeredDagRunFailed
+        exp_alerts:
+          - exp_labels: {dag_id: pgdt_dbt, severity: ticket, team: data-platform, service: pgdt_dbt}
+            exp_annotations:
+              summary: "a run of the triggered Airflow DAG pgdt_dbt failed, the last at 1970-01-01 00:10:00 +0000 UTC; the Airflow UI's failed runs of the last day say which and why, and this resolves a day after the last failure"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowtriggereddagrunfailed"
+      - eval_time: 200m
+        alertname: PgdtAirflowTriggeredDagRunFailed
+        exp_alerts:
+          - exp_labels: {dag_id: pgdt_dbt, severity: ticket, team: data-platform, service: pgdt_dbt}
+            exp_annotations:
+              summary: "a run of the triggered Airflow DAG pgdt_dbt failed, the last at 1970-01-01 03:10:00 +0000 UTC; the Airflow UI's failed runs of the last day say which and why, and this resolves a day after the last failure"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowtriggereddagrunfailed"
+      - eval_time: 1500m
+        alertname: PgdtAirflowTriggeredDagRunFailed
+        exp_alerts:
+          - exp_labels: {dag_id: pgdt_dbt, severity: ticket, team: data-platform, service: pgdt_dbt}
+            exp_annotations:
+              summary: "a run of the triggered Airflow DAG pgdt_dbt failed, the last at 1970-01-01 03:10:00 +0000 UTC; the Airflow UI's failed runs of the last day say which and why, and this resolves a day after the last failure"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowtriggereddagrunfailed"
+      - eval_time: 1640m
+        alertname: PgdtAirflowTriggeredDagRunFailed
+        exp_alerts: []
+
+  # PgdtAirflowDagStale. The heartbeat grows from 0m; pgdt_check_results succeeds once, a series first seen at 100m and recorded at 100m;
+  # nothing else runs. Its window is 25 h (1,500 minutes): quiet at 1,600m, exactly the window, firing at 1,605m, one step outside. The other
+  # expected DAGs have no series: all quiet while the heartbeat is younger than every window (1,490m), and the 25-hour ones fire at 1,500m.
+  - interval: 1m
+    input_series:
+      - series: 'airflow_scheduler_heartbeat_total{job="airflow", instance="127.0.0.1:19102"}'
+        values: '0+1x1610'
+      - series: 'up{job="airflow", instance="127.0.0.1:19102"}'
+        values: '1+0x1610'
+      - series: 'airflow_dagrun_duration_seconds_count{job="airflow", instance="127.0.0.1:19102", dag_id="pgdt_check_results", status="success"}'
+        values: '_x100 1+0x1510'
+    promql_expr_test:
+      - expr: 'count(pgdt:airflow_dag_success_window:seconds)'
+        eval_time: 5m
+        exp_samples:
+          - labels: '{}'
+            value: 22
+      - expr: 'pgdt:airflow_dag_success_window:seconds{dag_id=~"pgdt_verify|pgdt_check_results"}'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'pgdt:airflow_dag_success_window:seconds{dag_id="pgdt_verify"}'
+            value: 97200
+          - labels: 'pgdt:airflow_dag_success_window:seconds{dag_id="pgdt_check_results"}'
+            value: 90000
+      - expr: 'ALERTS{alertname="PgdtAirflowDagStale", dag_id="pgdt_check_results"}'
+        eval_time: 1600m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="PgdtAirflowDagStale", dag_id="pgdt_check_results"}'
+        eval_time: 1605m
+        exp_samples:
+          - labels: 'ALERTS{alertname="PgdtAirflowDagStale", alertstate="firing", dag_id="pgdt_check_results", severity="ticket", team="data-platform", service="pgdt_check_results"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 1490m
+        alertname: PgdtAirflowDagStale
+        exp_alerts: []
+      - eval_time: 1500m
+        alertname: PgdtAirflowDagStale
+        exp_alerts:
+          - exp_labels: {dag_id: pgdt_load_egc, severity: ticket, team: data-platform, service: pgdt_load_egc}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_load_egc has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagstale"
+          - exp_labels: {dag_id: pgdt_load_fit_area, severity: ticket, team: data-platform, service: pgdt_load_fit_area}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_load_fit_area has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagstale"
+          - exp_labels: {dag_id: pgdt_load_holidays, severity: ticket, team: data-platform, service: pgdt_load_holidays}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_load_holidays has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagstale"
+          - exp_labels: {dag_id: pgdt_load_jepx, severity: ticket, team: data-platform, service: pgdt_load_jepx}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_load_jepx has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagstale"
+          - exp_labels: {dag_id: pgdt_load_meti, severity: ticket, team: data-platform, service: pgdt_load_meti}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_load_meti has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagstale"
+          - exp_labels: {dag_id: pgdt_load_railway, severity: ticket, team: data-platform, service: pgdt_load_railway}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_load_railway has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagstale"
+          - exp_labels: {dag_id: pgdt_partition_maintenance, severity: ticket, team: data-platform, service: pgdt_partition_maintenance}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_partition_maintenance has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagstale"
+          - exp_labels: {dag_id: pgdt_release_check, severity: ticket, team: data-platform, service: pgdt_release_check}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_release_check has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagstale"

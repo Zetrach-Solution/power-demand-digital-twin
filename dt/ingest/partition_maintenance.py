@@ -1,8 +1,9 @@
 """The fiscal-year partition maintenance that the DAG pgdt_partition_maintenance runs daily (#1904; decision 0061, decision 0063 point 1).
 
 It calls metadata.premake_fiscal_year_partitions() (db/migrate_202612241200_premake_fiscal_year_partitions.sql) through dt/db as the task's login,
-pgdt_platform, which may execute it and nothing more: the function, SECURITY DEFINER as the owner of the partitioned tables, creates each missing
-one-year leaf up to the newest year holding a row plus its premake. This module types no year and issues no DDL itself. It prints the leaves made.
+pgdt_platform, which may execute it only through its layer role pgdt_ingest (db/migrate_202612241600_ingest_premake_execute.sql; decision 0065):
+the function, SECURITY DEFINER as the owner of the partitioned tables, creates each missing one-year leaf up to the newest year holding a row
+plus its premake. This module types no year and issues no DDL itself. It prints the leaves made.
 pg_partman's partman.run_maintenance_proc() replaces the call once the warehouse image ships pg_partman.
 """
 
