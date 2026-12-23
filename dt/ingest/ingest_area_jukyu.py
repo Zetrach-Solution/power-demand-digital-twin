@@ -49,8 +49,8 @@ import pathlib
 import re
 import sys
 from collections import Counter
-from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
+from typing import NamedTuple
 
 _R = pathlib.Path(__file__).resolve()
 while not (_R / "pyproject.toml").exists():
@@ -157,9 +157,9 @@ def _number(s, mult):
         return ""
 
 
-@dataclass(frozen=True)
-class Layout:
-    """A file's layout as the parser reads it. The encoding is recorded and never compared: a move to UTF-8 is harmless."""
+class Layout(NamedTuple):
+    """A file's layout as the parser reads it. The encoding is recorded and drift() never compares it: a move to UTF-8 is
+    harmless. A NamedTuple, not a dataclass, so importing the module calls nothing (tests/unit/test_flow_followups.py)."""
 
     anchor: str  # "DATE,TIME" or "DATE_TIME"
     pv: bool
@@ -168,7 +168,7 @@ class Layout:
     # the most common step between consecutive rows; None with fewer than two rows
     slot_minutes: int | None
     slot_end: bool  # TIME labels the slot end (Kyushu, 24:00)
-    encoding: str = field(default="cp932", compare=False)
+    encoding: str = "cp932"
 
 
 # The layout changes accepted in a merged pull request, {(utility as public_data.pv_curtailment names it, "YYYYMM"): reason}: the month
@@ -536,7 +536,7 @@ def fetch(folder=FOLDER, client=None, now=None, listing=None):
                 "last_modified": headers.get("last-modified"),
                 "etag": headers.get("etag"),
                 "method": FETCH_METHOD,
-                "layout": asdict(layout),
+                "layout": layout._asdict(),
             }
             if there := [p.name for p in (path, path.with_suffix(".json")) if p.exists()]:
                 refused.append(f"{path.name}: {', '.join(there)} exists; nothing overwritten")
