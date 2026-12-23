@@ -1308,6 +1308,11 @@ below is sized for that and is revised when it changes.
   written disabled. It is the age of the backups, which bounds the recovery point (up to 24 hours, 02:00 for `lab_database` and 02:50 for `pgdt_pub_prd`),
   not the age of the figures a member reads. The age of the last publication run as the member sees it is not an objective yet: it needs the API to report it.
 
+**How each objective alerts** (`conf/observability/rules.yaml`, the SRE Workbook's multi-window, multi-burn-rate alerts; each alert's section of
+`docs/runbook/alerts.md`). Objective 1 pages when a probe fails for 5 minutes (`PgdtMembersSiteDown`) and, on the production API's 5xx ratio against its budget of
+0.01, pages on a fast burn (`PgdtMembersApiErrorBudgetFastBurn`) and opens a ticket on a slow one (`PgdtMembersApiErrorBudgetSlowBurn`). Objective 2 does the same
+on the share of requests slower than 250 ms against its budget of 0.05 (`PgdtMembersApiLatencyBudgetFastBurn`, `PgdtMembersApiLatencyBudgetSlowBurn`).
+
 **The probe and the sample** (read-only; the address is the members' site on the LAN; use `https://localhost:18443` with `--resolve localhost:18443:127.0.0.1` for staging):
 
 ```bash
@@ -4236,7 +4241,7 @@ store's OTLP receiver. Every firing alert goes through Alertmanager into a GitHu
 dead-man ("The outside dead-man switch"). Grafana OSS is where a person reads the store to diagnose (decision 0058 point 2): two
 dashboards, the ESI host and the members' API's golden signals and SLO, provisioned read-only from `conf/observability/dashboards/`.
 
-**A change to a rule** changes its test in `conf/observability/rules.test.yaml` too: `promtool test rules conf/observability/rules.test.yaml` (with the promtool of the pinned Prometheus release) gives every alert a firing case and a near miss (`PgdtWatchdog`, which always fires, has none) and every recorded series an expression test.
+**A change to a rule** changes its test in `conf/observability/rules.test.yaml` too: `promtool test rules conf/observability/rules.test.yaml` (with the promtool of the pinned Prometheus release) gives every alert a firing case and a near miss (`PgdtWatchdog`, which always fires, has none) and every recorded series an expression test. The members' API burn-rate rows are tested in `conf/observability/rules.burn-rate.test.yaml`, evaluated every 5 minutes rather than every minute: their cases span up to 30 hours, and promtool evaluates every rule at each step, so a minute's step overran the test's timeout in CI.
 
 | unit | listens on | runs | memory |
 |---|---|---|---|
@@ -4289,9 +4294,10 @@ changes only through a pull request to `conf/observability/dashboards/`: Grafana
 from the browser; export a panel's JSON there to start a change.
 
 **The rules** (`conf/observability/rules.yaml`): group `pgdt-platform-esi`, a filesystem 90 % full or more, available memory under 10 %,
-and any scrape target down, each for 10 minutes; group `pgdt-slo-members`, the members' API's 5xx ratio and p95 from
-`http_server_request_duration_seconds` without `/healthz` and `/v1/export/*`, the fast burn of objective 1 of "Service levels"
-(14.4 times the budget over 1 hour and 5 minutes, at least 20 requests in the hour) and a p95 over 250 ms for 15 minutes (objective 2).
+and any scrape target down, each for 10 minutes; group `pgdt-slo-members`, the members' API's 5xx ratio, share of requests over
+250 ms and p95 from `http_server_request_duration_seconds` without `/healthz` and `/v1/export/*`, and the burn-rate alerts of
+objectives 1 and 2 of "Service levels": a fast burn pages (14.4 times the budget over 1 hour and 5 minutes, or 6 times over 6 hours
+and 30 minutes), a slow burn opens a ticket (the budget itself over 3 days and 6 hours), each with at least 20 requests in its long window.
 Objective 2 itself is the good-request ratio over 30 days, `pgdt:members_api_latency_good:ratio_30d`: the requests within 250 ms
 (`pgdt:http_server_requests_fast:rate5m`, the histogram's bucket `le="0.25"`) over all of them (`pgdt:http_server_requests:rate5m`).
 Every alert carries `severity`, `team` and `service` ("Alert handling"); the group `pgdt-incidents` is "Incident issues", and `pgdt-airflow` is "Airflow's DAGs" below. A merged

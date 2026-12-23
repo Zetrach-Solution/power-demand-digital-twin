@@ -1,0 +1,121 @@
+# Prometheus's own unit tests of the members' API burn-rate alerts of rules.yaml (#1920): `promtool test rules
+# conf/observability/rules.burn-rate.test.yaml`, which tests/unit/test_observability_config.py runs where promtool is on PATH, beside
+# rules.test.yaml. Each row of a fast burn and the slow burn gets a firing case and a near miss (the long window over, the short back under).
+#
+# These cases span hours to a day and a half, and promtool evaluates every rule of rules.yaml at each evaluation_interval up to a case's last
+# eval_time: one evaluation every 5 minutes here, not every minute as in rules.test.yaml, keeps the run inside the test's timeout. No alert
+# here has a `for`, and every eval_time is a multiple of 5 minutes, so the coarser step changes no result.
+rule_files: [rules.yaml]
+evaluation_interval: 5m
+
+tests:
+  # The first row of both fast burns alone, a minute apart. production: 100 requests a minute on /v1/stations; for the hour from 310m to
+  # 370m, 20 of them a minute are errors and none is within 250 ms, before and after all succeed within it. At 370m the hour and its
+  # last 5 minutes are over both first rows (error ratio 0.2 over 0.144, bad-request ratio 1 over 0.72), while 6 hours dilute the
+  # second rows (about 0.033 under 0.06 and 0.167 under 0.3), so they page by the first row. At 380m, the near miss: the hour is still
+  # over (about 0.167 and 0.83), the last 5 minutes are back under (0), so neither pages.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", http_response_status_code="200"}'
+        values: '0+100x310 31080+80x59 35900+100x9'
+      - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", http_response_status_code="500"}'
+        values: '0+0x310 20+20x59 1200+0x9'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", le="0.25"}'
+        values: '0+100x310 31000+0x59 31100+100x9'
+    alert_rule_test:
+      - eval_time: 370m
+        alertname: PgdtMembersApiErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels: {job: pgdt-api, deployment_environment_name: production, severity: page, team: grid, service: pgdt-api}
+            exp_annotations:
+              summary: "pgdt-api (production) burns its 30-day error budget fast: 2% of it in an hour or 5% in six hours"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmembersapierrorbudgetfastburn"
+      - eval_time: 370m
+        alertname: PgdtMembersApiLatencyBudgetFastBurn
+        exp_alerts:
+          - exp_labels: {job: pgdt-api, deployment_environment_name: production, severity: page, team: grid, service: pgdt-api}
+            exp_annotations:
+              summary: "pgdt-api (production) burns its 30-day latency budget fast: 2% of it in an hour or 5% in six hours"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmembersapilatencybudgetfastburn"
+      - eval_time: 380m
+        alertname: PgdtMembersApiErrorBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 380m
+        alertname: PgdtMembersApiLatencyBudgetFastBurn
+        exp_alerts: []
+
+  # The second row of both fast burns alone, with a sample every 5 minutes (too few for a 5-minute rate, so the first row cannot fire).
+  # production: 100 requests in each 5 minutes on /v1/stations; until 420m, 10 of them errors and 50 within 250 ms, after that all succeed
+  # within it. At 420m the 6 hours and their last 30 minutes are over both second rows (0.1 over 0.06, 0.5 over 0.3) and the hour is
+  # under the first (0.1 under 0.144, 0.5 under 0.72), so they page by the second row. At 480m, the near miss: the 6 hours are still over
+  # (about 0.083 and 0.415), the last 30 minutes are back under (0), so neither pages.
+  - interval: 5m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", http_response_status_code="200"}'
+        values: '0+90x84 7660+100x11'
+      - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", http_response_status_code="500"}'
+        values: '0+10x84 840+0x11'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", le="0.25"}'
+        values: '0+50x84 4300+100x11'
+    alert_rule_test:
+      - eval_time: 420m
+        alertname: PgdtMembersApiErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels: {job: pgdt-api, deployment_environment_name: production, severity: page, team: grid, service: pgdt-api}
+            exp_annotations:
+              summary: "pgdt-api (production) burns its 30-day error budget fast: 2% of it in an hour or 5% in six hours"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmembersapierrorbudgetfastburn"
+      - eval_time: 420m
+        alertname: PgdtMembersApiLatencyBudgetFastBurn
+        exp_alerts:
+          - exp_labels: {job: pgdt-api, deployment_environment_name: production, severity: page, team: grid, service: pgdt-api}
+            exp_annotations:
+              summary: "pgdt-api (production) burns its 30-day latency budget fast: 2% of it in an hour or 5% in six hours"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmembersapilatencybudgetfastburn"
+      - eval_time: 480m
+        alertname: PgdtMembersApiErrorBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 480m
+        alertname: PgdtMembersApiLatencyBudgetFastBurn
+        exp_alerts: []
+
+  # Both slow burns, with a sample every 5 minutes over 30 hours (the 3 days start before the first sample: the counters' 0 there is the
+  # window's own start, with no extrapolation). production: 100 requests in each 5 minutes on /v1/stations; until 24h, 2 of them errors
+  # and 90 within 250 ms, after that all succeed within it. At 24h the 3 days and their last 6 hours are over the budgets (0.02 over 0.01,
+  # 0.1 over 0.05), which no fast row reaches: tickets, no page. At 30h, the near miss: the 3 days are still over (0.016 and 0.08), the
+  # last 6 hours are back under (0), so neither opens one.
+  - interval: 5m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", http_response_status_code="200"}'
+        values: '0+98x288 28324+100x71'
+      - series: 'http_server_request_duration_seconds_count{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", http_response_status_code="500"}'
+        values: '0+2x288 576+0x71'
+      - series: 'http_server_request_duration_seconds_bucket{job="pgdt-api", deployment_environment_name="production", http_route="/v1/stations", le="0.25"}'
+        values: '0+90x288 26020+100x71'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: PgdtMembersApiErrorBudgetSlowBurn
+        exp_alerts:
+          - exp_labels: {job: pgdt-api, deployment_environment_name: production, severity: ticket, team: grid, service: pgdt-api}
+            exp_annotations:
+              summary: "pgdt-api (production) burns its 30-day error budget: 10% of it in three days"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmembersapierrorbudgetslowburn"
+      - eval_time: 24h
+        alertname: PgdtMembersApiLatencyBudgetSlowBurn
+        exp_alerts:
+          - exp_labels: {job: pgdt-api, deployment_environment_name: production, severity: ticket, team: grid, service: pgdt-api}
+            exp_annotations:
+              summary: "pgdt-api (production) burns its 30-day latency budget: 10% of it in three days"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmembersapilatencybudgetslowburn"
+      - eval_time: 24h
+        alertname: PgdtMembersApiErrorBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 24h
+        alertname: PgdtMembersApiLatencyBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 30h
+        alertname: PgdtMembersApiErrorBudgetSlowBurn
+        exp_alerts: []
+      - eval_time: 30h
+        alertname: PgdtMembersApiLatencyBudgetSlowBurn
+        exp_alerts: []

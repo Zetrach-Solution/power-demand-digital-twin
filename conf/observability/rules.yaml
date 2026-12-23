@@ -4,9 +4,9 @@
 #   team      the owner: the product whose changelog records the fix, data-platform or grid;
 #   service   what is affected; Alertmanager groups by it with the alert's name.
 # Every alert's runbook_url annotation is its own section of docs/runbook/alerts.md (the anchor is its name lower-cased), shown on its issue.
-# Checked by `promtool check rules` and Prometheus's rule unit tests, `promtool test rules conf/observability/rules.test.yaml` (a firing case
-# and a near miss for every alert, an expression test for every recorded series), both run by tests/unit/test_observability_config.py
-# where promtool is on PATH.
+# Checked by `promtool check rules` and Prometheus's rule unit tests, `promtool test rules conf/observability/rules.test.yaml` and
+# `rules.burn-rate.test.yaml` (a firing case and a near miss for every alert, an expression test for every recorded series), all run by
+# tests/unit/test_observability_config.py where promtool is on PATH.
 groups:
   # The ESI host, from the gateway collector's hostmetrics receiver, and every scrape target's `up`.
   - name: pgdt-platform-esi
@@ -35,8 +35,11 @@ groups:
 
   # The members' API (dt/api/telemetry.py): its request duration histogram, by the route template, without the liveness route and the
   # exports, whose duration is the file's size, not the service's. The availability objective is RUNBOOK "Service levels" objective 1
-  # (99.0 %, an error budget of 0.01); its latency objective, p95 at most 250 ms, is objective 2. The fast burn is the SRE Workbook's
-  # multi-window rule: 14.4 times the budget over both 1 hour and 5 minutes, with at least 20 requests in the hour.
+  # (99.0 %, an error budget of 0.01, of 5xx answers); its latency objective, p95 at most 250 ms, is objective 2 (an error budget of 0.05,
+  # of requests slower than 250 ms). Each objective alerts on its budget's burn rate by the SRE Workbook's multi-window, multi-burn-rate
+  # rows ("Alerting on SLOs"), each row over a long and a short window, with at least 20 requests in the long one: the fast burn pages
+  # at 14.4 times the budget over 1 hour and 5 minutes or 6 times over 6 hours and 30 minutes (2 % of the budget in an hour, 5 % in six);
+  # the slow burn opens a ticket at 1 time over 3 days and 6 hours (10 % in three days). The p95 is recorded for the dashboard alone.
   # The objectives are production's: every selector of the group names deployment_environment_name="production", so staging's telemetry
   # is never recorded or judged here and never pages (tests/unit/test_observability_config.py refuses a selector without it).
   - name: pgdt-slo-members
@@ -53,6 +56,22 @@ groups:
         expr: |
           sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*", http_response_status_code=~"5.."}[1h]))
           / sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[1h]))
+      - record: pgdt:http_server_requests:increase6h
+        expr: sum by (job, deployment_environment_name) (increase(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[6h]))
+      - record: pgdt:http_server_requests:increase3d
+        expr: sum by (job, deployment_environment_name) (increase(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[3d]))
+      - record: pgdt:http_server_errors:ratio_rate30m
+        expr: |
+          sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*", http_response_status_code=~"5.."}[30m]))
+          / sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[30m]))
+      - record: pgdt:http_server_errors:ratio_rate6h
+        expr: |
+          sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*", http_response_status_code=~"5.."}[6h]))
+          / sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[6h]))
+      - record: pgdt:http_server_errors:ratio_rate3d
+        expr: |
+          sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*", http_response_status_code=~"5.."}[3d]))
+          / sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[3d]))
       - record: pgdt:http_server_request_duration_seconds:p95_rate5m
         expr: histogram_quantile(0.95, sum by (job, deployment_environment_name, le) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[5m])))
       # Objective 2 over its 30 days, as a good-request ratio (docs/GLOSSARY.md): the share of requests answered within 250 ms, the bucket
@@ -63,22 +82,79 @@ groups:
         expr: |
           sum_over_time(pgdt:http_server_requests_fast:rate5m{deployment_environment_name="production"}[30d])
           / sum_over_time(pgdt:http_server_requests:rate5m{deployment_environment_name="production"}[30d])
+      # Objective 2's bad-request ratio over each burn-rate window: 1 minus the requests within 250 ms over all of them.
+      - record: pgdt:http_server_requests_slow:ratio_rate5m
+        expr: |
+          1 - sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*", le="0.25"}[5m]))
+          / sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[5m]))
+      - record: pgdt:http_server_requests_slow:ratio_rate30m
+        expr: |
+          1 - sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*", le="0.25"}[30m]))
+          / sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[30m]))
+      - record: pgdt:http_server_requests_slow:ratio_rate1h
+        expr: |
+          1 - sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*", le="0.25"}[1h]))
+          / sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[1h]))
+      - record: pgdt:http_server_requests_slow:ratio_rate6h
+        expr: |
+          1 - sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*", le="0.25"}[6h]))
+          / sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[6h]))
+      - record: pgdt:http_server_requests_slow:ratio_rate3d
+        expr: |
+          1 - sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*", le="0.25"}[3d]))
+          / sum by (job, deployment_environment_name) (rate(http_server_request_duration_seconds_count{deployment_environment_name="production", http_route!="/healthz", http_route!~"/v1/export/.*"}[3d]))
       - alert: PgdtMembersApiErrorBudgetFastBurn
         expr: |
-          pgdt:http_server_errors:ratio_rate1h{deployment_environment_name="production"} > (14.4 * 0.01)
-          and pgdt:http_server_errors:ratio_rate5m{deployment_environment_name="production"} > (14.4 * 0.01)
-          and pgdt:http_server_requests:increase1h{deployment_environment_name="production"} >= 20
+          (
+            pgdt:http_server_errors:ratio_rate1h{deployment_environment_name="production"} > (14.4 * 0.01)
+            and pgdt:http_server_errors:ratio_rate5m{deployment_environment_name="production"} > (14.4 * 0.01)
+            and pgdt:http_server_requests:increase1h{deployment_environment_name="production"} >= 20
+          )
+          or
+          (
+            pgdt:http_server_errors:ratio_rate6h{deployment_environment_name="production"} > (6 * 0.01)
+            and pgdt:http_server_errors:ratio_rate30m{deployment_environment_name="production"} > (6 * 0.01)
+            and pgdt:http_server_requests:increase6h{deployment_environment_name="production"} >= 20
+          )
         labels: {severity: page, team: grid, service: "{{ $labels.job }}"}
         annotations:
-          summary: "{{ $labels.job }} ({{ $labels.deployment_environment_name }}) spends its 30-day error budget at 14.4 times the sustainable rate"
+          summary: "{{ $labels.job }} ({{ $labels.deployment_environment_name }}) burns its 30-day error budget fast: 2% of it in an hour or 5% in six hours"
           runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmembersapierrorbudgetfastburn"
-      - alert: PgdtMembersApiSlow
-        expr: pgdt:http_server_request_duration_seconds:p95_rate5m{deployment_environment_name="production"} > 0.25
-        for: 15m
+      - alert: PgdtMembersApiErrorBudgetSlowBurn
+        expr: |
+          pgdt:http_server_errors:ratio_rate3d{deployment_environment_name="production"} > (1 * 0.01)
+          and pgdt:http_server_errors:ratio_rate6h{deployment_environment_name="production"} > (1 * 0.01)
+          and pgdt:http_server_requests:increase3d{deployment_environment_name="production"} >= 20
         labels: {severity: ticket, team: grid, service: "{{ $labels.job }}"}
         annotations:
-          summary: "{{ $labels.job }} ({{ $labels.deployment_environment_name }}) p95 is {{ $value | humanizeDuration }}, over 250 ms"
-          runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmembersapislow"
+          summary: "{{ $labels.job }} ({{ $labels.deployment_environment_name }}) burns its 30-day error budget: 10% of it in three days"
+          runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmembersapierrorbudgetslowburn"
+      - alert: PgdtMembersApiLatencyBudgetFastBurn
+        expr: |
+          (
+            pgdt:http_server_requests_slow:ratio_rate1h{deployment_environment_name="production"} > (14.4 * 0.05)
+            and pgdt:http_server_requests_slow:ratio_rate5m{deployment_environment_name="production"} > (14.4 * 0.05)
+            and pgdt:http_server_requests:increase1h{deployment_environment_name="production"} >= 20
+          )
+          or
+          (
+            pgdt:http_server_requests_slow:ratio_rate6h{deployment_environment_name="production"} > (6 * 0.05)
+            and pgdt:http_server_requests_slow:ratio_rate30m{deployment_environment_name="production"} > (6 * 0.05)
+            and pgdt:http_server_requests:increase6h{deployment_environment_name="production"} >= 20
+          )
+        labels: {severity: page, team: grid, service: "{{ $labels.job }}"}
+        annotations:
+          summary: "{{ $labels.job }} ({{ $labels.deployment_environment_name }}) burns its 30-day latency budget fast: 2% of it in an hour or 5% in six hours"
+          runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmembersapilatencybudgetfastburn"
+      - alert: PgdtMembersApiLatencyBudgetSlowBurn
+        expr: |
+          pgdt:http_server_requests_slow:ratio_rate3d{deployment_environment_name="production"} > (1 * 0.05)
+          and pgdt:http_server_requests_slow:ratio_rate6h{deployment_environment_name="production"} > (1 * 0.05)
+          and pgdt:http_server_requests:increase3d{deployment_environment_name="production"} >= 20
+        labels: {severity: ticket, team: grid, service: "{{ $labels.job }}"}
+        annotations:
+          summary: "{{ $labels.job }} ({{ $labels.deployment_environment_name }}) burns its 30-day latency budget: 10% of it in three days"
+          runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmembersapilatencybudgetslowburn"
 
   # The members' site from outside its account (#1117): the blackbox exporter's two probes of the job blackbox-members (blackbox.yml),
   # /healthz and /api/v1/copy through the site, every minute; they replace orchestration/availability_ping.py's five-minute probe. Objective 1

@@ -1,7 +1,8 @@
 # Prometheus's own unit tests of rules.yaml (#482): `promtool test rules conf/observability/rules.test.yaml`, which
 # tests/unit/test_observability_config.py runs where promtool is on PATH. Every alert has one firing case, with
 # its full labels and annotation, and one near miss; every recording rule has one expression test showing that /healthz and /v1/export/*
-# are left out. tests/unit/test_observability_config.py fails when an alert or a recorded series of rules.yaml is not named here.
+# are left out. tests/unit/test_observability_config.py fails when an alert or a recorded series of rules.yaml is named neither here nor in
+# rules.burn-rate.test.yaml, the members' API burn-rate cases, evaluated every 5 minutes.
 #
 # Times are from the start of the test (0m), one evaluation a minute. A counter that is 0 at the first sample of a window has no
 # extrapolation at that end, so the members' API series stay 0 until 11m: at 70m, the hour's window (10m, 70m] starts on a 0 and its
@@ -68,7 +69,7 @@ tests:
   # The members' API. production: 1 request a second on /v1/stations and 1 error a second there, all between 250 and 500 ms, beside
   # 10 a second on /healthz and on /v1/export/frames, all errors, which the rules leave out (counted in, the error ratio would be 21/22,
   # not 0.5). The /healthz requests are fast and the exports slow: either one counted in would move the p95 out of (0.25, 0.5).
-  # staging: 1 request a second on /v1/stations, every one an error and all between 250 and 500 ms, which would page and open a ticket
+  # staging: 1 request a second on /v1/stations, every one an error and all between 250 and 500 ms, which would page twice
   # if the rules judged it; they select production alone, so staging is neither recorded nor alerted on.
   - interval: 1m
     input_series:
@@ -135,6 +136,31 @@ tests:
         exp_samples:
           - labels: 'pgdt:http_server_errors:ratio_rate1h{job="pgdt-api", deployment_environment_name="production"}'
             value: 0.5
+      - expr: 'pgdt:http_server_errors:ratio_rate30m'
+        eval_time: 70m
+        exp_samples:
+          - labels: 'pgdt:http_server_errors:ratio_rate30m{job="pgdt-api", deployment_environment_name="production"}'
+            value: 0.5
+      - expr: 'pgdt:http_server_errors:ratio_rate6h'                     # the windows of 6 hours and 3 days start on the counters' 0
+        eval_time: 70m
+        exp_samples:
+          - labels: 'pgdt:http_server_errors:ratio_rate6h{job="pgdt-api", deployment_environment_name="production"}'
+            value: 0.5
+      - expr: 'pgdt:http_server_errors:ratio_rate3d'
+        eval_time: 70m
+        exp_samples:
+          - labels: 'pgdt:http_server_errors:ratio_rate3d{job="pgdt-api", deployment_environment_name="production"}'
+            value: 0.5
+      - expr: 'pgdt:http_server_requests:increase6h'
+        eval_time: 70m
+        exp_samples:
+          - labels: 'pgdt:http_server_requests:increase6h{job="pgdt-api", deployment_environment_name="production"}'
+            value: 7080
+      - expr: 'pgdt:http_server_requests:increase3d'
+        eval_time: 70m
+        exp_samples:
+          - labels: 'pgdt:http_server_requests:increase3d{job="pgdt-api", deployment_environment_name="production"}'
+            value: 7080
       - expr: '(pgdt:http_server_request_duration_seconds:p95_rate5m > 0.25) < bool 0.5'
         eval_time: 70m
         exp_samples:
@@ -146,15 +172,15 @@ tests:
         exp_alerts:
           - exp_labels: {job: pgdt-api, deployment_environment_name: production, severity: page, team: grid, service: pgdt-api}
             exp_annotations:
-              summary: "pgdt-api (production) spends its 30-day error budget at 14.4 times the sustainable rate"
+              summary: "pgdt-api (production) burns its 30-day error budget fast: 2% of it in an hour or 5% in six hours"
               runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmembersapierrorbudgetfastburn"
-      - eval_time: 70m                      # staging: a p95 of 487.5 ms stays silent
-        alertname: PgdtMembersApiSlow
+      - eval_time: 70m                      # staging: every request over 250 ms stays silent
+        alertname: PgdtMembersApiLatencyBudgetFastBurn
         exp_alerts:
-          - exp_labels: {job: pgdt-api, deployment_environment_name: production, severity: ticket, team: grid, service: pgdt-api}
+          - exp_labels: {job: pgdt-api, deployment_environment_name: production, severity: page, team: grid, service: pgdt-api}
             exp_annotations:
-              summary: "pgdt-api (production) p95 is 487.5ms, over 250 ms"
-              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmembersapislow"
+              summary: "pgdt-api (production) burns its 30-day latency budget fast: 2% of it in an hour or 5% in six hours"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmembersapilatencybudgetfastburn"
 
   # Objective 2 as a good-request ratio. production: 4 requests a second on /v1/stations, 3 of them within 250 ms and 1 at 0.3 s, which
   # is not good (it falls in le="0.5", not le="0.25"); beside 10 a second on /healthz, all fast, and 10 a second on /v1/export/frames,
@@ -199,6 +225,35 @@ tests:
         exp_samples:
           - labels: '{job="pgdt-api", deployment_environment_name="production"}'
             value: 0.75
+      # The bad-request ratio of every burn-rate window is 0.25 (counted in, /healthz and the exports would make it 1 - 780/1440)
+      - expr: 'round(pgdt:http_server_requests_slow:ratio_rate5m, 0.001)'
+        eval_time: 70m
+        exp_samples:
+          - labels: '{job="pgdt-api", deployment_environment_name="production"}'
+            value: 0.25
+      - expr: 'round(pgdt:http_server_requests_slow:ratio_rate30m, 0.001)'
+        eval_time: 70m
+        exp_samples:
+          - labels: '{job="pgdt-api", deployment_environment_name="production"}'
+            value: 0.25
+      - expr: 'round(pgdt:http_server_requests_slow:ratio_rate1h, 0.001)'
+        eval_time: 70m
+        exp_samples:
+          - labels: '{job="pgdt-api", deployment_environment_name="production"}'
+            value: 0.25
+      - expr: 'round(pgdt:http_server_requests_slow:ratio_rate6h, 0.001)'
+        eval_time: 70m
+        exp_samples:
+          - labels: '{job="pgdt-api", deployment_environment_name="production"}'
+            value: 0.25
+      - expr: 'round(pgdt:http_server_requests_slow:ratio_rate3d, 0.001)'
+        eval_time: 70m
+        exp_samples:
+          - labels: '{job="pgdt-api", deployment_environment_name="production"}'
+            value: 0.25
+
+  # The burn-rate rows of both objectives, each with a firing case and a near miss, are in rules.burn-rate.test.yaml: they span hours to a
+  # day and a half, which that file evaluates every 5 minutes.
 
   # The members' site's probes: the API probe fails from 0m on and pages once that has lasted 5 minutes; the site's /healthz probe fails
   # for 4 minutes (2m to 5m) and never pages. The recorded success is the lower of the two.
