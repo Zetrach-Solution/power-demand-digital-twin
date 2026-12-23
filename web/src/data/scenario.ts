@@ -41,9 +41,12 @@ export async function allKpis(data: GridData, runId: string): Promise<ScenarioKp
   return rows;
 }
 
+/** The key of one run's status (`scenarioRunQuery`), so a saved rename can replace the run in place. */
+export const scenarioRunKey = (runId: string | null) => ["scenario-run", runId] as const;
+
 export const scenarioRunQuery = (data: GridData, runId: string | null) =>
   queryOptions({
-    queryKey: ["scenario-run", runId],
+    queryKey: scenarioRunKey(runId),
     // The member's list carries each run's status, and a run is ticked for a comparison only once it has succeeded: when a poll sees the run reach a terminal
     // status, the list is read again (#1537).
     queryFn: async ({ client, queryKey }) => {

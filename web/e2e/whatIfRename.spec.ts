@@ -21,7 +21,15 @@ const NAME_MAX = 80;
 const longName = (words: string, end: string) => [...words.repeat(NAME_MAX)].slice(0, NAME_MAX - 1).join("") + end;
 const NAMES = {
   en: longName("Option A storage 2 h against 4 h, flexible load, peak shave at the east bank; ", "."),
-  ja: longName("案A 蓄電池2時間と4時間、柔軟な負荷、東側バンクでのピークカット。", "。"),
+  // Option A, storage 2 h and 4 h, flexible load, peak cut at the east bank, as code points: the language rule keeps Japanese characters out of tracked files.
+  ja: longName(
+    String.fromCodePoint(
+      0x6848, 0x41, 0x20, 0x84c4, 0x96fb, 0x6c60, 0x32, 0x6642, 0x9593, 0x3068, 0x34, 0x6642, 0x9593, 0x3001, 0x67d4, 0x8edf,
+      0x306a, 0x8ca0, 0x8377, 0x3001, 0x6771, 0x5074, 0x30d0, 0x30f3, 0x30af, 0x3067, 0x306e, 0x30d4, 0x30fc, 0x30af, 0x30ab,
+      0x30c3, 0x30c8, 0x3002,
+    ),
+    String.fromCodePoint(0x3002),
+  ),
 };
 /** A4 at the CSS pixel's 96 per inch. */
 const A4 = { width: 794, height: 1123 };

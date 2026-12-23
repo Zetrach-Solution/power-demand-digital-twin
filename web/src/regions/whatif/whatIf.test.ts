@@ -1161,7 +1161,7 @@ describe("the scenario report (#1667)", () => {
     expect(caveat.kind === "caveat" && caveat.text).toBe(t("headroom-indicative.caveat", { ns: "claims" }));
   });
   it("starts the header with the run's name when the member gave one, in either language, and leaves the row out when not (#1727)", async () => {
-    const name = "Storage 2 h <b>east</b> 試算";
+    const name = `Storage 2 h <b>east</b> ${String.fromCodePoint(0x8a66, 0x7b97)}`; // ends with two Japanese characters
     for (const lang of ["en", "ja"] as const) {
       const { sections, t } = await report({ lang, displayName: name });
       const header = sections[0]!.kind === "header" ? sections[0]!.rows : [];

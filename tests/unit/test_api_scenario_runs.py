@@ -390,7 +390,7 @@ def test_a_member_names_their_own_run_and_the_status_and_the_list_answer_it(audi
     assert [line["decision"] for line in audit()] == ["renamed", "cleared", "cleared"]
     assert all(line["run_id"] == DONE and line["spec_hash"] is None for line in audit())
     assert rename(app, DONE, {"display_name": "x" * 80})[0] == 200                                   # the column's bound, in characters
-    assert rename(app, DONE, {"display_name": "試算" * 40})[0] == 200
+    assert rename(app, DONE, {"display_name": (chr(0x8A66) + chr(0x7B97)) * 40})[0] == 200  # a Japanese name of 80 characters
 
 
 def test_a_run_that_is_not_the_members_own_is_the_one_404(audit):

@@ -5,7 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import { useHeadroom, useMyScenarioRuns, useScenarioHourly, useScenarioRun } from "@/data/hooks";
 import { ApiError } from "@/data/api";
 import { gridData } from "@/data/index";
-import { SCENARIO_RUNS, notServed, scenarioRunQuery } from "@/data/scenario";
+import { SCENARIO_RUNS, notServed, scenarioRunKey } from "@/data/scenario";
 import type { HeadroomKind, Lang, ScenarioRunListed, ScenarioSpec, StationExportFormat } from "@/data/types";
 import { button } from "@/lib/controlStyles";
 import { cn } from "@/lib/utils";
@@ -724,7 +724,7 @@ function RenameRun({ run }: { run: ScenarioRunListed }) {
   const rename = useMutation({
     mutationFn: (name: string) => gridData.renameScenarioRun(run.run_id, name.trim() || null),
     onSuccess: async (saved) => {
-      client.setQueryData(scenarioRunQuery(gridData, run.run_id).queryKey, saved);
+      client.setQueryData(scenarioRunKey(run.run_id), saved);
       setEditing(false);
       await client.invalidateQueries({ queryKey: SCENARIO_RUNS });
     },
