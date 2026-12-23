@@ -21,6 +21,8 @@ its clone `~/pgdt/repo`, pinned to a release tag and moved only by `governance/h
 an ESI account"); `orchestration/host/install_user_env.sh --role <role>` writes its units from `conf/deploy/host_tasks.yaml`.
 On `pgdt-svc`, the task `host_drift` of the DAG `pgdt_verify` runs `install_user_env.sh --role svc --check` daily, so drift between deploys
 fails the run, and the Airflow rule `PgdtAirflowDagRunFailed` opens an issue; `pgdt-stg` and `pgdt-prd` have no Airflow and no such check yet.
+Beside it, the task `dag_states` reads Airflow's DAG list from its REST API and compares it with `orchestration/dags/`: a DAG missing,
+not git's, or paused is a gauge, and `PgdtAirflowDagDrift` opens one issue per DAG (`dt/publish/dag_states.py`); nothing unpauses a DAG.
 
 | Account | Role | Services (user units, `conf/deploy/host_tasks.yaml`) | Listeners |
 |---|---|---|---|

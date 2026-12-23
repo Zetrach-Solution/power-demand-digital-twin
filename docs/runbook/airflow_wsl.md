@@ -184,6 +184,9 @@ A new DAG starts paused. Once the clone holds it (the next deploy), unpause it i
 bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags unpause pgdt_check_results'
 ```
 
+The next `pgdt_verify` reads it back: its task `dag_states` compares Airflow's DAG list with git, and a DAG still paused, missing or not
+git's opens a `PgdtAirflowDagDrift` issue (docs/runbook/alerts.md). Nothing unpauses a DAG but a person.
+
 ## Run `pgdt_dbt`
 
 `pgdt_dbt` builds PGDT's dbt project into the `dbt_prod` schema, the dbt prod target, with its tests
@@ -299,7 +302,7 @@ triggered:
 The loaders and `pgdt_dbt`'s build share the pool `pgdt_warehouse_write`, one slot: two families due on one day queue
 instead of meeting at the lock. `start_airflow.sh` sets the pool on every start; a task whose pool does not exist is never
 scheduled. A new DAG starts paused: apply migrate_076, restart Airflow (or `airflow pools set pgdt_warehouse_write 1 "..."`),
-then unpause the loader DAGs.
+then unpause the loader DAGs; the next `pgdt_verify`'s `dag_states` reads it back.
 
 **The inventory** (2026-12-10): every module of `dt/ingest/` and `db/` that writes the warehouse, and how it runs. Before this, every
 loader ran by hand; none was in a DAG, a workflow, a host task or the Makefile.
@@ -468,7 +471,7 @@ this DAG's task limits is 405 minutes, so a scheduled run ends by 13:45 at the l
 on 2026-12-01 took about 65 minutes. Trigger a manual run so that it ends before 04:00,
 or after the scheduled run has ended; a scheduled run waits for a manual one in progress (one run at a time). No Healthchecks
 check watches it: the account is at its check limit, so a red or missed run shows in the Airflow UI only. A new DAG starts
-paused: once the clone holds it (the next deploy), unpause it once in the UI, or with `airflow dags unpause pgdt_pipeline`.
+paused: once the clone holds it (the next deploy), unpause it once in the UI, or with `airflow dags unpause pgdt_pipeline`; the next `pgdt_verify`'s `dag_states` reads it back.
 
 To re-project the stored estimate outside the schedule, in the UI: **Dags → pgdt_pipeline → Trigger**. Or:
 

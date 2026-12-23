@@ -390,7 +390,8 @@ A `ticket` of `data-platform`, service the DAG's id. The data the DAG makes is n
 
 ### Diagnosis
 
-The DAG's task logs in the Airflow UI say why.
+The DAG's task logs in the Airflow UI say why. For `pgdt_verify`, a red `host_drift` names each host item that differs from git, and a
+red `dag_states` names the step that could not read Airflow's DAG list or git's (a DAG that differs is `PgdtAirflowDagDrift`'s, not this).
 
 ### Mitigation
 
@@ -475,6 +476,31 @@ Compare the DAG list of the Airflow UI with the files of `orchestration/dags/`. 
 ### Mitigation
 
 Deploy main, or change git; never the host by hand.
+
+## PgdtAirflowDagDrift
+
+### Meaning
+
+Airflow's own REST API on `pgdt-svc` (`GET /api/v2/dags`) lists the named DAG otherwise than git declares. Git declares every
+`dag_id` of `orchestration/dags/`, each unpaused. The state is `missing` (in git, not in Airflow), `extra` (in Airflow, not in git) or
+`paused`. `pgdt_verify`'s task `dag_states` sends the gauge each morning the difference lasts (`dt/publish/dag_states.py`).
+
+### Impact
+
+A `ticket` of `data-platform`, one issue per DAG. A paused DAG runs nothing: a trigger is accepted and its run stays queued, so a paused
+`scenario_run` leaves members' runs queued, and a paused `pgdt_dbt` leaves loads unbuilt. A missing DAG does not run at all. The DAG
+run of `pgdt_verify` stays green, so a failure of the reader itself still opens its own `PgdtAirflowDagRunFailed`.
+
+### Diagnosis
+
+The log of the task `dag_states` names each difference (`paused: scenario_run`). The Airflow UI's DAG list shows the pause toggle and
+the import errors; a `missing` DAG with an import error is `PgdtAirflowDagImportErrors`'s too.
+
+### Mitigation
+
+A `paused` DAG: a person unpauses it in the UI, or with `airflow dags unpause <dag_id>` (docs/runbook/airflow_wsl.md); nothing does it
+automatically. A `missing` or `extra` DAG: deploy main, or change git. The next morning sends no gauge, and the series expires a day
+after the last one.
 
 ## PgdtSourceStale
 

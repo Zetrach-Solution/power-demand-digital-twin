@@ -11,6 +11,7 @@ the DAG does not pin, the caller decides.
 import importlib.util
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -85,14 +86,15 @@ def dag(monkeypatch):
 
 
 def _scripts(tasks):
-    """The tasks that run a project script; dbt_contracts and source_freshness run dbt's own environment, host_drift the installer's shell."""
-    return {k: t for k, t in tasks.items() if k not in ("dbt_contracts", "source_freshness", "host_drift")}
+    """The tasks that run a governance script; dbt_contracts and source_freshness run dbt's own environment, host_drift the installer's shell,
+    dag_states a callable of dt."""
+    return {k: t for k, t in tasks.items() if k not in ("dbt_contracts", "source_freshness", "host_drift", "dag_states")}
 
 
-def test_six_tasks_with_dbt_s_contract_tests_source_freshness_and_the_host_drift_check_beside_the_runner(dag):
+def test_seven_tasks_with_dbt_s_contract_tests_source_freshness_and_the_host_and_dag_drift_checks_beside_the_runner(dag):
     _, tasks = dag
-    assert list(tasks) == ["check_contracts", "golden_check", "verify", "dbt_contracts", "source_freshness", "host_drift"]
-    # dbt_contracts, source_freshness and host_drift beside them; no task moves the clone (#1057)
+    assert list(tasks) == ["check_contracts", "golden_check", "verify", "dbt_contracts", "source_freshness", "host_drift", "dag_states"]
+    # dbt_contracts, source_freshness, host_drift and dag_states beside them; no task moves the clone (#1057)
     assert _Task.edges == [("check_contracts", "golden_check"), ("golden_check", "verify")]
     assert not any("liveness_ping" in t.kw["bash_command"] for t in tasks.values())          # the run's state is the signal (decision 0086)
 
@@ -108,6 +110,22 @@ def test_host_drift_runs_the_installers_check_for_the_role_svc_judged_by_its_exi
     assert t.kw["execution_timeout"].total_seconds() == 15 * 60 and t.kw["skip_on_exit_code"] is None
     assert not any(t.task_id in edge for edge in _Task.edges)                                # no upstream, no downstream
     assert "DT_DB_ROLE=" not in cmd and "inlets" not in t.kw
+
+
+def test_dag_states_reads_the_live_dags_against_git_beside_the_chain_and_never_pauses_or_unpauses(dag):
+    """#1892: dt/publish/dag_states.py, in the Linux environment, judged by its exit code (red only when it cannot read); its gauges open the
+    issues. No task of the DAG, and no line of the reader, pauses or unpauses a DAG."""
+    module, tasks = dag
+    t = tasks["dag_states"]
+    cmd = t.kw["bash_command"]
+    assert cmd.startswith(f'cd "{module.REPO}" && ') and 'echo "checking $(git rev-parse' in cmd
+    assert cmd.endswith(f""" && "{module.PYTHON}" -c 'import sys; from dt.publish.dag_states import main; sys.exit(main())'""")
+    assert t.kw["execution_timeout"].total_seconds() == 5 * 60 and t.kw["skip_on_exit_code"] is None
+    assert not any(t.task_id in edge for edge in _Task.edges)
+    assert "DT_DB_ROLE=" not in cmd and "inlets" not in t.kw
+    reader = (REPO / "dt" / "publish" / "dag_states.py").read_text(encoding="utf-8")
+    for text in [reader] + [t.kw["bash_command"] for t in tasks.values()]:
+        assert not re.search(r"dags (un)?pause|PATCH|is_paused\s*[\"']?\s*:\s*(True|False)", text)
 
 
 def test_it_is_the_daily_heartbeat_at_0500_tokyo_time(monkeypatch):

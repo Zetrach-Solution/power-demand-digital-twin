@@ -3960,7 +3960,7 @@ off-site copy's 3-hour limit):
 6. ESI, as `pgdt-svc`: one run of each now, in order, `systemctl --user start pgdt-warehouse-backup.service`, then
    `pgdt-airflow-db-backup.service`, then `pgdt-offsite-backup.service`; each log in `~/pgdt/logs` ends `ok:`.
 7. ESI Airflow: trigger `pgdt_dbt` once by hand; its guard lets the record through (no `refusing to run` line). Then unpause the
-   DAGs that write the warehouse, on ESI only. The WSL Airflow's writing DAGs stay paused: their dbt runs refuse 5432 and
+   DAGs that write the warehouse, on ESI only (the next `pgdt_verify`'s `dag_states` reads it back). The WSL Airflow's writing DAGs stay paused: their dbt runs refuse 5432 and
    `dbt_runner` cannot log in to the frozen copy.
 
 **Undo**, while nothing has written the record since T0: step 5 reversed (`systemctl --user disable --now` the three ESI
@@ -4202,7 +4202,7 @@ the provider pins in Airflow's venv (`bash ~/pgdt/repo/orchestration/wsl/install
 `start_airflow.sh`); `docker info` answering as rootless at `DOCKER_HOST` (airflow_env.sh exports the account's socket); the host setting
 `PGDT_ENGINE_TRUTH_DIR`, the truth folder; `~/.mlflow/credentials` holding the `airflow` account's MLflow login (mounted read-only into the
 container, never passed through Airflow); and what plan needs: the reader role for `dbt_prod`, a complete input export and a version at
-`substation-load-candidates@challenger`. Unpause it and trigger it with `model=substation-load`, `alias=challenger` (the default; the
+`substation-load-candidates@challenger`. Unpause it (the next `pgdt_verify`'s `dag_states` reads it back) and trigger it with `model=substation-load`, `alias=challenger` (the default; the
 areas default to all ten). plan opens the MLflow run, `score_area` runs the image once per area, one at a time, `check_outputs` runs
 dbt's tests on the run's files (`dbt build --select tag:estimate_outputs package:elementary --target estimate`, `dbt/models/estimate_outputs/`;
 the DuckDB file `<PGDT_DAG_STATE_DIR>/estimate_run/observability.duckdb` keeps the area totals of past runs and elementary's history, so never

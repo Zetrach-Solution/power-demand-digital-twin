@@ -1,6 +1,6 @@
 """pgdt_verify: PGDT's verification chain, read-only, run daily at 05:00 Tokyo time (IWA-120).
 
-Six tasks. Three run in order, and a red task skips the ones after it; dbt_contracts, source_freshness and host_drift run beside them. They run the clone
+Seven tasks. Three run in order, and a red task skips the ones after it; dbt_contracts, source_freshness, host_drift and dag_states run beside them. They run the clone
 at the release tag the deploy put it at (RUNBOOK, "The clone of an ESI account"), whose `orchestration/dags` is Airflow's DAG bundle;
 no task moves the clone.
 
@@ -28,6 +28,10 @@ no task moves the clone.
 compares what the release tag declares (the units and their enable states, the tool pins, the layout and the administrator items) with
 the account, and changes nothing. A red run means the host has drifted from git, or the deploy did not converge it. The fix is a deploy,
 or a change that makes git say what is wanted; never a hand edit on the host. `DOCKER_HOST` comes from orchestration/wsl/airflow_env.sh.
+**dag_states**, beside them: `dt/publish/dag_states.py` (#1892) reads Airflow's own REST API, `GET /api/v2/dags`, and compares it with the
+`dag_id`s of orchestration/dags/, every one declared unpaused. Each DAG missing from Airflow, in Airflow but not in git, or paused, is one line
+and one StatsD gauge, and the store's PgdtAirflowDagDrift opens one issue per DAG; the task stays green. It is red only when the API or git
+cannot be read. It never pauses or unpauses a DAG: a new DAG starts paused and a person unpauses it.
 
 **How a night is judged.** By the run's state alone: Airflow's StatsD metrics carry it to the metrics store, whose `pgdt-airflow` rules open an
 issue for a failed run or for no success within the DAG's window (decision 0086, conf/observability/rules.yaml). The DAG sends nothing itself.
@@ -175,5 +179,7 @@ with DAG(
     # the host against the release tag's declared state (#1390), beside the chain; it reads only
     drift = "bash orchestration/host/install_user_env.sh --role svc --check"
     step("host_drift", drift, 15, shell=True)
+    # the live DAGs against git (#1892): each one missing, extra or paused is a gauge, and the task is red only when the API cannot be read
+    step("dag_states", call("dt.publish.dag_states:main"), 5, shell=True)
     contracts >> golden >> verify
     enable(dag)
