@@ -50,11 +50,13 @@ async function signInWith(page: Page, claims: Claims) {
 const storedUsers = (page: Page) =>
   page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("oidc.user:")));
 
-test.beforeEach(({}, info) => test.skip(info.project.name !== "desktop", "the sign-in is the same on every layout"));
+const desktopOnly = (project: string) =>
+  test.skip(project !== "desktop", "the sign-in is the same on every layout");
 
 test("(a) an ID token from the provider, for this client, in date and with the nonce sent: signed in", async ({
   page,
-}) => {
+}, info) => {
+  desktopOnly(info.project.name);
   const sent = await signInWith(page, good);
   await expect(page.getByTestId("signed-in")).toBeVisible();
   await expect(page.getByTestId("sign-in-failed")).toHaveCount(0);
@@ -69,7 +71,8 @@ const faults: [string, Claims][] = [
   ["(e) already expired", (n, iss) => ({ ...good(n, iss), exp: now() - 3600 })],
 ];
 for (const [name, claims] of faults)
-  test(`${name}: the sign-in is refused and nothing is stored`, async ({ page }) => {
+  test(`${name}: the sign-in is refused and nothing is stored`, async ({ page }, info) => {
+    desktopOnly(info.project.name);
     await signInWith(page, claims);
     await expect(page.getByTestId("sign-in-failed")).toBeVisible();
     await expect(page.getByTestId("signed-in")).toHaveCount(0);

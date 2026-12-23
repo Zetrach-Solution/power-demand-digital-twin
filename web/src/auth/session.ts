@@ -12,7 +12,10 @@ import { IDLE_LIMIT_S, idleForMs } from "./idle";
 export type TokenAudience = "internal" | "authenticated" | "partner";
 const AUDIENCES: readonly string[] = ["internal", "authenticated", "partner"];
 
-/** The claims this page reads from an access token. It reads them to show who is signed in; it never verifies a signature: the gateway and the API do. */
+/**
+ * The claims this page reads from a token. It reads them to show who is signed in and to check an ID token's claims (`idTokenFault`); it never verifies a signature:
+ * the gateway and the API do, and an ID token comes straight from the token endpoint over TLS (OpenID Connect Core §3.1.3.7, point 6).
+ */
 export function claimsOf(accessToken: string): Record<string, unknown> {
   const part = accessToken.split(".")[1];
   if (!part) return {};
@@ -39,6 +42,41 @@ export function organisationOf(accessToken: string): string | null {
   const aliases = Array.isArray(v) ? v : v && typeof v === "object" ? Object.keys(v) : [];
   const [alias] = aliases;
   return aliases.length === 1 && typeof alias === "string" && alias !== "" && alias.trim() === alias ? alias : null;
+}
+
+/** Clock skew allowed on an ID token's `exp`: the API's own `LEEWAY_SECONDS` (dt/api/tokens.py); session.test.ts fails if the two differ. */
+export const LEEWAY_S = 30;
+
+/**
+ * Why an ID token must be refused, or null (OpenID Connect Core §3.1.3.7): it has no claims, `iss` is not the authority, `aud` does not name this client, a token for
+ * several audiences was not issued to this client (`azp`), or `exp` is missing or past (with `leewayS` of clock skew). oidc-client-ts checks `sub` and the nonce.
+ * The word is the page's own; no claim is logged or shown.
+ */
+export function idTokenFault(
+  idToken: string | undefined,
+  { issuer, clientId }: { issuer: string; clientId: string },
+  nowS: number,
+  leewayS: number,
+): string | null {
+  const c = idToken ? claimsOf(idToken) : {};
+  if (Object.keys(c).length === 0) return "payload";
+  if (c["iss"] !== issuer) return "iss";
+  const aud = c["aud"];
+  const auds = Array.isArray(aud) ? aud : [aud];
+  if (!auds.includes(clientId)) return "aud";
+  if (auds.length > 1 && c["azp"] !== clientId) return "azp";
+  const exp = c["exp"];
+  if (typeof exp !== "number" || exp < nowS - leewayS) return "exp";
+  return null;
+}
+
+/** A fresh nonce for one sign-in redirect: 16 random bytes, base64url (OpenID Connect Core §15.5.2). oidc-client-ts keeps it with the sign-in state and compares it. */
+function newNonce(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 }
 
 export interface AuthEnv {
@@ -122,9 +160,10 @@ export function purgeOnExpiry(client: Pick<QueryClient, "cancelQueries" | "clear
 /**
  * What the redirect to the identity provider carries: where to return to, and the language the person is reading the page in (`ui_locales`, which the provider uses for
  * its own sign-in page). The language is the page's own: ?lang= in the address, Japanese when there is none. It is a display hint and decides nothing about access.
+ * Each redirect also carries a new nonce, which the ID token must bring back.
  */
 export function signinArgs(returnTo: string, search: string) {
-  return { state: returnTo, ui_locales: langFromSearch(search) };
+  return { state: returnTo, ui_locales: langFromSearch(search), nonce: newNonce() };
 }
 
 /**
@@ -171,9 +210,14 @@ export function createSession(
   const manager = new UserManager(settings);
   // Whether the user held has a refresh token: without one, signinSilent would fall back to a hidden frame, so the token is left to expire instead.
   let refreshable = false;
+  // The ID token held now: a renewal whose answer carried none keeps it (oidc-client-ts copies it over), and only a new one is checked.
+  let idToken: string | undefined;
+  const fault = (t: string | undefined) =>
+    idTokenFault(t, { issuer: settings.authority, clientId: settings.client_id }, Date.now() / 1000, LEEWAY_S);
   const hold = (token: string | null) => setTokenProvider(() => token);
   manager.events.addUserLoaded((u) => {
     refreshable = Boolean(u.refresh_token);
+    idToken = u.id_token;
     hold(u.access_token);
   });
   manager.events.addUserUnloaded(() => hold(null));
@@ -197,15 +241,27 @@ export function createSession(
   // defeats the identity provider's own idle timeout.
   manager.events.addAccessTokenExpiring(() => {
     if (idleForMs() > idleLimitS * 1000) void end();
-    else if (refreshable) manager.signinSilent().catch(end);
+    else if (refreshable) {
+      const before = idToken;
+      manager
+        .signinSilent()
+        .then((u) => (u?.id_token && u.id_token !== before && fault(u.id_token) ? end() : undefined))
+        .catch(end);
+    }
   });
   manager.events.addAccessTokenExpired(() => void end());
   const session: Session = {
     async start(returnTo) {
       const returning = window.location.pathname === "/oidc/callback";
       const user = returning ? await manager.signinCallback() : await manager.getUser();
+      // A returning sign-in is checked before anything is shown: a refused ID token leaves no stored user, and `signIn` resolves "refused".
+      if (returning && user && fault(user.id_token)) {
+        await manager.removeUser();
+        throw new Error("the ID token was refused");
+      }
       if (user && !user.expired) {
         refreshable = Boolean(user.refresh_token);
+        idToken = user.id_token;
         hold(user.access_token);
         if (returning) window.history.replaceState(null, "", (user.state as string | undefined) ?? "/");
         // {account} is the name the identity provider returns, or its email when there is no name.
