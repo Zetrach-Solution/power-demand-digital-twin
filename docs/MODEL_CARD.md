@@ -355,7 +355,9 @@ Each of these affects the estimate and has no generator in this repository (IWA-
 - The FY2024 rows of `public_data.pv_curtailment`, the curtailment input of decision
   0006. Their producer, `analysis/pv_zerofit/extract_curtail.py`, is only in the
   pre-migration archive. A later year is loaded by `dt/ingest/ingest_area_jukyu.py`,
-  which has not been checked against the stored FY2024 rows.
+  which has not been checked against the stored FY2024 rows. Until such a check is
+  recorded and the overwrite approved, the loader writes no curtailment row of FY2024
+  (`RECORD_CURTAILMENT_YEARS`).
 
 `lab_data.pv_regional_gen`, the engine's PV series, has left this list. Its generator
 is in `dt/foundation` (PR [Zetrach-Solution/power-grid-dt-history#37](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/37)) and reproduces the table byte for byte.

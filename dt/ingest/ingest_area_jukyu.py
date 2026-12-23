@@ -8,7 +8,8 @@ date and time, the area demand column and the PV columns. Headers are found by t
 which absorbs the differences.
 Year-scoped: `--fiscal-year N` is required. Only the rows of April N to March N+1 (Japan time) are kept, and one psql
 script in one transaction replaces that year's rows of this area in both tables and nothing else, so a load of FY N+1
-leaves FY N as it is. A file with no curtailment column leaves public_data.pv_curtailment untouched. Uses no LT_true
+leaves FY N as it is. A file with no curtailment column, or a year whose curtailment rows are data of record (FY2024,
+RECORD_CURTAILMENT_YEARS), leaves public_data.pv_curtailment untouched. Uses no LT_true
 (these are published area totals). The engine reads the curtailment column alone (decision 0006).
 Usage: python ingest_area_jukyu.py --fiscal-year N <area_name> <csv...>
        (e.g. python ingest_area_jukyu.py --fiscal-year 2025 tepco data/_area_jukyu/tepco_area-2025.csv)"""
@@ -231,6 +232,12 @@ AREA_COPY_SQL = "COPY public_data.occto_supply_demand(area_code,ts,demand_mw,pv_
 CURTAILMENT_COPY_SQL = "COPY public_data.pv_curtailment(utility,ts,pv_actual_mw,pv_curtail_mw) FROM STDIN WITH (FORMAT text, NULL '\\N')"
 
 
+# The fiscal years whose public_data.pv_curtailment rows are data of record: written by a producer that is only in the
+# pre-migration archive, they feed the published estimate, and this parser has not been checked against them
+# (docs/MODEL_CARD.md). The loader writes no curtailment row of such a year; it may write that year's area rows.
+RECORD_CURTAILMENT_YEARS = frozenset({2024})
+
+
 def utility(name):
     """The utility as public_data.pv_curtailment names it: TEPCO for Tokyo, else the area's name in capitals."""
     return "TEPCO" if AREA[name] == 3 else name.upper()
@@ -255,10 +262,16 @@ def _null(v):
     return v if v else r"\N"
 
 
+def writes_curtailment(fy, rows):
+    """Whether the load writes public_data.pv_curtailment: the files have a curtailment column and the year's rows are
+    not data of record (RECORD_CURTAILMENT_YEARS)."""
+    return int(fy) not in RECORD_CURTAILMENT_YEARS and any(cut is not None for *_, cut in rows)
+
+
 def load_script(name, fy, rows):
     """The year's replacement as one psql script in one transaction: this area's rows of fiscal year N in
-    public_data.occto_supply_demand, and in public_data.pv_curtailment when the files had a curtailment column. No other
-    year and no other area is touched."""
+    public_data.occto_supply_demand, and in public_data.pv_curtailment when writes_curtailment holds. No other year and
+    no other area is touched."""
     ac, util = AREA[name], utility(name)
     start, end = (d.isoformat() for d in year_bounds(fy))
     parts = [
@@ -271,7 +284,7 @@ def load_script(name, fy, rows):
         *("\t".join([str(ac), ts, dm, _null(pv)]) for ts, dm, pv, _ in rows),
         r"\.",
     ]
-    if any(cut is not None for *_, cut in rows):
+    if writes_curtailment(fy, rows):
         parts += [_db.bind(DELETE_CURTAILMENT_SQL, [util, start, end]), CURTAILMENT_COPY_SQL + ";"]
         parts += [
             *(
@@ -317,10 +330,15 @@ def main(argv=None):
     )
     msg = (out.stdout + out.stderr).decode("utf-8", "replace").strip()
     n_pv = sum(1 for r in rows if r[2])
-    n_cut = sum(1 for r in rows if r[3] is not None)
+    n_cut = sum(1 for r in rows if r[3] is not None) if writes_curtailment(fy, rows) else 0
+    untouched = (
+        f": FY{fy} curtailment rows are data of record, public_data.pv_curtailment left as it is"
+        if fy in RECORD_CURTAILMENT_YEARS
+        else ": no curtailment column, public_data.pv_curtailment left as it is"
+    )
     print(
         f"{args.area}(area {AREA[args.area]}) FY{fy}: {len(rows)} rows loaded (PV not null {n_pv}, curtailment rows {n_cut}"
-        + ("" if n_cut else ": no curtailment column, public_data.pv_curtailment left as it is")
+        + ("" if n_cut else untouched)
         + f") {msg.splitlines()[-1] if msg else ''}"
     )
     return 0

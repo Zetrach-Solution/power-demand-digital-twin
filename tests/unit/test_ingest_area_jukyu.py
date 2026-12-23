@@ -170,6 +170,17 @@ def test_a_file_with_no_curtailment_column_leaves_the_curtailment_table_alone(tm
     assert _table(con, "pv_curtailment") == before
 
 
+def test_a_fy2024_load_leaves_the_curtailment_rows_of_record_alone(tmp_path):
+    con = _warehouse()
+    before = _table(con, "pv_curtailment")
+    rows = jukyu.in_year(jukyu.parse(_file(tmp_path, "tohoku.csv", ONE_ROW)), 2024)
+    assert any(r[3] is not None for r in rows)  # the file has a curtailment column
+    script = jukyu.load_script("tohoku", 2024, rows)
+    assert "pv_curtailment" not in script
+    _run(con, script)
+    assert _table(con, "pv_curtailment") == before
+
+
 def test_the_script_is_one_transaction_scoped_to_the_area_and_year():
     script = jukyu.load_script("tokyo", 2025, [("2025-04-01 12:00:00", "1.0", "", "2.0")])
     lines = script.splitlines()
