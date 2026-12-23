@@ -52,7 +52,8 @@ BEGIN
     FROM pg_partitioned_table p
     JOIN pg_class c ON c.oid = p.partrelid
     JOIN pg_attribute a ON a.attrelid = p.partrelid AND a.attnum = p.partattrs[0]
-   WHERE p.partstrat = 'r' AND p.partnatts = 1 AND a.attname = 'fiscal_year' AND c.relowner <> current_user::regrole;
+   WHERE p.partstrat = 'r' AND p.partnatts = 1 AND a.attname = 'fiscal_year'
+     AND c.relowner <> (SELECT r.oid FROM pg_roles r WHERE r.rolname = current_user);
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'migrate_202612241200: % does not own these tables partitioned by fiscal year, so it cannot be the definer that makes their leaves: %', current_user, bad;
   END IF;
@@ -147,7 +148,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM metadata.premake_fiscal_year_partitions()) THEN
     RAISE EXCEPTION 'migrate_202612241200: a second call of premake_fiscal_year_partitions created leaves';
   END IF;
-  IF NOT (SELECT p.prosecdef AND p.proowner = current_user::regrole FROM pg_proc p WHERE p.oid = fn) THEN
+  IF NOT (SELECT p.prosecdef AND p.proowner = (SELECT r.oid FROM pg_roles r WHERE r.rolname = current_user) FROM pg_proc p WHERE p.oid = fn) THEN
     RAISE EXCEPTION 'migrate_202612241200: premake_fiscal_year_partitions is not SECURITY DEFINER or not owned by %', current_user;
   END IF;
   IF NOT has_function_privilege('pgdt_platform', fn, 'EXECUTE') OR NOT has_schema_privilege('pgdt_platform', 'metadata', 'USAGE') THEN
