@@ -23,6 +23,7 @@ import { areaUnits, centreExtent, fitPoints, inNationalBox, NATIONAL_EXTENT, pla
 import { useFitPlan } from "@/lib/useFitPlan";
 import { withMW } from "@/lib/units";
 import { useMapLayout } from "@/lib/useMapLayout";
+import { useStepSentence } from "@/lib/usePlace";
 import { useRunMapCommands } from "@/state/mapCommand";
 import { useGrid } from "@/state/store";
 import { MapNotesHere } from "@/shell/MapNotes";
@@ -170,6 +171,15 @@ export function HeadroomMapRegion() {
     const u = units[next];
     if (u) select(u.key);
   };
+  // The keyboard step says the station, its place and its value in the side in view, or the no-value row.
+  const sentence = useStepSentence();
+  const describe = (i: number | null) => {
+    const u = i === null ? undefined : units[i];
+    const v = i === null ? undefined : map.data?.values[i];
+    const value =
+      v !== undefined && Number.isFinite(v) ? withMW(v, lang) : t("Legend, no value", { ns: "workbench-controls" });
+    return sentence(u, value);
+  };
 
   const place = useMemo(() => (geometry.data ? placement(units, geometry.data) : undefined), [units, geometry.data]);
   const nPoints = place?.points.size ?? 0;
@@ -283,6 +293,7 @@ export function HeadroomMapRegion() {
           focused={focusIndex >= 0 ? focusIndex : null}
           onSelect={(i, additive) => select(i === null ? null : (units[i]?.key ?? null), additive)}
           onStep={step}
+          describe={describe}
           label={t("Map, headroom, label", { ns: "workbench-controls" })}
           handleRef={handle}
           fitTo={target}
