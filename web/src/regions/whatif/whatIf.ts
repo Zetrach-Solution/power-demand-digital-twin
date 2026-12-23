@@ -965,7 +965,7 @@ export type ReportSection =
 
 /** What the scenario report reads: only what the What-if tab already holds for a succeeded run. */
 export interface ReportInput {
-  run: RunParts & { display_name?: string | null };
+  run: RunParts & { display_name?: string | null; base_case_current?: boolean | null };
   kpis: ScenarioKpiRow[];
   station: string;
   name?: string | undefined;
@@ -981,11 +981,60 @@ export interface ReportInput {
   sources: RegisterSource[];
   /** The tab's line for a run screened on an earlier build (`refreshedLine`), printed under the header; null or absent for any other run. */
   refreshed?: string | null;
+  /** The served base case and the served year's net flow at the station (`useYear`): the hour basis of `resultScope`. */
+  served?: ScenarioBaseCase | undefined;
+  series?: ArrayLike<number> | null | undefined;
+}
+
+/** The scope of a result (#1875): its rows (substation, area, weather year, data date) and the hours its counts are out of, null when not given. */
+export interface ResultScope {
+  rows: [string, string][];
+  hours: number | null;
+}
+
+/**
+ * The basis of presentation of one run, or of two compared at one station (#1875): the substation ("What-if, assumptions, station"), its area, the weather
+ * year, the data date, and the hour basis, the length of the served year's series, never a written count. The hour basis is given only when every run is on
+ * the served base case (`base_case_current` true and `sameBaseCase`): otherwise it is null, never estimated, and the refreshed line says why. The printed
+ * header (`reportOf`) and the tab's line (`scopeLine`) both read it.
+ */
+export function resultScope(
+  input: {
+    station: string;
+    name?: string | undefined;
+    area?: string | undefined;
+    runs: (Pick<ScenarioRunListed, "base_case"> & { base_case_current?: boolean | null })[];
+    builtAt: string | undefined;
+    served: ScenarioBaseCase | undefined;
+    series: ArrayLike<number> | null | undefined;
+  },
+  t: TFunction,
+  lang: Lang,
+): ResultScope {
+  const { station, name, area, runs, builtAt, served, series } = input;
+  const year = runs[0]?.base_case?.weather_year;
+  const rows: [string, string][] = [
+    [t("What-if, report, substation"), name ? t("What-if, assumptions, station", { name, key: station }) : station],
+    ...(area ? [[t("What-if, report, area"), area] as [string, string]] : []),
+    ...(year === undefined ? [] : [[t("What-if, assumptions, weather year"), String(year)] as [string, string]]),
+    ...(builtAt
+      ? [[t("What-if, assumptions, data date"), longDate(builtDate(builtAt), lang)] as [string, string]]
+      : []),
+  ];
+  const onServed = runs.every((r) => r.base_case_current === true && sameBaseCase(r.base_case, served ?? null));
+  return { rows, hours: series && series.length > 0 && onServed ? series.length : null };
+}
+
+/** The tab's scope line: the rows joined as the page's language joins a list, then "What-if, scope, out of" when the hour basis is given. */
+export function scopeLine(scope: ResultScope, t: TFunction, lang: Lang): string[] {
+  const list = new Intl.ListFormat(lang === "ja" ? "ja-JP" : "en-GB", { type: "unit", style: "short" });
+  const parts = list.format(scope.rows.map(([label, value]) => `${label} ${value}`));
+  return scope.hours === null ? [parts] : [parts, t("What-if, scope, out of", { hours: nf(scope.hours, lang, 0) })];
 }
 
 /**
  * The scenario report (#1667): one A4 page of a member's own succeeded run, its sections in order, each from the tab's own helper: the header (the run's
- * name when it has one, station, area, weather year, data date, the day printed), the parts as entered (`assumptionsOf`), base against scenario (`compareRows`, `partRows`), the limiting
+ * name when it has one, then `resultScope`'s rows and hour basis, the day printed), the parts as entered (`assumptionsOf`), base against scenario (`compareRows`, `partRows`), the limiting
  * hour, the storage hint, the limiting side's month-by-hour grid, the curtailment duration of each profile with a curtailed hour, the sources (`assumptionsOf`) and the claim's caveat. A section with no input is left out,
  * never shown as zero. One run at one station: nothing is ordered across stations.
  */
@@ -1002,17 +1051,21 @@ export function reportOf(input: ReportInput, t: TFunction, lang: Lang): ReportSe
     "What-if, assumptions, note",
   ];
   const sourceRows = rest.filter((r) => !elsewhere.some((k) => t(k) === r.label));
+  const scope = resultScope(
+    { station, name, area, runs: [run], builtAt, served: input.served, series: input.series },
+    t,
+    lang,
+  );
   const header: [string, string][] = [
     // The member's name of the run comes first when it has one (#1727): the option the page is about.
     ...(run.display_name ? [[t("What-if, report, name"), run.display_name] as [string, string]] : []),
-    [t("What-if, report, substation"), name ? t("What-if, assumptions, station", { name, key: station }) : station],
-    ...(area ? [[t("What-if, report, area"), area] as [string, string]] : []),
-    ...(run.base_case
-      ? [[t("What-if, assumptions, weather year"), String(run.base_case.weather_year)] as [string, string]]
-      : []),
-    ...(builtAt
-      ? [[t("What-if, assumptions, data date"), longDate(builtDate(builtAt), lang)] as [string, string]]
-      : []),
+    ...scope.rows,
+    ...(scope.hours === null
+      ? []
+      : [[t("What-if, scope, hours"), t("What-if, scope, hours, value", { hours: nf(scope.hours, lang, 0) })] as [
+          string,
+          string,
+        ]]),
     [t("What-if, report, printed"), longDate(input.printedOn, lang)],
   ];
   const sections: ReportSection[] = [{ kind: "header", rows: header }];
