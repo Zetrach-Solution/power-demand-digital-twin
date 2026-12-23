@@ -101,12 +101,16 @@ SCENARIO_READ = (
     "spec_json->'base_case' AS base_case, display_name, base_build FROM scenario.scenario_run WHERE run_id = %s"
 )
 # A member names a run of their own (migrate_pub_202612231700): the one column pub_scenario_w may update, under row-level security on the organisation;
-# the subject narrows it to the member's own runs. No row: an unknown run, another organisation's run and a colleague's run alike.
+# the subject narrows it to the member's own runs. No row: a run that is not the member's own, which SCENARIO_HELD then tells apart.
 SCENARIO_RENAME = (
     "UPDATE scenario.scenario_run SET display_name = %s WHERE run_id = %s AND subject = %s "
     "RETURNING run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
     "spec_json->'base_case' AS base_case, display_name, base_build"
 )
+# After an empty rename, in its transaction: whether the organisation holds the run (#1951). Row-level security bounds it, so an unknown run and another
+# organisation's still read alike; true means a colleague's run, an object-level authorisation failure.
+SCENARIO_HELD = "SELECT EXISTS (SELECT 1 FROM scenario.scenario_run WHERE run_id = %s) AS held"
+NOT_OWNER = object()  # rename's answer for a run the organisation holds under another subject
 SCENARIO_SPEC = "SELECT spec_json FROM scenario.scenario_run WHERE run_id = %s"  # the project as entered, for a result's file header
 # One subject's runs, newest first, a page at a time after the keyset (created_at, run_id) of the last row of the previous page (#1478). The subject is
 # the token's `sub`; row-level security bounds the organisation. The project as entered is the spec's list of modifications, and the base case it was
@@ -437,22 +441,25 @@ class ScenarioRuns:
 
     def rename(
         self, organisation: str, subject: str, run_id: str, display_name: str | None
-    ) -> Row | None:
-        """Sets the subject's own run's display name (None clears it) in the organisation's transaction and returns the run as the list gives it, or
-        None: for a run id that is not a UUID, an unknown run, another organisation's run and a colleague's run alike."""
+    ) -> Row | object | None:
+        """Sets the subject's own run's display name (None clears it) in the organisation's transaction and returns the run as the list gives it;
+        NOT_OWNER for a run the organisation holds under another subject; None for a run id that is not a UUID, an unknown run and another
+        organisation's run alike."""
         if not isinstance(subject, str) or not subject:
             raise ValueError("a subject is required")
         try:
             key = uuid.UUID(run_id)
         except (ValueError, TypeError, AttributeError):
             return None
-        rows = self._as_organisation(
-            organisation,
-            lambda conn: list(
-                conn.execute(SCENARIO_RENAME, (display_name, key, subject)).fetchall()
-            ),
-        )
-        return cast(Row, rows[0]) if rows else None
+
+        def work(conn: Any) -> Row | object | None:
+            rows = conn.execute(SCENARIO_RENAME, (display_name, key, subject)).fetchall()
+            if rows:
+                return cast(Row, rows[0])
+            held = conn.execute(SCENARIO_HELD, (key,)).fetchall()
+            return NOT_OWNER if held and held[0]["held"] else None
+
+        return cast(Row | object | None, self._as_organisation(organisation, work))
 
     def list(
         self,

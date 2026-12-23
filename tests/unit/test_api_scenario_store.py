@@ -261,18 +261,26 @@ def test_the_list_is_one_bound_select_of_the_subject_as_the_organisation_newest_
 
 
 def test_a_rename_is_one_bound_update_of_the_name_alone_of_the_subjects_own_run_and_returns_the_listed_columns():
-    mine = uuid.uuid4()
+    mine, unknown = uuid.uuid4(), uuid.uuid4()
     conn = FakeConn()
-    conn.execute = lambda sql, params=(), _execute=conn.execute: _execute(sql, params) if sql != store.SCENARIO_RENAME else (
-        conn.seen.append((sql, tuple(params), conn.in_tx)) or type("Cursor", (), {"fetchall": lambda _s: [{"run_id": params[1], "display_name": params[0]}]
-                                                                                   if params[2] == "sub-1" else []})())
+    answers = {store.SCENARIO_RENAME: lambda p: [{"run_id": p[1], "display_name": p[0]}] if p[2] == "sub-1" else [],
+               store.SCENARIO_HELD: lambda p: [{"held": p[0] == mine}]}                                     # RLS: the organisation holds `mine` alone
+    conn.execute = lambda sql, params=(), _execute=conn.execute: _execute(sql, params) if sql not in answers else (
+        conn.seen.append((sql, tuple(params), conn.in_tx)) or type("Cursor", (), {"fetchall": lambda _s: answers[sql](params)})())
     r = runs(conn)
     assert r.rename(ORG, "sub-1", str(mine), "Storage 2 h") == {"run_id": mine, "display_name": "Storage 2 h"} and conn.transactions == 1
-    assert r.rename(ORG, "sub-2", str(mine), None) is None                                                  # a colleague's run reads as no run
     assert [(s, p) for s, p, in_tx in conn.seen if in_tx][:2] == [(store.SCENARIO_SET_ORGANISATION, (ORG,)), (store.SCENARIO_RENAME, ("Storage 2 h", mine, "sub-1"))]
+    assert store.SCENARIO_HELD not in [s for s, _, _ in conn.seen]                                         # a rename that updated asks nothing more
+    del conn.seen[:]
+    assert r.rename(ORG, "sub-2", str(mine), None) is store.NOT_OWNER                                       # a colleague's run: held, not theirs
+    assert [(s, p, in_tx) for s, p, in_tx in conn.seen][-2:] == [(store.SCENARIO_RENAME, (None, mine, "sub-2"), True), (store.SCENARIO_HELD, (mine,), True)]
+    assert r.rename(ORG, "sub-2", str(unknown), None) is None and conn.transactions == 3                    # unknown or another organisation's: no run
+    held = store.SCENARIO_HELD
+    assert held == "SELECT EXISTS (SELECT 1 FROM scenario.scenario_run WHERE run_id = %s) AS held"          # SELECT-only, one bound id
+    assert "organisation" not in held and "subject" not in held and "%s" in held and held.count("%s") == 1  # RLS bounds the organisation
     for bad in ("not-a-uuid", "", "1; DROP TABLE x"):
         assert r.rename(ORG, "sub-1", bad, "x") is None
-    assert conn.transactions == 2                                                                            # a malformed id never reaches the database
+    assert conn.transactions == 3                                                                            # a malformed id never reaches the database
     sql = store.SCENARIO_RENAME
     assert sql.startswith("UPDATE scenario.scenario_run SET display_name = %s WHERE run_id = %s AND subject = %s RETURNING ")
     assert sql.partition(" RETURNING ")[2] == store.SCENARIO_LIST_COLUMNS.removeprefix("SELECT ").partition(" FROM ")[0]   # the run as the list gives it
