@@ -286,13 +286,15 @@ export interface GridData {
   getScenarioStations(runId: string, order: ScenarioScreenKpi): Promise<ScenarioRunStations>;
   /**
    * A succeeded run's result as one file the data side makes (GET /v1/scenarios/runs/{run_id}/export). The page saves it as it is. With `compare`, another
-   * succeeded run on the same base case, the file is the two side by side, CSV only (#1767); 409 `different_base_case` otherwise. A refusal throws an `ApiError`.
+   * succeeded run on the same base case, the file is the two side by side, CSV only (#1767); 409 `different_base_case` otherwise. With `order` (and no
+   * `compare`), the multi-site screening, CSV only, one row per station in the stations route's order (#1957). A refusal throws an `ApiError`.
    */
   getScenarioExport(
     runId: string,
     format: StationExportFormat,
     lang: Lang,
     compare?: string,
+    order?: ScenarioScreenKpi,
   ): Promise<StationExportFile>;
   /** A succeeded run's hours at every served station as one CSV file (GET /v1/scenarios/runs/{run_id}/hourly/export). 409 not_ready and 404 `not_served` throw an `ApiError`. */
   getScenarioRunHourlyExport(runId: string, lang: Lang): Promise<StationExportFile>;

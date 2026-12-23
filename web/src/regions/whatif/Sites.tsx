@@ -2,8 +2,10 @@ import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PlaceName } from "@/components/PlaceName";
 import { useBundle, useScenarioStations } from "@/data/hooks";
+import { gridData } from "@/data/index";
 import type { Lang, ScenarioScreenKpi } from "@/data/types";
 import { button } from "@/lib/controlStyles";
+import { downloadFile } from "@/lib/export";
 import { searchUnits } from "@/lib/search";
 import { nf } from "@/lib/time";
 import { STATIONS_MAX, figuresOf, refusalRow } from "./whatIf";
@@ -120,7 +122,8 @@ export function SitesField({
 
 /**
  * A run's stations (#1940), above the result at the station shown: the API's rows in its order by the KPI chosen, which the control reads again, counted
- * substations first and those not counted after them with their reason, the scope line and the thermal-only caveat. A row opens its substation on the same run;
+ * substations first and those not counted after them with their reason, the scope line, the file of the rows in that order (#1957) and the thermal-only
+ * caveat. A row opens its substation on the same run;
  * the row acted on keeps focus, as nothing it holds is drawn again (#1698).
  */
 export function ScreenedStations({
@@ -143,6 +146,17 @@ export function ScreenedStations({
   const { figure, change } = figuresOf(t, lang);
   const rows = screened.data?.stations ?? [];
   const counted = rows.filter((r) => r.counted).length;
+  const [failed, setFailed] = useState(false);
+  // The file is the data side's, in the stations route's order for the control's KPI (#1957); the button acted on keeps focus.
+  const save = async () => {
+    setFailed(false);
+    try {
+      const file = await gridData.getScenarioExport(runId, "csv", lang, undefined, order);
+      downloadFile(file.filename, file.text, "text/csv");
+    } catch {
+      setFailed(true);
+    }
+  };
   const reasonOf = (code: string | null) =>
     code && i18n.exists(`notCounted.${code}`, { ns: "grid-web" }) ? tg(`notCounted.${code}`) : tg("Card, not counted");
   return (
@@ -214,6 +228,16 @@ export function ScreenedStations({
             })}
           </tbody>
         </table>
+      )}
+      {rows.length > 0 && (
+        <button type="button" className={button()} onClick={() => void save()} data-testid="whatif-screened-download">
+          {t("What-if, sites, download")}
+        </button>
+      )}
+      {failed && (
+        <p role="alert" data-testid="whatif-download-failed">
+          {t("Export, not created", { ns: "workbench-controls" })}
+        </p>
       )}
       <p className="text-xs text-mute" data-testid="whatif-screened-caveat">
         {t("What-if, sites, caveat")}

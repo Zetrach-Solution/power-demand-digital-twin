@@ -83,6 +83,41 @@ describe("the scenario routes over the contract mock", () => {
     ).toEqual(["AREA_A/S01", "AREA_A/S02"]);
   });
 
+  it("gives a multi-site screening as one file in the stations route's order for every order, CSV only", async () => {
+    const { run_id, spec_hash } = await api.submitScenario(spec(800)); // the run above, succeeded: the list below still reads it newest
+    const orders = ["overload_hours", "overload_energy_kwh", "reverse_flow_hours", "curtailed_energy_kwh"] as const;
+    for (const order of orders) {
+      const file = await api.getScenarioExport(run_id, "csv", "en", undefined, order);
+      expect(file.filename).toMatch(
+        new RegExp(`^pddt_whatif_screening_[a-z_]+_AREA_A_S02_2024-04-01_${spec_hash.slice(0, 8)}\\.csv$`),
+      );
+      const body = file.text.split("\r\n").filter((l) => l && !l.startsWith("# "));
+      expect(body[0]!.split(",").slice(0, 6)).toEqual([
+        "position",
+        "station_key",
+        "station_name",
+        "area",
+        "counted",
+        "note",
+      ]);
+      // the first two cells, position and key, hold no comma
+      const cells = body.slice(1).map((l) =>
+        l
+          .split(",")
+          .slice(0, 2)
+          .map((c) => (c === "" ? "" : (JSON.parse(c) as string))),
+      );
+      const served = (await api.getScenarioStations(run_id, order)).stations;
+      expect(cells.map((c) => c[1])).toEqual(served.map((s) => s.station_id));
+      let n = 0;
+      expect(cells.map((c) => c[0])).toEqual(served.map((s) => (s.counted ? String(++n) : "")));
+    }
+    const refused = await api
+      .getScenarioExport(run_id, "geojson", "en", undefined, "overload_hours")
+      .catch((e: unknown) => e);
+    expect((refused as ApiError).status).toBe(400);
+  });
+
   it("lists the member's runs newest first, each once across pages, with the project and base case as entered", async () => {
     const seen: string[] = [];
     let token: string | undefined;
