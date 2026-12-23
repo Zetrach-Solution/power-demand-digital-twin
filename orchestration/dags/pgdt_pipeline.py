@@ -215,7 +215,9 @@ PROJECTION_ROLE = "pgdt_projection"
 
 
 # The estimate's login, pgdt_engine (pgdt_pins: ENGINE_DSN_FILE, AS_ENGINE, NO_ENGINE_DSN).
-PERSIST_AS_ENGINE = f'{CHECK_LOCK}; {AS_ENGINE} ALLOW_DB_WRITE=1 "{PYTHON}" pipelines/persist_stage2_fy2024.py'
+PERSIST_AS_ENGINE = (
+    f'{CHECK_LOCK}; {AS_ENGINE} ALLOW_DB_WRITE=1 "{PYTHON}" pipelines/persist_stage2_fy2024.py'
+)
 # The estimate's level file, built on this host before the estimate (the docstring's task 1, #846): skipped with the estimate.
 LEVELS_MODULE = "dt.training.p0_phantom_lf"  # run as a module, never a script path (pgdt_pins.call)
 LEVELS_BODY = (
