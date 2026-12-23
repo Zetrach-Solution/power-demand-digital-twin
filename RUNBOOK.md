@@ -1181,8 +1181,9 @@ namespace `postgres://pgdt-db`, whoever names it: `orchestration/lineage/openlin
 `127.0.0.1:15432` to that one namespace, and `<database>` is dbt's `DBT_DBNAME`.
 
 - A table or a model, back to the loader and its source: `curl -fsS "http://127.0.0.1:15000/api/v1/lineage?nodeId=dataset:postgres://pgdt-db:<database>.<schema>.<table>&depth=6"`
-  returns the job that wrote it (a script task; a dbt model's own job once `pgdt_dbt` runs dbt through dbt-ol, which reads the same
-  client configuration as `OPENLINEAGE_CONFIG`), that job's runs and the datasets it read, and their
+  returns the job that wrote it (a script task, or a dbt model's own job: `pgdt_dbt.dbt_build` runs dbt through dbt-ol, which reads the
+  same client configuration as `OPENLINEAGE_CONFIG`, names its jobs in `OPENLINEAGE_NAMESPACE` and gives each the task run as its parent),
+  that job's runs and the datasets it read, and their
   writers in turn, up to the loader task (`pgdt_load_<family>.<loader>`) and its source; raise `depth` to go further up. A run's code
   version is its `pgdt_code_version` facet: `curl -fsS http://127.0.0.1:15000/api/v1/jobs/runs/<run id>/facets?type=run`.
 - A model version: its MLflow run's tags `mlflow.source.git.commit` (the code version) and `openlineage_run_id`, then

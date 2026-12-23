@@ -213,7 +213,7 @@
 <text x="285.0" y="526.0" font-size="10" fill="#4A6380" text-anchor="middle">[SQL, read-only]</text>
 <rect x="196.033984375" y="630.5" width="71.93203125" height="29.0" fill="#FFFFFF"/>
 <text x="232.0" y="642.2" font-size="10" fill="#2B3640" text-anchor="middle">Runs dbt build</text>
-<text x="232.0" y="654.7" font-size="10" fill="#4A6380" text-anchor="middle">[CLI]</text>
+<text x="232.0" y="654.7" font-size="10" fill="#4A6380" text-anchor="middle">[CLI, dbt-ol]</text>
 <rect x="379.31953125" y="630.5" width="81.3609375" height="29.0" fill="#FFFFFF"/>
 <text x="420.0" y="642.2" font-size="10" fill="#2B3640" text-anchor="middle">Runs verify daily</text>
 <text x="420.0" y="654.7" font-size="10" fill="#4A6380" text-anchor="middle">[process]</text>

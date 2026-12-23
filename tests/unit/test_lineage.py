@@ -136,6 +136,113 @@ def test_the_pin_file_has_exact_versions_only_and_the_installer_uses_it_with_the
     assert '"apache-airflow[postgres,statsd]==${AIRFLOW_VERSION}"' in install       # the postgres provider: it turns a warehouse asset into a dataset
 
 
+def test_dbt_ol_takes_the_providers_namespace_and_the_lineage_switch():
+    assert _env("OPENLINEAGE_NAMESPACE") == '"${OPENLINEAGE_NAMESPACE:-$AIRFLOW__OPENLINEAGE__NAMESPACE}"'      # dbt-ol's job namespace (default "dbt")
+    off = re.search(r"^\s*off\) (.*) ;;$", ENV_SH.read_text(encoding="utf-8"), re.M).group(1)
+    assert off == "export AIRFLOW__OPENLINEAGE__DISABLED=True OPENLINEAGE_DISABLED=true"                       # the provider and dbt-ol's client
+
+
+# --- the real dbt-ol of dbt/.venv, over a stand-in dbt (#1853) ----------------------------------------------------------------------------------------
+DBT_BIN = ROOT / "dbt" / ".venv" / "bin"
+NEEDS_DBT_OL = pytest.mark.skipif(not ((DBT_BIN / "dbt").is_file() and (DBT_BIN / "dbt-ol").is_file()),
+                                  reason="dbt/.venv holds no dbt-ol here (uv sync --frozen --project dbt, on Linux)")
+PARENT = "pgdt/pgdt_dbt.dbt_build/01942f6e-0000-7000-8000-000000000001"     # the provider's lineage_parent_id: namespace/job/run id
+ROOT_PARENT = "pgdt/pgdt_dbt/01942f6e-0000-7000-8000-000000000002"          # lineage_root_parent_id: the DAG run
+CONNECTION = {"DBT_PROFILES_DIR": str(ROOT / "dbt"), "DBT_PORT": "15432", "DBT_DBNAME": "parse_only", "DBT_ENV_SECRET_PASSWORD": "",
+              "DO_NOT_TRACK": "1"}
+
+
+def _clean_env(**extra):
+    import os
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("OPENLINEAGE", "DBT_"))}
+    return {**env, **CONNECTION, **extra}
+
+
+@pytest.fixture(scope="module")
+def probe(tmp_path_factory):
+    """A one-model dbt project on the prod output of dbt/profiles.yml, parsed by the real dbt into target/manifest.json, and a stand-in dbt that
+    writes one model's run_results.json beside it and exits $STANDIN_RC."""
+    import json
+    tmp = tmp_path_factory.mktemp("dbt_ol")
+    project = tmp / "project"
+    (project / "models").mkdir(parents=True)
+    (project / "dbt_project.yml").write_text("name: lineage_probe\nversion: '1.0'\nconfig-version: 2\nprofile: pgdt\n", encoding="utf-8")
+    (project / "models" / "probe.sql").write_text("select 1 as id\n", encoding="utf-8")
+    p = subprocess.run([str(DBT_BIN / "dbt"), "parse", "--target", "prod"], cwd=project, env=_clean_env(), capture_output=True, text=True, timeout=300)
+    assert p.returncode == 0, (p.stdout + p.stderr)[-800:]
+    node = json.loads((project / "target" / "manifest.json").read_text(encoding="utf-8"))["nodes"]["model.lineage_probe.probe"]
+    timing = [{"name": n, "started_at": "2026-12-23T00:00:00Z", "completed_at": "2026-12-23T00:00:01Z"} for n in ("compile", "execute")]
+    results = tmp / "run_results.json"
+    results.write_text(json.dumps({
+        "metadata": {"dbt_schema_version": "https://schemas.getdbt.com/dbt/run-results/v6.json", "dbt_version": "1.12.8",
+                     "generated_at": "2026-12-23T00:00:01Z", "invocation_id": "01942f6e-0000-7000-8000-000000000003", "env": {}},
+        "results": [{"unique_id": node["unique_id"], "status": "success", "timing": timing, "thread_id": "Thread-1", "execution_time": 1.0,
+                     "adapter_response": {}, "message": "SELECT 1", "failures": None, "compiled": True, "compiled_code": "select 1 as id",
+                     "relation_name": node["relation_name"]}],
+        "elapsed_time": 1.0, "args": {"which": "build", "profiles_dir": str(ROOT / "dbt"), "target": "prod"}}), encoding="utf-8")
+    stand_in = tmp / "bin" / "dbt"
+    stand_in.parent.mkdir()
+    stand_in.write_text('#!/bin/sh\ncp "$STANDIN_RESULTS" target/run_results.json && echo "stand-in dbt $*" && exit "${STANDIN_RC:-0}"\n',
+                        encoding="utf-8")
+    stand_in.chmod(0o755)
+    return types.SimpleNamespace(project=project, node=node, results=results, bin=stand_in.parent, tmp=tmp)
+
+
+def _dbt_ol(probe, transport, rc=0, **extra):
+    """The real dbt-ol, as dbt_build runs it, with the stand-in first on PATH; the client is openlineage.yml with `transport` in place of its own."""
+    import os
+    cfg = {**yaml.safe_load(CONFIG.read_text(encoding="utf-8")), "transport": transport}
+    config = probe.tmp / "openlineage.yml"
+    config.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    env = _clean_env(PATH=f"{probe.bin}:{os.environ['PATH']}", OPENLINEAGE_CONFIG=str(config), OPENLINEAGE_NAMESPACE="pgdt",
+                     OPENLINEAGE_PARENT_ID=PARENT, OPENLINEAGE_ROOT_PARENT_ID=ROOT_PARENT, STANDIN_RESULTS=str(probe.results), STANDIN_RC=str(rc),
+                     **extra)
+    return subprocess.run([str(DBT_BIN / "dbt-ol"), "build", "--target", "prod"], cwd=probe.project, env=env, capture_output=True, text=True,
+                          timeout=600)
+
+
+@NEEDS_DBT_OL
+def test_dbt_ol_writes_the_models_output_in_the_warehouse_namespace_under_the_task_run(probe):
+    import json
+    out = probe.tmp / "events.jsonl"
+    out.unlink(missing_ok=True)
+    r = _dbt_ol(probe, {"type": "file", "log_file_path": str(out), "append": True})
+    assert r.returncode == 0 and "stand-in dbt build --target prod" in r.stdout, r.stdout[-800:] + r.stderr[-800:]
+    events = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines() if line.strip()]
+    wrapper = [e for e in events if e["job"]["name"] == "dbt-run-lineage_probe"]
+    assert {e["eventType"] for e in wrapper} == {"START", "COMPLETE"}
+    for e in wrapper:                                                              # the dbt run's parent is the task run given
+        parent = e["run"]["facets"]["parent"]
+        assert f'{parent["job"]["namespace"]}/{parent["job"]["name"]}/{parent["run"]["runId"]}' == PARENT
+        assert f'{parent["root"]["job"]["namespace"]}/{parent["root"]["job"]["name"]}/{parent["root"]["run"]["runId"]}' == ROOT_PARENT
+    model = [e for e in events if e["job"]["name"].endswith(".build.run")]
+    assert model and all(e["job"]["namespace"] == "pgdt" for e in model)
+    name = ".".join((probe.node["database"], probe.node["schema"], probe.node["alias"]))
+    for e in model:
+        assert [(o["namespace"], o["name"]) for o in e["outputs"]] == [("postgres://pgdt-db", name)]      # 127.0.0.1:15432 resolved to the warehouse
+        assert e["run"]["facets"]["parent"]["root"]["run"]["runId"] == ROOT_PARENT.rsplit("/", 1)[1]
+        assert e["run"]["facets"]["parent"]["run"]["runId"] == wrapper[0]["run"]["runId"]
+
+
+@NEEDS_DBT_OL
+def test_a_send_that_fails_leaves_dbts_own_exit_code(probe):
+    import socket
+    with socket.socket() as s:                                                     # a loopback port nothing listens on
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    for rc in (0, 1):
+        r = _dbt_ol(probe, {"type": "http", "url": f"http://127.0.0.1:{port}", "endpoint": "api/v1/lineage", "timeout": 1}, rc=rc)
+        assert r.returncode == rc and "stand-in dbt build" in r.stdout, r.stdout[-800:] + r.stderr[-800:]
+
+
+@NEEDS_DBT_OL
+def test_the_off_switch_writes_nothing(probe):
+    out = probe.tmp / "disabled.jsonl"
+    r = _dbt_ol(probe, {"type": "file", "log_file_path": str(out), "append": True}, OPENLINEAGE_DISABLED="true")
+    assert r.returncode == 0 and "stand-in dbt build" in r.stdout, r.stderr[-800:]
+    assert not out.exists() or not out.read_text(encoding="utf-8").strip()
+
+
 def test_lineage_datasets_is_gone_and_nothing_names_it():
     assert not (ORCH / "lineage_datasets.py").exists()
     for p in [ORCH / "pgdt_pins.py", ORCH / "pgdt_loaders.py", ENV_SH, *sorted((ORCH / "dags").glob("*.py"))]:

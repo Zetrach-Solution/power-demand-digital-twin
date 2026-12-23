@@ -328,6 +328,53 @@ def test_the_dag_pins_the_environment_and_calls_the_dbt_venv_only():
         assert "/.venv/bin/python" in cmd and _load_dag.module.COVERAGE_CHECK in cmd and "/dbt/.venv/bin/dbt" not in cmd    # the check C15 reads
 
 
+# --- lineage: dbt_build runs through dbt-ol (#1853) -------------------------------------------------------------
+
+def test_dbt_build_runs_through_dbt_ol_with_the_locked_dbt_first_on_path_and_the_task_run_as_parent():
+    tasks = _load_dag()
+    pins = sys.modules["pgdt_pins"]
+    cmd, env = tasks["dbt_build"].kw["bash_command"], tasks["dbt_build"].kw["env"]
+    assert pins.DBT_OL == pins.DBT_BIN + "/dbt-ol" and pins.DBT == pins.DBT_BIN + "/dbt"         # beside the locked dbt
+    assert f'"{pins.DBT}" deps && ' in cmd and f'"{pins.DBT_OL}" deps' not in cmd                  # the packages: plain dbt
+    assert cmd.count(f'PATH="{pins.DBT_BIN}:$PATH" "{pins.DBT_OL}" "$@" --target prod') == 1       # the build: dbt-ol, which spawns `dbt` from PATH
+    assert f'"{pins.DBT}" "$@"' not in cmd and f'if [ ! -x "{pins.DBT_OL}" ]' in cmd
+    for name, macro in (("OPENLINEAGE_PARENT_ID", "lineage_parent_id"), ("OPENLINEAGE_ROOT_PARENT_ID", "lineage_root_parent_id")):
+        assert env[name] == ("{{ macros.OpenLineageProviderPlugin." + macro + "(task_instance) "
+                             "if macros is defined and macros.OpenLineageProviderPlugin is defined else '' }}"), name   # empty without the plugin
+    assert {k: v for k, v in env.items() if not k.startswith("OPENLINEAGE_")} == pins.DBT_ENV
+
+
+def test_every_other_dbt_task_runs_plain_dbt_and_lineage_is_for_the_prod_target_alone():
+    _load_dag()
+    pins = sys.modules["pgdt_pins"]
+    callers = {p.relative_to(REPO).as_posix(): len(re.findall(r"\bdbt_task\([^)]*\blineage=True", p.read_text(encoding="utf-8")))
+               for p in sorted((REPO / "orchestration").rglob("*.py")) if "archive" not in p.parts}
+    assert {k: n for k, n in callers.items() if n} == {"orchestration/dags/pgdt_dbt.py": 1}     # pgdt_verify, estimate_run, scenario_run, the audit: plain
+    for kw in ({}, {"read_only": True}, {"target": "lake"}, {"target": "estimate"}, {"scheduled": "build"}):
+        t = pins.dbt_task("t", "build", 1, **kw)
+        assert "dbt-ol" not in t["bash_command"] and not any(k.startswith("OPENLINEAGE_") for k in t["env"]), kw
+    for target in ("lake", "estimate"):
+        with pytest.raises(ValueError, match="prod target alone"):
+            pins.dbt_task("t", "build", 1, target=target, lineage=True)
+
+
+def test_the_dbt_dbt_ol_spawns_is_the_locked_one_whatever_the_callers_path(tmp_path, monkeypatch):
+    bash = _bash_for(tmp_path)
+    _fake_repo(tmp_path)
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    (other / "dbt").write_bytes(b"#!/bin/bash\necho wrong dbt >&2\nexit 7\n")
+    (other / "dbt").chmod(0o755)
+    pw = tmp_path / "pw.txt"
+    pw.write_bytes(b"pw")
+    monkeypatch.setenv("PGDT_REPO", tmp_path.as_posix())
+    monkeypatch.setenv("PGDT_DBT_PASSWORD_FILE", pw.as_posix())
+    tasks = _load_dag()
+    r = _run(tasks["dbt_build"], tmp_path, bash, extra={"PATH": f"{other.as_posix()}:{os.environ['PATH']}", "AIRFLOW_CTX_DAG_RUN_ID": "manual__x"})
+    assert r.returncode == 0 and "wrong dbt" not in r.stderr, r.stderr
+    assert "fake dbt build --target prod" in r.stdout
+
+
 # --- the password: read from a file by the task itself (IWA-123, data-platform-0.1.0) --------------------------
 
 def test_the_password_is_pinned_empty_and_only_the_dbt_task_reads_the_file():
@@ -365,7 +412,9 @@ def _fake_repo(tmp_path):
     dbt.write_bytes(b'#!/bin/bash\nprintf "%s" "$DBT_ENV_SECRET_PASSWORD" > "$FAKE_SEEN"\necho "fake dbt $*"\n')
     py = tmp_path / ".venv" / "bin" / "python"
     py.write_bytes(b"#!/bin/bash\nexit 0\n")
-    for f in (dbt, py):
+    ol = dbt.with_name("dbt-ol")                                                   # as dbt-ol does: the bare name dbt, from PATH
+    ol.write_bytes(b'#!/bin/bash\nexec dbt "$@"\n')
+    for f in (dbt, py, ol):
         f.chmod(0o755)
 
 

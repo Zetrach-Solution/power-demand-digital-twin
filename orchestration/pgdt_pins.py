@@ -138,6 +138,13 @@ LINEAGE_RUN_ID = (
     "if macros is defined and macros.OpenLineageProviderPlugin is defined else '' }}"
 )
 ENGINE_RUN_ENV = {"PGDT_DAG_RUN_ID": "{{ run_id }}", "PGDT_LINEAGE_RUN_ID": LINEAGE_RUN_ID}
+# dbt-ol's parent (this task run) and root parent (the DAG run), each "namespace/job/run_id" from the provider's macros and guarded the same way. dbt-ol
+# 1.52.0 reads the parent only when OPENLINEAGE_PARENT_ID is set and not empty (openlineage/dbt/__init__.py:274-280): empty, its jobs have no parent.
+DBT_LINEAGE_ENV = {
+    f"OPENLINEAGE_{name.upper()}": "{{ macros.OpenLineageProviderPlugin.lineage_" + name + "(task_instance) "
+    "if macros is defined and macros.OpenLineageProviderPlugin is defined else '' }}"
+    for name in ("parent_id", "root_parent_id")
+}
 
 
 # ---- lineage: the OpenLineage provider (orchestration/lineage/openlineage.yml; RUNBOOK, "Lineage on ESI (Marquez)") ---------------------------------------
@@ -251,6 +258,8 @@ POOL = "pgdt_warehouse_write"
 
 DBT_DIR = f"{REPO}/dbt"
 DBT = os.environ.get("PGDT_DBT") or f"{DBT_DIR}/.venv/bin/dbt"
+DBT_BIN = DBT.rpartition("/")[0]
+DBT_OL = f"{DBT_BIN}/dbt-ol"  # openlineage-dbt's wrapper, beside DBT; it spawns the bare name `dbt` from PATH (openlineage/dbt/__init__.py:345)
 DBT_REFUSED = _interop(REPO) or _interop(DBT) or _interop(PYTHON)  # PYTHON: the lock check, and an engine task of a dbt DAG
 DBT_PASSWORD_FILE = paths.setting("PGDT_DBT_PASSWORD_FILE", required=False) or ""
 DBT_UNSET = [name for name, value in (("PGDT_DAG_STATE_DIR", STATE_DIR), ("PGDT_DBT_PASSWORD_FILE", DBT_PASSWORD_FILE)) if not value]
@@ -304,7 +313,7 @@ DBT_CHECK_LOCK = (
 RUN_KIND = 'case "${AIRFLOW_CTX_DAG_RUN_ID:-}" in manual__*) manual=1 ;; *) manual=0 ;; esac'
 
 
-def dbt_task(task_id, args, minutes, *, scheduled=None, read_only=False, target=DBT_TARGET, then=None):
+def dbt_task(task_id, args, minutes, *, scheduled=None, read_only=False, target=DBT_TARGET, then=None, lineage=False):
     """The keyword arguments of one dbt task, for `BashOperator(**dbt_task(...))`: `dbt deps`, then `dbt <args> --target <target>` from the dbt project's
     folder, judged by its exit code, in POOL. `scheduled`, when given, is the command a run that is not manual runs instead. `read_only` is for a command
     that writes nothing: its session is read only (READ_ONLY) and it does not check the lock; otherwise the lock must be FREE. `target` is a key of
@@ -312,9 +321,14 @@ def dbt_task(task_id, args, minutes, *, scheduled=None, read_only=False, target=
     lock, as it never touches the warehouse, and is neither read only nor scheduled; or estimate (DBT_ESTIMATE_TARGET), a DuckDB file of the state
     folder, which reads no secret and checks no lock. Every target needs the state folder (PGDT_DAG_STATE_DIR); prod and lake need their secret's file too.
     `then`, when given, is a command of the checkout (call()) that judges dbt's results instead of dbt's exit: it runs from the checkout's root, in the
-    same shell and environment, after dbt exits 0 or 1 (a result dbt reports), and its exit is the task's; dbt's own failure (exit 2 or more) is 1."""
+    same shell and environment, after dbt exits 0 or 1 (a result dbt reports), and its exit is the task's; dbt's own failure (exit 2 or more) is 1.
+    `lineage`, for the prod target alone, runs the command (not `dbt deps`) through DBT_OL with DBT_BIN first on PATH, so the dbt it spawns is the locked
+    one, and adds DBT_LINEAGE_ENV: each model becomes an OpenLineage job whose parent is this task run. dbt-ol returns dbt's own exit code."""
     if target not in DBT_SECRETS or (target == LAKE_TARGET and (read_only or scheduled is not None)):
         raise ValueError(f"{task_id}: a DAG runs dbt on the target prod, lake or estimate, and lake neither read only nor scheduled, not {target!r} as asked")
+    if lineage and target != DBT_TARGET:
+        raise ValueError(f"{task_id}: dbt-ol runs on the prod target alone, not {target!r}")
+    exe = f'PATH="{DBT_BIN}:$PATH" "{DBT_OL}"' if lineage else f'"{DBT}"'
     secret = DBT_SECRETS[target]  # (the host setting naming its secret's file, that file, the fragment that reads it), or None: no secret
     unset = [name for name, value in (("PGDT_DAG_STATE_DIR", STATE_DIR), *([secret[:2]] if secret else [])) if not value]
     if DBT_REFUSED:
@@ -323,14 +337,15 @@ def dbt_task(task_id, args, minutes, *, scheduled=None, read_only=False, target=
         command = (f'echo "refusing to run: the host setting {" and ".join(unset)} is not set, in the environment or in the '
                    f'host env file (conf/deploy/host.env.template)" >&2; exit 1')
     else:
-        run = (f'"{DBT}" {args} --target {target}' if scheduled is None else
-               f'{{ {RUN_KIND}; }} && if [ "$manual" = 1 ]; then set -- {args}; else set -- {scheduled}; fi && "{DBT}" "$@" --target {target}')
+        run = (f'{exe} {args} --target {target}' if scheduled is None else
+               f'{{ {RUN_KIND}; }} && if [ "$manual" = 1 ]; then set -- {args}; else set -- {scheduled}; fi && {exe} "$@" --target {target}')
         if then:
             run = (f'{{ {run}; rc=$?; if [ "$rc" -ge 2 ]; then echo "dbt itself failed (exit $rc)" >&2; exit 1; fi; '
                    f'cd "{REPO}" && {then}; }}')
         command = (
             f'cd "{DBT_DIR}" && '
             f'if [ ! -x "{DBT}" ]; then echo "no dbt environment at {DBT}: run  cd dbt && uv sync --frozen" >&2; exit 1; fi && '
+            + (f'if [ ! -x "{DBT_OL}" ]; then echo "no dbt-ol at {DBT_OL}: run  cd dbt && uv sync --frozen" >&2; exit 1; fi && ' if lineage else "")
             + ("" if read_only or target != DBT_TARGET else f"{DBT_CHECK_LOCK} && ")
             + (f"{secret[2]} && " if secret else "")
             + f'"{DBT}" deps && '
@@ -341,7 +356,7 @@ def dbt_task(task_id, args, minutes, *, scheduled=None, read_only=False, target=
     return {
         "task_id": task_id,
         "bash_command": command,
-        "env": {**DBT_ENV, "PGOPTIONS": READ_ONLY} if read_only else DBT_ENV,
+        "env": {**DBT_ENV, **({"PGOPTIONS": READ_ONLY} if read_only else {}), **(DBT_LINEAGE_ENV if lineage else {})},
         "append_env": True,
         "skip_on_exit_code": None,
         "execution_timeout": datetime.timedelta(minutes=minutes),

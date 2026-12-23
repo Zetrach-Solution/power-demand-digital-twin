@@ -18,7 +18,8 @@ run of this DAG, so it runs on pgdt_verify's daily clock instead (#1642).
    models write the `dbt_prod` schema and nothing else. There is no proof task after it: every hand-built
    table a model was compared with is a view over that model now (the last, canonical.substation_pv, since
    migrate_070). It runs in the Airflow pool of the loaders (pgdt_pins.POOL), so it never starts while a
-   loader writes.
+   loader writes. The build (not `dbt deps`) runs through `dbt-ol`, openlineage-dbt's wrapper in the same venv, so each
+   model is an OpenLineage job in Marquez whose parent is this task run (pgdt_pins.dbt_task's `lineage`).
 2. **confirm_fresh**: `dt/ingest/coverage_refresh.py --check`: red unless the coverage is fresh now.
 
 **Scheduled on the loaders' assets, not a clock** (decision 0049, slice 7; issue #743). The public-data
@@ -131,9 +132,10 @@ with DAG(
     doc_md=__doc__,
 ) as dag:
     build = BashOperator(
-        **dbt_task("dbt_build", "build", 20, scheduled=f"build --select {AFTER_LOAD}")
+        **dbt_task("dbt_build", "build", 20, scheduled=f"build --select {AFTER_LOAD}", lineage=True)
     )
     confirm = engine_step("confirm_fresh", f'"{PYTHON}" {COVERAGE_CHECK}', 5)
     build >> confirm
-    # the provider sends this DAG's task runs, each with its code version, to Marquez: the parent of a dbt run's own events
+    # the provider sends this DAG's task runs, each with its code version, to Marquez; dbt_build runs through dbt-ol, whose model jobs name that task run
+    # as their parent (OPENLINEAGE_PARENT_ID)
     enable(dag)

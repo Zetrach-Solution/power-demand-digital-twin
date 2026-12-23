@@ -91,6 +91,8 @@ export AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD="${AIRFLOW__DATABASE__SQL_ALCHEMY
 export AIRFLOW__OPENLINEAGE__CONFIG_PATH="${AIRFLOW__OPENLINEAGE__CONFIG_PATH:-$PGDT_REPO/orchestration/lineage/openlineage.yml}"
 export OPENLINEAGE_CONFIG="${OPENLINEAGE_CONFIG:-$AIRFLOW__OPENLINEAGE__CONFIG_PATH}"
 export AIRFLOW__OPENLINEAGE__NAMESPACE="${AIRFLOW__OPENLINEAGE__NAMESPACE:-pgdt}"
+# dbt-ol's job namespace (its default is "dbt"): the provider's, so a dbt model's job sits beside the task run that started it.
+export OPENLINEAGE_NAMESPACE="${OPENLINEAGE_NAMESPACE:-$AIRFLOW__OPENLINEAGE__NAMESPACE}"
 # The code version on every task run: the clone's commit and the repository (orchestration/pgdt_pins.py code_version_facet).
 export AIRFLOW__OPENLINEAGE__CUSTOM_RUN_FACETS="pgdt_pins.code_version_facet"
 # Selective: only a DAG that calls pgdt_pins.enable(dag) emits, so a DAG's docstring and description (which do leave, as its documentation facet) are
@@ -98,9 +100,9 @@ export AIRFLOW__OPENLINEAGE__CUSTOM_RUN_FACETS="pgdt_pins.code_version_facet"
 export AIRFLOW__OPENLINEAGE__SELECTIVE_ENABLE=True
 export AIRFLOW__OPENLINEAGE__DISABLE_SOURCE_CODE=True
 export AIRFLOW__OPENLINEAGE__INCLUDE_FULL_TASK_INFO=False
-# The host setting PGDT_LINEAGE=off turns the provider off whole ([openlineage] disabled): no event is built or sent.
+# The host setting PGDT_LINEAGE=off turns the provider off whole ([openlineage] disabled), and dbt-ol's client with it: no event is built or sent.
 case "$(pgdt_setting PGDT_LINEAGE)" in
-  off) export AIRFLOW__OPENLINEAGE__DISABLED=True ;;
+  off) export AIRFLOW__OPENLINEAGE__DISABLED=True OPENLINEAGE_DISABLED=true ;;
   ""|on) ;;                                    # the provider's own default: on, as configured above
   *) echo "airflow_env.sh: the host setting PGDT_LINEAGE is '$(pgdt_setting PGDT_LINEAGE)'; it is off, on or unset" >&2; return 1 ;;
 esac
