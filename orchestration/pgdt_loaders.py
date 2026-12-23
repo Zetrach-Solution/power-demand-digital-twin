@@ -47,10 +47,7 @@ loaders whose write is gated by it (`gated`), and of no other.
   both scheduled, the order of the two would decide the rows. Which one holds them is the data engineer's call.
 - dt/ingest/ingest_landuse_mesh_national.py and ingest_dwelling_mesh.py: superseded by dt/grid/rebuild_mesh_1km.py; the land-use loader's own
   docstring says it must not run again (it would double the counts).
-- dt/ingest/ingest_area_jukyu.py and ingest_matsuo_capacity.py: a person names the file, and the area, on each run (the area files with
-  their fiscal year, which alone the run replaces; or the areas alone, which take their twelve held monthly files of the year). The area
-  family waits for one catalogue cadence of its two tables, which `due` needs (#1666). Its `--fetch` lands four utilities' monthly files and
-  loads nothing (#1755); it joins that family's DAG, first, when the family is added.
+- dt/ingest/ingest_matsuo_capacity.py: a person names the file, and the area, on each run.
 - The fetchers (fetch_flow_sources.py, fetch_flow_fy2024.py) write files, not the warehouse; db/flyway/migrate.py, db/e13_freeze.py,
   db/tuning.py and db/dev_database.py change the server, not public data; db/pub/ writes the publication database.
 """
@@ -144,6 +141,19 @@ class Family:
 
 
 FLOW = "public_data.flow_measured"
+# The ten utilities whose areas the area supply-demand loader loads, as its module names them in capitals (ingest_area_jukyu.AREA)
+AREA_UTILITIES = (
+    "HOKKAIDO",
+    "TOHOKU",
+    "TEPCO",
+    "CHUBU",
+    "HOKURIKU",
+    "KANSAI",
+    "CHUGOKU",
+    "SHIKOKU",
+    "KYUSHU",
+    "OKINAWA",
+)
 FAMILIES = {
     f.key: f
     for f in (
@@ -447,6 +457,24 @@ FAMILIES = {
                 ),
             ),
             on_release=True,  # its `held` rule: a year whose every initial time is held (dt/ingest/etl_msm_gpv.py held_years)
+        ),
+        Family(
+            "area_supply",
+            "the utilities' monthly area supply-and-demand record files",
+            (
+                # Landing, not loading (#1755): the ended months the four listing pages link and data/_area_jukyu lacks; no database.
+                Loader("area_supply_land", "dt.ingest.ingest_area_jukyu", 30, (), args="--fetch"),
+                # One year of the named utilities' areas, from their twelve held files; it reads no ALLOW_DB_WRITE, so it is not gated.
+                Loader(
+                    "area_supply",
+                    "dt.ingest.ingest_area_jukyu",
+                    30,
+                    ("public_data.occto_supply_demand", "public_data.pv_curtailment"),
+                    fiscal_year=True,
+                    utilities=AREA_UTILITIES,
+                ),
+            ),
+            on_release=True,  # its `held` rule, per utility: a utility's year whose twelve monthly files are held (ingest_area_jukyu.held_years)
         ),
         Family(
             "registers",

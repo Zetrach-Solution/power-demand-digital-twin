@@ -23,7 +23,8 @@ DAGS = ORCH / "dags"
 CADENCE_MIGRATIONS = ("migrate_076_loader_cadence.sql", "migrate_202612161200_ksj_railway.sql",
                       "migrate_202612161600_estat_econ_census_2021.sql", "migrate_202612161800_ksj_zoning.sql",
                       "migrate_202612162000_estat_municipal_stats.sql", "migrate_202612162100_plateau_buildings.sql",
-                      "migrate_202612162200_estat_pop_census_2020.sql", "migrate_202612231100_egc_sales_cadence.sql")
+                      "migrate_202612162200_estat_pop_census_2020.sql", "migrate_202612231100_egc_sales_cadence.sql",
+                      "migrate_202612231900_area_supply_cadence.sql")
 MIGRATION = "\n".join((REPO / "db" / name).read_text(encoding="utf-8") for name in CADENCE_MIGRATIONS)
 
 
@@ -102,7 +103,8 @@ def loaders(monkeypatch):
 
 
 def _cadences():
-    """{table: cadence} from migrate_076's VALUES list and the later migrations' rows, inserted or updated (the EGC's, #1629)."""
+    """{table: cadence} from migrate_076's VALUES list and the later migrations' rows, inserted or updated (the EGC's, #1629; the area
+    supply-demand tables', #1764)."""
     out = {f"{s}.{t}": c for s, t, c in re.findall(r"\('(\w+)', '(\w+)',\s*'([^']+)',", MIGRATION)}
     updated = r"UPDATE metadata\.table_catalog SET update_freq = '([^']+)'[^;]*? WHERE schema_name = '(\w+)' AND table_name = '(\w+)';"
     return out | {f"{s}.{t}": c for c, s, t in re.findall(updated, MIGRATION)}
@@ -280,14 +282,14 @@ def test_the_msm_family_builds_the_years_potential_pv_after_its_weather(loaders)
 
 def _fake_repo(tmp_path, lock, stub_loaders=False):
     """A checkout whose .venv/bin/python records its arguments, exits `lock` for `-m dt.db.lock --status`, and runs the real cadence module.
-    With `stub_loaders`, a year loader (flow, METI, MSM) is recorded and exits 0 instead of running."""
+    With `stub_loaders`, a year loader (flow, METI, MSM, the area records) is recorded and exits 0 instead of running."""
     py = tmp_path / ".venv" / "bin" / "python"
     py.parent.mkdir(parents=True)
     py.write_text(
         "#!/bin/bash\n"
         'echo "$*" >> "$SEEN"\n'
         f'case "$*" in *dt.db.lock*) exit {lock} ;; esac\n'
-        + ('case "$*" in *dt.ingest.ingest_flow_measured*|*dt.ingest.ingest_meti_fy2024*|*dt.ingest.ingest_egc_voltage*|*dt.ingest.ingest_fit_setsubi_national*|*dt.ingest.etl_msm_gpv*) exit 0 ;; esac\n'
+        + ('case "$*" in *dt.ingest.ingest_flow_measured*|*dt.ingest.ingest_meti_fy2024*|*dt.ingest.ingest_egc_voltage*|*dt.ingest.ingest_fit_setsubi_national*|*dt.ingest.etl_msm_gpv*|*dt.ingest.ingest_area_jukyu*) exit 0 ;; esac\n'
            if stub_loaders else "")
         +
         f'exec "{sys.executable}" "$@"\n', encoding="utf-8")
@@ -421,6 +423,50 @@ def test_each_flow_loader_records_the_utilities_its_module_loads(loaders):
     assert by_task["flow_tepco"] == ("TEPCO",)
     assert 'util = "TEPCO"' in (REPO / "dt" / "ingest" / "ingest_flow_measured_tepco.py").read_text(encoding="utf-8")
     assert all(loader.fiscal_year for loader in loaders.FAMILIES["flow"].loaders) and loaders.FAMILIES["flow"].on_release
+
+
+# ---- the area supply-demand records (#1764): land, then load one utility's year ---------------------------------------------------------------
+
+def test_the_area_family_lands_then_loads_the_named_utilities_year(loaders):
+    family = loaders.FAMILIES["area_supply"]
+    land, load = family.loaders
+    assert [loader.task_id for loader in family.loaders] == ["area_supply_land", "area_supply"]
+    assert (land.run, land.args, land.writes, land.fiscal_year, land.utilities, land.gated) == ("dt.ingest.ingest_area_jukyu", "--fetch", (), False, (), False)
+    assert (load.run, load.args, load.fiscal_year, load.gated) == ("dt.ingest.ingest_area_jukyu", "", True, False)   # the module reads no ALLOW_DB_WRITE
+    assert load.writes == ("public_data.occto_supply_demand", "public_data.pv_curtailment") == family.source_tables
+    jukyu = importlib.import_module("dt.ingest.ingest_area_jukyu")
+    assert "ALLOW_DB_WRITE" not in (REPO / "dt" / "ingest" / "ingest_area_jukyu.py").read_text(encoding="utf-8")
+    assert len(load.utilities) == 10 and set(load.utilities) == {jukyu.utility(a) for a in jukyu.AREA}   # pv_curtailment's names for the areas
+    assert family.on_release and family.yearly and not family.wap
+    assert not set(family.tables) & set(loaders.DBT_FEEDS)                                          # both tables are catalogue_only: no pgdt_dbt run
+
+
+def test_the_area_dag_runs_due_then_landing_then_the_load(monkeypatch):
+    kw, tasks, edges, _ = _load(monkeypatch, DAGS / "pgdt_load_area_supply.py")
+    assert list(tasks) == ["due", "area_supply_land", "area_supply"]
+    assert sorted(edges) == [("area_supply_land", "area_supply"), ("due", "area_supply_land")]
+    assert kw["params"]["fiscal_year"].default is None and kw["params"]["utilities"].default is None
+    land = tasks["area_supply_land"].kw
+    assert land["outlets"] == [] and land["skip_on_exit_code"] is None                              # it writes no table and never skips
+    assert land["bash_command"].rstrip().endswith("-m dt.ingest.ingest_area_jukyu --fetch")
+
+
+def test_a_clock_run_lands_files_and_skips_the_load(monkeypatch, tmp_path):
+    tasks = _year_tasks(monkeypatch, tmp_path, "area_supply")
+    assert _run(tasks["area_supply_land"], tmp_path, NO_EVENT).returncode == 0
+    assert "-m dt.ingest.ingest_area_jukyu --fetch\n" in _seen(tmp_path)
+    r = _run(tasks["area_supply"], tmp_path, NO_EVENT)
+    assert r.returncode == 99 and "no fiscal year named: a clock run loads only a year an event or a person names" in r.stderr
+    assert _seen(tmp_path).count("ingest_area_jukyu") == 1                                          # the load never started
+
+
+def test_a_release_of_one_utility_loads_that_utilitys_year_alone(monkeypatch, tmp_path):
+    tasks = _year_tasks(monkeypatch, tmp_path, "area_supply")
+    event = {**NO_EVENT, "PGDT_RELEASE_FISCAL_YEAR": "2025", "PGDT_RELEASE_UTILITY": "SHIKOKU"}
+    r = _run(tasks["area_supply"], tmp_path, event)
+    assert r.returncode == 0, r.stderr
+    assert "-m dt.ingest.ingest_area_jukyu --fiscal-year 2025 SHIKOKU\n" in _seen(tmp_path)
+    assert "ALLOW_DB_WRITE=1" not in tasks["area_supply"].kw["bash_command"]
 
 
 # ---- Write-Audit-Publish (#1460): the loaders stage, `audit` tests the stage, only `publish` writes flow_measured --------------------------------

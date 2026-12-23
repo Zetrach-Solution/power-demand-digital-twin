@@ -460,8 +460,17 @@ sources:
         description: "Kansai's published available-capacity roster"
       - name: pv_curtailment
         config:
-          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "annual", source: "the utilities' electricity forecast pages",
-                 notes: "An input of the national pv1 rollout: the CSV's values kept as they are, nothing estimated; written one fiscal year and area per run by dt/ingest/ingest_area_jukyu.py.", catalogue_only: true}
+          # The utilities publish one file a month, so no page is read for a year: a utility's fiscal year is released when that area's twelve
+          # monthly files are held under data/_area_jukyu (`held`, one row per utility). A year announced again is safe: the loader replaces one
+          # year of one area in one transaction. FY2024's curtailment rows are of record (RECORD_CURTAILMENT_YEARS in the loader).
+          meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "monthly", source: "the utilities' electricity forecast pages",
+                 notes: "An input of the national pv1 rollout: the CSV's values kept as they are, nothing estimated; written one fiscal year and area per run by dt/ingest/ingest_area_jukyu.py.",
+                 inventory: "area_supply",
+                 published_through: {fiscal_year: null, checked: null, page: "data/_area_jukyu",
+                                     release: {held: "dt.ingest.ingest_area_jukyu:held_years",
+                                               utilities: [HOKKAIDO, TOHOKU, TEPCO, CHUBU, HOKURIKU, KANSAI, CHUGOKU, SHIKOKU, KYUSHU, OKINAWA]}},
+                 ingested_by: "pgdt_load_area_supply: dt.ingest.ingest_area_jukyu", held: "FY2024 (the curtailment rows of record)",
+                 no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
         description: "Each utility's PV output curtailment, from its area supply-and-demand file, every fiscal year in one table."
       - name: tepco_yosochoryu_line
         config:

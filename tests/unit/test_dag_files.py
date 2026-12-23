@@ -395,7 +395,8 @@ def test_a_family_on_release_is_scheduled_on_its_source_asset_or_the_clock(monke
     _load_dag_files(monkeypatch, files=())
     import pgdt_loaders
     on = [f for f in pgdt_loaders.FAMILIES.values() if f.on_release]
-    assert [f.key for f in on] == ["flow", "jepx", "fit_facilities", "meti", "egc", "msm"]     # flow from #1418; the rest but jepx by `held` (#1581, #1684)
+    # flow from #1418; the rest but jepx by `held` (#1581, #1684), area_supply by `held` per utility (#1764)
+    assert [f.key for f in on] == ["flow", "jepx", "fit_facilities", "meti", "egc", "msm", "area_supply"]
     for family in pgdt_loaders.FAMILIES.values():
         _Dag.made = []
         tasks, _ = _load_dag_files(monkeypatch, files=(ORCH / "dags" / f"{family.dag_id}.py",))
@@ -412,6 +413,14 @@ def test_a_family_on_release_is_scheduled_on_its_source_asset_or_the_clock(monke
         for loader in family.loaders:
             env = tasks[f"{family.dag_id}.{loader.task_id}"].kw["env"]
             assert "triggering_asset_events" in env["PGDT_RELEASE_FISCAL_YEAR"] and "fiscal_year" in env["PGDT_RELEASE_FISCAL_YEAR"]
+    area = pgdt_loaders.FAMILIES["area_supply"]                                                   # #1764: land, then load the year named
+    _Dag.made = []
+    tasks, _ = _load_dag_files(monkeypatch, files=(ORCH / "dags" / "pgdt_load_area_supply.py",))
+    (dag,) = _Dag.made
+    assert [t.removeprefix("pgdt_load_area_supply.") for t in tasks] == ["due", "area_supply_land", "area_supply"]
+    assert "fiscal_year" in dag.kw["params"] and "utilities" in dag.kw["params"]
+    assert tasks["pgdt_load_area_supply.area_supply_land"].kw["bash_command"].rstrip().endswith("-m dt.ingest.ingest_area_jukyu --fetch")
+    assert area.loaders[0].args == "--fetch" and not area.loaders[0].writes
     with pytest.raises(ValueError):
         pgdt_loaders.dag_kwargs(on[0], "doc")                                                   # a DAG file that forgets airflow.sdk is refused
     with pytest.raises(ValueError):
