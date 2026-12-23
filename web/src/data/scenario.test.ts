@@ -158,6 +158,25 @@ describe("the scenario routes over the contract mock", () => {
     expect(load).toBeCloseTo(kpi, 3);
     expect(rows.every((r) => r[7] === "0" && Number(r[8]) >= 0 && Number(r[8]) <= 3000)).toBe(true);
   });
+
+  it("gives two runs on one base case side by side as one CSV under the route's name, and 409 on different base cases (#1767)", async () => {
+    const a = await api.submitScenario(spec(810));
+    const b = await api.submitScenario(spec(820));
+    const c = await api.submitScenario({ ...spec(830), base_case: { ...spec(830).base_case!, alias: "challenger" } });
+    for (const r of [a, b, c]) for (let i = 0; i < 3; i++) await api.getScenarioRun(r.run_id);
+    const csv = await api.getScenarioExport(a.run_id, "csv", "en", b.run_id);
+    expect(csv.filename).toBe(
+      `pddt_whatif_compare_AREA_A_S02_2024-04-01_${a.spec_hash.slice(0, 8)}_${b.spec_hash.slice(0, 8)}.csv`,
+    );
+    expect(csv.text.split("\r\n")[3]).toBe(
+      "station_key,station_name,area,kpi,kpi_label,without_project,first_run,second_run,difference",
+    );
+    const refused = await api.getScenarioExport(a.run_id, "csv", "en", c.run_id).catch((e: unknown) => e);
+    expect([(refused as ApiError).status, (refused as ApiError).body]).toMatchObject([
+      409,
+      { code: "different_base_case" },
+    ]);
+  });
 });
 
 describe("the fixture's runs", () => {

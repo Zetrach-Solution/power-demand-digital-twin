@@ -20,12 +20,24 @@ import {
 } from "./whatIf";
 
 /** The page: A4 with narrower margins than the Method PDF's (this rule follows `pageFooterCss`, so it wins), and the type never under 8 pt. */
-const PAGE_CSS = "@media print { @page { size: A4; margin: 12mm 10mm 16mm; } }";
-const TABLE = "w-full border-collapse text-left";
-const CAPTION = "pb-0.5 text-left text-[9pt] font-semibold";
+export const PAGE_CSS = "@media print { @page { size: A4; margin: 12mm 10mm 16mm; } }";
+export const TABLE = "w-full border-collapse text-left";
+export const CAPTION = "pb-0.5 text-left text-[9pt] font-semibold";
+/** The printed page's own box: hidden on screen, the page's type and colours in print. */
+export const PAGE_BOX = "hidden bg-white text-[8pt] leading-snug text-black [print-color-adjust:exact]";
+
+/** While `on`, the app's root is left out of print, so the page prints the report alone. */
+export function usePrintAlone(on: boolean): void {
+  useEffect(() => {
+    if (!on) return;
+    const root = document.getElementById("root");
+    root?.classList.add("print:hidden");
+    return () => root?.classList.remove("print:hidden");
+  }, [on]);
+}
 
 /** Label and value rows as a two-column table, the label the row's header. */
-function RowsTable({ caption, rows, testId }: { caption: string; rows: [string, string][]; testId: string }) {
+export function RowsTable({ caption, rows, testId }: { caption: string; rows: [string, string][]; testId: string }) {
   return (
     <table className={TABLE} data-testid={testId}>
       <caption className={CAPTION}>{caption}</caption>
@@ -44,7 +56,7 @@ function RowsTable({ caption, rows, testId }: { caption: string; rows: [string, 
 }
 
 /** Label and value rows turned on their side: the labels head the columns, the values are one row under them. */
-function ColumnsTable({ caption, rows, testId }: { caption: string; rows: [string, string][]; testId: string }) {
+export function ColumnsTable({ caption, rows, testId }: { caption: string; rows: [string, string][]; testId: string }) {
   return (
     <table className={TABLE} data-testid={testId}>
       <caption className={CAPTION}>{caption}</caption>
@@ -338,13 +350,7 @@ export function ScenarioReport({
     lang,
   ]);
   usePrintTitle(sections && run ? printedName("scenario", run.created_at) : undefined);
-  // The app's root is left out of print while the report is mounted, so the page prints the report alone.
-  useEffect(() => {
-    if (!sections) return;
-    const root = document.getElementById("root");
-    root?.classList.add("print:hidden");
-    return () => root?.classList.remove("print:hidden");
-  }, [sections]);
+  usePrintAlone(sections !== null);
   if (!sections) return null;
   const builtAt = built.data?.builtAt;
   const footer = builtAt
@@ -362,7 +368,7 @@ export function ScenarioReport({
       </button>
       {createPortal(
         <div
-          className="hidden bg-white text-[8pt] leading-snug text-black [print-color-adjust:exact] print:grid print:grid-cols-2 print:items-start print:gap-x-4 print:gap-y-1.5"
+          className={`${PAGE_BOX} print:grid print:grid-cols-2 print:items-start print:gap-x-4 print:gap-y-1.5`}
           lang={lang}
           data-testid="whatif-report"
         >

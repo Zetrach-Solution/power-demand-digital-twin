@@ -4,9 +4,12 @@ import {
   SWEEP_KPIS,
   SWEEP_PERCENT,
   compareRows,
+  compareRunParts,
+  compareRuns,
   connectionKpis,
   loadConnectionsOf,
   sameBaseCase,
+  type ComparedRun,
 } from "../regions/whatif/compare";
 import { ApiError } from "./api";
 import { fixtureDatasets } from "./fixtureDatasets";
@@ -801,17 +804,74 @@ export function createFixtureData(
       return { filename, text: `# ${title}${eol}${head}${eol}${lines.join(eol)}${eol}` };
     },
     // A stand-in for the data side's result file: the title row with the data date, the column row, then each station's compare rows; the name as the route gives it.
-    getScenarioExport: async (id, format, lang) => {
+    // With `compare` (#1767): the two runs side by side as the route's comparison file, the title and each run's spec row, then compareRuns' and
+    // compareRunParts' rows per station (the stand-in leaves out the connection rows); 409 on different base cases, 400 for GeoJSON.
+    getScenarioExport: async (id, format, lang, compare) => {
       const r = runOf(id);
-      if (r.run.status !== "succeeded")
-        throw new ApiError(409, { code: "not_ready", message: "not ready", status: r.run.status });
+      const other = compare === undefined ? undefined : runOf(compare);
+      for (const x of [r, other])
+        if (x && x.run.status !== "succeeded")
+          throw new ApiError(409, { code: "not_ready", message: "not ready", status: x.run.status });
       const day = "2024-04-01";
       const rows = specKpisOf(r.spec.modifications ?? [], (s) => years[at(s)]!);
       const stations = [...new Set(rows.map((k) => k.station_id))].sort((a, b) => at(a) - at(b)); // register order
       const station = (r.spec.modifications?.[0]?.station_id ?? "none").replace(/[^A-Za-z0-9_-]+/g, "_");
-      const filename = `pddt_whatif_${station}_${day}_${r.run.spec_hash.slice(0, 8)}.${format}`;
       const copy = SERVED_COPY["headroom"]![lang]!;
       const title = copy["What-if, file, title"]!.replace("{built}", day);
+      const eol = String.fromCharCode(13, 10);
+      const cell = (v: string | number | null) => (v === null ? "" : `"${String(v).replace(/"/g, '""')}"`);
+      if (other) {
+        if (format !== "csv") throw new ApiError(400, { code: "bad-request", message: "bad request" });
+        if (!sameBaseCase(r.spec.base_case ?? null, other.spec.base_case ?? null))
+          throw new ApiError(409, { code: "different_base_case", message: "different base cases" });
+        const [a, b] = [r, other].map((x) => ({
+          kpis: specKpisOf(x.spec.modifications ?? [], (s) => years[at(s)]!),
+          base_case: x.spec.base_case ?? null,
+        })) as [ComparedRun, ComparedRun];
+        const keys = [...new Set([...a.kpis, ...b.kpis].map((k) => k.station_id))].sort((p, q) => at(p) - at(q));
+        const kind: Record<string, string> = {
+          add_load: "What-if, kind, demand",
+          add_storage: "What-if, kind, storage",
+          add_pv: "What-if, kind, pv",
+        };
+        const lines = keys.flatMap((s) => {
+          const u = units[at(s)]!;
+          const kpis = (compareRuns(a, b, s) ?? []).map(
+            (c) => [c.kpi, copy[`What-if, kpi, ${c.kpi}`]!, c.base, c] as const,
+          );
+          const parts = (compareRunParts(a, b, s) ?? []).map((p) => {
+            const label = copy["What-if, file, part"]!.replace("{n}", String(p.position + 1))
+              .replace("{kind}", copy[kind[p.type]!]!)
+              .replace("{kpi}", copy[`What-if, kpi, ${p.kpi}`]!);
+            return [`part${p.position + 1}.${p.kpi}`, label, null, p] as const;
+          });
+          return [...kpis, ...parts].map(([kpi, label, base, v]) => [
+            s,
+            u.name,
+            u.area,
+            kpi,
+            label,
+            base,
+            v.first,
+            v.second,
+            v.difference,
+          ]);
+        });
+        const runRow = (row: string, x: typeof r) => `# ${copy[row]!.replace("{hash}", x.run.spec_hash)}`;
+        const head = "station_key,station_name,area,kpi,kpi_label,without_project,first_run,second_run,difference";
+        return {
+          filename: `pddt_whatif_compare_${station}_${day}_${r.run.spec_hash.slice(0, 8)}_${other.run.spec_hash.slice(0, 8)}.csv`,
+          text:
+            [
+              `# ${title}`,
+              runRow("What-if, file, first run", r),
+              runRow("What-if, file, second run", other),
+              head,
+              ...lines.map((l) => l.map(cell).join(",")),
+            ].join(eol) + eol,
+        };
+      }
+      const filename = `pddt_whatif_${station}_${day}_${r.run.spec_hash.slice(0, 8)}.${format}`;
       // Each station's compare rows, then each added load's connection rows (#1694) as `part<n>.<kpi>`, with_project alone, as the data side's file has them.
       const lines = stations.flatMap((s) => {
         const u = units[at(s)]!;
@@ -857,8 +917,6 @@ export function createFixtureData(
             })),
           }),
         };
-      const eol = String.fromCharCode(13, 10);
-      const cell = (v: string | number | null) => (v === null ? "" : `"${String(v).replace(/"/g, '""')}"`);
       const head = "station_key,station_name,area,kpi,kpi_label,without_project,with_project,change";
       return {
         filename,
