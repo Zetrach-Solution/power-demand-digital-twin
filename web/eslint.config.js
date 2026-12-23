@@ -28,9 +28,16 @@ const NEW_TAB = {
   message:
     "external-link: a link that opens a new tab is <ExternalLink> (src/components/ExternalLink.tsx), which checks its scheme (ASVS V1.2.2).",
 };
+// The router is the address's one writer (#1719): a write behind it is lost at the next store write. src/auth/session.ts, which rewrites the address on the OIDC
+// callback, is the one exception.
+const ROUTER_ADDRESS = {
+  selector: "MemberExpression[property.name=/^(replaceState|pushState)$/]",
+  message: "router-address: write the address through the router's setSearchParams/navigate",
+};
 const SRC = ["src/**/*.{ts,tsx}"];
 const TESTS = ["src/**/*.test.{ts,tsx}"];
 const EXTERNAL_LINK = "src/components/ExternalLink.tsx";
+const SESSION = "src/auth/session.ts";
 const SCRIPT_RULES = { "no-script-url": "error", "no-implied-eval": "error", "no-new-func": "error" };
 
 export default tseslint.config(
@@ -46,8 +53,9 @@ export default tseslint.config(
   },
   {
     files: SRC,
-    ignores: [...TESTS, EXTERNAL_LINK],
-    rules: { ...SCRIPT_RULES, "no-restricted-syntax": ["error", ...HTML_SINKS, NEW_TAB] },
+    ignores: [...TESTS, EXTERNAL_LINK, SESSION],
+    rules: { ...SCRIPT_RULES, "no-restricted-syntax": ["error", ...HTML_SINKS, NEW_TAB, ROUTER_ADDRESS] },
   },
+  { files: [SESSION], rules: { ...SCRIPT_RULES, "no-restricted-syntax": ["error", ...HTML_SINKS, NEW_TAB] } },
   { files: [EXTERNAL_LINK], rules: { ...SCRIPT_RULES, "no-restricted-syntax": ["error", ...HTML_SINKS] } },
 );
