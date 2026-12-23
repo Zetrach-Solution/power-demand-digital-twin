@@ -6,7 +6,6 @@ organisation's run as row-level security does, or the real one with no DSN; Airf
 no Keycloak, no Airflow, no container.
 """
 
-import ast
 import asyncio
 import csv
 import datetime
@@ -16,6 +15,7 @@ import math
 import pathlib
 import subprocess
 import sys
+import tomllib
 import uuid
 
 import numpy as np
@@ -1407,35 +1407,20 @@ def test_model_name_of_inverts_build_version():
 
 
 # ---- what dt/api imports -------------------------------------------------------------------------------------------------------------------------
-# decision 0081 point 5.2: model code never enters the API image. The spec model and what it imports may (the hourly route names base_case for its
-# OPERATING_MARGIN, already in the closure through the modification types); the engine, the lake, the job, the tracking, the published base case,
-# PyIceberg and MLflow may not.
-FORBIDDEN_MODULES = tuple(f"pddt_scenarios.{m}" for m in ("engine", "lake", "job", "tracking", "pub_source"))
-FORBIDDEN_TOPS = ("pyiceberg", "mlflow")
-
-
-def _forbidden(name):
-    return name.split(".")[0] in FORBIDDEN_TOPS or any(name == m or name.startswith(m + ".") for m in FORBIDDEN_MODULES)
-
-
-def test_no_module_of_dt_api_names_model_code_only_the_scenario_spec():
-    found, spec = [], []
-    for path in sorted((REPO / "dt" / "api").rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""] if isinstance(node, ast.ImportFrom) else []
-            found += [f"{path.relative_to(REPO)}: {n}" for n in names if _forbidden(n)]
-            spec += [n for n in names if n.split(".")[0] == "pddt_scenarios"]
-    assert found == [] and set(spec) == {"pddt_scenarios.spec", "pddt_scenarios.base_case"}
-
-
+# decision 0081 point 5.2: model code never enters the API image. import-linter's `api-no-model-code` contract (pyproject.toml) holds it for the
+# source, run by tests/unit/test_import_contracts.py; this checks what building and serving the API loads at run time, which a static graph cannot
+# see, against the same forbidden list.
 def test_building_and_serving_the_api_loads_the_spec_and_no_model_code():
+    contracts = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["importlinter"]["contracts"]
+    forbidden = next(c for c in contracts if c["id"] == "api-no-model-code")["forbidden_modules"]
     code = (
         "import sys; sys.path.insert(0, sys.argv[1]); import dt.api.main, dt.api.routes.scenarios; from dt.api import app; app.create_app(object()); "
-        "print(sorted(m for m in sys.modules if m.split('.')[0] in ('pddt_scenarios', 'pyiceberg', 'mlflow')))"
+        "print(sorted(m for m in sys.modules if m.split('.')[0] in sys.argv[2:]))"
     )
-    out = subprocess.run([sys.executable, "-c", code, str(REPO)], capture_output=True, text=True, check=True, timeout=120)
+    tops = sorted({f.split(".")[0] for f in forbidden})
+    out = subprocess.run([sys.executable, "-c", code, str(REPO), *tops], capture_output=True, text=True, check=True, timeout=120)
     loaded = json.loads(out.stdout.strip().replace("'", '"'))
-    assert "pddt_scenarios.spec" in loaded and not [m for m in loaded if _forbidden(m)], loaded
+    assert "pddt_scenarios.spec" in loaded and not [m for m in loaded if any(m == f or m.startswith(f + ".") for f in forbidden)], loaded
 
 
 # ---- the write route: POST /v1/scenarios/runs ----------------------------------------------------------------------------------------------------
