@@ -223,7 +223,8 @@ def test_the_rendering_refuses_a_query_not_of_the_rules_shape():
 
 def test_the_reader_logs_in_as_the_dbt_targets_user_through_dt_db_with_its_password_apart(monkeypatch):
     from dt import db
-    for name, value in (("DBT_PORT", "15432"), ("DBT_DBNAME", "pgdt_db"), ("DBT_ENV_SECRET_PASSWORD", "s3cret"), ("DT_DSN", ""), ("PGPASSWORD", "")):
+    for name, value in (("DBT_PORT", "15432"), ("DBT_DBNAME", "pgdt_db"), ("DBT_ENV_SECRET_PASSWORD", "s3cret"), ("DT_DSN", ""), ("PGPASSWORD", ""),
+                        ("DT_DB_ROLE", "pgdt_ci_ro")):
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("DBT_HOST", raising=False)
     got = []
@@ -231,7 +232,7 @@ def test_the_reader_logs_in_as_the_dbt_targets_user_through_dt_db_with_its_passw
     assert fr.dbt_reader("prod")("select 1") == []
     [dsn] = got
     assert "user=dbt_runner" in dsn and "host=127.0.0.1" in dsn and "port=15432" in dsn and "dbname=pgdt_db" in dsn
-    assert "s3cret" not in dsn and fr.os.environ["PGPASSWORD"] == "s3cret"
+    assert "s3cret" not in dsn and fr.os.environ["PGPASSWORD"] == "s3cret" and fr.os.environ["DT_DB_ROLE"] == ""
 
 
 def test_the_sender_sends_a_gauge_of_one_to_airflows_own_statsd_settings(monkeypatch):

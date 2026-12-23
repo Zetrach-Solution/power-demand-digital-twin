@@ -300,13 +300,15 @@ DBT_CHECK_LOCK = (
 RUN_KIND = 'case "${AIRFLOW_CTX_DAG_RUN_ID:-}" in manual__*) manual=1 ;; *) manual=0 ;; esac'
 
 
-def dbt_task(task_id, args, minutes, *, scheduled=None, read_only=False, target=DBT_TARGET):
+def dbt_task(task_id, args, minutes, *, scheduled=None, read_only=False, target=DBT_TARGET, then=None):
     """The keyword arguments of one dbt task, for `BashOperator(**dbt_task(...))`: `dbt deps`, then `dbt <args> --target <target>` from the dbt project's
     folder, judged by its exit code, in POOL. `scheduled`, when given, is the command a run that is not manual runs instead. `read_only` is for a command
     that writes nothing: its session is read only (READ_ONLY) and it does not check the lock; otherwise the lock must be FREE. `target` is a key of
     DBT_SECRETS: prod, which reads the dbt_runner password; lake (LAKE_TARGET), which reads pub_scenario_runner's DSN instead and checks no warehouse
     lock, as it never touches the warehouse, and is neither read only nor scheduled; or estimate (DBT_ESTIMATE_TARGET), a DuckDB file of the state
-    folder, which reads no secret and checks no lock. Every target needs the state folder (PGDT_DAG_STATE_DIR); prod and lake need their secret's file too."""
+    folder, which reads no secret and checks no lock. Every target needs the state folder (PGDT_DAG_STATE_DIR); prod and lake need their secret's file too.
+    `then`, when given, is a command of the checkout (call()) that judges dbt's results instead of dbt's exit: it runs from the checkout's root, in the
+    same shell and environment, after dbt exits 0 or 1 (a result dbt reports), and its exit is the task's; dbt's own failure (exit 2 or more) is 1."""
     if target not in DBT_SECRETS or (target == LAKE_TARGET and (read_only or scheduled is not None)):
         raise ValueError(f"{task_id}: a DAG runs dbt on the target prod, lake or estimate, and lake neither read only nor scheduled, not {target!r} as asked")
     secret = DBT_SECRETS[target]  # (the host setting naming its secret's file, that file, the fragment that reads it), or None: no secret
@@ -317,14 +319,18 @@ def dbt_task(task_id, args, minutes, *, scheduled=None, read_only=False, target=
         command = (f'echo "refusing to run: the host setting {" and ".join(unset)} is not set, in the environment or in the '
                    f'host env file (conf/deploy/host.env.template)" >&2; exit 1')
     else:
+        run = (f'"{DBT}" {args} --target {target}' if scheduled is None else
+               f'{{ {RUN_KIND}; }} && if [ "$manual" = 1 ]; then set -- {args}; else set -- {scheduled}; fi && "{DBT}" "$@" --target {target}')
+        if then:
+            run = (f'{{ {run}; rc=$?; if [ "$rc" -ge 2 ]; then echo "dbt itself failed (exit $rc)" >&2; exit 1; fi; '
+                   f'cd "{REPO}" && {then}; }}')
         command = (
             f'cd "{DBT_DIR}" && '
             f'if [ ! -x "{DBT}" ]; then echo "no dbt environment at {DBT}: run  cd dbt && uv sync --frozen" >&2; exit 1; fi && '
             + ("" if read_only or target != DBT_TARGET else f"{DBT_CHECK_LOCK} && ")
             + (f"{secret[2]} && " if secret else "")
             + f'"{DBT}" deps && '
-            + (f'"{DBT}" {args} --target {target}' if scheduled is None else
-               f'{{ {RUN_KIND}; }} && if [ "$manual" = 1 ]; then set -- {args}; else set -- {scheduled}; fi && "{DBT}" "$@" --target {target}')
+            + run
         )
     if not minutes > 0:
         raise ValueError(f"{task_id}: a task needs a time limit, in minutes")

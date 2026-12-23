@@ -419,6 +419,9 @@ def dbt_reader(target):
     env.filters["as_number"] = lambda v: v
     rendered = env.from_string(DBT_PROFILES.read_text(encoding="utf-8")).render(env_var=env_var)
     out = yaml.safe_load(rendered)[profile]["outputs"][target]
+    os.environ["DT_DB_ROLE"] = (
+        ""  # a role of dt/db's DSN files would move the read to another login
+    )
     os.environ["DT_DSN"] = make_conninfo(
         host=str(out["host"]),
         port=str(out["port"]),
