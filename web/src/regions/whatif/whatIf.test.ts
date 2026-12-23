@@ -38,6 +38,10 @@ import {
   hourlyWithProject,
   limitingHour,
   monthHourCurtailment,
+  curtailmentDuration,
+  exceedanceRows,
+  EXCEEDANCE_HOURS,
+  type ReportInput,
   monthHourHeadroom,
   monthlyExtremes,
   specOf,
@@ -978,6 +982,56 @@ describe("the month-by-hour curtailment (#1713)", () => {
   });
 });
 
+describe("the curtailment duration curve (#1757)", () => {
+  const series = Array.from({ length: HOURS }, (_, h) => (h % 3 === 0 ? (h * 7) % 1001 : 0));
+  it("sorts the year highest first, keeps its 8,760 hours and its sum, and counts the hours monthHourCurtailment counts", () => {
+    const d = curtailmentDuration(series)!;
+    expect(d.sorted).toHaveLength(HOURS);
+    for (let i = 1; i < HOURS; i++) expect(d.sorted[i]!).toBeLessThanOrEqual(d.sorted[i - 1]!);
+    const sum = (a: ArrayLike<number>) => Array.from(a).reduce((s, v) => s + v, 0);
+    expect(sum(d.sorted)).toBe(sum(series));
+    expect(d.hours).toBe(sum(monthHourCurtailment(series)!.hours.flat()));
+  });
+  it("reads its marks at the hours exceeded, non-increasing, cut at the profile's curtailed hours", () => {
+    const d = curtailmentDuration(series)!;
+    expect(d.marks.map((m) => m.hours)).toEqual(EXCEEDANCE_HOURS.filter((n) => n <= d.hours));
+    expect(d.marks[0]!.kw).toBe(Math.max(...series));
+    for (let i = 1; i < d.marks.length; i++) expect(d.marks[i]!.kw).toBeLessThanOrEqual(d.marks[i - 1]!.kw);
+    const few = new Array<number>(HOURS).fill(0);
+    for (let h = 0; h < 60; h++) few[h * 100] = 60 - h;
+    expect(curtailmentDuration(few)!.marks).toEqual([
+      { hours: 1, kw: 60 },
+      { hours: 10, kw: 51 },
+      { hours: 50, kw: 11 },
+    ]);
+  });
+  it("gives no hour and no mark for a year never curtailed, and null for a run stored before the profiles", () => {
+    const d = curtailmentDuration(new Array<number>(HOURS).fill(0))!;
+    expect([d.hours, d.marks]).toEqual([0, []]);
+    expect(curtailmentDuration(null)).toBeNull();
+    expect(exceedanceRows([d])).toEqual([]);
+  });
+  it("puts two profiles on one table's rows, empty where a profile does not reach a mark", () => {
+    const few = new Array<number>(HOURS).fill(0);
+    few[5] = 9;
+    const rows = exceedanceRows([curtailmentDuration(series)!, curtailmentDuration(few)!]);
+    expect(rows[0]).toEqual({ hours: 1, kw: [Math.max(...series), 9] });
+    expect(rows.slice(1).every((r) => r.kw[1] === null)).toBe(true);
+  });
+  it("reconciles, on the fixture's flexible load, to the station's curtailed hours and energy", async () => {
+    const data = createFixtureData("member");
+    const base = await data.getScenarioBaseCase();
+    const spec = specOf(base, "AREA_A/S01", [part("add_load", "flat", "reverse_flow", "flexible")]);
+    const { run_id } = await data.submitScenario(spec);
+    for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
+    const [one] = loadConnectionsOf((await allKpis(data, run_id))!, "AREA_A/S01", spec.modifications!);
+    const d = curtailmentDuration((await data.getScenarioHourly(run_id, "AREA_A/S01")).load_curtailed_kw)!;
+    expect(d.hours).toBeGreaterThan(0);
+    expect(d.hours).toBe(one!.curtailedHours);
+    expect(Array.from(d.sorted).reduce((s, v) => s + v, 0)).toBeCloseTo(one!.curtailedKwh!, 0);
+  });
+});
+
 describe("the scenario assumptions (#1643)", () => {
   const base_case = { model_name: "model-name-not-shown", alias: "champion", weather_year: 2024 };
   const run = (modifications: Modification[]) => ({ modifications, base_case, spec_hash: "abc123" });
@@ -1134,12 +1188,14 @@ describe("the scenario report (#1667)", () => {
     marginMw = 10 as number | null,
     lang = "en" as "en" | "ja",
     displayName = null as string | null,
+    curtailed = { load: new Array<number>(HOURS).fill(0), pv: null } as ReportInput["curtailed"],
   }: {
     mods?: Modification[];
     kpis?: ScenarioKpiRow[];
     marginMw?: number | null;
     lang?: "en" | "ja";
     displayName?: string | null;
+    curtailed?: ReportInput["curtailed"];
   } = {}) => {
     const t = createI18n(SERVED_COPY, {}, lang).getFixedT(lang, "headroom");
     const sections = reportOf(
@@ -1151,6 +1207,7 @@ describe("the scenario report (#1667)", () => {
         area: "Area A",
         year: { without: flow, with: flow, marginMw },
         hourly: { operating_margin: 0.9 },
+        curtailed,
         builtAt: "2026-10-20T03:00:00Z",
         printedOn: "2026-12-22",
         sources: (await createFixtureData("member").getRegisterSources())!,
@@ -1181,6 +1238,20 @@ describe("the scenario report (#1667)", () => {
     const header = sections[0]!.kind === "header" ? sections[0]!.rows : [];
     expect(header.map(([k]) => k)).not.toContain(t("What-if, report, name"));
     expect(header[0]![0]).toBe(t("What-if, report, substation"));
+  });
+  it("prints the curtailment duration after the grid for a curtailed flexible run, and not for a firm run or a null profile (#1757)", async () => {
+    const profile = Array.from({ length: HOURS }, (_, h) => (h % 50 === 0 ? 100 + (h % 7) : 0));
+    const flexible = { ...load, connection: "flexible" } as Modification;
+    const { kinds, sections } = await report({ mods: [flexible], curtailed: { load: profile, pv: null } });
+    expect(kinds).toEqual(["header", "parts", "kpis", "limiting", "monthhour", "curtailment", "sources", "caveat"]);
+    const s = sections.find((x) => x.kind === "curtailment");
+    expect(s?.kind === "curtailment" && s.sides.map((x) => [x.side, x.curve.hours])).toEqual([
+      ["load", profile.filter((v) => v > 0).length],
+    ]);
+    expect((await report()).kinds).not.toContain("curtailment"); // a firm load: its profile is all zero
+    expect((await report({ mods: [flexible], curtailed: { load: null, pv: null } })).kinds).not.toContain(
+      "curtailment",
+    );
   });
   it("leaves out the grid and the limiting hour with no margin, and the hint when the run has none", async () => {
     const { kinds } = await report({ marginMw: null });
@@ -1232,7 +1303,7 @@ describe("the scenario report (#1667)", () => {
   it("has its copy rows in both languages", () => {
     const keys = ["", ", print", ", substation", ", area", ", printed", ", parts", ", kpis", ", limiting", ", storage"];
     for (const lang of ["en", "ja"] as const)
-      for (const k of [...keys, ", monthhour", ", sources", ", caveat", ", footer"])
+      for (const k of [...keys, ", monthhour", ", curtailment", ", sources", ", caveat", ", footer"])
         expect(SERVED_COPY.headroom![lang]![`What-if, report${k}`], `${lang} ${k}`).toBeTruthy();
   });
 });

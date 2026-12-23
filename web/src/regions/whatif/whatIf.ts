@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import { ApiError } from "@/data/api";
 import BOUNDS from "@/data/scenarioBounds.json";
+import { HOURS } from "@/data/types";
 import type {
   HeadroomKind,
   Lang,
@@ -12,6 +13,7 @@ import type {
   ScenarioSpec,
 } from "@/data/types";
 import { builtDate } from "@/lib/caveat";
+import { windowDuration } from "@/lib/derivedViews";
 import { START, hourParts, longDate, nf } from "@/lib/time";
 import { MW } from "@/lib/units";
 import {
@@ -577,6 +579,36 @@ export function monthHourCurtailment(series: readonly number[] | null | undefine
   return grid;
 }
 
+/** The hours a year at which the curtailment duration curve is read as a table, the year's most curtailed hour first. */
+export const EXCEEDANCE_HOURS = [1, 10, 50, 100, 250, 500, 1000, 2000] as const;
+
+/** One curtailment profile's duration curve (#1757): its hours highest first, its hours above 0 kW, and the kW reached in at least each mark's hours. */
+export interface CurtailmentDuration {
+  sorted: Float32Array;
+  hours: number;
+  marks: { hours: number; kw: number }[];
+}
+
+/**
+ * The curtailment duration curve (#1757): one curtailment profile in kW over the base case's year, sorted highest first (`windowDuration`), read as
+ * "curtailed by at least kw in hours hours a year" at `EXCEEDANCE_HOURS`, cut where a mark passes the profile's curtailed hours. Null for a null profile.
+ */
+export function curtailmentDuration(series: readonly number[] | null | undefined): CurtailmentDuration | null {
+  if (!series) return null;
+  const sorted = windowDuration(series, [0, HOURS - 1]);
+  let hours = 0;
+  while (hours < sorted.length && sorted[hours]! > 0) hours++;
+  const marks = EXCEEDANCE_HOURS.filter((n) => n <= hours).map((n) => ({ hours: n, kw: sorted[n - 1]! }));
+  return { sorted, hours, marks };
+}
+
+/** The duration table's rows over the profiles shown: each mark any profile reaches, with each profile's kW there, null where it does not reach it. */
+export const exceedanceRows = (curves: CurtailmentDuration[]) =>
+  EXCEEDANCE_HOURS.filter((n) => curves.some((c) => n <= c.hours)).map((n) => ({
+    hours: n,
+    kw: curves.map((c) => c.marks.find((m) => m.hours === n)?.kw ?? null),
+  }));
+
 /** One row of a run's scenario assumptions: its label, its value, its unit (empty when the value carries its own) and where it comes from (empty for none). */
 export interface Assumption {
   label: string;
@@ -731,6 +763,7 @@ export type ReportSection =
   | { kind: "limiting"; rows: [string, string][] }
   | { kind: "storage"; hint: StorageHint }
   | { kind: "monthhour"; side: GridSide; grid: MonthHourGrid }
+  | { kind: "curtailment"; sides: { side: "load" | "pv"; curve: CurtailmentDuration }[] }
   | { kind: "sources"; rows: Assumption[] }
   | { kind: "refreshed"; text: string }
   | { kind: "caveat"; text: string };
@@ -745,6 +778,8 @@ export interface ReportInput {
   /** The year with the project (`hourlyWithProject`), null when its hours are not served or not on the served base case. */
   year: HourlyYear | null;
   hourly: { operating_margin: number } | null;
+  /** The run's curtailment profiles at the station (#1724), each null when not stored: the run's own result, never added to the served year. */
+  curtailed: { load: readonly number[] | null; pv: readonly number[] | null };
   builtAt: string | undefined;
   /** The day printed, `YYYY-MM-DD`. */
   printedOn: string;
@@ -756,7 +791,7 @@ export interface ReportInput {
 /**
  * The scenario report (#1667): one A4 page of a member's own succeeded run, its sections in order, each from the tab's own helper: the header (the run's
  * name when it has one, station, area, weather year, data date, the day printed), the parts as entered (`assumptionsOf`), base against scenario (`compareRows`, `partRows`), the limiting
- * hour, the storage hint, the limiting side's month-by-hour grid, the sources (`assumptionsOf`) and the claim's caveat. A section with no input is left out,
+ * hour, the storage hint, the limiting side's month-by-hour grid, the curtailment duration of each profile with a curtailed hour, the sources (`assumptionsOf`) and the claim's caveat. A section with no input is left out,
  * never shown as zero. One run at one station: nothing is ordered across stations.
  */
 export function reportOf(input: ReportInput, t: TFunction, lang: Lang): ReportSection[] {
@@ -797,6 +832,11 @@ export function reportOf(input: ReportInput, t: TFunction, lang: Lang): ReportSe
   if (hint) sections.push({ kind: "storage", hint });
   const grid = year ? monthHourHeadroom(year) : null;
   if (limit && grid) sections.push({ kind: "monthhour", side: GRID_SIDE[limit.side], grid });
+  const curtailed = (["load", "pv"] as const).flatMap((side) => {
+    const curve = curtailmentDuration(input.curtailed[side]);
+    return curve && curve.hours > 0 ? [{ side, curve }] : [];
+  });
+  if (curtailed.length > 0) sections.push({ kind: "curtailment", sides: curtailed });
   if (sourceRows.length > 0) sections.push({ kind: "sources", rows: sourceRows });
   sections.push({ kind: "caveat", text: t(`${REPORT_CLAIM}.caveat`, { ns: "claims" }) });
   return sections;
