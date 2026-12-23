@@ -8,7 +8,10 @@ same bytes.
 
 The weather the output was recorded from (MSM weather, `public_data.msm_weather`, on the 1st and the 15th of each month of
 FY2024) is not a file here: it follows a short formula, and `_fy2024_weather()` in that test generates the same rows, so every
-input stays in the reviewed diff.
+input stays in the reviewed diff. No file of this fixture is hidden from review:
+`tests/unit/test_review_decision.py::test_only_web_package_lock_and_the_c4_drawio_files_are_marked_generated` fails if any
+tracked file other than those is marked `linguist-generated`. The `.gitattributes` line that marked the earlier `weather.csv`
+matches no tracked file; agent jobs cannot change `.gitattributes`, so the Lead deletes it.
 
 | file | what it stands for |
 |---|---|
