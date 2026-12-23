@@ -58,6 +58,8 @@ jobs:
           fetch-depth: 0
       - name: the Python environment from the lock file, the repository installed
         uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
+      - name: promtool and amtool, cached by version (the alert rules' unit tests fail in CI without them, never skip)
+        uses: ./.github/actions/setup-prometheus-tools  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
       - name: pytest, everything, with coverage measured
         env:
           PYTHONIOENCODING: utf-8

@@ -5,7 +5,8 @@ network, the socket's folder opened by an ACL to the named accounts alone, the r
 (decision 0077), Grafana behind its login with read-only dashboards and no alerting of its own, and the units written disabled with a
 memory limit. What the rules do is tested by promtool (conf/observability/rules.test.yaml); here, that it names every rule. `promtool check
 config`, `promtool check rules` and `promtool test rules` run where promtool is on PATH, `amtool check-config` where amtool is,
-`otelcol-contrib validate` where otelcol-contrib is, and each is skipped elsewhere.
+`otelcol-contrib validate` where otelcol-contrib is, and each is skipped elsewhere, but promtool and amtool in CI (the variable CI set), where a
+missing tool fails: the unit jobs put both on PATH (.github/actions/setup-prometheus-tools), so a green run proves the rules were tested.
 """
 import configparser
 import json
@@ -700,24 +701,42 @@ def test_otelcol_validates_both_collector_configurations(name, tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
 
 
-PROMTOOL = shutil.which("promtool")
+PROMETHEUS_TOOLS = (REPO / ".github" / "actions" / "setup-prometheus-tools" / "action.yml").read_text(encoding="utf-8")
 
 
-@pytest.mark.skipif(PROMTOOL is None, reason="promtool is not on PATH")
+def _required(tool):
+    """The tool's path. Missing, the test skips, but in CI, where it fails: a skip is silent (`pytest -q` does not name it), and a check
+    that skips passes by examining nothing."""
+    path = shutil.which(tool)
+    if path:
+        return path
+    if os.environ.get("CI"):
+        pytest.fail(f"{tool} is not on PATH, and CI must run its checks, not skip them (.github/actions/setup-prometheus-tools)")
+    pytest.skip(f"{tool} is not on PATH")
+
+
+def test_ci_installs_the_metrics_stores_own_prometheus_and_caches_both_tools_by_version():
+    """The CI step's Prometheus is the one install_user_env.sh puts on ESI, by version and sha256, and its cache key names both versions."""
+    install = (REPO / "orchestration" / "host" / "install_user_env.sh").read_text(encoding="utf-8")
+    pins = dict(re.findall(r'^\s*(PROMETHEUS_VERSION|PROMETHEUS_SHA256|ALERTMANAGER_VERSION|ALERTMANAGER_SHA256): "?(\S+?)"?\s*(?:#.*)?$',
+                           PROMETHEUS_TOOLS, re.M))
+    assert set(pins) == {"PROMETHEUS_VERSION", "PROMETHEUS_SHA256", "ALERTMANAGER_VERSION", "ALERTMANAGER_SHA256"}
+    for name in ("PROMETHEUS_VERSION", "PROMETHEUS_SHA256"):
+        assert re.search(rf"^{name}={re.escape(pins[name])}\s", install, re.M), name
+    [key] = re.findall(r"^\s*key: (\S+)\s*$", PROMETHEUS_TOOLS, re.M)
+    assert key == f"prometheus-tools-linux-amd64-prometheus-{pins['PROMETHEUS_VERSION']}-alertmanager-{pins['ALERTMANAGER_VERSION']}"
+
+
 @pytest.mark.parametrize("args", [
     ["check", "config", "--syntax-only", "prometheus.yml"],
     ["check", "rules", "rules.yaml"],
     ["test", "rules", "rules.test.yaml"],                                                          # the alerts' firing cases and near misses
 ])
 def test_promtool_accepts_the_configuration_and_the_rules_and_their_unit_tests_pass(args):
-    r = subprocess.run([PROMTOOL, *args], capture_output=True, text=True, cwd=OBS, timeout=60)
+    r = subprocess.run([_required("promtool"), *args], capture_output=True, text=True, cwd=OBS, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr
 
 
-AMTOOL = shutil.which("amtool")
-
-
-@pytest.mark.skipif(AMTOOL is None, reason="amtool is not on PATH")
 def test_amtool_accepts_the_routers_configuration():
-    r = subprocess.run([AMTOOL, "check-config", "alertmanager.yml"], capture_output=True, text=True, cwd=OBS, timeout=60)
+    r = subprocess.run([_required("amtool"), "check-config", "alertmanager.yml"], capture_output=True, text=True, cwd=OBS, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr

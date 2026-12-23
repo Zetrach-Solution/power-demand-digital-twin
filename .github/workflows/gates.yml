@@ -256,6 +256,10 @@ jobs:
       - name: the Python environment from the lock file, the repository installed
         uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
 
+      # The alert rules' unit tests (promtool test rules) and the router's check (amtool) fail in CI without these tools, never skip.
+      - name: promtool and amtool, cached by version
+        uses: ./.github/actions/setup-prometheus-tools  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
+
       # A pull request runs the test files of this shard its change reaches (`--changed-from`, tests/conftest.py; governance/contract_scope.py `tests_needed`: the
       # import graph, and the tests that read a changed file as text), or all of the shard's files when the rule cannot tell; in the merge queue the same rule runs
       # from the group's parent commit (merge_group.base_sha: main, or the entry queued ahead), on a commit that holds every pull request ahead of it. A shard the
