@@ -163,7 +163,7 @@ def test_every_declared_check_can_be_pinged_and_every_name_pinged_has_a_check():
 
 def test_the_transition_backups_keep_pinging_their_checks_until_468s_rollback_window_ends(tmp_path):
     """The review of #1031: the WSL timers of the publication backup and the off-site copy back up the store the
-    members' site serves until the #468 cut-over plus its rollback window, so their checks are still pinged (a failed backup of the
+    Windows members' site served until #744's retirement of the Windows site, so their checks are still pinged (a failed backup of the
     serving stores must alarm), outside the declared checks, and each is pinged by exactly one declared WSL unit."""
     assert set(lp.WSL_UNTIL_EXIT) == {"pub-backup-wsl", "offsite-backup-wsl"}
     assert not set(lp.WSL_UNTIL_EXIT) & DECLARED

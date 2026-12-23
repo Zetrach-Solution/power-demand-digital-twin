@@ -41,7 +41,7 @@ NAMES = ("pub-backup-prd",
          "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd")
 # The checks of the WSL timers of the transition backups (conf/deploy/host_tasks.yaml wsl_timers), which back up the Windows host's pgdt_pub and
 # copy the backup archives off-site: a failed or missed run of theirs must alarm (the `lan` Keycloak's timer retired on 2026-12-21). Retire
-# condition: after the #468 cut-over plus its rollback window; the same pull request deletes this tuple and wsl_timers, and the Lead
+# condition: #744's retirement of the Windows site; the same pull request deletes this tuple and wsl_timers, and the Lead
 # deletes the two checks (RUNBOOK, "The outside dead-man switch (Healthchecks.io)", The free plan's limit).
 WSL_UNTIL_EXIT = ("pub-backup-wsl", "offsite-backup-wsl")
 NAMES += WSL_UNTIL_EXIT

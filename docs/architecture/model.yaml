@@ -616,7 +616,7 @@ deployment:
     esi_prd: {name: pgdt-prd, technology: systemd user units}
     esi_stg: {name: pgdt-stg, technology: systemd user units}
     esi_svc: {name: pgdt-svc, technology: systemd user units}
-    # The Windows host is transitional: it serves the members until the #468 cut-over and is the way back for its rollback window (#744).
+    # The Windows host is transitional: its members' site stopped on 2026-12-19 and is no way back; #744 retires it.
     host: {name: Windows host, technology: "Windows 11, until #468", badge: WIN}
     docker: {name: Docker Desktop, technology: "Docker Engine, WSL2", badge: DK}
     lan_browser: {name: LAN browser}
@@ -777,8 +777,8 @@ host_jobs:
   # drawn line. The check unit, the restore drill and pgdt-svc's three backups each ping their own -svc check;
   # the full, diff and incr backups ping none, their outcome judged by the check unit (warehouse-pitr-check-svc). pgdt-prd's Keycloak and
   # publication backups and its off-site copy ping their own -prd checks. Not drawn: the two WSL timers of the transition backups (conf/deploy/host_tasks.yaml
-  # wsl_timers), which back up the Windows host's pgdt_pub, the store the members' site serves, and copy it off-site, until the #468 cut-over plus
-  # its rollback window; their checks are outside local.checks (liveness_ping.WSL_UNTIL_EXIT). The other WSL timers, the seal task and their
+  # wsl_timers), which back up the Windows host's pgdt_pub, the store the members' site served, and copy it off-site, until #744's retirement of
+  # the Windows site; their checks are outside local.checks (liveness_ping.WSL_UNTIL_EXIT). The other WSL timers, the seal task and their
   # checks retired with the Windows exit (#744).
   backups:
     line: "backups: systemd timers on ESI"
@@ -904,7 +904,7 @@ concerns:
       - conf/deploy/host_tasks.yaml
       - governance/host_tasks.py
       - {path: conf/deploy/systemd/, extends: conf/deploy/host_tasks.yaml}   # decision 0079: the ESI accounts' units as plain unit files, moved out of it role by role
-    owns: "the Windows host's scheduled tasks, compared with the live host and rendered for the Lead, the WSL timers of the transition backups (declared and shape-checked only, until the #468 cut-over plus its rollback window), the user-space host's services (rendered for its installer, orchestration/host/install_user_env.sh) and timers (unit files under conf/deploy/systemd/common/ and <role>/ that it installs as they are), and the jobs checkout, the ops checkout (a clone of pgdt-ops) and the clones of the ESI accounts (~/pgdt/repo, pinned to a release tag) they run code from, each moved by `host_tasks.py checkout` (`--target clone` for the ESI clones); data jobs are Airflow DAGs and code checks are GitHub Actions schedules (decision 0049)"
+    owns: "the Windows host's scheduled tasks, compared with the live host and rendered for the Lead, the WSL timers of the transition backups (declared and shape-checked only, until #744's retirement of the Windows site), the user-space host's services (rendered for its installer, orchestration/host/install_user_env.sh) and timers (unit files under conf/deploy/systemd/common/ and <role>/ that it installs as they are), and the jobs checkout, the ops checkout (a clone of pgdt-ops) and the clones of the ESI accounts (~/pgdt/repo, pinned to a release tag) they run code from, each moved by `host_tasks.py checkout` (`--target clone` for the ESI clones); data jobs are Airflow DAGs and code checks are GitHub Actions schedules (decision 0049)"
     check: auto
     enforced_by: [concern-scheduling, concern-scheduling-files]
     allow: []
