@@ -202,7 +202,6 @@ repos:
             dt/foundation/build_mesh_grid_national\.py$|
             dt/foundation/build_pv_com_mesh\.py$|
             dt/foundation/build_v5r_reconciled\.py$|
-            dt/foundation/compute_pv_regional_fy2024\.py$|
             dt/foundation/fetch_fit_national\.py$|
             dt/foundation/hc_engine\.py$|
             dt/foundation/keitozu_far_solve\.py$|
@@ -411,7 +410,6 @@ repos:
             dt/foundation/build_capacity_crosswalk\.py$|
             dt/foundation/build_mesh_allocation_v2\.py$|
             dt/foundation/build_v5r_reconciled\.py$|
-            dt/foundation/compute_pv_regional_fy2024\.py$|
             dt/foundation/hc_engine\.py$|
             dt/foundation/keitozu_far_solve\.py$|
             dt/foundation/keitozu_integrate\.py$|
@@ -469,7 +467,6 @@ repos:
             tests/unit/test_check_backup_fresh\.py$|
             tests/unit/test_check_role_grants\.py$|
             tests/unit/test_compose_volume_external\.py$|
-            tests/unit/test_compute_pv_regional\.py$|
             tests/unit/test_contract_enumeration\.py$|
             tests/unit/test_contract_pgoptions\.py$|
             tests/unit/test_db_client\.py$|
@@ -591,7 +588,6 @@ repos:
             dt/foundation/build_pv_com_mesh\.py$|
             dt/foundation/build_substation_voronoi\.py$|
             dt/foundation/build_v5r_reconciled\.py$|
-            dt/foundation/compute_pv_regional_fy2024\.py$|
             dt/foundation/hc_engine\.py$|
             dt/foundation/p4_hokuriku_repair\.py$|
             dt/foundation/pv1_haihen_alloc\.py$|
@@ -686,7 +682,6 @@ repos:
             dt/foundation/build_capacity_crosswalk\.py$|
             dt/foundation/build_mesh_allocation_v2\.py$|
             dt/foundation/build_substation_voronoi\.py$|
-            dt/foundation/compute_pv_regional_fy2024\.py$|
             dt/foundation/overload_check\.py$|
             dt/grid/features\.py$|
             dt/grid/jis_mesh\.py$|
