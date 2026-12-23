@@ -385,7 +385,7 @@ def test_a_run_that_names_no_year_skips_every_year_loader_before_it_starts(monke
     for family in ("flow", "meti", "egc", "fit_facilities", "msm"):
         tasks = _year_tasks(monkeypatch, tmp_path / family, family)
         for task_id, task in tasks.items():
-            if task_id in ("due", "audit", "publish", "egc_land"):         # audit and publish drain what is staged; egc_land lands, loads no year
+            if task_id in ("due", "audit", "publish", "egc_land", "fit_setsubi_land"):  # audit and publish drain what is staged; a landing task loads no year
                 continue
             r = _run(task, tmp_path / family, NO_EVENT)
             assert r.returncode == 99 and "no fiscal year named: a clock run loads only a year an event or a person names" in r.stderr
@@ -588,6 +588,17 @@ def test_the_egc_family_lands_first_with_no_outlets(loaders, monkeypatch):
     assert list(tasks) == ["due", "egc_land", "egc_sales"] and ("egc_land", "egc_sales") in edges
     assert tasks["egc_land"].kw["outlets"] == [] and "ALLOW_DB_WRITE=1" not in tasks["egc_land"].kw["bash_command"]
     assert tasks["egc_land"].kw["bash_command"].rstrip().endswith("-m dt.ingest.ingest_egc_voltage --fetch")
+
+
+def test_the_fit_facilities_family_lands_first_with_no_outlets(loaders, monkeypatch):
+    land, load = loaders.FAMILIES["fit_facilities"].loaders
+    assert (land.task_id, land.run, land.args, land.writes, land.fiscal_year, land.gated) == (
+        "fit_setsubi_land", "dt.ingest.ingest_fit_setsubi_national", "--fetch", (), False, False)
+    assert (load.task_id, load.args, load.fiscal_year, load.gated) == ("fit_setsubi", "--load", True, True)
+    _, tasks, edges, _ = _load(monkeypatch, DAGS / "pgdt_load_fit_facilities.py")
+    assert list(tasks) == ["due", "fit_setsubi_land", "fit_setsubi"] and ("due", "fit_setsubi_land") in edges and ("fit_setsubi_land", "fit_setsubi") in edges
+    assert tasks["fit_setsubi_land"].kw["outlets"] == [] and "ALLOW_DB_WRITE=1" not in tasks["fit_setsubi_land"].kw["bash_command"]
+    assert tasks["fit_setsubi_land"].kw["bash_command"].rstrip().endswith("-m dt.ingest.ingest_fit_setsubi_national --fetch")
 
 
 def test_the_jepx_family_lands_first_with_no_outlets(loaders, monkeypatch):

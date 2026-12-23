@@ -421,6 +421,10 @@ def test_a_family_on_release_is_scheduled_on_its_source_asset_or_the_clock(monke
     assert "fiscal_year" in dag.kw["params"] and "utilities" in dag.kw["params"]
     assert tasks["pgdt_load_area_supply.area_supply_land"].kw["bash_command"].rstrip().endswith("-m dt.ingest.ingest_area_jukyu --fetch")
     assert area.loaders[0].args == "--fetch" and not area.loaders[0].writes
+    _Dag.made = []                                                                                # land, then load the year named
+    tasks, _ = _load_dag_files(monkeypatch, files=(ORCH / "dags" / "pgdt_load_fit_facilities.py",))
+    assert [t.removeprefix("pgdt_load_fit_facilities.") for t in tasks] == ["due", "fit_setsubi_land", "fit_setsubi"]
+    assert tasks["pgdt_load_fit_facilities.fit_setsubi_land"].kw["bash_command"].rstrip().endswith("-m dt.ingest.ingest_fit_setsubi_national --fetch")
     with pytest.raises(ValueError):
         pgdt_loaders.dag_kwargs(on[0], "doc")                                                   # a DAG file that forgets airflow.sdk is refused
     with pytest.raises(ValueError):

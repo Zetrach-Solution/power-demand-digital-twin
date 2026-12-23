@@ -582,9 +582,9 @@ def test_a_fit_check_names_the_edition_and_compares_with_the_stored_rows(monkeyp
         setsubi.main(["--fiscal-year", "2024"])
 
 
-def test_the_fit_loader_reads_no_web_page_and_makes_no_table():
+def test_the_fit_loader_reads_the_web_only_through_the_polite_client_and_makes_no_table():
     text = (setsubi.ROOT / "dt" / "ingest" / "ingest_fit_setsubi_national.py").read_text(encoding="utf-8")
-    assert not re.search(r"import requests|servlet.FileDownload|Mozilla/|CREATE TABLE|ON CONFLICT", text)
+    assert not re.search(r"import requests|urllib.request|Mozilla/|CREATE TABLE|ON CONFLICT", text)
 
 
 def test_the_landuse_rows_bind_to_the_old_text():

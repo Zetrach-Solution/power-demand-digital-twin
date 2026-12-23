@@ -2,8 +2,15 @@
 """Load one fiscal year of ANRE's FIT per-facility certifications (solar) into public_data.fit_setsubi_pv, from the held year-end edition of
 the list. `--fiscal-year N` names the year and is required (#1418). The base for method C, commercial PV geocoded by street address.
 
-Source: fit-portal.go.jp/publicinfo, one workbook per prefecture, 47 in all. The list carries no year: it is revised in place. A person
-fetches each edition and pins it; this loader reads no web page.
+Source: fit-portal.go.jp/publicinfo (PAGE), one workbook per prefecture, 47 in all. The list carries no year: it is revised in place.
+
+Landing (`--fetch`), which is not loading, reads no database and takes no `--fiscal-year` or `--load`: PAGE is read through
+dt/ingest/polite_http.py on every run, and must link exactly 47 workbooks with distinct prefecture names (`listed`). F is the current
+fiscal year (Tokyo time). Nothing is due when FY F-1's year-end edition is held; else the first workbook is fetched, and an edition saved
+before 1 April F lands nothing. Otherwise all 47 are fetched, one at a time, into a hidden folder `.landing-*` of FOLDER, each accepted only
+when its Content-Disposition names it `<NN>.<prefecture>_<YYYYMM>.xlsx` (NN its JIS code, the prefecture its anchor's text, one YYYYMM for
+all) and parse() reads rows from it, with retrieval.json beside them. The folder is then renamed to FOLDER/<edition date>; on any refusal
+it is removed, so an edition is a complete folder or nothing. Run by pgdt_load_fit_facilities as `fit_setsubi_land`, before `fit_setsubi`.
 
 Editions. An edition is the 47 workbooks 00.xlsx to 46.xlsx (Hokkaido to Okinawa) in one folder: FOLDER itself or one subfolder of it.
 Its date is the newest `dcterms:modified` of the 47 workbooks' core properties (docProps/core.xml, read by `saved`), taken in Tokyo time.
@@ -78,7 +85,7 @@ def editions(folder=FOLDER, listing=None, saved=saved):
     """{edition folder: its date} of every complete edition: `folder` itself or one subfolder holding all 47 workbooks."""
     folder = pathlib.Path(folder)
     listing = listing or _list
-    entries = [pathlib.Path(p) for p in listing(folder)]
+    entries = [pathlib.Path(p) for p in listing(folder) if not pathlib.Path(p).name.startswith(".")]
     out = {}
     for where, files in [
         (folder, entries),
@@ -224,11 +231,194 @@ def differing_prefectures(parsed, stored):
     return sorted(s for s in set(parsed) | set(stored) if key(parsed, s) != key(stored, s))
 
 
-def main(argv=None):
+# ---- the fetch: landing, not loading -----------------------------------------------------------------------------------
+PAGE = "https://www.fit-portal.go.jp/publicinfo"
+HOST = "www.fit-portal.go.jp"
+FETCH_METHOD = "ingest_fit_setsubi_national --fetch"
+PUBLISHED = re.compile(r"(\d{2})\.(.+)_(\d{6})\.xlsx")
+DISPOSITION = re.compile(r"""filename\*?=(?:UTF-8'')?"?([^";]+)"?""", re.I)
+
+
+def _anchors(markup):
+    """[(url, NFKC text)] of every anchor whose href, resolved against PAGE, is HOST's /servlet/servlet.FileDownload with a `file` value."""
+    import unicodedata
+    import urllib.parse
+
+    import lxml.html
+
+    out = []
+    for a in lxml.html.fromstring(markup).iter("a"):
+        url = urllib.parse.urljoin(PAGE, a.get("href") or "")
+        parts = urllib.parse.urlsplit(url)
+        if (
+            parts.hostname == HOST
+            and parts.path == "/servlet/servlet.FileDownload"
+            and urllib.parse.parse_qs(parts.query).get("file")
+        ):
+            out.append((url, unicodedata.normalize("NFKC", a.text_content()).strip()))
+    return out
+
+
+def listed(markup):
+    """{seq: url} of the 47 workbooks PAGE links, in its order; Refused unless there are 47 with distinct prefecture names."""
+    found = _anchors(markup)
+    names = [t for _, t in found]
+    if twice := sorted({t for t in names if names.count(t) > 1}):
+        raise Refused(f"{PAGE}: prefectures linked twice: {', '.join(twice)}")
+    if len(found) != len(WORKBOOKS):
+        raise Refused(
+            f"{PAGE}: links {len(found)} workbooks, not {len(WORKBOOKS)}: {', '.join(names)}"
+        )
+    return {seq: url for seq, (url, _) in enumerate(found)}
+
+
+def _published(headers):
+    """The unquoted file name of a reply's Content-Disposition, or ''."""
+    import urllib.parse
+
+    m = DISPOSITION.search(headers.get("content-disposition") or "")
+    return urllib.parse.unquote(m.group(1)).strip() if m else ""
+
+
+def _land(landing, body, headers, url, name, seen, month):
+    """Write one accepted body as landing/<NN-1>.xlsx and return its record; Refused, naming the file, when it is not accepted."""
+    import unicodedata
+
+    published = unicodedata.normalize("NFKC", _published(headers))
+    m = PUBLISHED.fullmatch(published)
+    if m is None:
+        raise Refused(
+            f"{name}: {url} is published as {published!r}, not <NN>.<prefecture>_<YYYYMM>.xlsx"
+        )
+    nn, pref, ym = int(m.group(1)), m.group(2), m.group(3)
+    if not 1 <= nn <= len(WORKBOOKS) or nn in seen:
+        raise Refused(f"{published}: code {nn:02d} is not 01 to 47 or came twice")
+    if pref != name:
+        raise Refused(f"{published}: names {pref}, its link {name}")
+    if month.setdefault("yyyymm", ym) != ym:
+        raise Refused(f"{published}: of {ym}, the edition's other workbooks of {month['yyyymm']}")
+    path = landing / WORKBOOKS[nn - 1]
+    with open(path, "xb") as fh:  # "x": nothing is overwritten
+        fh.write(body)
+    try:
+        rows = parse(path, nn - 1)
+    except Refused:
+        raise
+    except Exception as e:  # noqa: BLE001 - any unreadable body is refused by name
+        raise Refused(f"{published}: not a facility workbook ({type(e).__name__})") from None
+    if not rows:
+        raise Refused(f"{published}: holds no solar row")
+    seen.add(nn)
+    return {
+        "seq": nn - 1,
+        "published": published,
+        "url": url,
+        "sha256": hashlib.sha256(body).hexdigest(),
+        "size_bytes": len(body),
+        "last_modified": headers.get("last-modified"),
+        "etag": headers.get("etag"),
+    }
+
+
+def fetch(folder=FOLDER, client=None, now=None):
+    """Land the edition PAGE links as FOLDER/<its date> when FY F-1 has no held year-end edition and the edition is saved in FY F;
+    returns (the landed folder or None, what was done). Refused, leaving no folder behind, when the page or a workbook is refused."""
+    import json
+    import shutil
+    import tempfile
+
+    if client is None:
+        from dt.ingest.polite_http import PoliteClient
+
+        client = PoliteClient()
+    now = now or dt.datetime.now(dt.UTC)
+    fy = fiscal_year_of(now.astimezone(ZoneInfo("Asia/Tokyo")).date())
+    folder = pathlib.Path(folder)
+    try:
+        markup, _ = client.get_page(PAGE)
+    except (RuntimeError, OSError) as e:
+        raise Refused(f"{PAGE}: {e}") from None
+    urls = listed(markup)  # read on every run: a layout change is red at once
+    names = {seq: t for seq, (_, t) in enumerate(_anchors(markup))}
+    if fy - 1 in held_years(folder):
+        return None, f"FY{fy - 1}'s year-end edition is held: nothing is due"
+    folder.mkdir(parents=True, exist_ok=True)
+    landing = pathlib.Path(tempfile.mkdtemp(dir=folder, prefix=".landing-"))
+    try:
+        seen: set[int] = set()
+        month: dict[str, str] = {}
+        records = []
+        for seq, url in urls.items():
+            try:
+                body, headers = client.get(url)
+            except (RuntimeError, OSError) as e:
+                raise Refused(f"{names[seq]}: {url}: {e}") from None
+            records.append(_land(landing, body, headers, url, names[seq], seen, month))
+            if seq == 0:
+                first = saved(landing / WORKBOOKS[records[0]["seq"]])
+                if first < dt.date(fy, 4, 1):
+                    shutil.rmtree(landing)
+                    return (
+                        None,
+                        f"the portal's edition is saved {first.isoformat()}, before FY{fy}: nothing landed",
+                    )
+        with open(landing / "retrieval.json", "x", encoding="utf-8") as fh:
+            json.dump(
+                {
+                    "page": PAGE,
+                    "method": FETCH_METHOD,
+                    "retrieved_at": now.isoformat(timespec="seconds"),
+                    "workbooks": sorted(records, key=lambda r: r["seq"]),
+                },
+                fh,
+                ensure_ascii=False,
+                indent=2,
+            )
+        [day] = editions(landing).values()
+        if fiscal_year_of(day) != fy:
+            raise Refused(f"the edition is saved {day.isoformat()}, not in FY{fy}")
+        target = folder / day.isoformat()
+        if target.exists():
+            raise Refused(f"{target}: exists; nothing overwritten")
+        os.replace(landing, target)
+    except BaseException:
+        shutil.rmtree(landing, ignore_errors=True)
+        raise
+    return (
+        target,
+        f"landed the edition saved {day.isoformat()}, 47 workbooks and retrieval.json, in {target}",
+    )
+
+
+def main(argv=None, folder=FOLDER, client=None, now=None):
+    """`folder`, `client` and `now` are the fetch's (the tests pass their own)."""
     p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    p.add_argument("--fiscal-year", type=int, required=True, help="the fiscal year, April to March")
+    p.add_argument(
+        "--fetch",
+        action="store_true",
+        help="land the portal's edition when one is due; no database",
+    )
+    p.add_argument(
+        "--fiscal-year",
+        type=int,
+        help="the fiscal year, April to March (required but with --fetch)",
+    )
     p.add_argument("--load", action="store_true", help="write the year (needs ALLOW_DB_WRITE=1)")
     args = p.parse_args(argv)
+    if args.fetch:
+        if args.fiscal_year is not None or args.load:
+            p.error(
+                "--fetch takes no --fiscal-year and no --load: it lands files and loads nothing"
+            )
+        try:
+            _, said = fetch(folder, client, now)
+        except Refused as e:
+            print(f"[fit_setsubi] refused {e}; nothing landed", file=sys.stderr)
+            return 1
+        print(f"[fit_setsubi] {said}")
+        return 0
+    if args.fiscal_year is None:
+        p.error("the argument --fiscal-year is required")
     if args.load and os.environ.get("ALLOW_DB_WRITE") != "1":  # before anything is read
         raise SystemExit(
             "[fit_setsubi] --load writes the database; set ALLOW_DB_WRITE=1 to mean it"

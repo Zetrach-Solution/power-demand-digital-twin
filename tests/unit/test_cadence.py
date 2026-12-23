@@ -156,6 +156,13 @@ def test_the_tables_of_migrate_076_carry_its_cadence_words_in_dbt_exactly():
     sql = (REPO / "db" / "migrate_076_loader_cadence.sql").read_text(encoding="utf-8")
     words = dict(re.findall(r"\('public_data', '(\w+)',\s*'([^']+)',", sql))
     assert len(words) == 15
+    # a later migration that sets a row's cadence (migrate_202612232200: fit_setsubi_pv, monthly) wins, in version order
+    later = sorted((REPO / "db").glob("migrate_2*.sql"), key=lambda p: int(p.name.split("_")[1]))
+    for p in later:
+        for word, table in re.findall(r"UPDATE metadata\.table_catalog SET update_freq = '([^']+)'[^;]*?table_name = '(\w+)';", p.read_text(encoding="utf-8")):
+            if table in words:
+                words[table] = word
+    assert words["fit_setsubi_pv"] == "monthly"
     declared = _dbt_cadences()
     assert {t: declared.get(f"public_data.{t}") for t in words} == words
 
