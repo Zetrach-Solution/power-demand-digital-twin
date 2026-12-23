@@ -54,7 +54,7 @@ for (const lang of ["en", "ja"] as const)
       .split("\r\n")
       .filter((l) => l && !l.startsWith("# "));
     const head = lines[0]!.split(",");
-    expect(head.slice(-2)).toEqual(["pv_curtailed_kw", "load_curtailed_kw"]);
+    expect(head.slice(7, 9)).toEqual(["pv_curtailed_kw", "load_curtailed_kw"]);
     const load = head.indexOf("load_curtailed_kw");
     const sum = lines.slice(1).reduce((s, l) => s + Number(l.split(",")[load]), 0);
     expect(Math.round(sum)).toBe(shown);

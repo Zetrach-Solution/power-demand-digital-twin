@@ -124,7 +124,7 @@ describe("the scenario routes over the contract mock", () => {
     const file = await api.getScenarioRunHourlyExport(other.run_id, "ja");
     expect(file.filename).toBe(`pddt_whatif_hourly_AREA_A_S02_2024-04-01_${other.spec_hash.slice(0, 8)}.csv`);
     expect(lines(file.text)[1]).toBe(
-      "station_key,hour_jst,net_flow_without_project_kw,net_flow_with_project_kw,net_flow_change_kw,demand_change_kw,pv_change_kw,pv_curtailed_kw,load_curtailed_kw",
+      "station_key,hour_jst,net_flow_without_project_kw,net_flow_with_project_kw,net_flow_change_kw,demand_change_kw,pv_change_kw,pv_curtailed_kw,load_curtailed_kw,storage_kw,storage_soc_kwh",
     );
     const first = lines(file.text)[2]!.split(",");
     expect(first.slice(0, 4)).toEqual(["AREA_A/S01", "2024-04-01T00:00:00+09:00", "", ""]); // another base case: no year is added to
@@ -157,6 +157,48 @@ describe("the scenario routes over the contract mock", () => {
     expect(kpi).toBeGreaterThan(0);
     expect(load).toBeCloseTo(kpi, 3);
     expect(rows.every((r) => r[7] === "0" && Number(r[8]) >= 0 && Number(r[8]) <= 3000)).toBe(true);
+  });
+
+  it("gives the storage operating profile in the hourly file, its charge summing to the run's charged energy, within the capacity (#1832)", async () => {
+    const storage: ScenarioSpec = {
+      base_case: spec(0).base_case,
+      modifications: [
+        {
+          type: "add_storage",
+          station_id: "AREA_A/S01",
+          power_kw: 2000,
+          duration_h: 4,
+          round_trip_efficiency: 0.9,
+          dispatch: "reverse_flow",
+        },
+      ],
+    };
+    const { run_id } = await api.submitScenario(storage);
+    for (let i = 0; i < 3; i++) await api.getScenarioRun(run_id);
+    const rows = (await api.getScenarioRunHourlyExport(run_id, "en")).text
+      .split("\r\n")
+      .slice(2)
+      .filter(Boolean)
+      .map((l) => l.split(","));
+    const kpis = (await allKpis(api, run_id))!;
+    const kpi = (name: string) => kpis.find((r) => r.kpi === name)!.value;
+    const flow = rows.map((r) => Number(r[9]));
+    expect(rows.length).toBe(8760);
+    expect(flow.reduce((s, v) => s + Math.max(v, 0), 0)).toBeCloseTo(kpi("charged_energy_kwh"), 3);
+    expect(flow.reduce((s, v) => s + Math.max(-v, 0), 0)).toBeCloseTo(kpi("discharged_energy_kwh"), 3);
+    expect(rows.every((r) => Number(r[10]) >= 0 && Number(r[10]) <= 2000 * 4)).toBe(true);
+    const flexible = await api.submitScenario({
+      base_case: spec(0).base_case,
+      modifications: [
+        { type: "add_load", station_id: "AREA_A/S01", size_kw: 3000, profile: "flat", connection: "flexible" },
+      ],
+    });
+    for (let i = 0; i < 3; i++) await api.getScenarioRun(flexible.run_id);
+    const none = (await api.getScenarioRunHourlyExport(flexible.run_id, "en")).text
+      .split("\r\n")
+      .slice(2)
+      .filter(Boolean);
+    expect(none.every((l) => l.split(",").slice(9).join(",") === "0,0")).toBe(true); // no storage part: zeros
   });
 
   it("gives two runs on one base case side by side as one CSV under the route's name, and 409 on different base cases (#1767)", async () => {

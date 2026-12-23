@@ -185,7 +185,8 @@ def apply(base_case: BaseCase, spec: AddStorage) -> Delta:
     `spec.dispatch`: `dispatch` for `reverse_flow`, `peak_shave` for `peak_shave`; the KPIs are the same in both modes.
 
     The delta's series, in kW per hour: net flow changes by the store's flow (plus for charging, minus for discharging), demand and PV are
-    unchanged. Its KPIs:
+    unchanged. Its storage operating profile is the dispatch's own: `storage_kw` the store's flow, `storage_soc_kwh` its state of charge.
+    Its KPIs:
 
     - `reverse_flow_hours_base`, `reverse_flow_hours`, `overload_hours_base`, `overload_hours`, `overload_energy_kwh_base`,
       `overload_energy_kwh`: the flow KPIs (`base_case.flow_kpis`) of the base case and of the scenario;
@@ -199,9 +200,9 @@ def apply(base_case: BaseCase, spec: AddStorage) -> Delta:
         raise ValueError(
             f"the modification is for station {spec.station_id!r}, the base case for {base_case.station_id!r}"
         )
-    flow, _ = (peak_shave if spec.dispatch == "peak_shave" else dispatch)(base_case, spec)
+    flow, soc = (peak_shave if spec.dispatch == "peak_shave" else dispatch)(base_case, spec)
     zero = np.zeros_like(flow)
-    delta = Delta(base_case.station_id, flow, zero, zero)
+    delta = Delta(base_case.station_id, flow, zero, zero, storage_kw=flow, storage_soc_kwh=soc)
     before = flow_kpis(base_case)
     after = flow_kpis(apply_delta(base_case, delta))
     return replace(

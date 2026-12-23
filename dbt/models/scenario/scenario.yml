@@ -72,3 +72,7 @@ models:
         description: "The added PV curtailed in the hour, kW (the curtailment profile); null for a run the lake holds from before the column."
       - name: load_curtailed_kw
         description: "The flexible added load curtailed in the hour, kW (the curtailment profile); null for a run the lake holds from before the column."
+      - name: storage_kw
+        description: "The added storage's flow from the grid in the hour, kW, charge positive and discharge negative (the storage operating profile); null for a run the lake holds from before the column."
+      - name: storage_soc_kwh
+        description: "The added storage's state of charge at the end of the hour, kWh (the storage operating profile); null for a run the lake holds from before the column."

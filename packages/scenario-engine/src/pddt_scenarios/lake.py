@@ -62,6 +62,9 @@ KPI_SNAPSHOT_PROPERTY = "pddt.kpi-snapshot-id"
 _SERIES = ("net_flow_kw", "demand_kw", "pv_kw")
 _CURTAILED = ("pv_curtailed_kw", "load_curtailed_kw")
 """The curtailment profiles: optional columns, added to a live table by `ensure_tables`, null in the rows written before them."""
+_STORAGE = ("storage_kw", "storage_soc_kwh")
+"""The storage operating profile: optional columns as the curtailment profiles are."""
+_OPTIONAL = (*_CURTAILED, *_STORAGE)
 
 VERSION_SCHEMA = Schema(
     NestedField(
@@ -104,6 +107,20 @@ HOURLY_SCHEMA = Schema(
         DoubleType(),
         required=False,
         doc="Flexible added load curtailed, kW; null for a run written before the column",
+    ),
+    NestedField(
+        10,
+        "storage_kw",
+        DoubleType(),
+        required=False,
+        doc="Added storage's flow from the grid, kW, charge positive; null for a run written before the column",
+    ),
+    NestedField(
+        11,
+        "storage_soc_kwh",
+        DoubleType(),
+        required=False,
+        doc="Added storage's state of charge at the end of the hour, kWh; null for a run written before the column",
     ),
     identifier_field_ids=[1, 2, 3, 4],
 )
@@ -360,7 +377,7 @@ def write_result(catalog: Catalog, version: str, run: str, deltas: Sequence[Delt
         "station_id": [s for s in stations for _ in range(HOURS)],
         "hour": pa.array(np.tile(np.arange(HOURS, dtype=np.int32), len(deltas))),
     }
-    for s in (*_SERIES, *_CURTAILED):
+    for s in (*_SERIES, *_OPTIONAL):
         columns[s] = pa.array(np.concatenate([getattr(d, s) for d in deltas]))
     properties = (
         {} if kpi_snapshot is None else {KPI_SNAPSHOT_PROPERTY: str(kpi_snapshot.snapshot_id)}
@@ -404,12 +421,12 @@ def read_result(
     station = rows.column("station_id").to_numpy(zero_copy_only=False)
     hour = rows.column("hour").to_numpy()
     series = {s: rows.column(s).to_numpy() for s in _SERIES}
-    # a run written before the curtailment profiles reads them as null, or without the column at its own snapshot: zero, as Delta's default
+    # a run written before an optional profile reads it as null, or without the column at its own snapshot: zero, as Delta's default
     series |= {
         s: rows.column(s).fill_null(0.0).to_numpy()
         if s in rows.column_names
         else np.zeros(rows.num_rows)
-        for s in _CURTAILED
+        for s in _OPTIONAL
     }
     deltas = []
     for name, start, count in zip(
@@ -429,6 +446,8 @@ def read_result(
                 kpis=kpis.get(str(name), {}),
                 pv_curtailed_kw=series["pv_curtailed_kw"][at],
                 load_curtailed_kw=series["load_curtailed_kw"][at],
+                storage_kw=series["storage_kw"][at],
+                storage_soc_kwh=series["storage_soc_kwh"][at],
             )
         )
     return deltas

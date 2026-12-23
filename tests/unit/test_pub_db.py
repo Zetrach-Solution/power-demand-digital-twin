@@ -357,7 +357,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
                                                                       "pub_202612222201", "pub_202612222300", "pub_202612230100", "pub_202612230200",
                                                                       "pub_202612230300", "pub_202612230400", "pub_202612230500", "pub_202612230600",
                                                                       "pub_202612230800", "pub_202612230900", "pub_202612231301", "pub_202612231500",
-                                                                      "pub_202612231700", "pub_202612231900"]
+                                                                      "pub_202612231700", "pub_202612231900", "pub_202612232100"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():

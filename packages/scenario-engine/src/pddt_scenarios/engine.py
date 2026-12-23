@@ -98,7 +98,8 @@ def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
     must be for the base case's station: a modification type refuses another station with ValueError.
 
     The delta's curtailment profiles, `pv_curtailed_kw` and `load_curtailed_kw`, are the modifications' own summed hour by hour, so each
-    sums over the hours to its KPI below.
+    sums over the hours to its KPI below. Its storage operating profile, `storage_kw` and `storage_soc_kwh`, is the storage parts' own
+    summed hour by hour: several stores at one station give their total flow and the total energy they hold.
 
     The delta's KPIs, at scenario level:
 
@@ -129,6 +130,8 @@ def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
             total.pv_kw + delta.pv_kw,
             pv_curtailed_kw=total.pv_curtailed_kw + delta.pv_curtailed_kw,
             load_curtailed_kw=total.load_curtailed_kw + delta.load_curtailed_kw,
+            storage_kw=total.storage_kw + delta.storage_kw,
+            storage_soc_kwh=total.storage_soc_kwh + delta.storage_soc_kwh,
         )
         name = getattr(modification, DISCRIMINATOR)
         kpis |= {f"{position}.{name}.{k}": v for k, v in delta.kpis.items()}

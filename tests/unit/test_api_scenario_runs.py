@@ -551,6 +551,15 @@ def test_the_curtailment_profiles_are_served_in_hour_order_and_a_run_stored_befo
     assert body["load_curtailed_kw"] is None and body["pv_curtailed_kw"] == [float(h % 7) for h in range(8760)]
 
 
+def test_the_storage_operating_profile_is_read_but_the_json_hourly_answer_keeps_its_keys_and_values():
+    """#1832: the projection reads storage_kw and storage_soc_kwh for the hourly file; the JSON route builds its keys explicitly and adds neither."""
+    assert pubstore.SCENARIO_HOURLY_COLUMNS.endswith("load_curtailed_kw, storage_kw, storage_soc_kwh")
+    runs = FakeRuns()
+    before = hourly(make_app(runs), DONE)
+    runs.hourly_rows[DONE] = {"A/1": [r | {"storage_kw": 1.0 - h % 3, "storage_soc_kwh": float(h % 5)} for h, r in enumerate(HOURLY_ROWS)]}
+    assert hourly(make_app(runs), DONE) == before
+
+
 def test_the_hourly_answer_carries_the_engines_operating_margin_read_from_its_module():
     """The web draws the margin from this field (#1571), so it is the engine's own constant, never a second copy."""
     from pddt_scenarios import base_case
@@ -1002,7 +1011,8 @@ SEALED_VERSION = "pgdt-estimate.7"
 SERVED_BASE = {"model_name": model_name_of(SEALED_VERSION), "alias": "champion", "weather_year": PUBLISHED_WEATHER_YEAR}
 HOURLY_COPY = EXPORT_COPY | {"Series export, sign": "Net flow is demand less PV.",
                              scenario_export.DIFFERENT_BASE_CASE: "Screened on an earlier estimate: no year without or with the project.",
-                             scenario_export.CURTAILED: "The curtailed columns: what curtailment takes, in kW."}
+                             scenario_export.CURTAILED: "The curtailed columns: what curtailment takes, in kW.",
+                             scenario_export.STORAGE: "The storage columns: the store's flow and what it holds."}
 SERVED_NET_MW = np.full(8760, 1.5, dtype="<f2")
 SERVED_NET_MW[5] = np.nan                                                            # an hour the served year holds no value for
 
@@ -1065,17 +1075,17 @@ def test_the_hourly_file_is_every_served_stations_year_in_register_order_with_em
     assert notes == ["# What-if screening result, data as of 2026-10-22.", "# Project as entered: Added load at A/1, 5000 kW.", "# Connection: Firm",
                      "# Scenario spec h3.",
                      "# A screening result on an estimate.", "# Net flow is demand less PV.", "# The curtailed columns: what curtailment takes, in kW.",
-                     "# Estimates by this project.", "# For the member's own use."]
+                     "# The storage columns: the store's flow and what it holds.", "# Estimates by this project.", "# For the member's own use."]
     assert tuple(rows[0]) == scenario_export.HOURLY_COLUMNS and len(rows) == 1 + 3 * 8760
-    assert scenario_export.HOURLY_COLUMNS[5:] == ("demand_change_kw", "pv_change_kw", "pv_curtailed_kw", "load_curtailed_kw")
+    assert scenario_export.HOURLY_COLUMNS[5:] == ("demand_change_kw", "pv_change_kw", "pv_curtailed_kw", "load_curtailed_kw", "storage_kw", "storage_soc_kwh")
     assert [r[0] for r in rows[1::8760]] == ["B/1", "A/1", "Z/9"]                         # register order (area B, then A), then a key it lacks
     b1, a1, z9 = rows[1:8761], rows[8761:17521], rows[17521:]
-    # HOURLY_ROWS were served before the curtailment profiles: their two cells are empty, never zero, and the others are as before them
-    assert a1[0] == ["A/1", "2024-04-01T00:00:00+09:00", "1500", "6500", "5000", "5000", "-0", "", ""]
-    assert a1[5] == ["A/1", "2024-04-01T05:00:00+09:00", "", "", "5005", "5000", "-2.5", "", ""]   # the served year has no value: empty, the change stays
-    assert b1[3] == ["B/1", "2024-04-01T03:00:00+09:00"] + [""] * 7                      # a missing hour: every value empty, never zero
+    # HOURLY_ROWS were served before the curtailment and storage profiles: their four cells are empty, never zero, and the others are as before them
+    assert a1[0] == ["A/1", "2024-04-01T00:00:00+09:00", "1500", "6500", "5000", "5000", "-0", "", "", "", ""]
+    assert a1[5] == ["A/1", "2024-04-01T05:00:00+09:00", "", "", "5005", "5000", "-2.5", "", "", "", ""]   # the served year has no value: empty, the change stays
+    assert b1[3] == ["B/1", "2024-04-01T03:00:00+09:00"] + [""] * 9                      # a missing hour: every value empty, never zero
     assert b1[0][2:4] == ["", ""] and b1[0][4] == "5000"                                  # no served year at the station: no without, no with
-    assert z9[1][2:] == [""] * 7 and z9[-1][1] == "2025-03-31T23:00:00+09:00"
+    assert z9[1][2:] == [""] * 9 and z9[-1][1] == "2025-03-31T23:00:00+09:00"
     [line] = audit()
     assert line["grain"] == "station_hourly" and line["allowed"] and line["actor"] == "u1"
     assert line["what"] == f"scenario hourly export csv: organisation {ORG}, spec h3, {3 * 8760} rows, sha256 {hashlib.sha256(body).hexdigest()}"
@@ -1345,6 +1355,31 @@ def test_a_flexible_runs_hourly_file_names_its_connection_and_carries_its_curtai
     assert [float(r[8]) for r in rows[1:]] == [r["load_curtailed_kw"] for r in stored] and {r[7] for r in rows[1:]} == {"0"}
     assert [float(r[5]) + float(r[8]) for r in rows[1:]] == [5000.0] * 8760                # served plus curtailed is the load added
     assert sum(float(r[8]) for r in rows[1:]) == 14 * 365 * 1000.0                         # the run's load_curtailed_energy_kwh, hour by hour
+
+
+def test_a_storage_runs_hourly_file_carries_its_operating_profile_summing_to_its_charged_energy_and_an_older_run_has_empty_cells():
+    """#1832: the engine's own run on its hand-built station, stored as the lake writes it: storage_kw's positive hours sum to the charged energy KPI,
+    every storage_soc_kwh is within the store's capacity, and the same rows without the two columns (a run stored before them) differ only there."""
+    from test_scenario_engine import _spec, _station
+
+    from pddt_scenarios.d3_added_storage import AddStorage
+    from pddt_scenarios.engine import run
+
+    store = AddStorage(station_id="S1", power_kw=30, duration_h=2)
+    delta = run(_station(), _spec(store))
+    stored = [{"station_id": "A/1", "hour": h, "net_flow_kw": float(delta.net_flow_kw[h]), "demand_kw": 0.0, "pv_kw": 0.0, "pv_curtailed_kw": 0.0,
+               "load_curtailed_kw": 0.0, "storage_kw": float(delta.storage_kw[h]), "storage_soc_kwh": float(delta.storage_soc_kwh[h])} for h in range(8760)]
+    spec = {"modifications": [{"type": "add_storage", "station_id": "A/1", "power_kw": 30.0, "duration_h": 2.0}]}
+    common = {"built": "2026-12-22", "digest": "h8", "base": None, "register": []}
+    notes, rows = hourly_file(scenario_export.render_hourly(HOURLY_COPY, spec, hourly_rows=stored, **common)[0])
+    assert "# The storage columns: the store's flow and what it holds." in notes and tuple(rows[0][-2:]) == ("storage_kw", "storage_soc_kwh")
+    flow, soc = [float(r[9]) for r in rows[1:]], [float(r[10]) for r in rows[1:]]
+    assert sum(max(f, 0.0) for f in flow) == pytest.approx(delta.kpis["0.add_storage.charged_energy_kwh"]) and max(flow) > 0
+    assert sum(max(-f, 0.0) for f in flow) == pytest.approx(delta.kpis["0.add_storage.discharged_energy_kwh"]) and min(flow) < 0
+    assert all(0 <= s <= store.energy_capacity_kwh for s in soc) and [float(r[4]) for r in rows[1:]] == flow
+    older = [{k: v for k, v in r.items() if not k.startswith("storage")} for r in stored]
+    _, old_rows = hourly_file(scenario_export.render_hourly(HOURLY_COPY, spec, hourly_rows=older, **common)[0])
+    assert all(o[9:] == ["", ""] and o[:9] == r[:9] for o, r in zip(old_rows[1:], rows[1:], strict=True))
 
 
 def test_the_header_names_a_non_firm_share_under_1_and_a_run_without_one_keeps_its_bytes():
