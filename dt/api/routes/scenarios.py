@@ -642,7 +642,7 @@ def add_routes(
         return Response(
             content=body,
             media_type="text/csv; charset=utf-8" if fmt == "csv" else "application/geo+json",
-            headers={"Content-Disposition": f'attachment; filename="{file}"'},
+            headers=api.attachment(file),
         )
 
     hourly_export_route = api.route(
@@ -727,7 +727,7 @@ def add_routes(
         return Response(
             content=body,
             media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="{file}"'},
+            headers=api.attachment(file),
         )
 
 

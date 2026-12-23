@@ -380,6 +380,46 @@ def test_one_security_rule_for_every_route_and_audience_and_a_route_cannot_set_i
     assert_security_headers(got, "planted")
 
 
+def test_only_app_py_builds_a_content_disposition_so_every_file_name_passes_one_rule():
+    builders = [p.relative_to(REPO).as_posix() for p in sorted((REPO / "dt" / "api").rglob("*.py")) if "content-disposition" in p.read_text(encoding="utf-8").lower()]
+    assert builders == ["dt/api/app.py"]
+
+
+@pytest.mark.parametrize("name", ["../../etc/passwd.csv", "a\r\nSet-Cookie: x=1.csv", "a\nb.csv", 'a".csv', "a;b=c.csv", "\N{CJK UNIFIED IDEOGRAPH-6771}\N{CJK UNIFIED IDEOGRAPH-4EAC}.csv", "\N{CJK UNIFIED IDEOGRAPH-6771}\N{CJK UNIFIED IDEOGRAPH-4EAC}_A.csv", ".csv",
+                                  "x" * 300 + ".csv", "x.html", "", "a\\b.csv", "a\x00.csv", "pgdt_list_list_2026-10-22.geojson"])
+def test_the_attachment_rule_refuses_a_hostile_name_or_makes_it_a_plain_ascii_one(name):
+    try:
+        got = api.attachment(name)
+    except ValueError:
+        return
+    value = got["Content-Disposition"]
+    assert list(got) == ["Content-Disposition"] and value.isascii() and value.startswith('attachment; filename="') and value.endswith('"')
+    filename = value[len('attachment; filename="'):-1]
+    assert api.DOWNLOAD_NAME.fullmatch(filename) and not any(c in filename for c in '/\\";') and all(32 < ord(c) < 127 for c in filename)
+
+
+def test_the_attachment_rule_keeps_a_good_name_byte_for_byte_and_refuses_the_rest():
+    assert api.attachment("pddt_whatif_A_1_2026-10-22_h3.csv") == {"Content-Disposition": 'attachment; filename="pddt_whatif_A_1_2026-10-22_h3.csv"'}
+    assert api.attachment("../../etc/passwd.csv") == {"Content-Disposition": 'attachment; filename="etc_passwd.csv"'}
+    for bad in (".csv", "", "x" * 300 + ".csv", "x.html", "\N{CJK UNIFIED IDEOGRAPH-6771}\N{CJK UNIFIED IDEOGRAPH-4EAC}.csv"):
+        with pytest.raises(ValueError):
+            api.attachment(bad)
+
+
+def test_a_route_that_raises_on_its_file_name_gets_the_generic_500():
+    from fastapi import FastAPI
+    from fastapi.responses import Response
+
+    a = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+
+    @a.get("/v1/own", openapi_extra={api.GRAIN_KEY: "area_hourly"})
+    def own():
+        return Response(b"x", headers=api.attachment("x.html"))
+
+    got = call(api.finish_app(a, resolve, None), "/v1/own", audience="partner")
+    assert got["status"] == 500 and b"content-disposition" not in got["headers"]
+
+
 def test_a_route_that_declares_x_cache_immutable_is_kept_privately_and_a_route_cannot_set_its_own_cache_control():
     from fastapi import FastAPI
     from fastapi.responses import JSONResponse

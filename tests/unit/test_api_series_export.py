@@ -120,6 +120,12 @@ def test_the_bundles_per_area_count_is_what_the_route_writes_for_an_area_under_t
     assert written("partner", "T") == (200, counted["T"]) and written("internal", "T") == (200, counted["T"])
 
 
+def test_a_key_sent_with_an_encoded_slash_is_named_by_the_one_attachment_rule(on):
+    for query in ("scope=station&key=A%2F1", "scope=station&key=A/1"):
+        _, reply = get("partner", query)
+        assert reply["status"] == 200 and reply["headers"][b"content-disposition"] == b'attachment; filename="series-A-1.csv"'
+
+
 def test_one_station_file_has_the_fixed_columns_and_an_hour_in_japan_time(on):
     _, reply = get("partner", "scope=station&key=A/1")
     assert reply["status"] == 200 and reply["headers"][b"content-type"] == b"text/csv; charset=utf-8"

@@ -921,6 +921,21 @@ def compared(exported):
     return exported
 
 
+def test_the_longest_station_id_a_spec_accepts_still_names_every_scenario_file_by_the_one_attachment_rule(compared, hourly_exported, audit):
+    longest = "A" * 31 + "/" + "B" * 32
+    spec = EXPORT_SPEC | {"modifications": [EXPORT_SPEC["modifications"][0] | {"station_id": longest}]}
+    ScenarioSpec.model_validate(spec)                                                           # the member could submit it
+    assert ScenarioSpec.model_json_schema()["$defs"]["AddLoad"]["properties"]["station_id"]["maxLength"] == len(longest)
+    compared.runs.specs[DONE] = spec
+    hourly_exported.runs.specs[DONE] = spec | {"base_case": SERVED_BASE}
+    got = [compared(query="format=csv&lang=en"), compared(query=f"compare={SECOND}&lang=en"), hourly_exported(query="lang=en")]
+    stem = "A" * 31 + "_" + "B" * 32
+    want = [f"pddt_whatif_{stem}_2026-10-22_h3.csv", f"pddt_whatif_compare_{stem}_2026-10-22_h3_h6.csv", f"pddt_whatif_hourly_{stem}_2026-10-22_h3.csv"]
+    for (status, headers, _), name in zip(got, want, strict=True):
+        assert status == 200 and headers[b"content-disposition"] == f'attachment; filename="{name}"'.encode("ascii")
+        assert api.DOWNLOAD_NAME.fullmatch(name)
+
+
 def test_the_comparison_pairs_as_the_tab_does_on_the_shared_pairs():
     pairs = json.loads((REPO / "tests" / "fixtures" / "scenario_compare_cases.json").read_text(encoding="utf-8"))["pairs"]
     assert len(pairs) >= 4

@@ -1,7 +1,7 @@
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ApiError, createApiData } from "./api";
+import { ApiError, createApiData, nameOf } from "./api";
 import { createFixtureData } from "./fixture";
 import { leakedIdentifier } from "./identifierGuard";
 import { mockHandlers } from "./mockApi";
@@ -10,6 +10,21 @@ import type { Audience, GridData } from "./types";
 // The API client, run against a mock of the contract, must return what the fixture returns: that is what makes the swap a change of URL.
 const BASE = "http://127.0.0.1:18960";
 const rounded = (a: Float32Array) => Array.from(a, (v) => (Number.isNaN(v) ? null : Math.round(v * 1e4) / 1e4));
+
+describe("the download name", () => {
+  const named = (value: string) =>
+    nameOf(new Response("", { headers: { "content-disposition": value } }), "fallback.csv");
+  it("keeps a name that passes the API's rule", () => {
+    expect(named('attachment; filename="pddt_whatif_A_1_2026-10-22_h3.csv"')).toBe("pddt_whatif_A_1_2026-10-22_h3.csv");
+  });
+  it("takes the fallback for a path, an encoded slash, a malformed escape or no header", () => {
+    expect(named('attachment; filename="../x.csv"')).toBe("fallback.csv");
+    expect(named('attachment; filename="a%2Fb.csv"')).toBe("fallback.csv");
+    expect(named('attachment; filename="%E0%A4%A.csv"')).toBe("fallback.csv");
+    expect(named("attachment; filename*=UTF-8''x.html")).toBe("fallback.csv");
+    expect(nameOf(new Response(""), "fallback.csv")).toBe("fallback.csv");
+  });
+});
 
 for (const audience of ["member", "internal"] as Audience[]) {
   describe(`the API client over the contract mock, ${audience} audience`, () => {

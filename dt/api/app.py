@@ -11,6 +11,7 @@ The middleware runs on every request, before and after the handler, so nothing d
      audience, with refusal `unauthorised:<reason>`; every refusal word is a key of REFUSALS; the token is never logged); if the write of an answered request fails the request is refused (fail closed);
   6. every answer carries SECURITY_HEADERS (a deny-all Content-Security-Policy with frame-ancestors 'none', and nosniff), replacing any a route set.
 HEAD is served as GET with the same disclosure path and an empty body.
+Every file answer names itself through `attachment`, one allow-listed ASCII filename rule; no route builds a Content-Disposition of its own.
 `check_routes` fails at startup if a route has no declared grain and is not on the open list, or if a parameter of its contract has no bound.
 Inside the middleware, each route's ParameterValidator holds its path and query parameters to the contract before the handler runs.
 The routes themselves are feature routers in dt/api/routes/, included by `create_app` in their matching order.
@@ -108,6 +109,18 @@ SECURITY_HEADERS = (
     (b"x-content-type-options", b"nosniff"),
 )
 SECURITY_HEADER_NAMES = frozenset(k for k, _ in SECURITY_HEADERS)
+DOWNLOAD_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(csv|geojson|parquet|zip)")
+
+
+def attachment(name: str) -> dict[str, str]:
+    """The one Content-Disposition of every file the API serves (RFC 6266; ASVS 5.0 V5.4.1): every character outside [A-Za-z0-9._-] becomes `_`,
+    leading characters that are not alphanumeric go, and what is left must be a DOWNLOAD_NAME. Anything else raises ValueError, the generic 500."""
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", name).lstrip("._-")
+    if not DOWNLOAD_NAME.fullmatch(safe):
+        raise ValueError("a download name outside the allow-list")
+    return {"Content-Disposition": f'attachment; filename="{safe}"'}
+
+
 MEDIA_KEY, READS_KEY = (
     "x-media",
     "x-reads",
