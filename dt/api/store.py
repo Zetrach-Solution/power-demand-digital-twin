@@ -24,6 +24,7 @@ import numpy as np
 
 from dt.api import disclose, export, series_export, station_list_export
 from dt.core import disclosure_rules as rules
+from dt.core.fiscal_calendar import fiscal_year_start
 from dt.core.seal import SEAL_NAME
 from dt.publish import headroom as headroom_rules
 from dt.publish import lens_geometry, service_areas
@@ -1458,6 +1459,12 @@ class PubStore:
             "opening": self.opening(run, as_of, view),
             "legendScale": float(scale),
             "asOf": as_of,
+            # The build's fiscal year from the calendar (dt/core/fiscal_calendar.py): the page's hour axis, never a constant of its own.
+            "year": {
+                "fiscalYear": FISCAL_YEAR,
+                "start": fiscal_year_start(FISCAL_YEAR).date().isoformat(),
+                "hours": HOURS,
+            },
         }
         if internal:
             out["runId"] = run

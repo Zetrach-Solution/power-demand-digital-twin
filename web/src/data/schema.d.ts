@@ -308,7 +308,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One station's year, 8,760 hourly values in MW (net, gross, PV).
+         * One station's year, one value per hour of the fiscal year in MW (net, gross, PV).
          * @description The key is the register key (for example AREA_A/S01) and must be URL-encoded. Grain station_hourly: every station with a series is served, whatever
          *     its capacity (the public-data estimates are open data behind member login). The binary form is the next operation, on its own path.
          */
@@ -329,7 +329,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One station's year as float16 little-endian, net then gross then PV (3 x 8,760 values).
+         * One station's year as float16 little-endian, net then gross then PV (3 x the fiscal year's hours).
          * @description The same data and the same gate as getYear, in the compact form.
          */
         get: operations["getYearBinary"];
@@ -369,7 +369,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A station's variable sorted from highest to lowest, 8,760 values in MW.
+         * A station's variable sorted from highest to lowest, one value per hour of the fiscal year in MW.
          * @description The station's year of one variable (net, pv or demand, the last read from the gross series), sorted from highest to lowest: the hourly values of getYear in
          *     descending order, in MW to four decimals. `variable` is given exactly once; any other value or a repeat answers 400. A station with no series answers 404. The run
          *     id is the internal view's only.
@@ -392,12 +392,12 @@ export interface paths {
         };
         /**
          * One statistic of a year of hourly values for every register station, in the bundle's order.
-         * @description `values[i]` is the statistic of the bundle's unit `i` (the `frame_col` order of `/v1/bundle`, which is the only order this route has) over the station's 8,760 stored hourly
+         * @description `values[i]` is the statistic of the bundle's unit `i` (the `frame_col` order of `/v1/bundle`, which is the only order this route has) over the station's stored hourly
          *     values for FY2024. A station with no series has null. The stored values are float16 (about three significant digits) and are widened to float64 before the statistic is taken.
          *     - `max` and `min`: the largest and the smallest hourly value in MW, rounded to four decimals.
          *     - `percentile`: the p-th percentile, `p` an integer from 1 to 99 (required with this statistic, refused with any other), by linear interpolation between the sorted hourly values
          *       (the "type 7" method, numpy's default), so it can lie between two hourly values. Rounded to four decimals.
-         *     - `hours_above`: the number of hours whose value is strictly greater than `x` MW, an integer from 0 to 8760. `x` is a plain decimal with an optional minus sign, no exponent, at most
+         *     - `hours_above`: the number of hours whose value is strictly greater than `x` MW, an integer from 0 to the fiscal year's hours. `x` is a plain decimal with an optional minus sign, no exponent, at most
          *       1,000,000 in absolute value (required with this statistic, refused with any other).
          *     The latest sealed run only: there is no `run_id` parameter and one is refused. Any other parameter, a repeat, an unknown variable or statistic, or a bad `p` or `x` is the one fixed 400.
          *     Grain station_hourly, as the series routes: each value is a summary of the hourly series that route already serves, behind member login. A member gets no run id.
@@ -497,7 +497,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The hourly sum over the stations in scope, 8,760 values in MW.
+         * The hourly sum over the stations in scope, one value per hour of the fiscal year in MW.
          * @description Empty `areas` means every area. With `eligibleOnly=true` only ranking-eligible stations count. The eligibility used is the one counted set, the member flag (rankEligible), for both
          *     audiences (decision 0038, Lead ruling of 2026-10-28). Grain area_hourly.
          *     A member request is always on the member set: `eligibleOnly` omitted means true, and any other value is refused with the same 400 as any invalid value.
@@ -595,8 +595,8 @@ export interface paths {
         /**
          * The estimated hourly series of one substation or of one area, as one CSV file.
          * @description `scope=station` with `key` (a register key), or `scope=area` with `area` (a utility code); any other combination, a repeat, an unknown name or a `run_id` answers 400.
-         *     `vars` is a comma list of `net`, `demand` and `pv` (default all three) and `lang` is `en` (default) or `ja`. One row per substation and hour (8,760 hours from
-         *     2024-04-01 00:00 Japan time): `station_key`, `hour_jst`, the variables as `estimated_net_mw`, `estimated_total_demand_mw` and `estimated_pv_mw`, and the basis marker.
+         *     `vars` is a comma list of `net`, `demand` and `pv` (default all three) and `lang` is `en` (default) or `ja`. One row per substation and hour (the fiscal year's hours from
+         *     1 April 00:00 Japan time, the bundle's `year`): `station_key`, `hour_jst`, the variables as `estimated_net_mw`, `estimated_total_demand_mw` and `estimated_pv_mw`, and the basis marker.
          *     An hour with no value is an empty cell, never zero. The file opens with a `#` header block: what the file is, the columns, the sign convention, the empty cells for each
          *     variable, the substation and row counts, the substations left out and why (no series of their own), the
          *     caveat and the terms. Estimates only; measured flows are not in this file. Grain station_hourly: every substation with a series goes in, whatever its capacity;
@@ -693,7 +693,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The station's hourly headroom, 8,760 values in MW floored at zero.
+         * The station's hourly headroom, one value per hour of the fiscal year in MW floored at zero.
          * @description The hours behind the station's headroom record of the same `kind`: for each hour of the fiscal year, the record's capacity less the stored net flow (load) or plus
          *     it (reverse), floored at zero, with the build's own arithmetic, so the series agrees with the record's `reached90`. A station with no record of the kind, no capacity
          *     or no series answers 404. `kind` takes the allow-list of getHeadroom: any other spelling, a repeat or none answers the same fixed 404. The run id is the internal
@@ -1654,6 +1654,18 @@ export interface components {
             runId?: string;
             /** Format: date */
             asOf: string;
+            /** @description The build's fiscal year, from the calendar: hour 0 of every hourly route is 00:00 Japan time on `start`, and the last hour is `hours` - 1. The page reads its hour axis here and types no year of its own. */
+            year: {
+                /** @description The fiscal year, April to March, named by the calendar year it starts in. */
+                fiscalYear: number;
+                /**
+                 * Format: date
+                 * @description Its first day, 1 April.
+                 */
+                start: string;
+                /** @description The fiscal year's hours: 24 times its days, more in a year that holds 29 February. */
+                hours: number;
+            };
             /** @description For each area code, how many of its units the series export (GET /v1/export/series, scope=area) would write into a file for this caller. A unit goes in when it has a series; the count is made by the route's own selection, so it equals the file's station count. Compare it with `exportLimits.series`: an area whose count is above the limit is refused with 413. */
             seriesExportableByArea?: {
                 [key: string]: number;
@@ -1715,7 +1727,7 @@ export interface components {
             runId?: string;
             /** @description The register key of each column, in file order. */
             columns: string[];
-            /** @description 8760 */
+            /** @description The fiscal year's hours: 24 times its days. */
             hours: number;
             /** @description columns x 2. */
             bytesPerHour: number;
@@ -1745,7 +1757,7 @@ export interface components {
             runId?: string;
         };
         Series: {
-            /** @description Hourly values in MW: 8,760 for the whole year, or the window's hours (to - from + 1) when from and to are given. */
+            /** @description Hourly values in MW: the fiscal year's hours for the whole year, or the window's hours (to - from + 1) when from and to are given. */
             values: number[];
             /** @description The first hour, present when a window was asked for. */
             from?: number;
