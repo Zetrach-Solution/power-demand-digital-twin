@@ -2469,11 +2469,22 @@ def _dbt_exe(root):
     return next((p for p in (folder / "Scripts" / "dbt.exe", folder / "bin" / "dbt") if p.is_file()), None)
 
 
-def _lock_path(root):
-    """The checkout's dbt lock: in the temporary folder, keyed by the checkout, so it is never a file of the tree."""
-    import hashlib
+def _system_temp():
+    """The host's temporary folder, as the environment names it: tests/unit/conftest.py points tempfile at each test's own tmp_path, where a lock
+    would serialise nothing across pytest workers."""
     import tempfile
-    return pathlib.Path(tempfile.gettempdir()) / f"pgdt_dbt_{hashlib.sha256(str(pathlib.Path(root).resolve()).encode('utf-8')).hexdigest()[:16]}.lock"
+    saved = tempfile.tempdir
+    tempfile.tempdir = None                                                       # read TMPDIR/TEMP/TMP again
+    try:
+        return tempfile.gettempdir()                                              # a lock folder, shared across processes by design
+    finally:
+        tempfile.tempdir = saved
+
+
+def _lock_path(root):
+    """The checkout's dbt lock: in the host's temporary folder, keyed by the checkout, so it is never a file of the tree and every worker sees it."""
+    import hashlib
+    return pathlib.Path(_system_temp()) / f"pgdt_dbt_{hashlib.sha256(str(pathlib.Path(root).resolve()).encode('utf-8')).hexdigest()[:16]}.lock"
 
 
 @contextlib.contextmanager
@@ -2537,6 +2548,7 @@ def test_no_other_dbt_deps_can_run_while_the_packages_are_in_use(tmp_path, monke
         assert not free()
     assert free()
     assert _lock_path(tmp_path) != _lock_path(tmp_path / "other") and not _lock_path(REPO).is_relative_to(REPO)
+    assert not _lock_path(REPO).is_relative_to(tmp_path)                           # not this test's own temporary folder: other workers see it (#1733)
 
 
 def _ci_selected(tmp_path):
