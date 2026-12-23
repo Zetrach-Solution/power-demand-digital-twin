@@ -145,8 +145,7 @@ snapshot in the warehouse (a static dimension keyed by snapshot version), with c
   snapshot's known limits.
 - Three models by the folder's rules, each the latest snapshot's rows with its engine file's columns. Keys: `(busbar, circuit, substation)`,
   `(busbar, circuit)` and every column of the connections (a circuit may have more than one connections row, which the engine requires to
-  agree). Each is granted to `pgdt_engine` alone, on the prod target only (`grants: {select: [...]}` in the properties file); the grant
-  takes effect once the reader's route of step 4 gives that login `USAGE` on `dbt_prod`.
+  agree). Like every model of the folder, each is granted to `pgdt_engine` alone, on the prod target only (step 4).
 - No row is in the repository: the diagrams' publisher forbids reproduction. The tests use three invented rows per table in DuckDB.
 - Until the Lead loads the snapshot, the three views build on the empty tables and pass their contracts, and their not-empty tests fail: the
   engine must not run without the circuits.
@@ -211,11 +210,11 @@ Host and decision steps, in order:
 2. **Row counts against the engine's manifest**, per model and per area for `line_flows`, to settle the vintage rows above.
 3. **Apply slice 2's migration** before the next build of the prod target: `db/migrate_202612151030_dbt_engine_inputs.sql`, through Flyway.
    Until then the four slice-2 models fail every build of the prod target.
-4. **The reader's role, and its route.** The engine's job reads `dbt_prod`, which is closed to every other role. No database role exists for
-   a model platform job; `pgdt_engine` is the production estimate's login and reads only what that code reads (migrate_080). Once the role
-   exists, the route is a choice between the existing pattern (a view per model owned by Platform with the readers' grants, migrate_062
-   onward) and dbt's own `grants` config on the folder (`+grants: {select: [<role>]}` in `dbt/dbt_project.yml`, for the prod target only),
-   which needs one migration for `USAGE` on `dbt_prod`.
+4. **The reader's role, and its route. Done (#1725).** The reader is the engine's login, `pgdt_engine` (decision 0080 point 2). The route
+   is dbt's own config on the folder `engine_inputs/substation_load` in `dbt/dbt_project.yml`, on the prod target only: `+grants` gives the
+   login `SELECT` on every model, and the post-hook `pgdt_engine_input_usage()` (`dbt/macros/engine_inputs.sql`) gives it `USAGE` on
+   `dbt_prod`, which `dbt_runner` owns, so no migration. The grants arrive with the next build of `pgdt_dbt`; `estimate_run`'s plan exports
+   as `DT_DB_ROLE=pgdt_engine`.
 5. **Grants for the next models**, as slice 2 did (a `select_by_migration` line in `dbt/grants.yml`, its declaration in
    `dbt/models/sources_inputs.yml`, its line deleted from `governance/undeclared_tables_baseline.txt`, and a migration):
    `public_data.fit_area_pv` (row 8); two views of `validation` for the calibration truth, TEPCO only (rows 27 and 28, the pattern of
