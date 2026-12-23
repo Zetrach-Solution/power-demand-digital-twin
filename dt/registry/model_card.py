@@ -67,6 +67,8 @@ def _facts(
             "areas": params.get("areas"),
             "inputs": inputs,
             "input_snapshot_sha256": tags.get(challenger.INPUT_SNAPSHOT_TAG),
+            "version_input_snapshot_sha256": version_tags.get(model_registry.INPUT_SNAPSHOT_TAG),
+            "version_dbt_manifest_sha256": version_tags.get(model_registry.MANIFEST_TAG),
         },
         "evaluation": {
             "kpis": {k: metrics.get(k) for k in kpi_names},
@@ -114,7 +116,7 @@ def render(
         *_table(d),
         "## Data",
         "",
-        *_table({k: data[k] for k in ("fiscal_year", "areas", "input_snapshot_sha256")}),
+        *_table({k: v for k, v in data.items() if k != "inputs"}),
         "| input | digest |",
         "|---|---|",
         *(f"| `{i['name']}` | {_cell(i['digest'])} |" for i in data["inputs"]),

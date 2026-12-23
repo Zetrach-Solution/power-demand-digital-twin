@@ -11,9 +11,11 @@ decision 0082 points 1 and 4; #1246).
 or `python -m dt challenger ...` (RUNBOOK, "The substation load engine as @challenger"), an operator's step on ESI, never CI.
 
 It composes the platform's pieces and adds no scoring of its own:
-1. `substation_load.pyfunc.log_model` logs the fitted estimator in the experiment EXPERIMENT, in a run tagged with its commit, and
-   `model_registry.register` registers it as a version of `substation-load-candidates`, tagged `git_sha` and `image_digest`, with the
-   registered model tagged `engine_class` (`pyfunc.ENGINE_CLASS`), and points `@challenger` at it. Nothing here sets `@champion`.
+1. `substation_load.pyfunc.log_model` logs the fitted estimator in the experiment EXPERIMENT, in a run tagged with its commit and the
+   data it was fitted from (`input_snapshot_sha256` over `input_hashes`, logged as `input_snapshot.json`, and `dbt_manifest_sha256`), and
+   `model_registry.register` registers it as a version of `substation-load-candidates`, tagged `git_sha`, `image_digest` and both data
+   tags, with the registered model tagged `engine_class` (`pyfunc.ENGINE_CLASS`), and points `@challenger` at it. Nothing here sets
+   `@champion`.
 2. In one evaluation run, the version is loaded through `models:/substation-load-candidates@challenger` and predicts area by area; its
    rows become the harness's wide frames (hours x substations, MW), `evaluation_mlflow.evaluate` scores the net flow, and
    `characterization.characterize` logs the invariants and the golden samples. The run is tagged `in_sample`: `true` when the truth
@@ -81,8 +83,7 @@ MODEL_URI = R.alias_uri(NAME, R.CHALLENGER)
 IN_SAMPLE_TAG, ESTIMATE_RUN_TAG = G.IN_SAMPLE_TAG, G.ESTIMATE_RUN_TAG
 MODEL_NAME_TAG, MODEL_VERSION_TAG = G.MODEL_NAME_TAG, G.MODEL_VERSION_TAG
 CHAMPION_SOURCE_TAG = "champion_source"
-INPUT_SNAPSHOT_TAG = "input_snapshot_sha256"
-MANIFEST_TAG = "dbt_manifest_sha256"  # characterization's tag of the manifest's sha256
+INPUT_SNAPSHOT_TAG, MANIFEST_TAG = R.INPUT_SNAPSHOT_TAG, R.MANIFEST_TAG
 RUN_RESULTS_TAG = "dbt_run_results_sha256"
 KEY_MAP_TAG = "key_map_sha256"
 AREAS_TAG = "areas"
@@ -119,18 +120,30 @@ def register(
     estimator: SubstationLoadEstimator,
     *,
     input_location: InputLocation,
+    manifest_path,
     git_sha: str,
     image_digest: str,
     client=None,
 ):
-    """Log the estimator as a pyfunc in EXPERIMENT and register it at `@challenger` of the candidates model; return the ModelVersion."""
+    """Log the estimator as a pyfunc in EXPERIMENT, in a run that records the data it was fitted from (`input_snapshot.json` and the
+    tags `input_snapshot_sha256` and `dbt_manifest_sha256`), and register it at `@challenger` of the candidates model; return the
+    ModelVersion."""
     import mlflow
 
     from substation_load import pyfunc
 
+    hashes = input_hashes(input_location)
     mlflow.set_experiment(EXPERIMENT)
     with mlflow.start_run(run_name=f"{NAME}-model"):
-        mlflow.set_tag(R.GIT_TAG, git_sha)  # register reads the commit from the source run
+        # register reads the commit and the data snapshot from the source run
+        mlflow.set_tags(
+            {
+                R.GIT_TAG: git_sha,
+                INPUT_SNAPSHOT_TAG: snapshot_digest(hashes),
+                MANIFEST_TAG: manifest_digest(manifest_path),
+            }
+        )
+        mlflow.log_dict(hashes, INPUT_SNAPSHOT_FILE)
         info = pyfunc.log_model(
             estimator, input_location=input_location, git_sha=git_sha, image_digest=image_digest
         )
@@ -241,6 +254,11 @@ def input_hashes(location: InputLocation) -> dict[str, str]:
 def snapshot_digest(hashes: Mapping[str, str]) -> str:
     """The input snapshot's tag: the sha256 of the files' names and hashes, in name order."""
     return hashlib.sha256(json.dumps(dict(sorted(hashes.items()))).encode("utf-8")).hexdigest()
+
+
+def manifest_digest(manifest_path) -> str:
+    """The dbt manifest's tag: the sha256 of its bytes."""
+    return hashlib.sha256(pathlib.Path(manifest_path).read_bytes()).hexdigest()
 
 
 def key_map_digest(key_map: Mapping[tuple[str, str], str] | None) -> str:
@@ -358,7 +376,7 @@ def score(
         "kpi_set": M.kpi_set(),
         "evaluation_protocol": protocol,
         INPUT_SNAPSHOT_TAG: snapshot_digest(hashes),
-        MANIFEST_TAG: hashlib.sha256(pathlib.Path(manifest_path).read_bytes()).hexdigest(),
+        MANIFEST_TAG: manifest_digest(manifest_path),
         RUN_RESULTS_TAG: hashlib.sha256(pathlib.Path(run_results_path).read_bytes()).hexdigest(),
         KEY_MAP_TAG: key_map_digest(key_map),
         AREAS_TAG: ",".join(sorted(scored_areas)),
@@ -453,6 +471,7 @@ def onboard(
     version = register(
         estimator,
         input_location=input_location,
+        manifest_path=manifest_path,
         git_sha=git_sha,
         image_digest=image_digest,
         client=client,
