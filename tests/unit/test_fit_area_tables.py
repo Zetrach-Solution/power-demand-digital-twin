@@ -377,3 +377,20 @@ def test_a_refused_fetch_stops_the_run_before_anything_is_read_or_loaded(monkeyp
     monkeypatch.setattr(f, "pinned_workbooks", lambda root: pytest.fail("a workbook was read after a refused fetch"))
     with pytest.raises(SystemExit, match="A_2026-06.xlsx: refused"):
         f.main(["--fetch", "--load"])
+
+
+def test_a_landed_workbook_the_manifest_does_not_pin_is_never_read_or_loaded(tmp_path, monkeypatch):
+    # landing is not loading: the manifest stays the only voucher (SO-5), whatever the retrieval record says
+    from dt.ingest import flow_source_hash as fsh
+
+    _hold(tmp_path, ("A", "2026-03"), ("B", "2026-03"))
+    landed, refused = _fetch(tmp_path, _Portal())
+    assert refused == [] and len(landed) == 2                                # the record carries the fetcher's sha256
+    held = {f"fit_area_tables/{t}/{t}_2026-03.{s}": (4, "0" * 64) for t in "AB" for s in ("xlsx", "json")}
+    monkeypatch.setenv("ALLOW_DB_WRITE", "1")
+    monkeypatch.setattr(f, "fetch", lambda root, client: ([], []))
+    monkeypatch.setattr(f, "pinned_workbooks", lambda root: {("A", "2026-06"): landed[0], ("B", "2026-06"): landed[1]})
+    monkeypatch.setattr(fsh, "load_manifest", lambda root: held)
+    monkeypatch.setattr(f, "read_workbook", lambda p: pytest.fail("an unpinned workbook was read"))
+    with pytest.raises(SystemExit, match=r"does not pin fit_area_tables/A/A_2026-06\.json, .*B_2026-06\.xlsx; run"):
+        f.main(["--fetch", "--load"], root=tmp_path)

@@ -29,9 +29,10 @@ interpolation): a quarter-end snapshot stays a quarter-end snapshot.
 `--fetch` lands the workbooks itself (SO-1: the catalogue row first, the polite client, robots.txt obeyed): it reads
 the page's links (`listed`), requests each Table A or B quarter that data/fit_area_tables/<T>/ does not hold, keeps a
 body only when its Content-Disposition names the same table and month, and writes the workbook and its retrieval
-record (sha256 at landing, method "fit_area_tables --fetch") once, never over a held file. Until the next
-`governance/data_manifest.py --write` pins it, such a workbook is vouched for by that record
-(flow_source_hash.vouched_sha256), and its batch's load_spec says which vouched for it.
+record (sha256 at landing, method "fit_area_tables --fetch") once, never over a held file. Landing is not loading:
+data/MANIFEST.yaml stays the only voucher (SO-5), so a landed workbook is read or loaded only after a reviewed
+`governance/data_manifest.py --write` pins it and its record; until then a run refuses before any database write and
+names the files that wait.
 
 No engine reads the table. The estimate's own PV input (`lab_data.pv_regional_gen`) is unchanged.
 """
@@ -482,7 +483,6 @@ def disposition_names(content_disposition, table, period):
 # An anchor's text, after html.unescape and NFKC: '<T> table ... (as at the end of month M of year YYYY)'.
 LISTED = re.compile(r"([AB])\u8868.*?(\d{4})\u5e74(\d{1,2})\u6708\u672b\u6642\u70b9", re.S)
 DOWNLOAD = re.compile(r"/servlet/servlet\.FileDownload\?file=[A-Za-z0-9]+")
-# flow_source_hash.FETCHERS vouches for a retrieval record that carries this method.
 FETCH_METHOD = "fit_area_tables --fetch"
 
 
@@ -557,7 +557,7 @@ def fetch(root, client=None, now=None):
     return landed, refused
 
 
-def main(argv=None, client=None):
+def main(argv=None, client=None, root=None):
     """`--check` (the default) parses every pinned workbook, checks Table A against Table B per quarter and prints the
     discrepancies, with no database. `--fetch` first lands the workbooks the page lists and data/ lacks (fetch), and
     stops before any database write if one is refused. `--load` also writes, in an operator slot with
@@ -572,9 +572,10 @@ def main(argv=None, client=None):
         "--load" in argv and os.environ.get("ALLOW_DB_WRITE") != "1"
     ):  # before anything is read or opened
         raise SystemExit("[fit-area] --load writes the database; set ALLOW_DB_WRITE=1 to mean it")
-    root = pathlib.Path(__file__).resolve().parents[2]
-    if str(root) not in sys.path:
-        sys.path.insert(0, str(root))
+    checkout = pathlib.Path(__file__).resolve().parents[2]
+    if str(checkout) not in sys.path:
+        sys.path.insert(0, str(checkout))
+    root = pathlib.Path(root) if root is not None else checkout
     from dt.ingest import flow_source_hash as fsh
 
     if "--fetch" in argv:
@@ -587,12 +588,22 @@ def main(argv=None, client=None):
     books = pinned_workbooks(root)
     if not books:
         raise SystemExit(f"[fit-area] no workbook under {root.joinpath('data', *RAW)}")
-    parsed, skipped, vouched = {}, [], {}
+    unpinned = sorted(
+        p.relative_to(root / "data").as_posix()
+        for path in books.values()
+        for p in (path, path.with_suffix(".json"))
+        if p.relative_to(root / "data").as_posix() not in manifest
+    )
+    if unpinned:  # the manifest is the only voucher (SO-5): a landed file waits for a reviewed pin
+        raise SystemExit(
+            "[fit-area] nothing read or loaded: data/MANIFEST.yaml does not pin "
+            + ", ".join(unpinned)
+            + "; run `python governance/data_manifest.py --write` and merge the reviewed change"
+        )
+    parsed, skipped = {}, []
     for (t, period), path in sorted(books.items(), key=lambda kv: (kv[0][1], kv[0][0])):
-        # the manifest's pin, else the fetcher's retrieval record; anything else is refused
-        sha, vouched[(t, period)] = fsh.vouched_sha256(path, root, manifest)
-        if vouched[(t, period)] == "manifest":
-            fsh.verified_sha256(path.with_suffix(".json"), root, manifest)
+        sha = fsh.verified_sha256(path, root, manifest)  # refuses a file the manifest does not pin
+        fsh.verified_sha256(path.with_suffix(".json"), root, manifest)
         published_name_matches(path, t, period)
         if path.suffix == ".xls":
             skipped.append(path.name)
@@ -652,7 +663,6 @@ def main(argv=None, client=None):
             "table": t,
             "quarter": period,
             "rows": len(rows),
-            "vouched_by": vouched[(t, period)],
             "discrepancies": [list(d) for d in found],
         }
         # On stdin, not -c: a quarter's discrepancy list can pass Windows' 32,767-character command line (2026-10-29).
