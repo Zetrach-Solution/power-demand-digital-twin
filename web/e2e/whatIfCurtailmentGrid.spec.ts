@@ -10,6 +10,7 @@ import { open, show, signInWithOrganisation } from "./helpers";
 // has no such section. English and Japanese; axe finds nothing serious. The fixture's figures are synthetic: the test reads the page, never a typed figure.
 
 const SIZE_KW = 5000;
+const JAPANESE = /[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]/u;
 const data = createFixtureData("member");
 async function stationWithLoad(): Promise<string> {
   for (const u of (await data.getBundle()).units) if (await data.getHeadroom(u.key, "load")) return u.key;
@@ -39,7 +40,7 @@ for (const lang of ["en", "ja"] as const)
     const view = page.getByTestId("whatif-curtail");
     await expect(view).toHaveAttribute("data-side", "load");
     await expect(view.getByRole("heading")).toHaveText(rows["What-if, curtailment grid"]!);
-    if (lang === "ja") await expect(view.getByRole("heading")).toHaveText(/[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]/u);
+    if (lang === "ja") await expect(view.getByRole("heading")).toHaveText(JAPANESE);
     const table = view.locator("table");
     await expect(table.locator("caption")).toHaveText(
       rows["What-if, curtailment grid, caption"]!.replace(
