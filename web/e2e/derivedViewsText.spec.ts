@@ -75,7 +75,7 @@ for (const lang of ["en", "ja"] as const)
 const SHARES = ["0%", "10%", "25%", "50%", "75%", "90%", "100%"];
 const exceed = new RegExp(`^\\d+%: (—|${NUM}\u00a0MW)$`);
 const period = new RegExp(`^.+: (—|${NUM}\u00a0MW \\(${NUM}–${NUM}\u00a0MW\\))$`);
-const parse = (s: string) => Number(s.replace("−", "-").replace(/,/g, ""));
+const parse = (s: string) => parseFloat(s.replace("−", "-").replace(/,/g, ""));
 const texts = async (l: import("@playwright/test").Locator) => (await l.locator("li").allTextContents()).join("|");
 
 for (const lang of ["en", "ja"] as const)

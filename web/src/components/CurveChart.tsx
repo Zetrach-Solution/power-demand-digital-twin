@@ -29,7 +29,7 @@ interface Props extends Omit<CurveInput, "colours" | "resolve" | "marks"> {
   cursorAt?: number;
   cursorTestId?: string;
   /** What the chart draws, as text beside the named image (WCAG 2.2 SC 1.1.1): one list per station, named by the station, one item per point. */
-  values?: { key: string; name: string; items: string[] }[];
+  values?: ChartValueList;
 }
 
 /**
@@ -132,13 +132,21 @@ export function CurveChart({
           ))}
         </ul>
       )}
-      {values.map((v) => (
-        <ul key={v.key} className="sr-only" aria-label={v.name} data-testid={`${testId}-values`} data-station={v.key}>
-          {v.items.map((s, i) => (
-            <li key={i}>{s}</li>
-          ))}
-        </ul>
-      ))}
+      <ChartValues testId={testId} values={values} />
     </div>
   );
+}
+
+/** What a chart draws, as text beside the named image (WCAG 2.2 SC 1.1.1): one list per station, named by the station, one item per point or period. */
+export type ChartValueList = { key: string; name: string; items: string[] }[];
+
+/** The lists of a chart's values, for a reader of the page: placed beside the chart's `role="img"` box, never inside it. */
+export function ChartValues({ testId, values }: { testId: string; values: ChartValueList }) {
+  return values.map((v) => (
+    <ul key={v.key} className="sr-only" aria-label={v.name} data-testid={`${testId}-values`} data-station={v.key}>
+      {v.items.map((s, i) => (
+        <li key={i}>{s}</li>
+      ))}
+    </ul>
+  ));
 }

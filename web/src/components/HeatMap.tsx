@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, type PointerEvent } from "react";
+import { ChartValues, type ChartValueList } from "@/components/CurveChart";
 import type { Lang } from "@/data/types";
 import { mapRamp } from "@/lib/color";
 import { CURVE_PLOT } from "@/lib/curveOption";
@@ -27,6 +28,7 @@ export function HeatMap({
   label,
   height,
   onPick,
+  text = [],
 }: {
   values: ArrayLike<number>;
   window: readonly [number, number];
@@ -39,6 +41,8 @@ export function HeatMap({
   label: string;
   height: number;
   onPick: (hour: number) => void;
+  /** What the map draws, as text beside the named image (WCAG 2.2 SC 1.1.1): the station's mean and range for each period of the window. */
+  text?: ChartValueList;
 }) {
   const [from, to] = window;
   const cells = useMemo(() => heatCells(values, [from, to]), [values, from, to]);
@@ -93,65 +97,68 @@ export function HeatMap({
   };
 
   return (
-    <div
-      className="relative w-full"
-      style={{ height }}
-      role="img"
-      aria-label={label}
-      data-testid="heatmap"
-      data-window={`${from},${to}`}
-      data-cap={String(cap)}
-      data-ramp={dots ? "dots" : "wash"}
-      data-days={cells.days}
-    >
-      {ROW_TICKS.map((h) => (
-        <span
-          key={h}
-          className="absolute right-[calc(100%-36px)] -translate-y-1/2 text-[10px] tabular-nums leading-none text-mute"
-          style={{ top: CURVE_PLOT.top + ((h + 0.5) / 24) * plotH }}
-        >
-          {hh(h)}
-        </span>
-      ))}
+    <>
       <div
-        className="absolute cursor-crosshair"
-        style={{ left: CURVE_PLOT.left, right: CURVE_PLOT.right, top: CURVE_PLOT.top, height: plotH }}
-        onPointerDown={pick}
-        data-testid="heatmap-plot"
+        className="relative w-full"
+        style={{ height }}
+        role="img"
+        aria-label={label}
+        data-testid="heatmap"
+        data-window={`${from},${to}`}
+        data-cap={String(cap)}
+        data-ramp={dots ? "dots" : "wash"}
+        data-days={cells.days}
       >
-        <canvas
-          ref={canvas}
-          className="absolute inset-0 h-full w-full"
-          style={{ imageRendering: "pixelated" }}
-          data-testid="heatmap-canvas"
-        />
-        {at && (
+        {ROW_TICKS.map((h) => (
           <span
-            aria-hidden="true"
-            className="pointer-events-none absolute min-w-[3px] -translate-x-1/2 outline outline-[1.5px] outline-ink"
-            style={{
-              left: `${((at.day + 0.5) / cells.days) * 100}%`,
-              width: `${100 / cells.days}%`,
-              top: `${(at.row / 24) * 100}%`,
-              height: `${100 / 24}%`,
-            }}
-            data-testid="heatmap-cursor"
-            data-day={cells.firstDay + at.day}
-            data-row={at.row}
-          />
-        )}
-      </div>
-      {columns.map((t) => (
-        <span
-          key={t.hour}
-          className="absolute bottom-0 -translate-x-1/2 whitespace-nowrap text-[10px] leading-4 text-mute"
-          style={{
-            left: `calc(${CURVE_PLOT.left}px + ${(t.hour / 24 - cells.firstDay + 0.5) / cells.days} * (100% - ${CURVE_PLOT.left + CURVE_PLOT.right}px))`,
-          }}
+            key={h}
+            className="absolute right-[calc(100%-36px)] -translate-y-1/2 text-[10px] tabular-nums leading-none text-mute"
+            style={{ top: CURVE_PLOT.top + ((h + 0.5) / 24) * plotH }}
+          >
+            {hh(h)}
+          </span>
+        ))}
+        <div
+          className="absolute cursor-crosshair"
+          style={{ left: CURVE_PLOT.left, right: CURVE_PLOT.right, top: CURVE_PLOT.top, height: plotH }}
+          onPointerDown={pick}
+          data-testid="heatmap-plot"
         >
-          {t.label}
-        </span>
-      ))}
-    </div>
+          <canvas
+            ref={canvas}
+            className="absolute inset-0 h-full w-full"
+            style={{ imageRendering: "pixelated" }}
+            data-testid="heatmap-canvas"
+          />
+          {at && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute min-w-[3px] -translate-x-1/2 outline outline-[1.5px] outline-ink"
+              style={{
+                left: `${((at.day + 0.5) / cells.days) * 100}%`,
+                width: `${100 / cells.days}%`,
+                top: `${(at.row / 24) * 100}%`,
+                height: `${100 / 24}%`,
+              }}
+              data-testid="heatmap-cursor"
+              data-day={cells.firstDay + at.day}
+              data-row={at.row}
+            />
+          )}
+        </div>
+        {columns.map((t) => (
+          <span
+            key={t.hour}
+            className="absolute bottom-0 -translate-x-1/2 whitespace-nowrap text-[10px] leading-4 text-mute"
+            style={{
+              left: `calc(${CURVE_PLOT.left}px + ${(t.hour / 24 - cells.firstDay + 0.5) / cells.days} * (100% - ${CURVE_PLOT.left + CURVE_PLOT.right}px))`,
+            }}
+          >
+            {t.label}
+          </span>
+        ))}
+      </div>
+      <ChartValues testId="heatmap" values={text} />
+    </>
   );
 }

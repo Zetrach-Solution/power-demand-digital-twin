@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dailyProfile, heatCellOf, heatCells, quantileSorted, windowDuration } from "./derivedViews";
+import { dailyProfile, heatCellOf, heatCells, periodSummary, quantileSorted, windowDuration } from "./derivedViews";
 
 // Two days of hours: day 0 is the hour of the day itself, day 1 is ten more; hour 30 (day 1, 06:00) has no value.
 const hours = Float32Array.from({ length: 72 }, (_, h) => (h === 30 ? Number.NaN : (h % 24) + (h >= 24 ? 10 : 0)));
@@ -42,6 +42,24 @@ describe("dailyProfile", () => {
     const p = dailyProfile(hours, [0, 5]);
     expect(p.count[5]).toBe(1);
     expect(Number.isNaN(p.mean[6]!)).toBe(true);
+  });
+});
+
+describe("periodSummary", () => {
+  it("takes each period's mean and range clipped to the window, leaving out a missing hour, and is NaN for a period with no value", () => {
+    const [a, b, c] = periodSummary(hours, [20, 47], [0, 24, 48]);
+    // Hours 20 to 23 of day 0.
+    expect(a).toEqual({ mean: 21.5, min: 20, max: 23, count: 4 });
+    // Day 1 without hour 30 (06:00).
+    expect(b!.count).toBe(23);
+    expect(b!.min).toBe(10);
+    expect(b!.max).toBe(33);
+    expect(b!.mean).toBeCloseTo((24 * 10 + 276 - 6 - 10) / 23);
+    expect(c!.count).toBe(0);
+    expect(Number.isNaN(c!.mean)).toBe(true);
+    expect(periodSummary(hours, [30, 30], [24])).toEqual([
+      { mean: Number.NaN, min: Number.NaN, max: Number.NaN, count: 0 },
+    ]);
   });
 });
 
