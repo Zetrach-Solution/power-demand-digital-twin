@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { initialState } from "./store";
-import { canonical, fromParams, fromParamsFull, onlyCursorDiffers, scenarioRunOf, toParams } from "./url";
+import { canonical, fromParams, fromParamsFull, onlyCursorDiffers, scenarioRunOf, toParams, withRun } from "./url";
 
 test("a reload resumes the scenario run the address names, and a state write keeps it", () => {
   const run = "00000000-0000-4000-8000-000000000001";
@@ -16,6 +16,29 @@ test("a reload resumes a scenario comparison's second run, UUID-checked like the
   expect(scenarioRunOf(p, "compare")).toBe(second);
   expect(scenarioRunOf(p)).toBeNull();
   expect(scenarioRunOf(new URLSearchParams("compare=../runs"), "compare")).toBeNull();
+});
+
+test("withRun sets and replaces run, adds and drops compare, and leaves every other key alone", () => {
+  const [a, b, c] = ["1", "2", "3"].map((n) => `00000000-0000-4000-8000-00000000000${n}`) as [string, string, string];
+  const base = new URLSearchParams("t=4739&st=AREA_A%2FS01&tab=whatif&lang=ja");
+  const first = withRun(base, a, null);
+  expect(first.get("run")).toBe(a);
+  expect(first.has("compare")).toBe(false);
+  const pair = withRun(first, b, c);
+  expect([pair.get("run"), pair.get("compare")]).toEqual([b, c]);
+  const ended = withRun(pair, b, null);
+  expect(ended.get("run")).toBe(b);
+  expect(ended.has("compare")).toBe(false);
+  for (const k of ["t", "st", "tab", "lang"]) expect(ended.get(k)).toBe(base.get(k));
+  // The input is not changed.
+  expect(base.has("run")).toBe(false);
+});
+
+test("a state write after the router's params took the run keeps it (#1719)", () => {
+  const run = "00000000-0000-4000-8000-000000000001";
+  const p = toParams({ ...initialState, direction: "load" }, withRun(new URLSearchParams("lang=en"), run, null));
+  expect(scenarioRunOf(p)).toBe(run);
+  expect(p.get("dir")).toBe("load");
 });
 
 test("a state round-trips through the URL, and lang is left alone", () => {
