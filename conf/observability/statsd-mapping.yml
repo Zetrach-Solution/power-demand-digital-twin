@@ -1,7 +1,7 @@
 # The mapping of the Prometheus statsd_exporter v0.28.0 (quay.io/prometheus/statsd-exporter, the release the host setting
 # PGDT_STATSD_EXPORTER_IMAGE pins by digest), the unit pgdt-statsd-exporter.service of conf/deploy/host_tasks.yaml svc_host_services (#1349).
 # Airflow sends StatsD to it (orchestration/wsl/airflow_env.sh, prefix airflow); this file is the one filter of what reaches the metrics store.
-# It keeps six series:
+# It keeps seven series:
 #   airflow.dagrun.duration.<status>.<dag_id>  a DAG run's duration, sent by the scheduler when the run ends (status success or failed),
 #                                              a histogram in seconds (the exporter converts StatsD's milliseconds), so its _count counts runs;
 #   airflow.scheduler_heartbeat                the scheduler's loop, a counter: the proof Airflow sends at all;
@@ -15,6 +15,9 @@
 #                                              a publisher page or held folder the release watcher could not read for a year, a gauge of 1 sent by
 #                                              pgdt_release_check's task check (dt/ingest/release_check.py --report, #1885) each morning it stays
 #                                              unread; its ttl drops it a day and two hours after the last send, so a good read ends it;
+#   pgdt.airflow_dag_drift.<state>.<dag_id>    a DAG Airflow's API lists otherwise than git declares (state missing, extra or paused), a gauge of 1
+#                                              sent by pgdt_verify's task dag_states (dt/publish/dag_states.py, #1892) each morning it lasts; its
+#                                              ttl drops it a day and two hours after the last send, so a deploy or an unpause ends it;
 #   anything else                              dropped (task names, pools, executors), the cardinality bound: a new metric enters only here.
 # Read by tests/unit/test_observability_config.py; the rules that judge these series are the groups pgdt-airflow and pgdt-freshness of rules.yaml.
 defaults:
@@ -48,6 +51,12 @@ mappings:
       inventory: "$1"
       utility: "$2"
       status: "$3"
+  - match: "pgdt.airflow_dag_drift.*.*"
+    name: pgdt_airflow_dag_drift
+    ttl: 26h
+    labels:
+      state: "$1"
+      dag_id: "$2"
   - match: "."
     match_type: regex
     action: drop

@@ -932,3 +932,34 @@ tests:
       - eval_time: 40m                      # the series absent: the page was read for a year
         alertname: PgdtPublisherPageUnread
         exp_alerts: []
+
+  # #1892 PgdtAirflowDagDrift. scenario_run is paused (a gauge the exporter keeps until 30m) and pgdt_dbt missing: each fires at once, with no
+  # `for`, as its own issue. pgdt_dbt's series ends at 2m (the deploy landed it): quiet by 20m; scenario_run's by 40m (a person unpaused it).
+  - interval: 1m
+    input_series:
+      - series: 'pgdt_airflow_dag_drift{job="airflow", instance="127.0.0.1:19102", state="paused", dag_id="scenario_run"}'
+        values: '1+0x30'
+      - series: 'pgdt_airflow_dag_drift{job="airflow", instance="127.0.0.1:19102", state="missing", dag_id="pgdt_dbt"}'
+        values: '1+0x2'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PgdtAirflowDagDrift
+        exp_alerts:
+          - exp_labels: {dag_id: pgdt_dbt, state: missing, severity: ticket, team: data-platform, service: pgdt_dbt}
+            exp_annotations:
+              summary: "Airflow on pgdt-svc holds the DAG pgdt_dbt otherwise than git declares: missing; deploy main, unpause it by hand, or change git, never a machine's unpause"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagdrift"
+          - exp_labels: {dag_id: scenario_run, state: paused, severity: ticket, team: data-platform, service: scenario_run}
+            exp_annotations:
+              summary: "Airflow on pgdt-svc holds the DAG scenario_run otherwise than git declares: paused; deploy main, unpause it by hand, or change git, never a machine's unpause"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagdrift"
+      - eval_time: 20m
+        alertname: PgdtAirflowDagDrift
+        exp_alerts:
+          - exp_labels: {dag_id: scenario_run, state: paused, severity: ticket, team: data-platform, service: scenario_run}
+            exp_annotations:
+              summary: "Airflow on pgdt-svc holds the DAG scenario_run otherwise than git declares: paused; deploy main, unpause it by hand, or change git, never a machine's unpause"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagdrift"
+      - eval_time: 40m
+        alertname: PgdtAirflowDagDrift
+        exp_alerts: []

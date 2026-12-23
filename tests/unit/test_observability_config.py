@@ -212,7 +212,7 @@ SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticke
             "PgdtWatchdog": "deadman", "PgdtAlertDeliveryFailing": "page",
             "PgdtAirflowMetricsUnseen": "ticket", "PgdtAirflowDagRunFailed": "ticket", "PgdtAirflowTriggeredDagRunFailed": "ticket",
             "PgdtAirflowDagStale": "ticket",
-            "PgdtAirflowDagImportErrors": "ticket", "PgdtAirflowDagsOutOfSync": "ticket",
+            "PgdtAirflowDagImportErrors": "ticket", "PgdtAirflowDagsOutOfSync": "ticket", "PgdtAirflowDagDrift": "ticket",
             "PgdtMetricsStoreReloadFailed": "ticket", "PgdtAlertRouterReloadFailed": "ticket",
             "PgdtRuleEvaluationFailing": "page", "PgdtRuleEvaluationsMissed": "ticket",
             "PgdtSourceStale": "ticket", "PgdtPublisherPageUnread": "ticket"}
@@ -252,6 +252,9 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
     # #1885: a publisher page the release watcher cannot read is an incident about its source, one issue per source, apart from the DAG's run
     assert ALERTS["PgdtPublisherPageUnread"]["labels"] == {"severity": "ticket", "team": "data-platform", "service": "{{ $labels.inventory }}"}
     assert ALERTS["PgdtPublisherPageUnread"]["expr"] == "max by (inventory, utility, status) (pgdt_release_unread) == 1"
+    # #1892: a DAG Airflow's API lists otherwise than git declares (missing, extra or paused) is an incident about that DAG, one issue per DAG
+    assert ALERTS["PgdtAirflowDagDrift"]["labels"] == {"severity": "ticket", "team": "data-platform", "service": "{{ $labels.dag_id }}"}
+    assert ALERTS["PgdtAirflowDagDrift"]["expr"] == "max by (dag_id, state) (pgdt_airflow_dag_drift) == 1"
 
 
 RUNBOOK_BASE = "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#"
@@ -525,7 +528,10 @@ def test_the_airflow_exporter_publishes_only_its_two_loopback_ports_behind_the_s
     # #1885: one publisher page or held folder the release watcher could not read, above the drop rule, dropped a day after its last send
     assert rules[5] == {"match": "pgdt.release_unread.*.*.*", "name": "pgdt_release_unread", "ttl": "26h",
                         "labels": {"inventory": "$1", "utility": "$2", "status": "$3"}}
-    assert rules[-1] == {"match": ".", "match_type": "regex", "action": "drop", "name": "dropped"} and len(rules) == 7
+    # #1892: one DAG that differs from git, by state and dag_id, above the drop rule, dropped a day after its last send
+    assert rules[6] == {"match": "pgdt.airflow_dag_drift.*.*", "name": "pgdt_airflow_dag_drift", "ttl": "26h",
+                        "labels": {"state": "$1", "dag_id": "$2"}}
+    assert rules[-1] == {"match": ".", "match_type": "regex", "action": "drop", "name": "dropped"} and len(rules) == 8
     env = (REPO / "orchestration" / "wsl" / "airflow_env.sh").read_text(encoding="utf-8")
     for name, value in (("STATSD_ON", "True"), ("STATSD_HOST", "127.0.0.1"), ("STATSD_PORT", "19125"), ("STATSD_PREFIX", "airflow")):
         assert f'export AIRFLOW__METRICS__{name}="${{AIRFLOW__METRICS__{name}:-{value}}}"' in env, name

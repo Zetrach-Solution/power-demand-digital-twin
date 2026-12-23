@@ -341,6 +341,14 @@ groups:
         annotations:
           summary: "Airflow on pgdt-svc has loaded {{ $value }} DAGs, not the number orchestration/dags/ declares: deploy main, or change git, never the host by hand"
           runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagsoutofsync"
+      # #1892: one DAG Airflow's API lists otherwise than git declares, missing, extra or paused, a gauge each morning (dt/publish/dag_states.py,
+      # pgdt_verify's task dag_states; ttl 26h). One issue per DAG; the task stays green, and no machine ever unpauses a DAG.
+      - alert: PgdtAirflowDagDrift
+        expr: max by (dag_id, state) (pgdt_airflow_dag_drift) == 1
+        labels: {severity: ticket, team: data-platform, service: "{{ $labels.dag_id }}"}
+        annotations:
+          summary: "Airflow on pgdt-svc holds the DAG {{ $labels.dag_id }} otherwise than git declares: {{ $labels.state }}; deploy main, unpause it by hand, or change git, never a machine's unpause"
+          runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagdrift"
 
   # Every partition dbt source freshness holds past its error threshold (#1816; data-observability alerting per partition, apart from the
   # job-failure alerts above): pgdt_verify's task source_freshness sends one gauge per source, utility and period each night
