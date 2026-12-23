@@ -58,7 +58,7 @@ for (const lang of ["en", "ja"] as const)
       );
       // A file is needed before Run runs.
       await expect(page.getByTestId("whatif-submit-reason")).toContainText(rows["What-if, profile, file"]!);
-      const shape = Array.from({ length: hours }, (_, h) => (h % 24 >= 9 && h % 24 < 18 ? 2 : 1));
+      const shape: number[] = Array.from({ length: hours }, (_, h) => (h % 24 >= 9 && h % 24 < 18 ? 2 : 1));
       shape[1000] = 3;
       await page.getByTestId("whatif-profile-file").setInputFiles(csv("site.csv", shape));
       const status = page.getByTestId("whatif-profile-status");
