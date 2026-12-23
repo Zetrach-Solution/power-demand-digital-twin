@@ -63,17 +63,34 @@ NAME = "pgdt_holdrows_" + uuid.uuid4().hex[:8]
 DOCKER = shutil.which("docker")
 LABEL = "pgdt.test=hold_rows"                            # a leftover names the test that made it: docker ps -a --filter label=pgdt.test=hold_rows
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # 0 off Windows, where creationflags must be 0
+# the project's one pin of postgres:16 (the gateway's keycloak-db, kept current by Dependabot), so the test runs the image the stack runs, not whatever the tag names today
+IMAGE = re.search(r"image: (postgres:16@sha256:[0-9a-f]{64})", (REPO / "conf" / "gateway" / "compose.yaml").read_text(encoding="utf-8")).group(1)
+PULLS = 4                                                # a registry that resets the connection once (main went red so, 2026-12-23, #1744) is tried again, with a back-off
+
+
+def _pull(run=subprocess.run, docker=DOCKER, sleep=time.sleep):
+    """`docker pull` of the pinned image, a few times with a growing pause; a pin already in the store is not fetched again. Hands back the last result."""
+    if run([docker, "image", "inspect", IMAGE], capture_output=True, timeout=60, creationflags=NO_WINDOW).returncode == 0:
+        return subprocess.CompletedProcess([docker, "image", "inspect", IMAGE], 0, b"", b"")
+    for attempt in range(PULLS):
+        r = run([docker, "pull", IMAGE], capture_output=True, timeout=600, creationflags=NO_WINDOW)
+        if r.returncode == 0 or attempt == PULLS - 1:
+            return r
+        sleep(5 * 2 ** attempt)
 
 
 @contextlib.contextmanager
-def _container(run=subprocess.run, docker=DOCKER, name=NAME):
+def _container(run=subprocess.run, docker=DOCKER, name=NAME, sleep=time.sleep):
     """The throwaway postgres:16, removed with its anonymous data volume however the body ends: a failed or interrupted start, a failed setup or a test that raises.
 
     `docker run` sits inside the try, so a start that created the container and then failed (or was interrupted) is removed too. A removal that fails raises and names
-    the label, rather than leaving a running container nobody hears about (backlog row 53)."""
+    the label, rather than leaving a running container nobody hears about (backlog row 53). The image is pulled first, with retries (_pull), and run with
+    --pull never, so a flaky registry is retried and never mistaken for a failed start."""
     try:
-        r = run([docker, "run", "-d", "--name", name, "--label", LABEL, "--network", "none", "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", "POSTGRES_DB=t", "postgres:16"],
-                capture_output=True, timeout=600, creationflags=NO_WINDOW)
+        p = _pull(run, docker, sleep)
+        assert p.returncode == 0, p.stderr
+        r = run([docker, "run", "-d", "--pull", "never", "--name", name, "--label", LABEL, "--network", "none", "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", "POSTGRES_DB=t",
+                 IMAGE], capture_output=True, timeout=600, creationflags=NO_WINDOW)
         assert r.returncode == 0, r.stderr
         yield name
     finally:
@@ -126,8 +143,10 @@ def test_the_container_is_removed_with_its_volume_when_the_body_raises():
     fake = _Docker()
     with pytest.raises(ValueError), _container(run=fake, docker="docker", name="pgdt_holdrows_x"):
         raise ValueError("the body failed")
-    (start, start_kw), (rm, rm_kw) = fake.calls
+    (inspect, _), (start, start_kw), (rm, rm_kw) = fake.calls
+    assert inspect == ["docker", "image", "inspect", IMAGE]
     assert start[:2] == ["docker", "run"] and start[start.index("--name") + 1] == "pgdt_holdrows_x" and start[start.index("--label") + 1] == LABEL == "pgdt.test=hold_rows"
+    assert start[start.index("--pull") + 1] == "never" and start[-1] == IMAGE
     assert rm == ["docker", "rm", "-f", "-v", "pgdt_holdrows_x"]
     assert rm_kw["creationflags"] == start_kw["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0) and rm_kw["timeout"]
 
@@ -136,7 +155,7 @@ def test_a_start_that_fails_or_a_clean_body_still_removes_it():
     fake = _Docker(run=125)                                            # docker run can create the container and then fail to start it
     with pytest.raises(AssertionError), _container(run=fake, docker="docker", name="pgdt_holdrows_y"):
         pytest.fail("the body runs only after a start that worked")
-    assert [a[1] for a, _ in fake.calls] == ["run", "rm"] and fake.calls[-1][0] == ["docker", "rm", "-f", "-v", "pgdt_holdrows_y"]
+    assert [a[1] for a, _ in fake.calls] == ["image", "run", "rm"] and fake.calls[-1][0] == ["docker", "rm", "-f", "-v", "pgdt_holdrows_y"]
     fake = _Docker()
     with _container(run=fake, docker="docker", name="pgdt_holdrows_z") as name:
         assert name == "pgdt_holdrows_z"
@@ -147,6 +166,40 @@ def test_a_removal_that_fails_is_loud_and_names_the_label():
     with pytest.raises(RuntimeError) as failed, _container(run=_Docker(rm=1), docker="docker", name="pgdt_holdrows_w") as name:
         assert name == "pgdt_holdrows_w"
     assert "pgdt_holdrows_w" in str(failed.value) and LABEL in str(failed.value)
+
+
+def test_the_image_is_the_projects_digest_pin():
+    assert IMAGE.startswith("postgres:16@sha256:") and len(IMAGE.split("@sha256:")[1]) == 64
+
+
+class _FlakyRegistry(_Docker):
+    """Not in the store; `docker pull` fails the first `fails` times, as a registry that resets the connection does."""
+
+    def __init__(self, fails):
+        super().__init__(image=1)
+        self.fails = fails
+
+    def __call__(self, args, **kw):
+        if args[1] == "pull":
+            self.calls.append((args, kw))
+            self.fails -= 1
+            return subprocess.CompletedProcess(args, 1 if self.fails >= 0 else 0, b"", b"connection reset by peer" if self.fails >= 0 else b"")
+        return super().__call__(args, **kw)
+
+
+def test_a_registry_that_resets_once_is_tried_again_and_the_container_starts():
+    fake, pauses = _FlakyRegistry(fails=2), []
+    with _container(run=fake, docker="docker", name="pgdt_holdrows_p", sleep=pauses.append) as name:
+        assert name == "pgdt_holdrows_p"
+    assert [a[1] for a, _ in fake.calls] == ["image", "pull", "pull", "pull", "run", "rm"] and pauses == [5, 10]
+    assert all(a == ["docker", "pull", IMAGE] for a, _ in fake.calls[1:4])
+
+
+def test_a_registry_that_never_answers_fails_loud_after_the_last_try_and_starts_nothing():
+    fake, pauses = _FlakyRegistry(fails=PULLS), []
+    with pytest.raises(AssertionError, match="connection reset"), _container(run=fake, docker="docker", name="pgdt_holdrows_q", sleep=pauses.append):
+        pytest.fail("the body runs only after a pull that worked")
+    assert [a[1] for a, _ in fake.calls] == ["image"] + ["pull"] * PULLS + ["rm"] and len(pauses) == PULLS - 1
 
 
 YEAR_NAME = "validation.flow_truth_year"   # created in the throwaway container only; named once so the isolation scan sees no literal shared-schema DDL
