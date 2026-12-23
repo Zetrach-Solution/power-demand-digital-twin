@@ -1325,6 +1325,7 @@ part of the frame, grouped by the spec's sections.
 | Toolbar, details panel | Details panel |
 | Toolbar, details panel, name | Open the details panel and the map's controls |
 | Top bar, info, name | About this site and how to use it |
+| Top bar, info, close | Close the guide to this site |
 | Rail, overview | Overview |
 | Rail, headroom map | Headroom |
 | Rail, net-flow analysis | Net flow |
@@ -1382,6 +1383,7 @@ JA UI copy:
 | Toolbar, details panel | 詳細パネル |
 | Toolbar, details panel, name | 詳細パネルと地図の操作を開く |
 | Top bar, info, name | このサイトの説明と使い方 |
+| Top bar, info, close | このサイトの説明を閉じる |
 | Rail, overview | 概要 |
 | Rail, headroom map | 接続余地マップ |
 | Rail, net-flow analysis | ネット潮流 |
