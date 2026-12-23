@@ -68,7 +68,7 @@ def test_the_fixed_sentence_in_the_template_is_the_released_one_byte_for_byte():
 
 
 @pytest.mark.parametrize("product", PRODUCTS)
-def test_towncrier_build_draft_over_a_copy_with_planted_fragments(product, tmp_path):
+def test_the_build_draft_over_a_copy_with_planted_fragments(product, tmp_path):
     shutil.copytree(ROOT / "changelog.d", tmp_path / "changelog.d")
     (tmp_path / "docs" / "changelog").mkdir(parents=True)
     shutil.copy(ROOT / "docs" / "changelog" / f"{product}.md", tmp_path / "docs" / "changelog" / f"{product}.md")
