@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useCallback, useContext } from "react";
-import { FiscalYearContext } from "./fiscalYear";
+import { FiscalYearContext, servesDefaultYear } from "./fiscalYear";
 import { gridData } from "./index";
 import { outlineOf, placement, type Outline } from "@/lib/geo";
 import { reachedShare } from "@/lib/reachedShare";
@@ -24,6 +24,9 @@ export function useYearKey() {
   const fy = useContext(FiscalYearContext).requested;
   return useCallback(<K extends readonly unknown[]>(key: K) => (fy === null ? key : [...key, { fy }]), [fy]);
 }
+
+/** True while the served year is the API's default year, the only one a route without `fy` answers (`servesDefaultYear`). */
+export const useServesDefaultYear = () => servesDefaultYear(useContext(FiscalYearContext));
 
 /** The fiscal years a request may pin (GET /v1/fiscal-years). A refusal or a missing route is an error, and the shell then shows the bundle's year as text. */
 export const useFiscalYears = () =>

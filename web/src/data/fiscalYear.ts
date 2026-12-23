@@ -90,5 +90,11 @@ export function resolveYear(rows: readonly PublishedYear[], fy: number | null): 
   return { requested: listed ? fy : null, shown: row?.fiscalYear ?? null, rows: [...rows], row };
 }
 
+/**
+ * Whether the served year is the one the API answers without `fy`: the selected row is the default, or no list is known and none is sent. A route that takes no `fy` (the station
+ * statistics, the series and station exports) answers that year only, so a screen reads one, and names its year, only while this holds.
+ */
+export const servesDefaultYear = (s: ServedYear) => s.row?.default ?? true;
+
 /** The served year as the shell resolved it (`Gate`); outside the shell, no year is pinned and no list is known. */
 export const FiscalYearContext = createContext<ServedYear>({ requested: null, shown: null, rows: [], row: null });

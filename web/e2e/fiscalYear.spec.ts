@@ -52,6 +52,31 @@ for (const { lang, named } of LANGS) {
       await expect(methodYear(page)).toContainText(named(2022));
     });
 
+    test("on FY2022 the readers of routes without fy are off: no year statistic to choose, no export, and they are back on the default year", async ({
+      page,
+    }, info) => {
+      test.skip(info.project.name !== "desktop", "one width for the controls");
+      // GET /v1/station-statistics and the export routes take no `fy` and answer the default year only.
+      const yearStatistics = (p: Page) =>
+        p
+          .getByTestId("screen-statistic-0")
+          .locator("option")
+          .evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).disabled));
+      await page.goto(`/map?lang=${lang}&fiscalYears=two&fy=2022`);
+      await mapArrives(page);
+      await page.getByTestId("screen-button").click();
+      expect(await yearStatistics(page)).toEqual([false, true, true, true, true]);
+      await page.goto(`/data/stations?lang=${lang}&fiscalYears=two&fy=2022`);
+      await expect(page.getByTestId("station-grid")).toBeVisible();
+      await expect(page.getByTestId("station-export-button")).toHaveCount(0);
+      await page.goto(`/data/stations?lang=${lang}&fiscalYears=two&fy=2024`);
+      await expect(page.getByTestId("station-export-button")).toBeVisible();
+      await page.goto(`/map?lang=${lang}&fiscalYears=two`);
+      await mapArrives(page);
+      await page.getByTestId("screen-button").click();
+      expect(await yearStatistics(page)).toEqual([false, false, false, false, false]);
+    });
+
     test("the address restores FY2022 in a new page, and a year with no build falls back to the latest and is dropped", async ({
       page,
       context,

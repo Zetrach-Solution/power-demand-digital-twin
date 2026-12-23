@@ -3,7 +3,7 @@ import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ApiError, createApiData, nameOf } from "./api";
 import { createFixtureData } from "./fixture";
-import { setRequestedYear, withFiscalYear } from "./fiscalYear";
+import { resolveYear, servesDefaultYear, setRequestedYear, withFiscalYear } from "./fiscalYear";
 import { leakedIdentifier } from "./identifierGuard";
 import { mockHandlers } from "./mockApi";
 import type { Audience, GridData } from "./types";
@@ -86,6 +86,17 @@ describe("the pinned fiscal year on the wire", () => {
     ]);
     expect(await fyOf(() => api.getBundle())).toEqual([[]]);
     expect(await fyOf(() => api.getYear("AREA_A/S01"))).toEqual([[]]);
+  });
+  it("a route without fy serves only the default year: a reader of one is on only while that year, or no list, is served", () => {
+    const rows = [
+      { fiscalYear: 2024, builtAt: "2026-12-01T00:00:00Z", default: true },
+      { fiscalYear: 2022, builtAt: "2026-06-01T00:00:00Z", default: false },
+    ];
+    expect(servesDefaultYear(resolveYear(rows, null))).toBe(true);
+    expect(servesDefaultYear(resolveYear(rows, 2024))).toBe(true);
+    expect(servesDefaultYear(resolveYear(rows, 2031))).toBe(true);
+    expect(servesDefaultYear(resolveYear(rows, 2022))).toBe(false);
+    expect(servesDefaultYear(resolveYear([], 2022))).toBe(true);
   });
   it("lists one row per year, newest first, the default marked, with no build id or estimate version", async () => {
     const rows = [

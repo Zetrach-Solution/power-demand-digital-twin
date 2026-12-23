@@ -3,7 +3,7 @@ import { useCallback, useContext, useEffect, useId, useRef, useState, type Ref }
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
 import type { LegendMark } from "@/components/MapLegend";
-import { useBuild, useReachedShare } from "@/data/hooks";
+import { useBuild, useReachedShare, useServesDefaultYear } from "@/data/hooks";
 import type { Lang } from "@/data/types";
 import { langFromSearch } from "@/i18n";
 import { builtDate } from "@/lib/caveat";
@@ -185,6 +185,7 @@ const invalidProps = (bad: boolean, id: string) => ({
 function ConditionRow({ index, c, removable }: { index: number; c: Condition; removable: boolean }) {
   const { t } = useTranslation("workbench");
   const share = useReachedShare();
+  const servesDefault = useServesDefaultYear();
   const update = useScreen((s) => s.update);
   const remove = useScreen((s) => s.remove);
   const [low, setLow] = useTyped(c.value, parseValue);
@@ -246,8 +247,9 @@ function ConditionRow({ index, c, removable }: { index: number; c: Condition; re
           onChange={(e) => put({ statistic: e.target.value as Statistic, arg: null })}
           data-testid={`screen-statistic-${index}`}
         >
+          {/* A year statistic is served for the default year only (GET /v1/station-statistics takes no `fy`), so on another year it cannot be chosen. */}
           {STATISTICS.map((s) => (
-            <option key={s} value={s}>
+            <option key={s} value={s} disabled={s !== "hour" && !servesDefault}>
               {t(STATISTIC_ROW[s])}
             </option>
           ))}

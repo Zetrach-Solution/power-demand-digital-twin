@@ -1,7 +1,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { gridData } from "@/data";
-import { useBundle, useFrame, useYearKey } from "@/data/hooks";
+import { useBundle, useFrame, useServesDefaultYear, useYearKey } from "@/data/hooks";
 import type { StationStatistic, Variable } from "@/data/types";
 import {
   complete,
@@ -59,15 +59,17 @@ const statisticAsk = (c: Condition) => ({
 /**
  * The year statistic of each condition that reads one, in condition order (undefined for any other condition): the served values per unit, undefined while they load, null when the route
  * refuses or answers a length that is not the bundle's, which gives no value, so the condition decides nothing and its stations are counted as not decided. The route answers the latest
- * sealed run, whatever hour the time bar is at, so the values hold still as it moves.
+ * sealed run, whatever hour the time bar is at, so the values hold still as it moves. The route takes no `fy`: on any other year than the default it is not asked, and every year
+ * statistic gives no value, never the default year's values under the selected year's name.
  */
 function useYearStatistics(conditions: Condition[], units: number | undefined): (Float64Array | null | undefined)[] {
+  const served = useServesDefaultYear();
   const asks = conditions.map((c) => (complete(c) && yearStatistic(c) ? statisticAsk(c) : null));
   const results = useQueries({
     queries: asks.map((a) => ({
       queryKey: ["station-statistics", a?.variable, a?.stat, a?.arg],
       queryFn: () => gridData.getStationStatistics(a!.variable, a!.stat, a!.arg),
-      enabled: a !== null,
+      enabled: a !== null && served,
       staleTime: Infinity,
       retry: false,
     })),
@@ -75,7 +77,7 @@ function useYearStatistics(conditions: Condition[], units: number | undefined): 
   return asks.map((a, j) => {
     const r = results[j]!;
     if (a === null) return undefined;
-    if (r.isError) return null;
+    if (!served || r.isError) return null;
     if (r.data === undefined) return undefined;
     return units !== undefined && r.data.length !== units ? null : r.data;
   });
