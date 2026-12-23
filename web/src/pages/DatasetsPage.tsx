@@ -245,21 +245,29 @@ export default function DatasetsPage() {
                 {t("Datasets, download, failed")}
               </p>
             )}
-            {text.trim() && (
-              <p className="text-xs text-mute" data-testid="datasets-result">
-                {found.length === 0
-                  ? t("Datasets, no match", { text: text.trim() })
-                  : t("Datasets, result", { shown: found.length, total: rows.length })}{" "}
-                <button
-                  type="button"
-                  className="min-h-11 text-accent-text underline md:min-h-0"
-                  onClick={() => set("q", null)}
-                  data-testid="datasets-clear"
-                >
-                  {t("Datasets, clear search")}
-                </button>
+            {/* The status line is in the DOM from the first render (out of the flow while empty), so a screen reader announces the change of its text (WCAG 4.1.3). */}
+            <div className={cn("text-xs text-mute", !text.trim() && "sr-only")}>
+              <p role="status" aria-live="polite" className="inline" data-testid="datasets-result">
+                {!text.trim()
+                  ? ""
+                  : found.length === 0
+                    ? t("Datasets, no match", { text: text.trim() })
+                    : t("Datasets, result", { shown: found.length, total: rows.length })}
               </p>
-            )}
+              {text.trim() && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    className="min-h-11 text-accent-text underline md:min-h-0"
+                    onClick={() => set("q", null)}
+                    data-testid="datasets-clear"
+                  >
+                    {t("Datasets, clear search")}
+                  </button>
+                </>
+              )}
+            </div>
 
             {/* Tablet and desktop: the table. */}
             <table className="hidden w-full border-collapse text-sm md:table" data-testid="datasets-table">
