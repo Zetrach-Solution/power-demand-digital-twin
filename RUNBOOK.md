@@ -4374,9 +4374,11 @@ four series, each DAG run's duration by outcome, the scheduler's heartbeat, the 
 drops the rest; the store's job `airflow` scrapes it. The group
 `pgdt-airflow` records each run's end and opens a ticket for a daily DAG whose newest run failed (`PgdtAirflowDagRunFailed`, until it next
 succeeds), for one that is stale, with no success within its window of a day plus its task limits, a DAG that is paused included
-(`PgdtAirflowDagStale`), for a scheduler whose heartbeat is flat for 15 minutes (`PgdtAirflowMetricsUnseen`), for a DAG file that does not
+(`PgdtAirflowDagStale`), for a triggered DAG (schedule `None` or an asset expression: `scenario_run`, `estimate_run`, `pgdt_dbt`, each
+carrying `pgdt:airflow_dag_triggered:info`) with any failed run in the last day, a later success notwithstanding, until a day after the
+last failure (`PgdtAirflowTriggeredDagRunFailed`, #1847), for a scheduler whose heartbeat is flat for 15 minutes (`PgdtAirflowMetricsUnseen`), for a DAG file that does not
 import (`PgdtAirflowDagImportErrors`), and for a DAG bag that differs from git's `pgdt:airflow_dags_declared:count`
-(`PgdtAirflowDagsOutOfSync`, #1668). A new daily DAG adds its window, and any new DAG file raises the declared count, in `rules.yaml` in
+(`PgdtAirflowDagsOutOfSync`, #1668). A new daily DAG adds its window, a new triggered DAG its `triggered:info`, and any new DAG file raises the declared count, in `rules.yaml` in
 the same pull request (`tests/unit/test_observability_config.py` fails otherwise). As `pgdt-svc`, with the clone
 at a release that holds this paragraph, and the alert path live (`systemctl --user is-active pgdt-prometheus.service
 pgdt-alertmanager.service pgdt-alert-github.service pgdt-airflow.service` answers `active` four times):

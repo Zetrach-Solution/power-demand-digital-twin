@@ -665,8 +665,10 @@ def cron_every(schedule: Any) -> str | None:
 
 def read_dag(source: str) -> dict[str, Any]:
     """What a DAG file says about its schedule, read from its text with `ast` and never imported (the API has no Airflow): {dag_id, schedule (the `schedule=` of its
-    DAG(...) call: a string, or a module-level string it names; None for none or anything else), code (every string of the file but its docstring, joined, which is
-    where a task's command is written)}. Raises SyntaxError for a file that does not parse, so an interval is never guessed from a broken file."""
+    DAG(...) call: a string, or a module-level string it names; None for none or anything else), schedule_kind ('none' for a literal None, 'asset' for a call
+    whose name starts with Asset, 'cron' for a string as `schedule` reads it, 'other' for anything else, a `**kwargs` included), code (every string of the file but
+    its docstring, joined, which is where a task's command is written)}. Raises SyntaxError for a file that does not parse, so an interval is never guessed from a
+    broken file."""
     tree = ast.parse(source)
     constants = {
         t.id: n.value.value
@@ -689,7 +691,7 @@ def read_dag(source: str) -> dict[str, Any]:
         for n in ast.walk(tree)
         if isinstance(n, ast.Constant) and isinstance(n.value, str) and n is not docstring
     ]
-    dag_id, schedule = None, None
+    dag_id, schedule, kind = None, None, "other"
     for call in (
         n
         for n in ast.walk(tree)
@@ -705,9 +707,31 @@ def read_dag(source: str) -> dict[str, Any]:
             )
             if kw.arg == "dag_id" and isinstance(value, str):
                 dag_id = value
-            elif kw.arg == "schedule" and isinstance(value, str):
-                schedule = value
-    return {"dag_id": dag_id, "schedule": schedule, "code": " ".join(strings)}
+            elif kw.arg == "schedule":
+                schedule = value if isinstance(value, str) else None
+                func = kw.value.func if isinstance(kw.value, ast.Call) else None
+                name = (
+                    func.id
+                    if isinstance(func, ast.Name)
+                    else func.attr
+                    if isinstance(func, ast.Attribute)
+                    else ""
+                )
+                kind = (
+                    "cron"
+                    if schedule is not None
+                    else "none"
+                    if isinstance(kw.value, ast.Constant) and kw.value.value is None
+                    else "asset"
+                    if name.startswith("Asset")
+                    else "other"
+                )
+    return {
+        "dag_id": dag_id,
+        "schedule": schedule,
+        "schedule_kind": kind,
+        "code": " ".join(strings),
+    }
 
 
 def read_dags(folder: pathlib.Path | str = DAGS) -> dict[str, dict[str, Any]]:

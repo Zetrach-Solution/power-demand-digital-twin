@@ -210,7 +210,8 @@ SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticke
             "PgdtMembersSiteDown": "page", "PgdtMembersSiteUnseen": "ticket",
             "PgdtCheckDown": "ticket", "PgdtPitrCheckDown": "page", "PgdtCheckGone": "ticket", "PgdtChecksUnseen": "ticket",
             "PgdtWatchdog": "deadman", "PgdtAlertDeliveryFailing": "page",
-            "PgdtAirflowMetricsUnseen": "ticket", "PgdtAirflowDagRunFailed": "ticket", "PgdtAirflowDagStale": "ticket",
+            "PgdtAirflowMetricsUnseen": "ticket", "PgdtAirflowDagRunFailed": "ticket", "PgdtAirflowTriggeredDagRunFailed": "ticket",
+            "PgdtAirflowDagStale": "ticket",
             "PgdtAirflowDagImportErrors": "ticket", "PgdtAirflowDagsOutOfSync": "ticket",
             "PgdtMetricsStoreReloadFailed": "ticket", "PgdtAlertRouterReloadFailed": "ticket",
             "PgdtRuleEvaluationFailing": "page", "PgdtRuleEvaluationsMissed": "ticket",
@@ -528,7 +529,7 @@ def test_the_airflow_exporter_publishes_only_its_two_loopback_ports_behind_the_s
 def test_the_expected_dags_are_the_daily_ones_each_with_a_window_of_a_day_and_its_task_limits(monkeypatch):
     """#1349: the dag_ids of pgdt:airflow_dag_success_window:seconds are the DAGs whose schedule check_result reads as daily, plus the loader DAGs
     (their schedule is pgdt_loaders.CLOCK, passed through dag_kwargs); each window is 24 hours plus the sum of the DAG's task limits, rounded up
-    to the hour, as the DAG files build their tasks."""
+    to the hour, as the DAG files build their tasks. #1847: every other DAG is triggered and carries pgdt:airflow_dag_triggered:info."""
     from test_dag_files import _load_dag_files
 
     from dt.publish import check_result as cr
@@ -559,6 +560,12 @@ def test_the_expected_dags_are_the_daily_ones_each_with_a_window_of_a_day_and_it
     (declared,) = [int(re.fullmatch(r"vector\((\d+)\)", r["expr"]).group(1))
                    for g in RULES["groups"] for r in g["rules"] if r.get("record") == "pgdt:airflow_dags_declared:count"]
     assert declared == len({name.split(".", 1)[0] for name in tasks}) == len(DAGS)
+    # #1847: the triggered set (schedule None or an asset expression) carries pgdt:airflow_dag_triggered:info; with the windows it is every DAG file
+    triggered = {d["dag_id"] for d in cr.read_dags().values() if d["schedule_kind"] in {"none", "asset"}}
+    info = {r["labels"]["dag_id"] for g in RULES["groups"] for r in g["rules"]
+            if r.get("record") == "pgdt:airflow_dag_triggered:info" and r["expr"] == "vector(1)"}
+    assert triggered == info == {"estimate_run", "pgdt_dbt", "scenario_run"}
+    assert not triggered & set(windows) and len(triggered | set(windows)) == len(DAGS)
 
 
 @pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="the unit's shell line runs on a POSIX host")

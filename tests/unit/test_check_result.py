@@ -307,9 +307,28 @@ with DAG(dag_id="{dag_id}", schedule=SCHEDULE) as dag:
 
 def test_a_dag_file_is_read_as_text_for_its_id_its_schedule_and_its_code_not_its_docstring():
     got = cr.read_dag(DAG_TEXT.format(schedule="20 4 * * *", script="db/pub/restore_check.py", dag_id="d1"))
-    assert (got["dag_id"], got["schedule"]) == ("d1", "20 4 * * *")
+    assert (got["dag_id"], got["schedule"], got["schedule_kind"]) == ("d1", "20 4 * * *", "cron")
     assert "db/pub/restore_check.py" in got["code"] and "freshness_rows" not in got["code"]
     assert cr.read_dag('with DAG(dag_id="m", schedule=None) as dag:\n    x = 1\n')["schedule"] is None
+
+
+@pytest.mark.parametrize(
+    "schedule, kind",
+    [
+        ('schedule="0 6 * * *"', "cron"),
+        ("schedule=SCHEDULE", "cron"),                                 # a module string constant
+        ("schedule=None", "none"),                                     # triggered
+        ("schedule=AssetAny(*FEEDS)", "asset"),
+        ("schedule=sdk.AssetOrTimeSchedule(timetable=t, assets=a)", "asset"),
+        ("schedule=Timetable()", "other"),
+        ("schedule=UNKNOWN", "other"),                                 # a name that is no string constant
+        ("**dag_kwargs(FAMILY, __doc__)", "other"),                    # not resolved from the text
+    ],
+)
+def test_a_dag_files_schedule_is_read_as_cron_none_asset_or_other(schedule, kind):
+    got = cr.read_dag(f'SCHEDULE = "0 4 * * *"\nwith DAG(dag_id="d", {schedule}) as dag:\n    x = 1\n')
+    assert got["schedule_kind"] == kind
+    assert (got["schedule"] is not None) == (kind == "cron")
     with pytest.raises(SyntaxError):
         cr.read_dag("with DAG(:\n")
 

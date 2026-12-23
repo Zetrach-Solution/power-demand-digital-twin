@@ -217,17 +217,20 @@ groups:
           summary: "the metrics store has read no check's state from Healthchecks for 30 minutes: the scrape file is missing or its key is refused"
           runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtchecksunseen"
 
-  # Every scheduled Airflow DAG (decision 0086, #1349), from Airflow's own StatsD metrics (job airflow; statsd-mapping.yml): a batch job is
-  # judged by its last success. A run's end is recorded in the store while its outcome's run count has grown in the last 5 minutes, or while
+  # Every Airflow DAG (decision 0086, #1349, #1847), from Airflow's own StatsD metrics (job airflow; statsd-mapping.yml). Two kinds:
+  # a scheduled DAG is judged by its newest run and its last success; a triggered DAG (schedule None or an asset expression), whose runs
+  # follow each other within minutes so its newest run says nothing of the one before, by any failure in the last day. A run's end is recorded in the store while its outcome's run count has grown in the last 5 minutes, or while
   # that series is new (the exporter keeps no history, so after its restart a run's series starts at 1) and the store scraped the exporter
   # 5 minutes ago: after a gap in the scrapes (the store down, or a scrape failing) every series looks new, and none of them is a run's end,
   # so a run that ends inside such a gap is not recorded. Recorded here, an end outlives a restart of the exporter or of Airflow. The
-  # expected set is data: one window per DAG whose schedule is daily, 24 hours plus the sum of its task time limits rounded up to the hour (tests/unit/test_observability_config.py derives both from the DAG files and pgdt_loaders):
-  #   failed    the newest recorded end in 7 days is a failure; it resolves when the DAG next succeeds;
+  # expected set is data: one window per DAG whose schedule is daily, 24 hours plus the sum of its task time limits rounded up to the hour, and one
+  # triggered:info per triggered DAG (tests/unit/test_observability_config.py derives all of them from the DAG files and pgdt_loaders):
+  #   failed    scheduled: the newest recorded end in 7 days is a failure; it resolves when the DAG next succeeds;
+  #   triggered-failed  triggered: a failure recorded in the last day; it resolves a day after the last one, so repeated failures keep one issue;
   #   stale     no recorded success within the window, a DAG never run (paused) included; quiet until the heartbeat has been seen for that
   #             window, and while the heartbeat is flat, which metrics-unseen reports once;
   #   unseen    the scheduler's heartbeat flat or absent for 15 minutes, unless the target itself is down (PgdtTargetDown's).
-  # All are tickets: the DAGs are nightly.
+  # All are tickets: the scheduled DAGs are nightly, and a triggered run's failure waits for the next working day.
   - name: pgdt-airflow
     rules:
       - record: pgdt:airflow_dagrun_end:timestamp_seconds
@@ -262,6 +265,9 @@ groups:
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_railway}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(93600), labels: {dag_id: pgdt_load_registers}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(104400), labels: {dag_id: pgdt_load_zoning}}
+      - {record: "pgdt:airflow_dag_triggered:info", expr: vector(1), labels: {dag_id: estimate_run}}
+      - {record: "pgdt:airflow_dag_triggered:info", expr: vector(1), labels: {dag_id: pgdt_dbt}}
+      - {record: "pgdt:airflow_dag_triggered:info", expr: vector(1), labels: {dag_id: scenario_run}}
       # #1668: the DAG ids git declares, one per file of orchestration/dags/ (one bundle, examples off); the test derives it from the files.
       - {record: "pgdt:airflow_dags_declared:count", expr: vector(24)}
       - alert: PgdtAirflowMetricsUnseen
@@ -282,10 +288,19 @@ groups:
             max by (dag_id) (max_over_time(pgdt:airflow_dagrun_end:timestamp_seconds{status="success"}[7d]))
             or max by (dag_id) (max_over_time(pgdt:airflow_dagrun_end:timestamp_seconds{status="failed"}[7d])) * 0
           )
+          unless on (dag_id) pgdt:airflow_dag_triggered:info
         labels: {severity: ticket, team: data-platform, service: "{{ $labels.dag_id }}"}
         annotations:
           summary: "the newest run of the Airflow DAG {{ $labels.dag_id }} failed; its task logs in the Airflow UI say why, and its next success resolves this"
           runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagrunfailed"
+      - alert: PgdtAirflowTriggeredDagRunFailed
+        expr: |
+          max by (dag_id) (max_over_time(pgdt:airflow_dagrun_end:timestamp_seconds{status="failed"}[1d]))
+          and on (dag_id) pgdt:airflow_dag_triggered:info
+        labels: {severity: ticket, team: data-platform, service: "{{ $labels.dag_id }}"}
+        annotations:
+          summary: "a run of the triggered Airflow DAG {{ $labels.dag_id }} failed, the last at {{ $value | humanizeTimestamp }}; the Airflow UI's failed runs of the last day say which and why, and this resolves a day after the last failure"
+          runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowtriggereddagrunfailed"
       - alert: PgdtAirflowDagStale
         expr: |
           (

@@ -396,6 +396,30 @@ The DAG's task logs in the Airflow UI say why.
 
 Fix the cause through a pull request that names the issue, then let the next scheduled run succeed (docs/runbook/airflow_wsl.md).
 
+## PgdtAirflowTriggeredDagRunFailed
+
+### Meaning
+
+At least one run of the named triggered Airflow DAG (`scenario_run`, `estimate_run` or `pgdt_dbt`: no clock, run on demand or on an
+asset) failed in the last day. A later success does not resolve it, since a triggered run says nothing of the one before it. The summary
+gives the time of the last failure.
+
+### Impact
+
+A `ticket` of `data-platform`, service the DAG's id. For `scenario_run`, a member's scenario run did not finish; for `estimate_run`, an
+estimate was not written; for `pgdt_dbt`, the models of the failed selection are not built. It resolves a day after the last failure, so
+repeated failures keep one issue open.
+
+### Diagnosis
+
+In the Airflow UI, filter the DAG's runs by state `failed` over the last day; each failed run's task logs say why. For `scenario_run`,
+read the run's `run_id` param, then the status of that row of `scenario.scenario_run` and its MLflow run.
+
+### Mitigation
+
+Fix the cause through a pull request that names the issue, then trigger the failed runs again (for `pgdt_dbt`, the next load of its
+sources does). The issue closes itself a day after the last failure.
+
 ## PgdtAirflowDagStale
 
 ### Meaning
