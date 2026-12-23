@@ -1,0 +1,19 @@
+{
+  "about": "Orders of a scenario's parts with the API's verdict (#1857): ScenarioSpec._no_pv_after_a_peak_shaving_or_capture_store accepts or refuses each, and web/src/data/scenarioOrder.ts orderProblems names the same first problem. A part is its type and, for storage, its dispatch (absent for reverse_flow). A refused case names the first problem's position (from 0) and rule.",
+  "cases": [
+    {"name": "a single PV", "parts": [{"type": "add_pv"}], "accepted": true},
+    {"name": "a single peak-shaving store", "parts": [{"type": "add_storage", "dispatch": "peak_shave"}], "accepted": true},
+    {"name": "PV, peak shave", "parts": [{"type": "add_pv"}, {"type": "add_storage", "dispatch": "peak_shave"}], "accepted": true},
+    {"name": "PV, capture", "parts": [{"type": "add_pv"}, {"type": "add_storage", "dispatch": "capture"}], "accepted": true},
+    {"name": "load, PV, capture", "parts": [{"type": "add_load"}, {"type": "add_pv"}, {"type": "add_storage", "dispatch": "capture"}], "accepted": true},
+    {"name": "PV, reverse flow, PV", "parts": [{"type": "add_pv"}, {"type": "add_storage"}, {"type": "add_pv"}], "accepted": true},
+    {"name": "PV, capture, peak shave", "parts": [{"type": "add_pv"}, {"type": "add_storage", "dispatch": "capture"}, {"type": "add_storage", "dispatch": "peak_shave"}], "accepted": true},
+    {"name": "peak shave, PV", "parts": [{"type": "add_storage", "dispatch": "peak_shave"}, {"type": "add_pv"}], "accepted": false, "position": 1, "rule": "pv_after_store"},
+    {"name": "PV, capture, PV", "parts": [{"type": "add_pv"}, {"type": "add_storage", "dispatch": "capture"}, {"type": "add_pv"}], "accepted": false, "position": 2, "rule": "pv_after_store"},
+    {"name": "peak shave, load, PV", "parts": [{"type": "add_storage", "dispatch": "peak_shave"}, {"type": "add_load"}, {"type": "add_pv"}], "accepted": false, "position": 2, "rule": "pv_after_store"},
+    {"name": "a single capture store", "parts": [{"type": "add_storage", "dispatch": "capture"}], "accepted": false, "position": 0, "rule": "capture_without_pv"},
+    {"name": "load, capture", "parts": [{"type": "add_load"}, {"type": "add_storage", "dispatch": "capture"}], "accepted": false, "position": 1, "rule": "capture_without_pv"},
+    {"name": "capture, PV", "parts": [{"type": "add_storage", "dispatch": "capture"}, {"type": "add_pv"}], "accepted": false, "position": 0, "rule": "capture_without_pv"},
+    {"name": "PV, capture, capture", "parts": [{"type": "add_pv"}, {"type": "add_storage", "dispatch": "capture"}, {"type": "add_storage", "dispatch": "capture"}], "accepted": false, "position": 2, "rule": "second_capture"}
+  ]
+}
