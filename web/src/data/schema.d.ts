@@ -804,8 +804,8 @@ export interface paths {
          * @description The List method of the scenario runs (#1478; Google AIP-132 and AIP-158): the runs the access token's subject (`sub`) submitted, within the
          *     organisation the token names, so a member finds a run again without its address. The organisation and the subject come from the verified token,
          *     never from a parameter; the database's row-level security bounds the organisation. Runs are ordered by `created_at`, then `run_id`, both
-         *     descending. Each run is the status route's five fields, `modifications`, the spec's list as it was submitted, and `base_case`, the base case the
-         *     spec names (null when it names none), so two runs are compared only on one base case (#1488). `page_size` is 1 to 100, default
+         *     descending. Each run is the status route's representation of it: its five status fields, `modifications`, the spec's list as it was submitted,
+         *     and `base_case`, the base case the spec names (null when it names none), so two runs are compared only on one base case (#1488). `page_size` is 1 to 100, default
          *     20; `next_page_token` is the opaque token to send as `page_token` for the next page, null on the last. The status route's 403 and 503; any other
          *     parameter, a repeat, a bad `page_size` or a `page_token` this route did not give is the one fixed 400. Declared grain area_hourly, the coarsest:
          *     the answer carries no station data but the stations the member entered.
@@ -839,14 +839,15 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The status of one scenario run of the caller's organisation.
+         * One scenario run of the caller's organisation, its status and its spec's project.
          * @description The status endpoint of the Async Request-Reply pattern (decision 0081 points 5.3 and 6): a member polls it for a run of their own organisation until the
          *     status is `succeeded` or `failed`. The organisation is the one the access token's `organization` claim (Keycloak Organizations) names, and nothing else:
          *     never a header, a parameter or the path. A token that names no organisation, or more than one, is 403 with `refusedBy` organisation. Another
          *     organisation's run, an unknown run and a run id that is not a UUID all answer the same 404, byte for byte: the database's row-level security hides the
          *     other organisation's run, and the answer does not tell the three apart. 503 when the scenario store is not configured or cannot be used; every other
-         *     route is unaffected. No result is served here: a run's results are published as datasets. Declared grain area_hourly, the coarsest: the answer carries
-         *     no station data. `run_id` here names a scenario run, not an estimate run, so the member rule on the `run_id` query parameter does not apply to it.
+         *     route is unaffected. The run is answered as the list route answers it (Google AIP-131): its five status fields, `modifications`, the spec's list as it
+         *     was submitted, and `base_case`, so a run opened from its address is shown whole without the list (#1726). No result is served here: a run's results are
+         *     published as datasets. Declared grain area_hourly, the coarsest: the answer carries no station data but the stations the member entered. `run_id` here names a scenario run, not an estimate run, so the member rule on the `run_id` query parameter does not apply to it.
          */
         get: operations["getScenarioRun"];
         put?: never;
@@ -1298,29 +1299,12 @@ export interface components {
              * @description When the status last changed, ISO 8601 in UTC.
              */
             updated_at: string;
+            modifications: components["schemas"]["ScenarioSpec"]["modifications"];
+            /** @description The base case the run's spec names, as it was submitted; null when it names none. */
+            base_case: components["schemas"]["ScenarioSpec"]["$defs"]["BaseCaseRef"] | null;
         };
         ScenarioRunList: {
-            runs: {
-                /** Format: uuid */
-                run_id: string;
-                /** @enum {string} */
-                status: "queued" | "running" | "succeeded" | "failed";
-                /** @description The hash of the run's scenario specification. */
-                spec_hash: string;
-                /**
-                 * Format: date-time
-                 * @description When the run was submitted, ISO 8601 in UTC.
-                 */
-                created_at: string;
-                /**
-                 * Format: date-time
-                 * @description When the status last changed, ISO 8601 in UTC.
-                 */
-                updated_at: string;
-                modifications: components["schemas"]["ScenarioSpec"]["modifications"];
-                /** @description The base case the run's spec names, as it was submitted; null when it names none. */
-                base_case: components["schemas"]["ScenarioSpec"]["$defs"]["BaseCaseRef"] | null;
-            }[];
+            runs: components["schemas"]["ScenarioRun"][];
             /** @description The token of the next page; null on the last. */
             next_page_token: string | null;
         };

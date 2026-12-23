@@ -241,6 +241,8 @@ describe("useScenarioRun's queries", () => {
       spec_hash: "h",
       created_at: "2026-12-21T00:00:00Z",
       updated_at: "2026-12-21T00:00:00Z",
+      modifications: [],
+      base_case: null,
     });
     expect((await poll<ScenarioRun>(scenarioRunQuery(data, "r"))).delays).toEqual([]);
   });

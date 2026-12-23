@@ -229,7 +229,7 @@ export interface DatasetFile {
 export type ScenarioSpec = Omit<components["schemas"]["ScenarioSpec"], "$defs">;
 /** The write route's answer: the run, new (`queued`) or the organisation's earlier run of the same spec (its own status). */
 export type ScenarioRunAccepted = components["schemas"]["ScenarioRunAccepted"];
-/** One scenario run's status, as the status route serves it. */
+/** One scenario run, as the status route and the list both serve it: its status and the project as it was entered (#1726). */
 export type ScenarioRun = components["schemas"]["ScenarioRun"];
 /** One page of a succeeded run's KPIs, ordered by station then KPI; `next` is the cursor of the next page, null on the last. */
 export type ScenarioKpiPage = components["schemas"]["ScenarioRunKpis"];
@@ -238,8 +238,8 @@ export type ScenarioKpiRow = ScenarioKpiPage["rows"][number];
 export type ScenarioBaseCase = components["schemas"]["ScenarioBaseCase"];
 /** One page of the member's own runs, newest first; `next_page_token` is the token of the next page, null on the last. */
 export type ScenarioRunPage = components["schemas"]["ScenarioRunList"];
-/** One of the member's runs: the status route's fields and the project as it was entered. */
-export type ScenarioRunListed = ScenarioRunPage["runs"][number];
+/** One of the member's runs: the one representation of a run, `ScenarioRun`. */
+export type ScenarioRunListed = ScenarioRun;
 /** A succeeded run's hourly delta at one station, in kW, hour 0 first, and the operating margin the engine reads it against. */
 export type ScenarioRunHourly = components["schemas"]["ScenarioRunHourly"];
 

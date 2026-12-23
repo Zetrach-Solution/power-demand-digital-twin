@@ -7,7 +7,7 @@ import { assumptionsOf, assumptionsText } from "./whatIf";
 
 /**
  * A succeeded run's scenario assumptions (#1643): what it was screened with, as a two-column table inside a closed `<details>`, and a button that copies
- * the rows as plain text for a memo, announcing it in a live region. Every value is one the page already fetches; it waits for the run's listing and the
+ * the rows as plain text for a memo, announcing it in a live region. Every value is one the page already fetches; it waits for the run's status answer and the
  * hourly answer (or its refusal), so no row is guessed.
  */
 export function Assumptions({

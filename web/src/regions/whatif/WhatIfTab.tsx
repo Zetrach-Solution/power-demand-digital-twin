@@ -43,6 +43,7 @@ import {
   projectsAt,
   refusalRow,
   sameBaseCase,
+  shownParts,
   specOf,
   tickable,
   typed,
@@ -232,8 +233,8 @@ export function WhatIfTab() {
   const rows = kpis.data ? compareRows(kpis.data, focus) : [];
   const own = kpis.data ? partRows(kpis.data, focus) : [];
   const comparing = pair.length === 2;
-  // The run shown's parts: as submitted or re-opened, else as the list names the run (a reload on ?run=).
-  const shown = submitted ?? projectsAt(all.find((r) => r.run_id === runId) ?? {}, focus);
+  // The run shown, from its own status answer, never from the list's loaded pages: a run opened from its address need not be on them (#1726).
+  const shown = shownParts(submitted, run.data, focus);
   const loads = kpis.data ? loadConnectionsOf(kpis.data, focus, shown) : [];
   const setPart = (i: number, p: Partial<Part>) => setParts(parts.map((q, j) => (j === i ? { ...q, ...p } : q)));
 
@@ -338,14 +339,12 @@ export function WhatIfTab() {
           runId={runId}
           station={focus}
           served={base.data}
-          run={all.find((r) => r.run_id === runId)?.base_case}
+          run={run.data?.base_case}
           mods={shown}
           lang={lang}
         />
       )}
-      {!comparing && status === "succeeded" && runId && (
-        <Assumptions run={all.find((r) => r.run_id === runId)} station={focus} lang={lang} />
-      )}
+      {!comparing && status === "succeeded" && runId && <Assumptions run={run.data} station={focus} lang={lang} />}
       {!comparing && status === "succeeded" && kpis.data && (
         <StorageHint rows={kpis.data} station={focus} lang={lang} />
       )}
@@ -353,7 +352,7 @@ export function WhatIfTab() {
         <Download runId={runId} station={focus} lang={lang}>
           <ScenarioReport
             runId={runId}
-            run={all.find((r) => r.run_id === runId)}
+            run={run.data}
             kpis={kpis.data ?? undefined}
             station={focus}
             served={base.data}

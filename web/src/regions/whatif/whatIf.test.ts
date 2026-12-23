@@ -32,6 +32,7 @@ import {
   projectOf,
   projectsAt,
   refusalRow,
+  shownParts,
   SWEEP_PERCENT,
   curveOf,
   hourlyWithProject,
@@ -614,6 +615,27 @@ describe("the focus when a comparison ends", () => {
   it("is the heading, null, when neither pick has a tick, or there are no picks", () => {
     expect(focusAfterCompare(["a", "b"], [listed("a"), listed("b")], "B/2")).toBeNull();
     expect(focusAfterCompare([], [listed("a")], "A/1")).toBeNull();
+  });
+});
+
+describe("the run shown (#1726)", () => {
+  it("takes its parts from the run's own status answer when the list holds no page of runs", async () => {
+    const data = createFixtureData("member");
+    const spec = specOf(await data.getScenarioBaseCase(), "A/1", [part("add_pv"), part("add_load")]);
+    const { run_id } = await data.submitScenario(spec);
+    const run = await data.getScenarioRun(run_id);
+    const listed: ScenarioRunListed[] = []; // "My scenarios" has not loaded the run: a reload, a later page, a colleague's run
+    expect(listed.find((r) => r.run_id === run_id)).toBeUndefined();
+    expect(run.base_case).toEqual(spec.base_case);
+    expect(shownParts(null, run, "A/1")).toEqual(spec.modifications);
+    expect(shownParts(null, run, "B/2")).toEqual([]); // the parts at the station shown only
+  });
+  it("keeps the parts submitted or re-opened, and names none before the status is read", () => {
+    const submitted = specOf({ model_name: "m", alias: "champion", weather_year: 2024 }, "A/1", [
+      part("add_pv"),
+    ]).modifications!;
+    expect(shownParts(submitted, undefined, "A/1")).toBe(submitted);
+    expect(shownParts(null, undefined, "A/1")).toEqual([]);
   });
 });
 

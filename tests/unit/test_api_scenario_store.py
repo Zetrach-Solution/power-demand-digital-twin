@@ -158,6 +158,9 @@ def test_the_status_of_a_run_reads_as_its_organisation_and_another_organisations
         assert r.status(ORG, bad) is None
     reads = [(s, p) for s, p, _ in conn.seen if s == store.SCENARIO_READ]
     assert len(reads) == 3 and all(isinstance(p[0], uuid.UUID) for _, p in reads)                             # the id is bound as a UUID
+    # One representation of a run (#1726): the status reads the columns the list reads, its spec's modifications and base case among them.
+    columns = store.SCENARIO_LIST_COLUMNS.partition(" FROM ")[0]
+    assert store.SCENARIO_READ.partition(" FROM ")[0] == columns and "spec_json->'base_case' AS base_case" in columns
 
 
 def test_the_kpis_are_read_in_one_transaction_of_the_organisation_for_a_succeeded_run_only_and_rls_is_the_only_filter():

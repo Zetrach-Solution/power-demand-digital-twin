@@ -465,7 +465,7 @@ export function ScenarioHourly({
   const body = (() => {
     if (notServed(hourly.error))
       return <p data-testid="whatif-hourly-not-served">{t("What-if, hourly, not served")}</p>;
-    // A 409 (not ready) or any other refusal draws nothing; so does the year while it loads, and a run the member's list does not hold yet.
+    // A 409 (not ready) or any other refusal draws nothing; so does the year while it loads, and a run whose status has not been read yet.
     if (result === undefined || run === undefined || served === undefined || load.isPending || reverse.isPending)
       return null;
     if (result === null)

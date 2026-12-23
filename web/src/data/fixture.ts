@@ -608,7 +608,7 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
     return i;
   };
   // The organisation's scenario runs, as the write route keeps them: one per spec, so a second submit of the same spec answers the first run.
-  type Kept = { run: ScenarioRun; spec: ScenarioSpec; polls: number };
+  type Kept = { run: Omit<ScenarioRun, "modifications" | "base_case">; spec: ScenarioSpec; polls: number };
   const runs = new Map<string, Kept>(JSON.parse(kept?.getItem(KEPT_RUNS) ?? "[]") as [string, Kept][]);
   const keep = () => kept?.setItem(KEPT_RUNS, JSON.stringify([...runs]));
   const runOf = (id: string) => {
@@ -616,6 +616,12 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
     if (!r) throw new ApiError(404, { code: "not_found", message: "Not found" });
     return r;
   };
+  // A run as the status route and the list both answer it: its status and the project as it was entered (#1726).
+  const answerOf = (r: Kept): ScenarioRun => ({
+    ...r.run,
+    modifications: r.spec.modifications ?? [],
+    base_case: r.spec.base_case ?? null,
+  });
   // A synthetic model name, never a registered one; the weather year is the one the fixture's series start in, as a published build's FY.
   const baseCase = {
     model_name: "fixture-estimate",
@@ -677,7 +683,7 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
       const next = r.run.status === "queued" ? "running" : "succeeded";
       if (r.polls++ > 0 && r.run.status !== "succeeded") r.run = { ...r.run, status: next };
       keep();
-      return r.run;
+      return answerOf(r);
     },
     // The member's runs, newest first, RUNS_PAGE a page; the token is the index of the next page's first run.
     listScenarioRuns: async (pageToken) => {
@@ -688,11 +694,7 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
       );
       const from = Number(pageToken ?? 0);
       return {
-        runs: all.slice(from, from + RUNS_PAGE).map((r) => ({
-          ...r.run,
-          modifications: r.spec.modifications ?? [],
-          base_case: r.spec.base_case ?? null,
-        })),
+        runs: all.slice(from, from + RUNS_PAGE).map(answerOf),
         next_page_token: from + RUNS_PAGE < all.length ? String(from + RUNS_PAGE) : null,
       };
     },
