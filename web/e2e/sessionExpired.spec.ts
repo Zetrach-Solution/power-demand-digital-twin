@@ -46,11 +46,19 @@ for (const lang of ["en", "ja"] as const)
     });
     await page.goto(DEEP(lang));
     await expect(page.getByTestId("map-region")).toBeVisible();
+    await expect(page.getByTestId("inspector-name")).toBeVisible();
     await startExpiringSession(page);
     await expect(page.getByTestId("signed-in")).toBeVisible();
 
     await expect(page.getByTestId("session-expired")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("signed-in")).toHaveCount(0);
+    // What the session fetched goes with it (ASVS 5.0 V14.3.1): no data view stays mounted behind the notice, and the stored sign-in is removed.
+    for (const id of ["inspector-frame", "inspector-name", "map-region"])
+      await expect(page.getByTestId(id), id).toHaveCount(0);
+    await expect(page.getByTestId("frame-main")).toBeEmpty();
+    expect(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("oidc.user:")))).toEqual(
+      [],
+    );
     await expect(page.getByTestId("session-sign-in")).toBeVisible();
     // Nothing is clipped: on a phone the notice and its control are whole inside the window, as on a wide screen.
     const width = page.viewportSize()!.width;
