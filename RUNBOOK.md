@@ -4718,8 +4718,8 @@ in one transaction, admits `pgdt_migrator` and `pgdt_engine` in the copy's `pg_h
 official Flyway image, pinned by digest in `restore_drill.py` (`FLYWAY_DIGEST`, the version of `install_user_env.sh`), inside the
 copy's own network namespace against 127.0.0.1, with no network and no port: `info`, `baseline` at the toml's baseline, then the
 release step's own sequence with its own flags (`release_flags`): `validate`, `migrate` (every file above it) and `info`; then a second
-`migrate` that must apply nothing. It then checks that `metadata.schema_migrations` is a
-view that keeps its old rows and shows the new versions. It prints what `pgdt_migrator` owns per schema, the versions applied and the
+`migrate` that must apply nothing. The versions are Flyway's history, and `migrate` must apply exactly the files expected; the
+warehouse's ledger view is not read. It prints what `pgdt_migrator` owns per schema, the versions applied and the
 seconds per step. Any failure is a `FAIL:` line naming the step, and the copy is removed either way. The drill's timer never passes
 the flag. Run #552 on production only after a clean rehearsal from the same checkout. The record was handed over on 2026-12-10, so a copy
 restored today already holds Flyway's history: on such a copy the same command runs no `baseline` and checks that the history starts with

@@ -60,7 +60,8 @@ then the release's Flyway step, whose migrate must apply exactly the files above
      port) against 127.0.0.1, with db/flyway/warehouse.toml and the files above its baseline: info, baseline (the toml's), then the release's own
      sequence with its own flags (db/flyway/migrate.py's release_flags): validate, migrate (every file above it) and info; then a second migrate that
      must apply nothing; the password reaches Flyway by environment name;
- 10. check that metadata.schema_migrations is a view that lists the rows it listed before and the versions Flyway applied.
+ 10. pgdt_pub's alone: check that its metadata.schema_migrations is a view that lists the rows it listed before and the versions Flyway applied.
+     The warehouse's versions are Flyway's own history, which step 9's migrate is held to (#1762).
 With --upgrade-to 18 --upgrade-image TAG --new-image TAG (#786; by hand, never by the timer), the copy lives on the labelled named volume pgdt_wh_drill_data,
 mounted at the 16 PGDATA as the record's data volume is, and only when it came back whole is the major upgrade of the production cut rehearsed on it.
 With --build, the three images it runs are built first, --no-cache, before anything is restored (db/build_image.py's rehearsal_commands): the 18
@@ -961,7 +962,7 @@ def rehearse_handover(step, target="warehouse"):
         start, expected = [], above
         print(f"rehearsal of the Flyway handover on {copy}: baseline {version(base)}, then {', '.join(version(v) for v in expected) or 'nothing'}; "
               f"Flyway {FLYWAY_IMAGE}", flush=True)
-    before = ledger(target)
+    before = ledger(target) if target == "pub" else set()   # step 10 is pgdt_pub's alone (#1762)
     for n in ("first", "second")[: 1 + handed_over] if target == "warehouse" or not handed_over else ():   # #1608: the second apply moves nothing
         owned = wh_pairs(copy_sql(target, OWNED_SQL)) if handed_over else {}         # before the handover, pgdt_migrator does not exist
         wh_write(handover.read_text(encoding="utf-8"), f"the handover ({handover.name})", target=target)
@@ -1013,12 +1014,11 @@ def rehearse_handover(step, target="warehouse"):
         if history(target) != first:
             sys.exit("Flyway migrate run a second time applied something")
         t = step("Flyway migrate a second time: nothing applied", t)
-    kind = wh_pairs(copy_sql(target, LEDGER_KIND_SQL)).get("kind")
-    after = ledger(target)
-    missing = sorted((before | {version(v) for v in expected}) - after)
-    if kind != "v" or missing:
-        sys.exit(f"metadata.schema_migrations after the rehearsal: relkind {kind!r} (a view is 'v'), missing {missing}")
-    step(f"metadata.schema_migrations is a view: {len(before)} rows of before plus {len(expected)} of Flyway", t)
+    if target == "pub":
+        kind, missing = wh_pairs(copy_sql(target, LEDGER_KIND_SQL)).get("kind"), sorted((before | {version(v) for v in expected}) - ledger(target))
+        if kind != "v" or missing:
+            sys.exit(f"metadata.schema_migrations after the rehearsal: relkind {kind!r} (a view is 'v'), missing {missing}")
+        step(f"metadata.schema_migrations is a view: {len(before)} rows of before plus {len(expected)} of Flyway", t)
     return [version(v) for v in expected]
 
 

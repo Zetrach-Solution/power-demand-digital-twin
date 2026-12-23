@@ -220,6 +220,13 @@ def test_the_drill_dumps_the_allowlist_of_its_copy_after_the_guard_and_writes_ea
     assert lines[-1] == f"devdb dump {HSTEM} written: as of {utc(REPLAY)} UTC, newest migration {NEWEST}, {TOC_TABLES} tables"
 
 
+def test_the_newest_migration_is_read_from_flyways_history_alone():
+    # #1762: Flyway's history is the record of applied versions; the warehouse's compatibility view over it is not read.
+    q = " ".join(d.NEWEST_MIGRATION_SQL.split())
+    assert "FROM metadata.flyway_schema_history WHERE success AND version IS NOT NULL AND type = 'SQL' ORDER BY installed_rank DESC LIMIT 1" in q
+    assert q.startswith("SELECT 'newest|' || script ") and "schema_migrations " not in q
+
+
 def test_a_copy_that_replayed_nothing_is_as_of_its_backups_stop_time(tmp_path, monkeypatch):
     _folder, manifest, _lines = handoff(tmp_path, monkeypatch, FakeCopy(), replay="")
     assert manifest["as_of"] == utc(BACKUP["timestamp"]["stop"]) and manifest["as_of"].endswith("Z")

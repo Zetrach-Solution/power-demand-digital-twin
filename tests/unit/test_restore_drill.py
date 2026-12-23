@@ -817,17 +817,17 @@ HBA_BEFORE = ["local all all trust", "host all dbt_runner all scram-sha-256", "h
 
 
 class HandoverDocker(WhDocker):
-    """WhDocker, and the rehearsal's writing sessions in the copy, Flyway's history table, the ledger and the Flyway containers. `applies` are the
-    versions the faked first migrate records; `again` is what a second migrate records; `kind` is the ledger's relkind afterwards. `history` is
+    """WhDocker, and the rehearsal's writing sessions in the copy, Flyway's history table and the Flyway containers; it reads no ledger view
+    (#1762: Flyway's history is the warehouse's record of versions). `applies` are the
+    versions the faked first migrate records; `again` is what a second migrate records. `history` is
     Flyway's history the restored copy already holds (none: a copy that predates the handover, without the table). `moves` are what each apply of
     the handover file adds to what pgdt_migrator owns ({schema: objects}), in order; an apply beyond them moves nothing."""
 
-    def __init__(self, applies=None, again=(), kind="v", history=(), moves=(), **kw):
+    def __init__(self, applies=None, again=(), history=(), moves=(), **kw):
         super().__init__(**kw)
-        self.applies, self.again, self.kind = NEW if applies is None else applies, list(again), kind
+        self.applies, self.again = NEW if applies is None else applies, list(again)
         self.owned, self.moves = {"canonical": 40, "metadata": 9}, list(moves)
         self.history, self.order, self.flyway_env, self.migrates = list(history), [], [], 0
-        self.ledger = {"000", "071", "072"} | {f"{v:03d}" for k, v in self.history if k == "SQL"}
         self.hba = "\n".join(HBA_BEFORE) + "\n"        # the record's pg_hba.conf as the restore brings it: no line for pgdt_migrator or pgdt_engine
 
     def psql(self, cmd, data):
@@ -854,10 +854,8 @@ class HandoverDocker(WhDocker):
         if sql == d.HISTORY_SQL:
             assert self.history, "the history table does not exist before the baseline"
             return ok("".join(f"{k}|{v:03d}\n" for k, v in self.history).encode())
-        if sql == d.LEDGER_SQL:
-            return ok("".join(f"version|{v}\n" for v in sorted(self.ledger)).encode())
-        if sql == d.LEDGER_KIND_SQL:
-            return ok(f"kind|{self.kind}\n".encode())
+        if sql in (d.LEDGER_SQL, d.LEDGER_KIND_SQL):
+            pytest.fail("the warehouse's rehearsal reads no ledger view: Flyway's history holds its versions (#1762)")
         if sql == d.OWNED_SQL:
             return ok("".join(f"{s}|{n}\n" for s, n in sorted(self.owned.items())).encode())
         return super().psql(cmd, data)
@@ -880,7 +878,6 @@ class HandoverDocker(WhDocker):
                 new = self.applies if not self.migrates else self.again
                 self.migrates += 1
                 self.history += [("SQL", v) for v in new]
-                self.ledger |= {f"{v:03d}" for v in new}
             return ok(b"Flyway Community Edition " + d.FLYWAY_VERSION.encode() + b"\n")
         if cmd[:5] == ["docker", "exec", "-u", "postgres", d.WH_DRILL] and cmd[5:] == ["cat", HBA_PATH]:
             self.calls.append((cmd, env))
@@ -1031,7 +1028,6 @@ def test_the_throwaway_password_is_in_no_argv_and_no_output(monkeypatch, tmp_pat
 @pytest.mark.parametrize("docker, expected", [
     (dict(applies=NEW[:-1]), "FAIL: Flyway migrate: applied"),
     (dict(again=[999]), "FAIL: Flyway migrate run a second time applied something"),
-    (dict(kind="r"), "FAIL: metadata.schema_migrations after the rehearsal: relkind 'r'"),
 ])
 def test_a_rehearsal_that_goes_wrong_fails_naming_its_step_and_removes_the_copy(monkeypatch, tmp_path, capsys, docker, expected):
     docker = HandoverDocker(**docker)
@@ -1075,7 +1071,7 @@ def test_on_a_copy_already_handed_over_the_handover_is_applied_twice_then_the_re
     assert f"rehearsal of the release's Flyway step on {d.WH_DRILL}: history at 080, pending 081; Flyway {d.FLYWAY_IMAGE}" in out
     assert "Flyway migrate: applied 081" in out and "Flyway migrate a second time: nothing applied" in out
     assert f"handover rehearsal: 081 applied by Flyway on {d.WH_DRILL}" in out
-    assert re.search(r"metadata\.schema_migrations is a view: \d+ rows of before plus 1 of Flyway", out)
+    assert "metadata.schema_migrations" not in out, "the warehouse's step 10 is gone: step 9's migrate proves the versions (#1762)"
     runs = [c for c, _ in docker.calls if c[:2] == ["docker", "run"] and d.FLYWAY_IMAGE in c]
     for argv in runs:
         assert argv[-1 - len(d.flyway_migrate.release_flags(argv[-1])):-1] == list(d.flyway_migrate.release_flags(argv[-1]))
