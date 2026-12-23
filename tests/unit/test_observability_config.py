@@ -507,9 +507,9 @@ def test_the_expected_dags_are_the_daily_ones_each_with_a_window_of_a_day_and_it
     clocks = {f.dag_id: (s.timetable.cron if f.on_release else s)                                    # a family on_release keeps CLOCK beside its asset (#1408)
               for f in pgdt_loaders.FAMILIES.values() for s in [pgdt_loaders.dag_kwargs(f, "", sdk)["schedule"]]}
     assert clocks == dict.fromkeys(loaders, pgdt_loaders.CLOCK)
-    assert cr.cron_every(pgdt_loaders.CLOCK) == "P1D" and len(loaders) == 16
+    assert cr.cron_every(pgdt_loaders.CLOCK) == "P1D" and len(loaders) == 17
     assert daily == {"pgdt_check_results", "pgdt_verify", "pgdt_pipeline", "pgdt_release_check"}
-    assert set(windows) == daily | loaders and len(windows) == 20
+    assert set(windows) == daily | loaders and len(windows) == 21
     limits: dict = {}
     for name, task in tasks.items():
         dag_id = name.split(".", 1)[0]

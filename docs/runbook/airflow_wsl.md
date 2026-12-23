@@ -321,11 +321,12 @@ loader ran by hand; none was in a DAG, a workflow, a host task or the Makefile.
 | `ingest_egc_voltage.py --load --fiscal-year N` | `public_data.area_demand_by_voltage` | `pgdt_load_egc` | monthly |
 | `ingest_census_mesh_national.py`, `ingest_econ_mesh_national.py`, `ingest_climate_mesh_national.py` | `public_data.census_mesh_1km`, `econ_census_mesh_1km`, `climate_mesh_1km` | `pgdt_load_mesh`; the census and climate tables start `pgdt_dbt` | once |
 | `etl_msm_gpv.py --fiscal-year N`; then `dt/foundation/pv_potential.py`, its `main` with `--apply --fiscal-year N` (derived from the weather: adds a year with no rows, leaves an equal one, fails on a differing one) | `public_data.msm_weather`; the estimates schema's `pv_regional_gen` | `pgdt_load_msm` | irregular (`due` judges the weather's; the PV task follows it) |
+| `ingest_area_jukyu.py --fetch` (lands each ended month the Hokkaido, Tohoku, Shikoku and Okinawa pages link and `data/_area_jukyu/` lacks, with its retrieval record; no database), then `ingest_area_jukyu.py --fiscal-year N` and its utilities (each area's twelve held monthly files; a missing month refused by name) | none by the landing; `public_data.occto_supply_demand` and `pv_curtailment` by the load | `pgdt_load_area_supply` | monthly |
 | `ingest_chugoku_syscapa.py`, `ingest_tepco_yosochoryu.py`, `ingest_kansai_official_roster.py` (without `apply`) | `public_data.chugoku_syscapa`, `haihen_capacity`, `tepco_yosochoryu_ss`, `tepco_yosochoryu_line`, `official_haihen_roster` | `pgdt_load_registers` | irregular |
 | `ingest_official_syscapa.py --apply` | the seven `public_data.<area>_syscapa` | by hand: the project lead's, with an acknowledgement a person gives | |
 | `ingest_chugoku_capacity.py` | Chugoku's rows of `public_data.haihen_capacity` | by hand: a second writer of the rows `ingest_chugoku_syscapa.py` writes | |
 | `ingest_landuse_mesh_national.py`, `ingest_dwelling_mesh.py` | `public_data.landuse_mesh_1km`, `census_dwelling_mesh_1km` | not run: superseded by `dt/grid/rebuild_mesh_1km.py` | |
-| `ingest_area_jukyu.py`, `ingest_matsuo_capacity.py` | `public_data.occto_supply_demand` and `pv_curtailment`, `haihen_capacity` | by hand: a person names the file, and the area (and, for the area files, the fiscal year: `--fiscal-year N` replaces that year alone; areas named with no file take their twelve held monthly files of the year, a missing month refused by name). No DAG yet: the catalogue cannot give the two area tables one cadence (#1666). The files of Hokkaido, Tohoku, Shikoku and Okinawa are not downloaded by hand: `ingest_area_jukyu.py --fetch` lands each ended month their pages link and `data/_area_jukyu/` lacks, with its retrieval record, and loads nothing (#1755) | |
+| `ingest_matsuo_capacity.py` | `haihen_capacity` | by hand: a person names the file, and the area | |
 | `db/flyway/migrate.py`, `db/e13_freeze.py`, `db/tuning.py`, `db/dev_database.py` | the schema, the server's settings, a whole copy | the release step, or by hand: not public-data loads | |
 
 The fetchers (`fetch_flow_sources.py`, `fetch_flow_fy2024.py`) write files, not the warehouse, and `db/pub/` writes the publication
@@ -337,9 +338,12 @@ To load a family now, whatever its cadence: **Dags → pgdt_load_<family> → Tr
 bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger pgdt_load_jepx'
 ```
 
-The flow, METI, EGC, FIT facility and MSM loaders load one fiscal year per run, and none defaults one (#1418): the year is the release
-event's, or a manual run of `pgdt_load_flow`, `pgdt_load_meti`, `pgdt_load_egc`, `pgdt_load_fit_facilities` or `pgdt_load_msm` names it in
-the Param `fiscal_year` (and, for flow, `utilities` if not every loader's own), or its loaders skip. For METI, EGC, the FIT facilities and
+The flow, METI, EGC, FIT facility, MSM and area supply-demand loaders load one fiscal year per run, and none defaults one (#1418): the year
+is the release event's, or a manual run of `pgdt_load_flow`, `pgdt_load_meti`, `pgdt_load_egc`, `pgdt_load_fit_facilities`,
+`pgdt_load_msm` or `pgdt_load_area_supply` names it in the Param `fiscal_year` (and, for flow and the area records, `utilities` if not
+every loader's own), or its loaders skip. For the area records the release is per utility (#1764): a utility whose area holds its twelve
+monthly files `eria_jukyu_<YYYYMM>_<NN>.csv` of April N to March N+1 under `data/_area_jukyu/` is an event with that utility, and the run
+loads its year alone; a clock run lands the four fetched utilities' files and skips the load. For METI, EGC, the FIT facilities and
 MSM, landing a complete year starts its load: both workbooks `6-1-N.xlsx` and `6-2-N.xlsx` under `data/meti_demand/`, the twelve monthly
 workbooks `egc_fyN_<YYYY-MM>.xlsx` of April N to March N+1 under `data/electricity_survey/egc/`, the year-end edition of the FIT facility
 list under `data/fit_setsubi/` (the 47 workbooks `00.xlsx` to `46.xlsx` in that folder or one subfolder: the first complete edition whose

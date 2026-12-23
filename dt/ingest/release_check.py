@@ -14,7 +14,8 @@ page that did not answer 200, or UNREACHABLE; only FOUND carries a year. A page 
 whenever the check ran, and the DAG's `announce` decides what a row means. A row whose rule is `none` (a page a machine does not read) is not
 listed. A row whose rule is `held` ("dt.ingest.<module>:<function>", for a page a machine may not read) makes no request: the named function,
 the loader's own, lists its folder and returns the fiscal years its held files complete; the row is FOUND with the newest, else NO_MATCH, and
-its `page` is the folder read. The fetch and the listing are arguments, so the tests pass recorded responses and folders and never reach the web.
+its `page` is the folder read. A `held` rule with `utilities` gives one row per utility, and a function that takes `utility` is asked
+for that utility's years alone. The fetch and the listing are arguments, so the tests pass recorded responses and folders and never reach the web.
 
 Product: Airflow 3.3 data-aware scheduling (the DAG's `source-release` AssetAlias events). Airflow's FileSensor, FileTrigger and an
 AssetWatcher were searched and none fits: a file sensor or trigger fires when a path appears, not when a fiscal year is complete, and it
@@ -127,8 +128,11 @@ def check_held(
     """The JSON row of one inventory row whose rule is `held`: the named function's newest complete fiscal year, and no request."""
     module, name = row["release"]["held"].split(":")
     function = getattr(importlib.import_module(module), name)
-    folder = pathlib.Path(inspect.signature(function).parameters["folder"].default)
-    years = function(folder, listing=listing)
+    parameters = inspect.signature(function).parameters
+    folder = pathlib.Path(parameters["folder"].default)
+    # a rule held per utility (its row names one) is asked for that utility's years alone
+    own = {"utility": row["utility"]} if "utility" in parameters else {}
+    years = function(folder, listing=listing, **own)
     out = {k: row[k] for k in ("inventory", "family", "utility", "held")}
     page = folder.relative_to(REPO).as_posix() if folder.is_relative_to(REPO) else str(folder)
     out.update(
