@@ -36,6 +36,22 @@ def test_one_month_of_one_area_missing_holds_no_year():
     assert jukyu.held_years(listing=_listing([n for n in NAMES if n != "eria_jukyu_202603_10.csv"])) == []
 
 
+def test_one_area_with_its_twelve_months_is_held_for_itself_while_an_area_lacking_one_is_not():
+    """#1764: a utility's year is its own area's twelve months, whatever the other nine hold."""
+    names = [n for n in NAMES if n != "kyushu_eria_jukyu_202508_09.csv"]
+    assert jukyu.held_years(listing=_listing(names), utility="HOKKAIDO") == [2025]
+    assert jukyu.held_years(listing=_listing(names), utility="tepco") == [2025]                 # any case
+    assert jukyu.held_years(listing=_listing(names), utility="KYUSHU") == []
+    assert jukyu.held_years(listing=_listing(names)) == []                                       # with no utility, all ten as before
+    only = [n for n in NAMES if n.endswith("_01.csv")]                                           # Hokkaido's files alone
+    assert jukyu.held_years(listing=_listing(only), utility="HOKKAIDO") == [2025] and jukyu.held_years(listing=_listing(only)) == []
+    rows = [{"inventory": "area_supply", "family": "area_supply", "utility": u, "page": "data/_area_jukyu",
+             "release": {"held": RULE, "utilities": ["HOKKAIDO", "KYUSHU"]}, "held": 2024, "problem": None} for u in ("HOKKAIDO", "KYUSHU")]
+    hokkaido, kyushu = rc.check(rows, get=lambda url: pytest.fail(f"a held row made a request: {url}"), listing=_listing(names))
+    assert (hokkaido["status"], hokkaido["fiscal_year"], hokkaido["utility"]) == (rc.FOUND, 2025, "HOKKAIDO")
+    assert (kyushu["status"], kyushu["fiscal_year"], kyushu["utility"]) == (rc.NO_MATCH, None, "KYUSHU")
+
+
 def test_a_name_is_matched_whole():
     assert jukyu.PUBLISHED.fullmatch("kyushu_eria_jukyu_202504_09.csv")
     assert jukyu.PUBLISHED.fullmatch("eria_jukyu_202504_09.csv")

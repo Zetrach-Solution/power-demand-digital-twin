@@ -13,7 +13,10 @@ RECORD_CURTAILMENT_YEARS), leaves public_data.pv_curtailment untouched. Uses no 
 (these are published area totals). The engine reads the curtailment column alone (decision 0006).
 Held files: from FY2024 on, every utility publishes one file a month, eria_jukyu_<YYYYMM>_<NN>.csv, NN the area code (AREA). Named
 with no file, a utility's twelve held files of the year are taken from data/_area_jukyu/ (`year_files`), with or without a <utility>_
-prefix; a missing month is refused, by name, before any database call. `held_years` is the release watcher's `held` rule.
+prefix; a missing month is refused, by name, before any database call. `held_years` is the release watcher's `held` rule, one utility at
+a time (#1764): a utility's year is released when its own area holds the twelve months, whatever the other areas hold.
+Run by pgdt_load_area_supply (orchestration/pgdt_loaders.py): `--fetch` first, then `--fiscal-year N` with the utilities a release event
+or a person names.
 Landing (`--fetch`, #1755), which is not loading, and reads no database: the pages of LISTINGS link each month as a static anchor; every month
 that has ended (Tokyo time) and is not held is fetched through dt/ingest/polite_http.py, kept only when every row falls in its month, and
 written once under its published name with a .json retrieval record (sha256, url, page, headers). A page that fails is named and the other
@@ -311,16 +314,18 @@ def year_files(fy, name, folder=FOLDER, listing=None):
     return files, missing
 
 
-def held_years(folder=FOLDER, listing=None):
-    """The fiscal years N, ascending, for which every area 01 to 10 has its twelve monthly files in `folder`: the release watcher's
-    `held` rule for the area supply-demand records (dt/ingest/release_check.py). `listing(folder)` lists the folder's files (the tests
-    pass their own); the listing is flat, so a year held in a subfolder is not reported."""
+def held_years(folder=FOLDER, listing=None, utility=None):
+    """The fiscal years N, ascending, for which the area of `utility` (any case; with none, every area 01 to 10) has its twelve monthly
+    files in `folder`: the release watcher's `held` rule for the area supply-demand records (dt/ingest/release_check.py), one row per
+    utility. `listing(folder)` lists the folder's files (the tests pass their own); the listing is flat, so a year held in a subfolder is
+    not reported."""
+    codes = AREA_CODES if utility is None else (AREA[utility.lower()],)
     held = _held(folder, listing)
-    years = {int(ym[:4]) - (int(ym[4:]) < 4) for ym, _ in held}
+    years = {int(ym[:4]) - (int(ym[4:]) < 4) for ym, ac in held if ac in codes}
     return [
         fy
         for fy in sorted(years)
-        if all((ym, ac) in held for ym in fiscal_months(fy) for ac in AREA_CODES)
+        if all((ym, ac) in held for ym in fiscal_months(fy) for ac in codes)
     ]
 
 

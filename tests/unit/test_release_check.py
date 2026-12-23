@@ -85,7 +85,22 @@ def test_the_rules_are_the_dbt_sources_own():
     assert rows and all(r["problem"] is None for r in rows) and any("pattern" in r["release"] for r in rows)
     held = {r["family"]: r["release"]["held"] for r in rows if "held" in r["release"]}
     assert held == {"meti": "dt.ingest.ingest_meti_fy2024:held_years", "msm": "dt.ingest.etl_msm_gpv:held_years",
-                    "egc": "dt.ingest.ingest_egc_voltage:held_years", "fit_facilities": "dt.ingest.ingest_fit_setsubi_national:held_years"}
+                    "egc": "dt.ingest.ingest_egc_voltage:held_years", "fit_facilities": "dt.ingest.ingest_fit_setsubi_national:held_years",
+                    "area_supply": "dt.ingest.ingest_area_jukyu:held_years"}
+
+
+def test_a_held_rule_with_utilities_gives_one_row_per_utility_with_no_request(tmp_path):
+    """#1764: the area records' rule names its utilities; each row is asked for its own utility's years, so one area held is one release."""
+    from dt.ingest import ingest_area_jukyu as jukyu
+
+    rows = [r for r in rc.rules() if r["inventory"] == "area_supply"]
+    assert [r["utility"] for r in rows] == ["HOKKAIDO", "TOHOKU", "TEPCO", "CHUBU", "HOKURIKU", "KANSAI", "CHUGOKU", "SHIKOKU", "KYUSHU", "OKINAWA"]
+    assert all(r["family"] == "area_supply" and r["held"] == 2024 and r["problem"] is None for r in rows)
+    names = [f"eria_jukyu_{ym}_08.csv" for ym in jukyu.fiscal_months(2025)]                     # Shikoku's twelve months of FY2025, and nobody else's
+    got = rc.check(rows, get=_never, today=TODAY, listing=_files(tmp_path, *names))
+    assert len(got) == 10 and all(g["page"] == "data/_area_jukyu" for g in got)
+    assert [(g["utility"], g["fiscal_year"]) for g in got if g["status"] == rc.FOUND] == [("SHIKOKU", 2025)]
+    assert all(g["status"] == rc.NO_MATCH for g in got if g["utility"] != "SHIKOKU")
 
 
 # ---- a `held` rule (#1581): the loader's own folder, listed; no request -------------------------------------------------------------------

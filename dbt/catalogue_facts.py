@@ -21,7 +21,8 @@ code calls.
 dbt/models/catalogue_inputs.md ends with the doc block `source_inventory` (#1401): one line per public source, from the inventory rows that
 `config.meta` of the source tables carry (`inventory`, `published_through`, `ingested_by`, `held`, `no_freshness`) and their freshness blocks.
 Each row's `release` says how the release watcher finds the latest fiscal year (releases(); #1408): a pattern read on its page, or, for a page a
-machine may not read, the loader's own test of its held files (`held`), and --check refuses a row without one.
+machine may not read, the loader's own test of its held files (`held`, with `utilities` for a test held per utility, one row each; #1764),
+and --check refuses a row without one.
 """
 import argparse
 import ast
@@ -243,12 +244,15 @@ HELD = re.compile(r"dt\.ingest\.[a-z_][a-z0-9_]*:[a-z_][a-z0-9_]*")
 def _release_problem(rule):
     """Why `rule` is not a release rule, or None: `{pattern: <regex with one group, the year>, era: western | reiwa}` (a page read for its
     years), `{held: "dt.ingest.<module>:<function>"}` (the loader's own test of which fiscal years its held files complete, for a page a
-    machine may not read) or `{none: <reason>}`."""
+    machine may not read; with `utilities: [<NAME>, ...]` it is asked once per utility) or `{none: <reason>}`."""
     if not isinstance(rule, dict):
         return f"no `release` rule (got {rule!r})"
     if set(rule) == {"none"}:
         return None if isinstance(rule["none"], str) and rule["none"].strip() else "`none` needs its reason"
-    if set(rule) == {"held"}:
+    if set(rule) in ({"held"}, {"held", "utilities"}):
+        u = rule.get("utilities", ["ALL"])
+        if not (isinstance(u, list) and u and all(isinstance(x, str) and x.isupper() for x in u) and len(set(u)) == len(u)):
+            return f"`utilities` of a `held` rule is a list of distinct utility names in capitals, got {u!r}"
         if not (isinstance(rule["held"], str) and HELD.fullmatch(rule["held"])):
             return f"`held` names a function of a dt.ingest module as \"dt.ingest.<module>:<function>\", got {rule['held']!r}"
         module, function = rule["held"].split(":")
@@ -276,7 +280,8 @@ def held_year(text, utility=None):
 
 
 def releases():
-    """The release watcher's rows (dt/ingest/release_check.py): one per inventory row, and one per utility for the flow source, as
+    """The release watcher's rows (dt/ingest/release_check.py): one per inventory row, and one per utility for the flow source and for a
+    `held` rule that names `utilities`, as
     {inventory, family, utility, page, release, held, problem}. `family` is the loader family's key, or None for a publisher no family loads;
     `problem` says why the rule is not one, or is None. The flow source's rules are `config.meta.release.utilities`, beside its
     `published_through` (whose shape dt/publish/freshness_rows.py reads), and its pages are orchestration/freshness_published.yaml's."""
@@ -297,8 +302,11 @@ def releases():
                         "problem": "a rule for a utility the record does not list"} for u in rules if u not in p["utilities"])
         else:
             rule = p.get("release")
-            out.append({"inventory": key, "family": family, "utility": None, "page": p["page"], "release": rule,
-                        "held": held_year(m["held"]), "problem": _release_problem(rule)})
+            # a `held` rule of named utilities: one row per utility, each released when its own files are held (#1764)
+            each = rule.get("utilities") if isinstance(rule, dict) and "held" in rule else None
+            out.extend({"inventory": key, "family": family, "utility": u, "page": p["page"], "release": rule,
+                        "held": held_year(m["held"], u), "problem": _release_problem(rule)}
+                       for u in (each if isinstance(each, list) and each else [None]))
     return out
 
 

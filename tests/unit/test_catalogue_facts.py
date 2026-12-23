@@ -474,7 +474,8 @@ def test_every_family_and_every_unloaded_publisher_has_exactly_one_inventory_row
             continue
         dag, _, loaders = by.partition(": ")
         assert dag == family.dag_id and dag in dags, relation                     # the DAG id names a file of orchestration/dags
-        modules = [loader.run.split(":")[0] for loader in family.loaders if not loader.derived]   # a derived task ingests no publisher's files (#1522)
+        # a derived task ingests no publisher's files (#1522); a module two tasks run (the area records' landing and load, #1764) is named once
+        modules = list(dict.fromkeys(loader.run.split(":")[0] for loader in family.loaders if not loader.derived))
         if m["inventory"] == "flow":
             assert not any(mod in str(t) for mod in modules), relation             # the served file names no flow loader module (NEVER_NAMED)
         else:
@@ -528,8 +529,17 @@ def test_every_inventory_row_has_a_release_rule_and_the_flow_source_one_per_util
         rule = r["release"]
         if "pattern" in rule:
             assert not re.search(r"(19|20)\d\d", rule["pattern"]), r                              # a pattern only: no year is typed
-        assert r["utility"] is None or r["inventory"] == "flow", r
+        assert r["utility"] is None or r["inventory"] == "flow" or r["utility"] in rule.get("utilities", ()), r
     assert any("pattern" in r["release"] and r["family"] for r in rows)                           # at least one loader family is watched
+    # #1764: a `held` rule with utilities, one row per utility on the record's one page; the flow rows' shape is unchanged
+    area = [r for r in rows if r["inventory"] == "area_supply"]
+    assert [r["utility"] for r in area] == list(pgdt_loaders.FAMILIES["area_supply"].utilities)
+    assert all(r["page"] == "data/_area_jukyu" and r["release"]["held"] == "dt.ingest.ingest_area_jukyu:held_years" for r in area)
+    assert all(r["held"] == 2024 and r["family"] == "area_supply" for r in area)
+    assert all("utilities" not in r["release"] for r in flow if r["release"])                     # the flow rows keep a rule per utility's page
+    assert cf._release_problem({"held": "dt.ingest.ingest_area_jukyu:held_years", "utilities": ["KYUSHU", "TEPCO"]}) is None
+    for bad in ([], ["kyushu"], ["KYUSHU", "KYUSHU"], "KYUSHU", [3]):
+        assert cf._release_problem({"held": "dt.ingest.ingest_area_jukyu:held_years", "utilities": bad}), bad
 
 
 def test_a_release_rule_that_is_not_one_is_named():
