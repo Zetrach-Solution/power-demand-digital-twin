@@ -82,7 +82,7 @@ const values: Values = {
   size_kw: "5000",
   power_kw: "2000",
   duration_h: "4",
-  round_trip_efficiency: "0.9",
+  round_trip_efficiency: "90",
   non_firm_share: "100",
 };
 const part = (
@@ -136,7 +136,7 @@ describe("the What-if form's bounds", () => {
   it("refuse the exclusive minimum itself and say 'above'", () => {
     const eff = boundOf("add_storage", "round_trip_efficiency");
     expect(outOfRange("0", eff)?.row).toBe("What-if, range, above");
-    expect(outOfRange("0.5", eff)).toBeNull();
+    expect(outOfRange("50", eff)).toBeNull();
   });
   it("say 'not a number' for text the browser cannot read, which it reports as empty (#1710)", () => {
     const size = boundOf("add_load", "size_kw");
@@ -286,7 +286,7 @@ describe("the spec the tab submits", () => {
     expect(blockers([NEW_PART])).toEqual([{ position: 0, field: "size_kw" }]);
     expect(blockers([part("add_load")])).toEqual([]);
     expect(blockers([store({ power_kw: "-1" })])).toEqual([{ position: 0, field: "power_kw" }]);
-    expect(blockers([store({ round_trip_efficiency: "0" })])).toEqual([
+    expect(blockers([store({ round_trip_efficiency: "101" })])).toEqual([
       { position: 0, field: "round_trip_efficiency" },
     ]);
     // A number input holding text the browser cannot parse ("1e") reports its value as "".
@@ -732,7 +732,7 @@ describe("the storage sizing hint (#1585)", () => {
     const { run_id } = await data.submitScenario(spec);
     for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
     const hint = storageHintOf((await allKpis(data, run_id))!, "AREA_A/S01");
-    expect(hint).toMatchObject({ efficiency: boundOf("add_storage", "round_trip_efficiency").default });
+    expect(hint).toMatchObject({ efficiency: BOUNDS.add_storage.round_trip_efficiency.default });
     expect(hint && "powerMw" in hint && hint.powerMw).toBeGreaterThan(0);
     const keys = ["", ", intro", ", power", ", energy", ", duration", ", efficiency", ", beyond", ", short", ", none"];
     for (const lang of ["en", "ja"] as const)

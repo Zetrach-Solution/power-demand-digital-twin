@@ -58,11 +58,15 @@ interface Bound {
 }
 const boundAsIs = (kind: Kind, field: Field): Bound =>
   ((BOUNDS as Record<Kind, Record<string, Bound>>)[kind] ?? {})[field] ?? {};
-/** A field's bound as the form takes it: the API's, the non-firm share's in percent where the API's is a fraction. */
+/** The fields the form takes in percent and the spec carries as a fraction (#1868): the non-firm share and a store's round-trip efficiency. */
+export const PERCENT: readonly Field[] = [SHARE, "round_trip_efficiency"];
+/** A field's bound as the form takes it: the API's, in percent for a `PERCENT` field where the API's is a fraction. */
 export const boundOf = (kind: Kind, field: Field): Bound =>
-  field === SHARE
+  PERCENT.includes(field)
     ? Object.fromEntries(Object.entries(boundAsIs(kind, field)).map(([k, v]) => [k, v * 100]))
     : boundAsIs(kind, field);
+/** A fraction the spec carries as the percent text the form shows; `toPrecision(12)` drops the float's tail (0.57 × 100), so the text divides back to it. */
+const percentText = (fraction: number) => String(Number((fraction * 100).toPrecision(12)));
 
 /**
  * Null when the text is a number within the bound; otherwise the copy row that says what is wrong, and the bound's {min} and {max}. `badInput` is the field's
@@ -130,7 +134,7 @@ export interface Part {
 export const PARTS_MAX = 3;
 
 const efficiency = boundOf("add_storage", "round_trip_efficiency").default;
-/** A new part: added load, flat, every field empty but the store's efficiency, at the API's default. */
+/** A new part: added load, flat, every field empty but the store's efficiency, at the API's default in percent. */
 export const NEW_PART: Part = {
   kind: "add_load",
   values: {
@@ -171,7 +175,7 @@ export function partOf(m: Modification): Part {
         ...NEW_PART.values,
         power_kw: String(m.power_kw),
         duration_h: String(m.duration_h),
-        round_trip_efficiency: String(m.round_trip_efficiency),
+        round_trip_efficiency: percentText(m.round_trip_efficiency),
       },
       // A run listed by the API carries no dispatch when it is the default.
       dispatch: (m.dispatch as Dispatch | undefined) ?? NEW_PART.dispatch,
@@ -183,9 +187,7 @@ export function partOf(m: Modification): Part {
       ...NEW_PART.values,
       size_kw: String(m.size_kw),
       // A run listed by the API carries no share when it is the default, 1.
-      ...(m.type === "add_load" && m.non_firm_share !== undefined
-        ? { [SHARE]: String(Number((m.non_firm_share * 100).toPrecision(12))) }
-        : {}),
+      ...(m.type === "add_load" && m.non_firm_share !== undefined ? { [SHARE]: percentText(m.non_firm_share) } : {}),
     },
     profile: m.type === "add_load" ? m.profile : "flat",
     // A run listed by the API carries no connection when it is the default.
@@ -212,7 +214,7 @@ function modificationOf(station_id: string, { kind, values: v, profile, dispatch
     station_id,
     power_kw: Number(v.power_kw),
     duration_h: Number(v.duration_h),
-    round_trip_efficiency: Number(v.round_trip_efficiency),
+    round_trip_efficiency: Number(v.round_trip_efficiency) / 100,
   };
   return (dispatch === NEW_PART.dispatch ? store : { ...store, dispatch }) as Modification;
 }
