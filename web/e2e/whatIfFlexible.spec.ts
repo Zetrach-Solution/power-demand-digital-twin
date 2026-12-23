@@ -65,6 +65,7 @@ for (const lang of ["en", "ja"] as const)
       rows["What-if, flexible, hours"]!,
       rows["What-if, flexible, energy"]!,
       rows["What-if, flexible, share"]!,
+      rows["What-if, flexible, share needed"]!,
     ]);
     await expect(flexible).toContainText(rows["What-if, flexible, caveat"]!);
     await expect(page.getByTestId("whatif-curve-flexible-table").locator("caption")).toHaveText(

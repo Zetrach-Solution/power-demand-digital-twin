@@ -353,6 +353,14 @@ const excessOf = (m: Modification & { type: "add_load" }, y: Year) => {
   return Array.from(y.net, (v) => Math.max(0, v + m.size_kw / 1000 - peak));
 };
 
+/** What a flexible load's connection curtails in each hour, in MW: its excess, at most its non-firm share of the load (#1793); none when firm. */
+const curtailedOf = (m: Modification & { type: "add_load" }, y: Year) => {
+  const share = m.non_firm_share ?? 1;
+  // All of the excess at a share of 1: never more than the load, and min() would leave a rounding residue where the hour's flow is the peak.
+  const most = m.connection !== "flexible" ? 0 : share >= 1 ? Infinity : (share * m.size_kw) / 1000;
+  return excessOf(m, y).map((v) => Math.min(v, most));
+};
+
 /**
  * The curtailment profiles at a station, in kW per hour, as the hourly file gives them (#1704): the flexible loads' excess summed, so it sums to the
  * KPI rows' `load_curtailed_energy_kwh`; the fixture curtails no added PV (its `curtailed_energy_kwh` is 0).
@@ -361,7 +369,7 @@ function curtailedAt(mods: Modification[], y: Year) {
   const load = new Array<number>(HOURS).fill(0);
   for (const m of mods)
     if (m.type === "add_load" && m.connection === "flexible")
-      excessOf(m, y).forEach((v, h) => (load[h] = load[h]! + v * 1000));
+      curtailedOf(m, y).forEach((v, h) => (load[h] = load[h]! + v * 1000));
   return { pv: new Array<number>(HOURS).fill(0), load };
 }
 
@@ -379,25 +387,25 @@ function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
     ];
   }
   if (m.type === "add_load") {
-    const excess = excessOf(m, y);
-    const above = excess.reduce((s, v) => s + v, 0) * 1000;
-    const hours = excess.filter((v) => v > 0).length;
+    const curtailed = curtailedOf(m, y);
+    const residual = excessOf(m, y).map((v, h) => v - curtailed[h]!);
+    const cut = curtailed.reduce((s, v) => s + v, 0) * 1000;
     const added = m.size_kw * HOURS;
-    // A flexible load is curtailed where it would pass the stand-in margin, so it adds no overload. That margin is the year's own highest net flow, so
-    // no load fits under it: the firm size is 0.
-    const flexible = m.connection === "flexible";
+    // A flexible load is curtailed where it would pass the stand-in margin, up to its non-firm share, so at the default share it adds no overload. That
+    // margin is the year's own highest net flow, so no load fits under it: the firm size is 0, and any load needs a non-firm share of 1.
     return [
       row("added_energy_kwh", added),
       row("firm_size_kw", 0),
-      row("overload_energy_kwh", flexible ? 0 : above),
+      row("non_firm_share_needed", m.size_kw > 0 ? 1 : 0),
+      row("overload_energy_kwh", residual.reduce((s, v) => s + v, 0) * 1000),
       row("overload_energy_kwh_base", 0),
-      row("overload_hours", flexible ? 0 : hours),
+      row("overload_hours", residual.filter((v) => v > 0).length),
       row("overload_hours_base", 0),
-      ...(flexible
+      ...(m.connection === "flexible"
         ? [
-            row("load_curtailed_hours", hours),
-            row(LOAD_CURTAILED, above),
-            row("load_curtailed_share", added > 0 ? above / added : 0),
+            row("load_curtailed_hours", curtailed.filter((v) => v > 0).length),
+            row(LOAD_CURTAILED, cut),
+            row("load_curtailed_share", added > 0 ? cut / added : 0),
           ]
         : []),
     ];
@@ -686,7 +694,8 @@ export function createFixtureData(
   // A run as the status route and the list both answer it: its status and the project as it was entered (#1726).
   const answerOf = (r: Kept): ScenarioRun => ({
     ...r.run,
-    modifications: r.spec.modifications ?? [],
+    // As submitted: the API's answer leaves an added load's default share unwritten too, which the generated type marks required (ScenarioSpec).
+    modifications: (r.spec.modifications ?? []) as ScenarioRun["modifications"],
     base_case: r.spec.base_case ?? null,
     display_name: r.name ?? null,
     base_case_current: r.build === undefined ? null : r.build === BUILDS.current.id,

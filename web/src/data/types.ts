@@ -226,7 +226,15 @@ export interface DatasetFile {
 
 /** A scenario spec as the write route takes it: the base case, its modifications (AddPV, AddLoad, AddStorage) and its parameters. */
 // The generator turns the schema's inline `$defs` into a property; no spec carries it.
-export type ScenarioSpec = Omit<components["schemas"]["ScenarioSpec"], "$defs">;
+type GeneratedSpec = Omit<components["schemas"]["ScenarioSpec"], "$defs">;
+// The generator marks every field with a default required. An added load's non-firm share (#1793) is optional here, as the API's canonical form leaves
+// its default, 1, unwritten: a body without it is the one sent before it existed.
+type SpecModification<M = NonNullable<GeneratedSpec["modifications"]>[number]> = M extends { non_firm_share: number }
+  ? Omit<M, "non_firm_share"> & { non_firm_share?: number }
+  : M;
+export type ScenarioSpec = {
+  [K in keyof GeneratedSpec]: K extends "modifications" ? SpecModification[] : GeneratedSpec[K];
+};
 /** The write route's answer: the run, new (`queued`) or the organisation's earlier run of the same spec (its own status). */
 export type ScenarioRunAccepted = components["schemas"]["ScenarioRunAccepted"];
 /** One scenario run, as the status route and the list both serve it: its status and the project as it was entered (#1726). */

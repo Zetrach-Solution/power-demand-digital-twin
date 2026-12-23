@@ -57,6 +57,9 @@ import {
   connectionKpis,
   connectionRowsOf,
   loadConnectionsOf,
+  nonFirmNeededOf,
+  fieldsOf,
+  SHARE,
   type Connection,
   type Dispatch,
   type Kind,
@@ -71,7 +74,13 @@ import {
   reportOf,
 } from "./whatIf";
 
-const values: Values = { size_kw: "5000", power_kw: "2000", duration_h: "4", round_trip_efficiency: "0.9" };
+const values: Values = {
+  size_kw: "5000",
+  power_kw: "2000",
+  duration_h: "4",
+  round_trip_efficiency: "0.9",
+  non_firm_share: "100",
+};
 const part = (
   kind: Kind,
   profile: Profile = "flat",
@@ -1406,5 +1415,105 @@ describe("the scenario report (#1667)", () => {
     for (const lang of ["en", "ja"] as const)
       for (const k of [...keys, ", monthhour", ", curtailment", ", sources", ", caveat", ", footer"])
         expect(SERVED_COPY.headroom![lang]![`What-if, report${k}`], `${lang} ${k}`).toBeTruthy();
+  });
+});
+
+describe("a flexible load's non-firm share (#1793)", () => {
+  const flexible = (share: string): Part => ({
+    ...part("add_load", "flat", "reverse_flow", "flexible"),
+    values: { ...values, [SHARE]: share },
+  });
+  it("is a field of a flexible load alone, in percent within the contract's bound, 100 by default", () => {
+    expect(boundOf("add_load", SHARE)).toEqual({ exclusiveMinimum: 0, maximum: 100, default: 100 });
+    expect(NEW_PART.values[SHARE]).toBe("100");
+    expect(fieldsOf(flexible("50"))).toEqual(["size_kw", SHARE]);
+    expect(fieldsOf(part("add_load"))).toEqual(["size_kw"]);
+    expect(fieldsOf(part("add_pv", "flat", "reverse_flow", "flexible"))).toEqual(["size_kw"]);
+    for (const bad of ["0", "-5", "100.5", ""])
+      expect(blockers([flexible(bad)]), bad).toEqual([{ position: 0, field: SHARE }]);
+    expect(blockers([flexible("0.5"), flexible("100")])).toEqual([]);
+    // A firm load never draws the field, so a share it kept from being flexible blocks nothing.
+    expect(blockers([{ ...flexible("0"), connection: "firm" }])).toEqual([]);
+  });
+  it("is sent as a fraction only under 100 percent and on a flexible load, and a re-opened run gives it back", async () => {
+    const base = await createFixtureData("member").getScenarioBaseCase();
+    const sent = (p: Part) => specOf(base, "A/1", [p]).modifications![0]!;
+    const whole = { type: "add_load", station_id: "A/1", size_kw: 5000, profile: "flat", connection: "flexible" };
+    expect(sent(flexible("100"))).toEqual(whole);
+    expect(sent(flexible("30"))).toEqual({ ...whole, non_firm_share: 0.3 });
+    expect(sent({ ...flexible("30"), connection: "firm" })).toEqual({
+      type: "add_load",
+      station_id: "A/1",
+      size_kw: 5000,
+      profile: "flat",
+    });
+    expect(partOf(sent(flexible("30"))).values[SHARE]).toBe("30");
+    expect(partOf(sent(flexible("12.5"))).values[SHARE]).toBe("12.5");
+    expect(partOf(sent(flexible("100"))).values[SHARE]).toBe("100");
+  });
+  it("is named in the assumptions under 1, and a load without one keeps its rows", async () => {
+    const t = createI18n(SERVED_COPY, {}, "en").getFixedT("en", "headroom");
+    const load = { type: "add_load", station_id: "A/1", size_kw: 3000, profile: "flat", connection: "flexible" };
+    const rowsOf = async (m: object) =>
+      assumptionsOf(
+        { modifications: [m as Modification], base_case: null, spec_hash: "abc123" },
+        null,
+        undefined,
+        [],
+        t,
+        { lang: "en" },
+      );
+    const without = await rowsOf(load);
+    expect(await rowsOf({ ...load, non_firm_share: 1 })).toEqual(without);
+    const partial = await rowsOf({ ...load, non_firm_share: 0.3 });
+    const at = partial.findIndex((r) => r.label === t("What-if, connection, share"));
+    expect(partial[at]).toEqual({
+      label: t("What-if, connection, share"),
+      value: "30",
+      unit: "",
+      source: t("What-if, assumptions, entered"),
+    });
+    expect(partial[at - 1]!.label).toBe(t("What-if, connection"));
+    expect([...partial.slice(0, at), ...partial.slice(at + 1)]).toEqual(without);
+  });
+  it("reads each load's needed share by position, or the bare row of a run of one part, at the station alone", () => {
+    const row = (kpi: string, value: number, station_id = "A/1"): ScenarioKpiRow => ({ station_id, kpi, value });
+    const own = [
+      row("0.add_pv.curtailed_energy_kwh", 5),
+      row("1.add_load.non_firm_share_needed", 0.6),
+      row("2.add_load.non_firm_share_needed", 0),
+      row("1.add_load.non_firm_share_needed", 1, "B/2"),
+    ];
+    expect([...nonFirmNeededOf(own, "A/1")]).toEqual([
+      [1, 0.6],
+      [2, 0],
+    ]);
+    expect([...nonFirmNeededOf([row("non_firm_share_needed", 1)], "A/1")]).toEqual([[0, 1]]);
+    expect(nonFirmNeededOf([row("firm_size_kw", 20)], "A/1").size).toBe(0);
+  });
+  it("leaves overload on the fixture's flexible load at 50 percent, curtails less, and needs all of it non-firm", async () => {
+    const data = createFixtureData("member");
+    const base = await data.getScenarioBaseCase();
+    const kpisOf = async (p: Part) => {
+      const { run_id } = await data.submitScenario(specOf(base, "AREA_A/S01", [p]));
+      for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
+      return new Map((await allKpis(data, run_id))!.map((r) => [r.kpi, r.value]));
+    };
+    const [whole, half] = [await kpisOf(flexible("100")), await kpisOf(flexible("50"))];
+    expect(whole.get("overload_hours")).toBe(0);
+    expect(half.get("overload_hours")).toBeGreaterThan(0);
+    expect(half.get("overload_energy_kwh")).toBeGreaterThan(0);
+    expect(half.get(LOAD_CURTAILED)).toBeLessThan(whole.get(LOAD_CURTAILED)!);
+    expect(half.get(LOAD_CURTAILED)! + half.get("overload_energy_kwh")!).toBeCloseTo(whole.get(LOAD_CURTAILED)!, 3);
+    expect([whole.get("non_firm_share_needed"), half.get("non_firm_share_needed")]).toEqual([1, 1]);
+  });
+  it("has a copy row for the field, its hint and the needed share in both languages", () => {
+    for (const lang of ["en", "ja"] as const)
+      for (const row of [
+        "What-if, connection, share",
+        "What-if, connection, share, hint",
+        "What-if, flexible, share needed",
+      ])
+        expect(SERVED_COPY.headroom![lang]![row], `${lang} ${row}`).toBeTruthy();
   });
 });
