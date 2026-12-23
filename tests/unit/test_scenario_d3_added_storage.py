@@ -8,8 +8,10 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from pddt_scenarios import d1_added_pv
 from pddt_scenarios.base_case import BaseCase, apply_delta
-from pddt_scenarios.d3_added_storage import AddStorage, apply, dispatch, peak_shave
+from pddt_scenarios.d1_added_pv import AddPV
+from pddt_scenarios.d3_added_storage import AddStorage, apply, capture, dispatch, peak_shave
 from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
 
 _power = st.floats(min_value=0, max_value=50_000, allow_nan=False, allow_infinity=False)
@@ -110,6 +112,68 @@ def test_the_delta_keeps_the_dispatchs_flow_and_state_of_charge_as_its_operating
     flow, soc = _flow(base, spec)
     assert np.array_equal(delta.storage_kw, flow) and np.array_equal(delta.storage_soc_kwh, soc)
     assert np.array_equal(delta.net_flow_kw, delta.storage_kw)
+
+
+def _curtailed_frame(base: BaseCase, pv_kw: float) -> BaseCase:
+    """The base case with `pv_kw` kW of added PV (D1): a frame that carries the PV's curtailment."""
+    return apply_delta(base, d1_added_pv.apply(base, AddPV(station_id="S1", size_kw=pv_kw)))
+
+
+def _capture(power: float, duration: float, efficiency: float) -> AddStorage:
+    return AddStorage(
+        station_id="S1",
+        power_kw=power,
+        duration_h=duration,
+        round_trip_efficiency=efficiency,
+        dispatch="capture",
+    )
+
+
+@given(base_cases(), _power, _power, _duration, _efficiency)
+def test_a_capture_store_charges_only_curtailed_pv_and_discharges_only_down_to_the_reverse_margin(
+    base: BaseCase, pv_kw: float, power: float, duration: float, efficiency: float
+):
+    frame = _curtailed_frame(base, pv_kw)
+    spec = _capture(power, duration, efficiency)
+    flow, soc, taken = capture(frame, spec)
+    assert np.all(taken <= frame.pv_curtailed_kw) and np.all(taken <= power)
+    assert np.all(flow <= 0) and np.all(flow[taken > 0] == 0)
+    assert np.all(soc >= 0) and np.all(soc <= spec.energy_capacity_kwh)
+    scenario = frame.net_flow_kw + flow
+    assert np.all(scenario[flow < 0] >= -frame.limit_kw)
+    kpis = apply(frame, spec).kpis
+    assert kpis["charged_energy_kwh"] == 0
+    assert kpis["captured_energy_kwh"] == pytest.approx(taken.sum())
+    assert 0 <= kpis["captured_share"] <= 1 + 1e-12
+
+
+@given(base_cases(), _power, _duration, _efficiency)
+def test_a_capture_store_of_no_power_captures_nothing(
+    base: BaseCase, pv_kw: float, duration: float, efficiency: float
+):
+    delta = apply(_curtailed_frame(base, pv_kw), _capture(0, duration, efficiency))
+    assert delta.is_empty() and delta.kpis["captured_energy_kwh"] == 0
+
+
+@given(base_cases(), _power, _power, _power, _duration, _duration, _efficiency)
+def test_a_larger_power_or_duration_never_captures_less(
+    base: BaseCase, pv_kw: float, a: float, b: float, c: float, d: float, efficiency: float
+):
+    frame = _curtailed_frame(base, pv_kw)
+    (low, high), (short, long) = sorted((a, b)), sorted((c, d))
+
+    def captured(power: float, duration: float) -> float:
+        return apply(frame, _capture(power, duration, efficiency)).kpis["captured_energy_kwh"]
+
+    smaller = captured(low, short)
+    assert captured(high, short) >= smaller * (1 - 1e-12)
+    assert captured(low, long) >= smaller * (1 - 1e-12)
+
+
+def test_a_capture_store_on_a_frame_without_curtailment_does_nothing():
+    delta = apply(_station(), _capture(30, 2, 1))
+    assert delta.is_empty()
+    assert delta.kpis["captured_energy_kwh"] == 0 and delta.kpis["captured_share"] == 0
 
 
 def _station() -> BaseCase:

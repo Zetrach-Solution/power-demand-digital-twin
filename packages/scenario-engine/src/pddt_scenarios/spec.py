@@ -206,17 +206,33 @@ class ScenarioSpec(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _no_pv_after_a_peak_shaving_store(self) -> Self:
+    def _no_pv_after_a_peak_shaving_or_capture_store(self) -> Self:
         # A peak-shaving store recharges from the grid in any hour under the margin, so a PV listed after it could find less export to
         # take and be curtailed more by a larger store; listed before it, the PV's curtailment is set first (`engine`'s composition rule).
-        shaving = None
+        # A capture store charges only from the curtailment of the PVs listed before it: it needs one, and one store takes it all.
+        stores = {"peak_shave": "peak-shaving", "capture": "capture"}
+        first: tuple[int, str] | None = None
+        captured: int | None = None
+        pv = False
         for position, m in enumerate(self.modifications):
-            if getattr(m, "dispatch", None) == "peak_shave" and shaving is None:
-                shaving = position
-            elif shaving is not None and getattr(m, "type", None) == "add_pv":
+            mode = getattr(m, "dispatch", None)
+            if mode == "capture":
+                if captured is not None:
+                    raise ValueError(
+                        f"modification {position} is a second capture store, after the one at {captured}: list one"
+                    )
+                if not pv:
+                    raise ValueError(
+                        f"modification {position} is a capture store with no add_pv before it: list the add_pv first"
+                    )
+                captured = position
+            if mode in stores and first is None:
+                first = (position, stores[mode])
+            elif first is not None and getattr(m, "type", None) == "add_pv":
                 raise ValueError(
-                    f"modification {position} adds PV after the peak-shaving store at {shaving}: list every add_pv before it"
+                    f"modification {position} adds PV after the {first[1]} store at {first[0]}: list every add_pv before it"
                 )
+            pv = pv or getattr(m, "type", None) == "add_pv"
         return self
 
 

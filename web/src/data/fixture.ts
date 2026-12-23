@@ -9,6 +9,7 @@ import {
   connectionKpiRow,
   connectionKpis,
   loadConnectionsOf,
+  partRows,
   sameBaseCase,
   type ComparedRun,
 } from "../regions/whatif/compare";
@@ -397,7 +398,8 @@ function storageAt(mods: Modification[]) {
   const kw = new Array<number>(HOURS).fill(0);
   const soc_kwh = new Array<number>(HOURS).fill(0);
   for (const m of mods) {
-    if (m.type !== "add_storage") continue;
+    // A capture store (#1846) has nothing to capture where the fixture curtails no added PV: it neither charges nor discharges.
+    if (m.type !== "add_storage" || m.dispatch === "capture") continue;
     const full = m.power_kw * m.duration_h * m.round_trip_efficiency;
     for (let h = 0; h < HOURS; h++) {
       const k = h % 24;
@@ -453,8 +455,11 @@ function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
         : []),
     ];
   }
-  const charged = m.power_kw * m.duration_h * 365;
+  // A capture store (#1846) charges only from curtailed PV, none from the grid; the fixture curtails no added PV, so it captures and discharges nothing.
+  const capture = m.dispatch === "capture";
+  const charged = capture ? 0 : m.power_kw * m.duration_h * 365;
   return [
+    ...(capture ? [row("captured_energy_kwh", 0), row("captured_share", 0)] : []),
     row("charged_energy_kwh", charged),
     row("curtailed_energy_kwh", 0),
     row("discharged_energy_kwh", charged * m.round_trip_efficiency),
@@ -958,6 +963,11 @@ export function createFixtureData(
       const title = copy["What-if, file, title"]!.replace("{built}", day);
       const eol = String.fromCharCode(13, 10);
       const cell = (v: string | number | null) => (v === null ? "" : `"${String(v).replace(/"/g, '""')}"`);
+      const kind: Record<string, string> = {
+        add_load: "What-if, kind, demand",
+        add_storage: "What-if, kind, storage",
+        add_pv: "What-if, kind, pv",
+      };
       if (other) {
         if (format !== "csv") throw new ApiError(400, { code: "bad-request", message: "bad request" });
         if (!sameBaseCase(r.spec.base_case ?? null, other.spec.base_case ?? null))
@@ -967,11 +977,6 @@ export function createFixtureData(
           base_case: x.spec.base_case ?? null,
         })) as [ComparedRun, ComparedRun];
         const keys = [...new Set([...a.kpis, ...b.kpis].map((k) => k.station_id))].sort((p, q) => at(p) - at(q));
-        const kind: Record<string, string> = {
-          add_load: "What-if, kind, demand",
-          add_storage: "What-if, kind, storage",
-          add_pv: "What-if, kind, pv",
-        };
         const lines = keys.flatMap((s) => {
           const u = units[at(s)]!;
           const kpis = (compareRuns(a, b, s) ?? []).map(
@@ -1010,12 +1015,19 @@ export function createFixtureData(
         };
       }
       const filename = `pddt_whatif_${station}_${day}_${r.run.spec_hash.slice(0, 8)}.${format}`;
-      // Each station's compare rows, then each added load's connection rows (#1694) as `part<n>.<kpi>`, with_project alone, as the data side's file has them.
+      // Each station's compare rows, then a combined project's part rows (#1493) and each added load's connection rows (#1694) as `part<n>.<kpi>`,
+      // with_project alone, as the data side's file has them.
       const lines = stations.flatMap((s) => {
         const u = units[at(s)]!;
         const compared = compareRows(rows, s).map((c) => {
           const change = c.base === null ? null : c.scenario - c.base;
           return [s, u.name, u.area, c.kpi, copy[`What-if, kpi, ${c.kpi}`]!, c.base, c.scenario, change];
+        });
+        const parts = partRows(rows, s).map((p) => {
+          const label = copy["What-if, file, part"]!.replace("{n}", String(p.position + 1))
+            .replace("{kind}", copy[kind[p.type]!]!)
+            .replace("{kpi}", copy[`What-if, kpi, ${p.kpi}`]!);
+          return [s, u.name, u.area, `part${p.position + 1}.${p.kpi}`, label, null, p.scenario, null];
         });
         const connected = loadConnectionsOf(rows, s, r.spec.modifications ?? []).flatMap((l) =>
           connectionKpis(l).map(({ kpi, value }) => {
@@ -1025,7 +1037,7 @@ export function createFixtureData(
             return [s, u.name, u.area, `part${l.position + 1}.${kpi}`, label, null, value, null];
           }),
         );
-        return [...compared, ...connected];
+        return [...compared, ...parts, ...connected];
       });
       if (format === "geojson")
         return {

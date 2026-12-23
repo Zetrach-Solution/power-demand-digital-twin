@@ -19,13 +19,20 @@ later one is curtailed first, and a firm load listed after a flexible one finds 
 
 Storage (D3) leaves PV unchanged, and D1 shapes an added PV by the frame's PV, so the store discharges only in hours where a later added
 PV produces nothing. A store listed before a PV charges from the export it finds and discharges after, which lifts that PV's reverse flow
-and lowers its curtailment. A store listed after a PV finds the PV's curtailment already set (last in, first out) and absorbs only the
-export left after it.
+and lowers its curtailment. A store listed after a PV finds the PV's curtailment already set (last in, first out): in `reverse_flow` or
+`peak_shave` mode it absorbs only the export left after it.
+
+A store in D3's `capture` mode (curtailment capture) is listed after the PVs and takes the curtailment they leave: the frame carries the
+added PV curtailed so far (`BaseCase.pv_curtailed_kw`, summed by `apply_delta`), the store charges only from it and releases it in hours
+with room under the reverse margin. The curtailment and `curtailed_energy_kwh` stay the export limit's cut; the store reports what it
+recovers of it. `ScenarioSpec` refuses an `add_pv` after a capture store, a capture store with no `add_pv` before it, and a second one.
 
 So a store listed after a part cannot lift that part's own firm size. When a spec holds added storage, each added PV and added load also
 reports its storage-backed firm size (`sizing.storage_backed_firm_size`) on the frame it is given: the largest size of its shape that a
 co-located store of the spec's storage parts' summed power and energy, at their lowest round-trip efficiency, keeps uncurtailed and under
 the margin, whatever the stores' order or dispatch mode. It is a screening bound beside the run, not a dispatch: no flow changes for it.
+On the PV side a run reproduces it: a PV of that size followed by a `capture` store of the same power, energy and efficiency captures all
+of the PV's curtailed energy within rounding.
 
 A peak-shaving store (D3's `peak_shave` mode) recharges from the grid in any hour under the margin, PV hours included, so a PV listed after
 it could be curtailed more by a larger store. `ScenarioSpec` refuses an `add_pv` listed after one: every curtailment is then set before

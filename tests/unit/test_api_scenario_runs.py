@@ -793,7 +793,7 @@ EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {bu
                "Footer, caveat": "Estimates by this project.", "Series export, terms": "For the member's own use.",
                "What-if, connection": "Connection", "What-if, connection, firm": "Firm", "What-if, connection, flexible": "Flexible",
                "What-if, connection, share": "Non-firm share (%)", scenario_export.FIRST_RUN: "First run {hash}.", scenario_export.SECOND_RUN: "Second run {hash}.",
-               **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.KPIS},
+               **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.PART_ORDER},
                **{row: f"label pv {k}" for k, row in scenario_export.PV_ROWS.items()}, **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()}}
 
 
@@ -1209,7 +1209,8 @@ def test_the_file_pairs_the_kpis_as_the_tab_does_on_the_shared_cases():
 @pytest.mark.parametrize("name_start, kinds", [("two parts, PV then storage", ("pv", "storage")), ("the same two parts, storage then PV", ("storage", "pv")),
                                                ("load then PV", ("load", "pv")), ("a flexible load", ("flexible",)), ("a firm load alone", ("load",)),
                                                ("two loads, firm then flexible", ("half", "half flexible")), ("a PV alone", ("pv",)),
-                                               ("a PV with storage", ("pv", "storage")), ("a load with storage", ("load", "storage"))])
+                                               ("a PV with storage", ("pv", "storage")), ("a load with storage", ("load", "storage")),
+                                               ("a PV then a capture store", ("pv", "capture"))])
 def test_the_combined_cases_are_the_engines_own_figures_on_its_hand_built_station(name_start, kinds):
     from test_scenario_engine import _spec, _station
 
@@ -1219,6 +1220,7 @@ def test_the_combined_cases_are_the_engines_own_figures_on_its_hand_built_statio
     from pddt_scenarios.engine import run
 
     part = {"pv": AddPV(station_id="S1", size_kw=150), "storage": AddStorage(station_id="S1", power_kw=30, duration_h=2),
+            "capture": AddStorage(station_id="S1", power_kw=30, duration_h=2, dispatch="capture"),
             "load": AddLoad(station_id="S1", size_kw=60), "flexible": AddLoad(station_id="S1", size_kw=60, connection="flexible"),
             "half": AddLoad(station_id="S1", size_kw=30), "half flexible": AddLoad(station_id="S1", size_kw=30, connection="flexible")}
     kpis = run(_station(), _spec(*(part[k] for k in kinds))).kpis
@@ -1342,6 +1344,25 @@ def test_a_pv_runs_files_carry_its_firm_size_under_its_own_label_and_no_connecti
     props = _connection_file("a PV curtailed", "geojson")
     assert [k for k in props if k.startswith("part")] == ["part1.firm_size_kw", "part1.curtailed_hours", "part1.curtailed_share"]
     assert props["part1.curtailed_share"] == 0.25
+
+
+def test_a_capture_runs_files_carry_its_captured_energy_and_share_after_its_storage_rows_and_other_runs_none():
+    """#1846: a capture store's captured energy and share are its part rows after its charged and discharged energy, the share a fraction as every
+    share in the file; a run without them, the plain PV then storage, has no such row and no such property."""
+    _, lines = _connection_file("a PV then a capture store", "csv")
+    assert [r[3:6] for r in lines if r[3].startswith("part2.")] == [
+        ["part2.charged_energy_kwh", "Part 2, Storage: label charged_energy_kwh", ""],
+        ["part2.discharged_energy_kwh", "Part 2, Storage: label discharged_energy_kwh", ""],
+        ["part2.captured_energy_kwh", "Part 2, Storage: label captured_energy_kwh", ""],
+        ["part2.captured_share", "Part 2, Storage: label captured_share", ""],
+    ]
+    assert [r[6] for r in lines if r[3].startswith("part2.captured")] == ["10950", "0.25"]
+    props = _connection_file("a PV then a capture store", "geojson")
+    assert [k for k in props if k.startswith("part2.")][-2:] == ["part2.captured_energy_kwh", "part2.captured_share"]
+    assert props["part2.captured_share"] == 0.25
+    _, plain = _connection_file("two parts, PV then storage", "csv")
+    assert not any("captured" in r[3] for r in plain)
+    assert not any("captured" in k for k in _connection_file("two parts, PV then storage", "geojson"))
 
 
 @pytest.mark.parametrize("name_start, kind, label", [("a PV with storage", "Added PV", "label pv storage_backed_firm_size_kw"),

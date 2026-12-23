@@ -21,11 +21,13 @@ Airflow DAG `scenario_run` calls its steps and it imports nothing of Airflow.
   Its connection is firm or flexible; a flexible load may name its non-firm share, the part that may be curtailed, and every load
   reports its firm size and the least non-firm share at which it adds no overload hour.
 - D3, added storage (`pddt_scenarios.d3_added_storage`, entry point `add_storage`): a power in kW at a stated duration and round-trip
-  efficiency, dispatched by a stated rule in one of two modes, the spec's `dispatch`: `reverse_flow`, the default (charge from reverse
+  efficiency, dispatched by a stated rule in one of three modes, the spec's `dispatch`: `reverse_flow`, the default (charge from reverse
   flow, discharge into forward flow in hours without PV, in layers of power so that a larger store charges at least as much in every
-  hour; `dispatch` gives its hourly flow and state of charge), or `peak_shave` (discharge above the operating margin, charge from the
-  grid below it: the sizing hint's rule with a finite store; `peak_shave`). It changes the net flow only. A spec lists every `add_pv`
-  before a peak-shaving store.
+  hour; `dispatch` gives its hourly flow and state of charge), `peak_shave` (discharge above the operating margin, charge from the
+  grid below it: the sizing hint's rule with a finite store; `peak_shave`), or `capture` (curtailment capture: charge only from the
+  added PV the frame already curtails, `BaseCase.pv_curtailed_kw`, discharge under the reverse margin; `capture`, which also reports
+  `captured_energy_kwh` and `captured_share`). It changes the net flow only. A spec lists every `add_pv` before a peak-shaving or
+  capture store, and holds at most one capture store, after an `add_pv`.
 - The storage sizing hint (`pddt_scenarios.sizing`, not a modification type): `storage_hint(frame, efficiency)`, the battery that keeps a
   frame's year at or under the operating margin by a stated rule (discharge the excess, charge from the grid below the margin), at
   D3's default round-trip efficiency (`sizing.EFFICIENCY`). Its KPIs: `storage_hint.power_kw`, `storage_hint.energy_kwh` and
@@ -35,7 +37,8 @@ Airflow DAG `scenario_run` calls its steps and it imports nothing of Airflow.
   the largest added PV or added load of a shape that a co-located store keeps uncurtailed and under the margin, bisected from the
   plain firm size (`base_case.firm_size`, D1's and D2's) to `sizing.TOLERANCE`. When a spec holds added storage, `engine.run` reports it
   for each added PV and added load as `<position>.<type>.storage_backed_firm_size_kw`, at the storage parts' summed power and energy
-  and their lowest round-trip efficiency.
+  and their lowest round-trip efficiency. On the PV side a run reproduces it: an `add_pv` of that size followed by D3 in `capture`
+  mode at the same power, energy and efficiency captures all of the PV's curtailed energy within `sizing.ROUNDING`.
 
 The package has no `pyproject.toml` of its own: the repository's root `pyproject.toml` lists `src/` among its package roots, so the
 repository's `-e .` install (CLAUDE.md, the CI action setup-pgdt) installs `pddt_scenarios` from source with its dependencies from

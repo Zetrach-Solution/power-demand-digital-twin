@@ -45,18 +45,22 @@ def _series(name: str, values: ArrayLike) -> Series:
 
 @dataclass(frozen=True, eq=False)
 class BaseCase:
-    """One station's base case: 8,760 hours of net flow, demand and PV in kW, and the operating capacity in kVA."""
+    """One station's base case: 8,760 hours of net flow, demand and PV in kW, and the operating capacity in kVA.
+
+    `pv_curtailed_kw` is the added PV curtailed in each hour by the modifications already applied to this frame (`apply_delta`), zero in a
+    base case: never read from the lake, and not part of `equals`. Only D3's `capture` mode reads it."""
 
     station_id: str
     net_flow_kw: Series
     demand_kw: Series
     pv_kw: Series
     capacity_kva: float
+    pv_curtailed_kw: Series = field(default_factory=lambda: np.zeros(HOURS))
 
     def __post_init__(self) -> None:
         if not self.station_id:
             raise ValueError("station_id: must not be empty")
-        for name in ("net_flow_kw", "demand_kw", "pv_kw"):
+        for name in ("net_flow_kw", "demand_kw", "pv_kw", "pv_curtailed_kw"):
             object.__setattr__(self, name, _series(name, getattr(self, name)))
         if np.any(self.pv_kw < 0):
             raise ValueError("pv_kw: PV generation is never negative")
@@ -90,7 +94,7 @@ class Delta:
 
     The curtailment profiles, in kW per hour, zero where nothing is curtailed: `pv_curtailed_kw`, what curtailment takes of an added PV
     (D1), and `load_curtailed_kw`, of a flexible added load (D2). They are what the change of PV and of demand leave out, not a change of
-    the frame, so `is_empty` and `apply_delta` do not read them.
+    the net flow, demand or PV, so `is_empty` does not read them; `apply_delta` carries `pv_curtailed_kw` into the frame's own.
 
     The storage operating profile, zero where no storage is added: `storage_kw`, the added storage's flow from the grid in kW (charge
     positive, discharge negative), and `storage_soc_kwh`, the energy it holds at the end of each hour in kWh (D3). The store's flow is
@@ -169,7 +173,7 @@ def firm_size(frame: BaseCase, shape: Series, side: Side) -> float:
 
 
 def apply_delta(base_case: BaseCase, delta: Delta) -> BaseCase:
-    """The scenario's hourly frame: the base case plus the delta, hour by hour. The capacity is unchanged."""
+    """The scenario's hourly frame: the base case plus the delta, hour by hour, its curtailed PV included. The capacity is unchanged."""
     if delta.station_id != base_case.station_id:
         raise ValueError(
             f"the delta is for station {delta.station_id!r}, the base case for {base_case.station_id!r}"
@@ -180,4 +184,5 @@ def apply_delta(base_case: BaseCase, delta: Delta) -> BaseCase:
         demand_kw=base_case.demand_kw + delta.demand_kw,
         pv_kw=base_case.pv_kw + delta.pv_kw,
         capacity_kva=base_case.capacity_kva,
+        pv_curtailed_kw=base_case.pv_curtailed_kw + delta.pv_curtailed_kw,
     )
