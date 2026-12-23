@@ -1,0 +1,8 @@
+# zizmor's configuration, found by its own discovery (zizmor.yml at the repository root) when the pre-commit hook runs.
+# unpinned-uses: every non-local `uses:` is pinned by a full commit SHA. zizmor's default policy accepts a tag for actions/*, github/* and
+# dependabot/*; this policy accepts none (#1901: it replaced the unit tests that asserted the pin).
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin

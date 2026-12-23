@@ -589,9 +589,11 @@ def test_each_workflow_linter_is_pinned_by_commit_and_runs_in_every_stage(repo):
 
 def test_zizmor_runs_offline_and_no_audit_is_disabled_as_a_whole():
     """Offline: the gate's unit job holds no GitHub token for the online audits, so a local run judges as the gate does. A finding is answered
-    on its own line (`# zizmor: ignore[<audit>] <reason>`), never by a configuration that turns an audit off or ignores a whole file."""
+    on its own line (`# zizmor: ignore[<audit>] <reason>`), never by a configuration that turns an audit off or ignores a whole file. The one
+    configuration, zizmor.yml at the root, only tightens: `unpinned-uses` asks every action, actions/* included, for a full commit (#1901)."""
     assert HOOKS["zizmor"]["args"] == ["--no-progress", "--offline"]
-    for name in ("zizmor.yml", "zizmor.yaml", ".github/zizmor.yml", ".github/zizmor.yaml"):
+    assert yaml.safe_load((ROOT / "zizmor.yml").read_text(encoding="utf-8")) == {"rules": {"unpinned-uses": {"config": {"policies": {"*": "hash-pin"}}}}}
+    for name in ("zizmor.yaml", ".github/zizmor.yml", ".github/zizmor.yaml"):
         assert not (ROOT / name).exists(), name
     for path in sorted((ROOT / ".github").rglob("*.y*ml")):
         for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):

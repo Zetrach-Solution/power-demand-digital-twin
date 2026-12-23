@@ -1,6 +1,7 @@
 """A commit-pinned action names its release in a trailing comment, and gates.yml's token is read-only unless a job asks for more (issue #346).
 
-The pin itself, every non-local `uses:` by a full commit, is zizmor's `unpinned-uses` audit in pre-commit, not a test here. The trailing
+The pin itself, every non-local `uses:` by a full commit, is zizmor's `unpinned-uses` audit in pre-commit, with zizmor.yml's `hash-pin`
+policy for every action (actions/* included), not a test here. The trailing
 comment stays a test: zizmor's `ref-version-mismatch` is an online audit, off under `--offline`. Read as text and YAML; nothing runs.
 """
 import pathlib
