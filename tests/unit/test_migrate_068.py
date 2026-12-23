@@ -129,7 +129,6 @@ def test_it_writes_only_the_holds_and_one_log_line_and_redefines_nothing():
     assert re.findall(r"\bCREATE\s+(?:TEMP\s+)?(\w+)\s+([\w.]+)", code) == [("TABLE", "migrate_068_ids")]
     assert re.findall(r"\bDROP\s+\w+\s+([\w.]+)", code) == ["pg_temp.migrate_068_ids"]         # its own list, and only at the end
     assert code.rstrip().endswith("DROP TABLE pg_temp.migrate_068_ids;")
-    assert "ON COMMIT" not in code                                       # a rehearsal reads COMMIT as transaction control
     assert "CREATE OR REPLACE VIEW" not in code                          # migrate_041's view already removes every hold
 
 

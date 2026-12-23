@@ -1,7 +1,6 @@
 """migrate_076 (the publication cadence of each table a scheduled loader writes, in metadata.table_catalog; issue #743): what needs no database.
 
-The database side is not run here: applying the file on pgdt-db proves it. These tests keep the refusal before anything else, the lock timeout, the
-absence of transaction control, a write of update_freq alone on a row that exists, and the words in the form the comment names. Which tables it
+The database side is not run here: applying the file on pgdt-db proves it. These tests keep the refusal before anything else, the lock timeout, a write of update_freq alone on a row that exists, and the words in the form the comment names. Which tables it
 names, and that a family gets one cadence, is tests/unit/test_pgdt_loaders.py's; that the cadence reader reads every word is
 tests/unit/test_cadence.py's.
 """
@@ -34,10 +33,8 @@ def test_the_first_statement_refuses_any_server_but_the_warehouse_of_record_and_
     assert first < code.index("SET LOCAL lock_timeout = '10s';") < code.index("INSERT INTO metadata.table_catalog")
 
 
-def test_there_is_no_transaction_control_and_nothing_is_created_dropped_or_granted():
-    code = _code(SQL)
-    assert not re.search(r"\b(BEGIN\s*;|COMMIT|ROLLBACK|SAVEPOINT|START\s+TRANSACTION)\b", code, re.I)
-    assert not re.search(r"\b(CREATE|DROP|ALTER|GRANT|REVOKE|TRUNCATE|DELETE)\b", code)
+def test_nothing_is_created_dropped_or_granted():
+    assert not re.search(r"\b(CREATE|DROP|ALTER|GRANT|REVOKE|TRUNCATE|DELETE)\b", _code(SQL))
 
 
 def test_an_existing_row_keeps_everything_but_its_cadence():

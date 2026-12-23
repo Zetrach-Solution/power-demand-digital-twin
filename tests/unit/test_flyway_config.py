@@ -1,5 +1,5 @@
 """Flyway's configuration for the warehouse and pgdt_pub (decision 0064, slice 2), the entry point db/flyway/migrate.py, and the rule every
-migration above the baseline must keep so that Flyway can run it. Flyway is never run here and no database is touched."""
+migration above the baseline keeps so that Flyway's role can run it: no statement only a superuser runs. Flyway is never run here and no database is touched."""
 
 import importlib.util
 import os
@@ -274,71 +274,39 @@ _DOLLAR = re.compile(r"(\$\w*\$).*?\1", re.S)
 _BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
 _LINE_COMMENT = re.compile(r"--[^\n]*")
 _STRING = re.compile(r"'(?:[^']|'')*'")
-_META = re.compile(r"^[ \t]*\\", re.M)
-_SUPERUSER = re.compile(r"\bFOR\s+ROLE\s+postgres\b|\bALTER\s+SYSTEM\b|\bCREATE\s+ROLE\b[^;]*\bSUPERUSER\b|\bBYPASSRLS\b", re.I)
-_TXN = re.compile(r"^[ \t]*(BEGIN|START\s+TRANSACTION|COMMIT|ROLLBACK|END)[ \t]*(;|TRANSACTION\b|WORK\b|ISOLATION\b|READ\b|AND\b|$)", re.I | re.M)
-_CONCURRENTLY = re.compile(r"\bCONCURRENTLY\b", re.I)
+_SUPERUSER = re.compile(r"\bFOR\s+ROLE\s+postgres\b|\bCREATE\s+ROLE\b[^;]*\bSUPERUSER\b|\bBYPASSRLS\b", re.I)
 
 
 def code_of(sql: str) -> str:
-    """The SQL with its comments, string literals and dollar-quoted bodies (a DO block's BEGIN ... END is not transaction control) blanked."""
+    """The SQL with its comments, string literals and dollar-quoted bodies blanked."""
     sql = _BLOCK_COMMENT.sub(" ", sql)
     sql = _LINE_COMMENT.sub("", sql)
     sql = _DOLLAR.sub("$$ $$", sql)
     return _STRING.sub("''", sql)
 
 
-def problems(path: pathlib.Path) -> list[str]:
-    raw = path.read_text(encoding="utf-8")
-    code = code_of(raw)
-    out = []
-    if _META.search(code_of_lines(raw)):
-        out.append("a psql meta-command")
-    if _SUPERUSER.search(code):
-        out.append("a statement that needs a superuser")
-    if _TXN.search(code):
-        out.append("transaction control")
-    if _CONCURRENTLY.search(code) and not path.with_name(path.name + ".conf").is_file():
-        out.append("CONCURRENTLY without a script configuration file beside it")
-    return out
+def needs_a_superuser(path: pathlib.Path) -> bool:
+    return bool(_SUPERUSER.search(code_of(path.read_text(encoding="utf-8"))))
 
 
-def code_of_lines(sql: str) -> str:
-    """The SQL with its block comments and dollar-quoted bodies blanked, line structure kept (a meta-command is a line that starts with a backslash)."""
-    sql = _BLOCK_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), sql)
-    return _DOLLAR.sub(lambda m: "\n" * m.group(0).count("\n"), sql)
-
-
-def test_every_migration_above_a_baseline_can_run_under_flyway():
+def test_no_migration_above_a_baseline_needs_a_superuser():
+    # Flyway's role is pgdt_migrator, not a superuser. Transaction control, CONCURRENTLY, ALTER SYSTEM and psql meta-commands are Squawk's and
+    # the migration-not-in-a-transaction hook's (db/squawk.toml, .pre-commit-config.yaml); neither has a rule for these three statements.
     files = migrate.files_above_baseline("warehouse") + migrate.files_above_baseline("pub")
-    bad = {p.name: problems(p) for p in files if problems(p)}
-    assert not bad, bad
+    assert not [p.name for p in files if needs_a_superuser(p)]
 
 
 @pytest.mark.parametrize("sql, expected", [
-    ("SELECT 1;\n", []),
-    ("\\set ON_ERROR_STOP on\nSELECT 1;\n", ["a psql meta-command"]),
-    ("-- \\set in a comment\nSELECT 1;\n", []),
-    ("ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA a GRANT SELECT ON TABLES TO b;\n", ["a statement that needs a superuser"]),
-    ("ALTER SYSTEM SET work_mem = '1MB';\n", ["a statement that needs a superuser"]),
-    ("CREATE ROLE x LOGIN SUPERUSER;\n", ["a statement that needs a superuser"]),
-    ("ALTER ROLE x BYPASSRLS;\n", ["a statement that needs a superuser"]),
-    ("-- no BYPASSRLS here\nSELECT 1;\n", []),
-    ("BEGIN;\nSELECT 1;\nCOMMIT;\n", ["transaction control"]),
-    ("DO $$\nBEGIN\n  PERFORM 1;\nEND $$;\n", []),
-    ("CREATE INDEX CONCURRENTLY i ON t (a);\n", ["CONCURRENTLY without a script configuration file beside it"]),
+    ("SELECT 1;\n", False),
+    ("ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA a GRANT SELECT ON TABLES TO b;\n", True),
+    ("CREATE ROLE x LOGIN SUPERUSER;\n", True),
+    ("ALTER ROLE x BYPASSRLS;\n", True),
+    ("-- no BYPASSRLS here\nSELECT 1;\n", False),
 ])
-def test_the_rule_sees_what_flyway_cannot_run(tmp_path, sql, expected):
+def test_the_superuser_rule_sees_a_statement_only_a_superuser_runs(tmp_path, sql, expected):
     f = tmp_path / "migrate_900_x.sql"
     f.write_text(sql, encoding="utf-8")
-    assert problems(f) == expected
-
-
-def test_a_concurrent_statement_with_its_script_configuration_file_passes(tmp_path):
-    f = tmp_path / "migrate_900_x.sql"
-    f.write_text("CREATE INDEX CONCURRENTLY i ON t (a);\n", encoding="utf-8")
-    (tmp_path / "migrate_900_x.sql.conf").write_text("executeInTransaction=false\n", encoding="utf-8")
-    assert problems(f) == []
+    assert needs_a_superuser(f) is expected
 
 
 # ---- a schema a migration checks for "no access" may not exist (#552) -----------------------------------------------------------------

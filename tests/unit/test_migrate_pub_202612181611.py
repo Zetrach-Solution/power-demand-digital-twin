@@ -36,12 +36,11 @@ def test_the_version_is_above_every_migration_on_main():
     assert above[above.index(FILE.name) + 1].startswith("migrate_pub_202612211300_") and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
 
 
-def test_it_runs_only_in_pgdt_pub_after_the_runners_role_without_transaction_control():
+def test_it_runs_only_in_pgdt_pub_after_the_runners_role():
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == ""
     assert "current_database() <> 'pgdt_pub'" in CODE[first : first + 300]
     assert "rolname = 'pub_scenario_runner'" in FLAT
-    assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE)
     assert "Reversal" in SQL and "REVOKE SELECT ON pub.station, pub.station_series, metadata.build_info FROM pub_scenario_runner" in SQL
 
 

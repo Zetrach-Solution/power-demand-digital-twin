@@ -1,6 +1,6 @@
 """migrate_074 (the partitions of public_data.flow_measured, declared in a migration and not by the flow loader): what needs no database.
 
-The database side is not run here: applying the file on pgdt-db proves it. These tests keep the refusal, the lock timeout before the first DDL, the absence of transaction control,
+The database side is not run here: applying the file on pgdt-db proves it. These tests keep the refusal, the lock timeout before the first DDL,
 the utility codes and years tied to migrate_008 and to flow_reload.LEAF_YEARS, and every CREATE guarded by to_regclass, with no DROP and no DETACH.
 """
 
@@ -39,11 +39,6 @@ def test_the_first_statement_refuses_any_server_but_the_warehouse_of_record_and_
     assert "pg_control_system()" in code[first : first + 400] and "RAISE EXCEPTION" in code[first : first + 700]
     assert RECORD_ID in code[first : first + 400] and WINDOWS_ID not in SQL
     assert first < code.index("SET LOCAL lock_timeout = '10s';") < code.index("CREATE TABLE")
-
-
-def test_there_is_no_transaction_control():
-    # the DO blocks' own BEGIN (no semicolon) is not transaction control
-    assert not re.search(r"\b(BEGIN\s*;|COMMIT|ROLLBACK|SAVEPOINT|START\s+TRANSACTION)\b", _code(SQL), re.I)
 
 
 def test_the_precondition_comes_before_the_first_create():

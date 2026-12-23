@@ -50,10 +50,6 @@ def _declared():
     return re.findall(r"[(]'([a-z_0-9.]+)'", code[start: code.index(";", start)])
 
 
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert not re.search(r"^\s*(BEGIN|COMMIT|ROLLBACK)\s*;", _code(SQL), re.M | re.I)
-
-
 def test_the_version_is_a_timestamp_after_slice_2_and_the_newest_on_main():
     # Flyway runs with outOfOrder off: the version sorts after slice 2's (202612181600), main's 202612181610 and 202612181500 (#1247)
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]

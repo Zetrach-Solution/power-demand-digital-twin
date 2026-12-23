@@ -62,10 +62,6 @@ def test_the_schema_list_holds_every_schema_the_two_migrations_grant_on():
     assert _relations("x.validation.station_key_map, re.compile, self.grid") == {"validation.station_key_map"}
 
 
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert not re.search(r"^\s*(BEGIN|COMMIT|ROLLBACK)\s*;", _code(SQL), re.M | re.I)
-
-
 def test_the_version_is_a_timestamp_after_every_earlier_migration():
     # Flyway runs with outOfOrder off: a version below one already applied is skipped and fails validation. The version sorts after
     # 202612181400, the latest on main when it was rebased, and no file may take a version between the two

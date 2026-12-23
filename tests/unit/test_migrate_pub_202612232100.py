@@ -33,12 +33,11 @@ def test_the_version_is_the_newest_of_both_databases_and_flyway_takes_it():
     assert above[-1] == FILE.name and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
 
 
-def test_it_runs_only_in_pgdt_pub_after_the_curtailment_columns_once_without_transaction_control():
+def test_it_runs_only_in_pgdt_pub_after_the_curtailment_columns_once():
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first : first + 300]
     assert f"IF to_regclass('{TABLE}') IS NULL THEN" in FLAT and "already has a storage column" in FLAT
     assert "table_name = 'scenario_result_hourly') <> 9 THEN" in FLAT                     # migrate_pub_202612231500's nine columns come first
-    assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE)
     assert f"Reversal (before any row is relied on): ALTER TABLE {TABLE} DROP COLUMN storage_kw, DROP COLUMN storage_soc_kwh;" in SQL
 
 

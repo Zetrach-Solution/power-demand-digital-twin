@@ -43,7 +43,7 @@ def test_it_runs_only_in_pgdt_pub_after_the_kpi_table_and_refuses_a_second_run()
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first : first + 300]
     assert f"IF to_regclass('{TABLE}') IS NOT NULL THEN" in FLAT and "IF to_regclass('scenario.scenario_result_kpi') IS NULL THEN" in FLAT
-    assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE) and "Reversal" in SQL
+    assert "Reversal" in SQL
     assert "CREATE ROLE" not in CODE and "scenario_result_kpi" not in FLAT.split("SET ROLE pub_owner;")[1]                # no new role, the KPI table untouched
 
 

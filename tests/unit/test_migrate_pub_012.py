@@ -28,7 +28,6 @@ def test_it_is_the_next_migration_and_runs_only_in_pgdt_pub_first():
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == ""
     assert "current_database() <> 'pgdt_pub'" in CODE[first : first + 300] and "refuses to run in database" in CODE[first : first + 300]
-    assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE)            # no transaction control: Flyway runs it in one
     assert b"\r" not in FILE.read_bytes().replace(b"\r\n", b"\n") and "{" not in SQL and "}" not in SQL
 
 

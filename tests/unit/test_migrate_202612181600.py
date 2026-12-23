@@ -54,10 +54,6 @@ def _values(view):
             for row in re.findall(r"^\s*[(](.+?)[)],?$", body, re.M)]
 
 
-def test_it_can_be_rehearsed_in_a_rolled_back_transaction_and_is_applied_in_one():
-    assert not re.search(r"^\s*(BEGIN|COMMIT|ROLLBACK)\s*;", _code(SQL), re.M | re.I)
-
-
 def test_the_version_is_a_timestamp_after_slice_1_and_the_next_merging_migration():
     # Flyway runs with outOfOrder off: the version sorts after slice 1's (202612181410) and after 202612181500 (#1247, merging first)
     numbers = [int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql")]

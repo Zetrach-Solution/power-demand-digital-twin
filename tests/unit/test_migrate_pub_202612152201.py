@@ -48,7 +48,6 @@ def test_it_runs_only_in_pgdt_pub_refuses_a_second_run_and_names_the_owners_gran
     assert "has_database_privilege('pub_owner', current_database(), 'CREATE')" in FLAT
     assert "has_database_privilege('pub_owner', current_database(), 'CONNECT WITH GRANT OPTION')" in FLAT
     assert "GRANT CREATE ON DATABASE pgdt_pub TO pub_owner" in SQL and "GRANT CONNECT ON DATABASE pgdt_pub TO pub_owner WITH GRANT OPTION" in SQL
-    assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE)  # Flyway's one transaction
     assert "Reversal" in SQL and "DROP ROLE pub_scenario_w" in SQL
 
 
