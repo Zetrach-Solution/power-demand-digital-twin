@@ -41,7 +41,12 @@ export const FIELDS = {
   add_storage: ["power_kw", "duration_h", "round_trip_efficiency"],
   add_pv: ["size_kw"],
 } as const satisfies Record<Kind, readonly string[]>;
-export type Field = (typeof FIELDS)[Kind][number];
+/** A flexible load's non-firm share (#1793): a number field the form draws in percent, under the connection, only for a flexible load. */
+export const SHARE = "non_firm_share";
+export type Field = (typeof FIELDS)[Kind][number] | typeof SHARE;
+/** The number fields a part draws: its kind's, and a flexible load's non-firm share. */
+export const fieldsOf = (p: Pick<Part, "kind" | "connection">): readonly Field[] =>
+  p.kind === "add_load" && p.connection === "flexible" ? [...FIELDS.add_load, SHARE] : FIELDS[p.kind];
 
 interface Bound {
   minimum?: number;
@@ -49,8 +54,13 @@ interface Bound {
   maximum?: number;
   default?: number;
 }
-export const boundOf = (kind: Kind, field: Field): Bound =>
+const boundAsIs = (kind: Kind, field: Field): Bound =>
   ((BOUNDS as Record<Kind, Record<string, Bound>>)[kind] ?? {})[field] ?? {};
+/** A field's bound as the form takes it: the API's, the non-firm share's in percent where the API's is a fraction. */
+export const boundOf = (kind: Kind, field: Field): Bound =>
+  field === SHARE
+    ? Object.fromEntries(Object.entries(boundAsIs(kind, field)).map(([k, v]) => [k, v * 100]))
+    : boundAsIs(kind, field);
 
 /**
  * Null when the text is a number within the bound; otherwise the copy row that says what is wrong, and the bound's {min} and {max}. `badInput` is the field's
@@ -114,6 +124,7 @@ export const NEW_PART: Part = {
     power_kw: "",
     duration_h: "",
     round_trip_efficiency: efficiency === undefined ? "" : String(efficiency),
+    [SHARE]: String(boundOf("add_load", SHARE).default ?? 100),
   },
   unreadable: {},
   profile: "flat",
@@ -154,7 +165,14 @@ export function partOf(m: Modification): Part {
   return {
     ...NEW_PART,
     kind: m.type,
-    values: { ...NEW_PART.values, size_kw: String(m.size_kw) },
+    values: {
+      ...NEW_PART.values,
+      size_kw: String(m.size_kw),
+      // A run listed by the API carries no share when it is the default, 1.
+      ...(m.type === "add_load" && m.non_firm_share !== undefined
+        ? { [SHARE]: String(Number((m.non_firm_share * 100).toPrecision(12))) }
+        : {}),
+    },
     profile: m.type === "add_load" ? m.profile : "flat",
     // A run listed by the API carries no connection when it is the default.
     connection: (m.type === "add_load" ? (m.connection as Connection | undefined) : undefined) ?? NEW_PART.connection,
@@ -169,7 +187,10 @@ export function partOf(m: Modification): Part {
 function modificationOf(station_id: string, { kind, values: v, profile, dispatch, connection }: Part): Modification {
   if (kind === "add_load") {
     const load = { type: kind, station_id, size_kw: Number(v.size_kw), profile };
-    return (connection === NEW_PART.connection ? load : { ...load, connection }) as Modification;
+    if (connection === NEW_PART.connection) return load as Modification;
+    // The share is sent as a fraction, only under 100 percent: a flexible load of the default share keeps the body it had before the share existed.
+    const share = Number(v[SHARE]);
+    return (share < 100 ? { ...load, connection, [SHARE]: share / 100 } : { ...load, connection }) as Modification;
   }
   if (kind === "add_pv") return { type: kind, station_id, size_kw: Number(v.size_kw) };
   const store = {
@@ -199,7 +220,7 @@ export interface Blocker {
 /** Every field of every part that `outOfRange` refuses, an empty or unreadable one included, in the order the form draws them (#1632, #1710). */
 export const blockers = (parts: Part[]): Blocker[] =>
   parts.flatMap((p, position) =>
-    FIELDS[p.kind]
+    fieldsOf(p)
       .filter((f) => outOfRange(p.values[f], boundOf(p.kind, f), p.unreadable[f]) !== null)
       .map((field) => ({ position, field })),
   );
@@ -687,6 +708,9 @@ export const CONNECTION_ROW: Record<Connection, string> = {
 export const connectionOf = (m: Extract<Modification, { type: "add_load" }>): Connection =>
   (m.connection as Connection | undefined) ?? CONNECTIONS[0];
 
+/** A succeeded run's parts as the assumptions and the report read them, as submitted or as the API lists them, a load's default share unwritten. */
+type RunParts = Pick<ScenarioRunListed, "base_case" | "spec_hash"> & { modifications?: Modification[] | null };
+
 /**
  * A succeeded run's scenario assumptions (#1643), in order: each part as entered (the export header's project line, then its model's fields with their
  * units), the base case's weather year, the data date, the operating margin from the hourly answer (a "not served" row with no number when there is none),
@@ -694,7 +718,7 @@ export const connectionOf = (m: Extract<Modification, { type: "add_load" }>): Co
  * alias, version or run id (decision 0041 point 4); every word is a copy row.
  */
 export function assumptionsOf(
-  run: Pick<ScenarioRunListed, "modifications" | "base_case" | "spec_hash">,
+  run: RunParts,
   hourly: { operating_margin: number } | null,
   builtAt: string | undefined,
   sources: RegisterSource[],
@@ -733,6 +757,10 @@ export function assumptionsOf(
         size,
         row(t("What-if, profile"), t(PROFILE_ROW[m.profile]), "", entered),
         row(t("What-if, connection"), t(CONNECTION_ROW[connectionOf(m)]), "", entered),
+        // A share is named only under 1, the API's default left unwritten, so a run without one keeps its rows.
+        ...(m.non_firm_share !== undefined && m.non_firm_share < 1
+          ? [row(t("What-if, connection, share"), nf(m.non_firm_share * 100, lang, 1), "", entered)]
+          : []),
       ];
     return [head, size];
   });
@@ -803,6 +831,19 @@ export function connectionRowsOf(l: LoadConnection, t: TFunction, lang: Lang) {
   }));
 }
 
+/**
+ * Each added load's least non-firm share that adds no overload hour (`non_firm_share_needed`, #1793) at the station, by the part's position: its own
+ * `<position>.add_load.` row, or the bare row the fixture serves for a run of one part. A run stored before the figure has none.
+ */
+export function nonFirmNeededOf(kpis: ScenarioKpiRow[], station: string): Map<number, number> {
+  const needed = new Map<number, number>();
+  for (const r of kpis) {
+    const m = r.station_id === station ? /^(?:(\d+)\.add_load\.)?non_firm_share_needed$/.exec(r.kpi) : null;
+    if (m) needed.set(Number(m[1] ?? 0), r.value);
+  }
+  return needed;
+}
+
 /** The claim whose caveat closes the scenario report: what indicative headroom is, and its limits. */
 const REPORT_CLAIM = "headroom-indicative";
 
@@ -821,7 +862,7 @@ export type ReportSection =
 
 /** What the scenario report reads: only what the What-if tab already holds for a succeeded run. */
 export interface ReportInput {
-  run: Pick<ScenarioRunListed, "modifications" | "base_case" | "spec_hash"> & { display_name?: string | null };
+  run: RunParts & { display_name?: string | null };
   kpis: ScenarioKpiRow[];
   station: string;
   name?: string | undefined;

@@ -17,6 +17,8 @@ Airflow DAG `scenario_run` calls its steps and it imports nothing of Airflow.
 - D1, added PV (`pddt_scenarios.d1_added_pv`, entry point `add_pv`).
 - D2, added load (`pddt_scenarios.d2_added_load`, entry point `add_load`): a flat load or one shaped by the base case's demand, with
   forward overload hours and energy above the operating margin (`OPERATING_MARGIN` in `pddt_scenarios.base_case`, shared with D1).
+  Its connection is firm or flexible; a flexible load may name its non-firm share, the part that may be curtailed, and every load
+  reports its firm size and the least non-firm share at which it adds no overload hour.
 - D3, added storage (`pddt_scenarios.d3_added_storage`, entry point `add_storage`): a power in kW at a stated duration and round-trip
   efficiency, dispatched by a stated rule in one of two modes, the spec's `dispatch`: `reverse_flow`, the default (charge from reverse
   flow, discharge into forward flow in hours without PV, in layers of power so that a larger store charges at least as much in every

@@ -26,6 +26,7 @@ import {
   DISPATCHES,
   NEW_PART,
   PARTS_MAX,
+  SHARE,
   alreadyRun,
   blockers,
   boundOf,
@@ -33,11 +34,13 @@ import {
   compareRunParts,
   compareRuns,
   connectionRowsOf,
+  fieldsOf,
   figuresOf,
   flagsKept,
   focusAfterCompare,
   focusAfterParts,
   loadConnectionsOf,
+  nonFirmNeededOf,
   outOfRange,
   partOf,
   partRows,
@@ -74,6 +77,7 @@ const FIELD_ROW: Record<Field, string> = {
   power_kw: "What-if, power",
   duration_h: "What-if, duration",
   round_trip_efficiency: "What-if, efficiency",
+  non_firm_share: "What-if, connection, share",
 };
 
 /** The two runs the address names for a comparison, in the order ticked; none when it does not name two. */
@@ -336,7 +340,7 @@ export function WhatIfTab() {
       {!comparing && status === "succeeded" && rows.length > 0 && <Compare rows={rows} lang={lang} />}
       {!comparing && status === "succeeded" && own.length > 0 && <PartResults rows={own} mods={shown} lang={lang} />}
       {!comparing && status === "succeeded" && loads.length > 0 && (
-        <LoadConnections loads={loads} mods={shown} lang={lang} />
+        <LoadConnections loads={loads} needed={nonFirmNeededOf(kpis.data ?? [], focus)} mods={shown} lang={lang} />
       )}
       {!comparing && status === "succeeded" && kpis.data && (
         <SensitivityCurve
@@ -434,41 +438,7 @@ function PartFields({
           </option>
         ))}
       </select>
-      {FIELDS[kind].map((f: Field) => {
-        const b = boundOf(kind, f);
-        const problem = outOfRange(values[f], b, unreadable[f]);
-        // A value out of range, or text that is not a number, says so as typed; an empty one once Run has been tried.
-        const shown = problem !== null && (tried || values[f] !== "" || unreadable[f] === true);
-        const read = (e: { currentTarget: HTMLInputElement }) => onChange(typed(part, f, e.currentTarget));
-        return (
-          <div key={f}>
-            <label className="block" htmlFor={`${id}-${f}`}>
-              {t(FIELD_ROW[f])}
-            </label>
-            <input
-              id={`${id}-${f}`}
-              type="number"
-              inputMode="decimal"
-              step="any"
-              min={b.minimum ?? b.exclusiveMinimum}
-              max={b.maximum}
-              className={select}
-              value={values[f]}
-              onChange={read}
-              onInput={read}
-              onBlur={read}
-              aria-invalid={shown}
-              aria-describedby={shown ? `${id}-${f}-range` : undefined}
-              data-testid={`whatif-${f}`}
-            />
-            {shown && (
-              <p id={`${id}-${f}-range`} className="mt-0.5 text-xs" data-testid="whatif-range">
-                {t(problem.row, { min: nf(problem.min, lang, 3), max: nf(problem.max, lang, 3) })}
-              </p>
-            )}
-          </div>
-        );
-      })}
+      {FIELDS[kind].map((f: Field) => numberField(f))}
       {kind === "add_load" && (
         <>
           <label className="block" htmlFor={`${id}-profile`}>
@@ -500,6 +470,7 @@ function PartFields({
               </option>
             ))}
           </select>
+          {fieldsOf(part).includes(SHARE) && numberField(SHARE, t("What-if, connection, share, hint"))}
         </>
       )}
       {kind === "add_storage" && (
@@ -529,6 +500,48 @@ function PartFields({
       )}
     </fieldset>
   );
+
+  function numberField(f: Field, hint?: string) {
+    const b = boundOf(kind, f);
+    const problem = outOfRange(values[f], b, unreadable[f]);
+    // A value out of range, or text that is not a number, says so as typed; an empty one once Run has been tried.
+    const shown = problem !== null && (tried || values[f] !== "" || unreadable[f] === true);
+    const read = (e: { currentTarget: HTMLInputElement }) => onChange(typed(part, f, e.currentTarget));
+    const described = [hint && `${id}-${f}-hint`, shown && `${id}-${f}-range`].filter(Boolean).join(" ");
+    return (
+      <div key={f}>
+        <label className="block" htmlFor={`${id}-${f}`}>
+          {t(FIELD_ROW[f])}
+        </label>
+        <input
+          id={`${id}-${f}`}
+          type="number"
+          inputMode="decimal"
+          step="any"
+          min={b.minimum ?? b.exclusiveMinimum}
+          max={b.maximum}
+          className={select}
+          value={values[f]}
+          onChange={read}
+          onInput={read}
+          onBlur={read}
+          aria-invalid={shown}
+          aria-describedby={described || undefined}
+          data-testid={`whatif-${f}`}
+        />
+        {hint && (
+          <p id={`${id}-${f}-hint`} className="mt-0.5 text-xs text-mute">
+            {hint}
+          </p>
+        )}
+        {shown && (
+          <p id={`${id}-${f}-range`} className="mt-0.5 text-xs" data-testid="whatif-range">
+            {t(problem.row, { min: nf(problem.min, lang, 3), max: nf(problem.max, lang, 3) })}
+          </p>
+        )}
+      </div>
+    );
+  }
 }
 
 /** A part's heading in a result: its project row when the run's parts are known, else "What-if, part" and its kind. */
@@ -586,7 +599,17 @@ function PartResults({ rows, mods, lang }: { rows: PartRow[]; mods: Modification
  * Each added load's firm size and, on a flexible connection, the hours, energy and share of it curtailed (#1681): one table per load, headed by its project
  * row, and the caveat once. Figures only: no mark says a size fits, and no load is ranked.
  */
-function LoadConnections({ loads, mods, lang }: { loads: LoadConnection[]; mods: Modification[]; lang: Lang }) {
+function LoadConnections({
+  loads,
+  needed,
+  mods,
+  lang,
+}: {
+  loads: LoadConnection[];
+  needed: Map<number, number>;
+  mods: Modification[];
+  lang: Lang;
+}) {
   const { t } = useTranslation("headroom");
   const heading = useId();
   return (
@@ -612,6 +635,14 @@ function LoadConnections({ loads, mods, lang }: { loads: LoadConnection[]; mods:
                 <td>{r.value}</td>
               </tr>
             ))}
+            {needed.has(l.position) && (
+              <tr data-testid="whatif-flexible-kpi" data-kpi="non_firm_share_needed">
+                <th scope="row" className="font-normal">
+                  {t("What-if, flexible, share needed")}
+                </th>
+                <td>{nf((needed.get(l.position) ?? 0) * 100, lang, 1)}</td>
+              </tr>
+            )}
           </tbody>
         </table>
       ))}

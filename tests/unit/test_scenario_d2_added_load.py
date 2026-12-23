@@ -103,9 +103,16 @@ def test_a_modification_for_another_station_is_refused():
         apply(_station([40.0] * 24, 100), AddLoad(station_id="S2", size_kw=10))
 
 
-def _flexible(base: BaseCase, size: float, profile: str = "flat"):
+def _flexible(base: BaseCase, size: float, profile: str = "flat", share: float = 1.0):
     return apply(
-        base, AddLoad(station_id="S1", size_kw=size, profile=profile, connection="flexible")
+        base,
+        AddLoad(
+            station_id="S1",
+            size_kw=size,
+            profile=profile,
+            connection="flexible",
+            non_firm_share=share,
+        ),
     )
 
 
@@ -227,8 +234,80 @@ def test_the_firm_size_by_hand_for_each_profile():
         {"size_kw": float("nan")},
         {"size_kw": 1.0, "profile": "pv"},
         {"size_kw": 1.0, "connection": "interruptible"},
+        {"size_kw": 1.0, "non_firm_share": 0.5},
+        {"size_kw": 1.0, "connection": "firm", "non_firm_share": 0.5},
+        {"size_kw": 1.0, "connection": "flexible", "non_firm_share": 0.0},
+        {"size_kw": 1.0, "connection": "flexible", "non_firm_share": 1.01},
+        {"size_kw": 1.0, "connection": "flexible", "non_firm_share": float("nan")},
     ],
 )
 def test_the_size_and_profile_are_bounded_by_the_model(fields: dict[str, object]):
     with pytest.raises(ValueError):
         AddLoad.model_validate({"station_id": "S1"} | fields)
+
+
+_share = st.floats(min_value=0.01, max_value=1, allow_nan=False, allow_infinity=False)
+
+
+@given(base_cases(), _size, _profile)
+def test_a_share_of_1_is_the_flexible_load_of_before_the_share(
+    base: BaseCase, size: float, profile: str
+):
+    assume(profile == "flat" or base.demand_kw.max() > 0)
+    spec = AddLoad(station_id="S1", size_kw=size, profile=profile, connection="flexible")
+    whole, named = apply(base, spec), _flexible(base, size, profile, 1.0)
+    assert whole.kpis == named.kpis
+    assert whole.load_curtailed_kw.tobytes() == named.load_curtailed_kw.tobytes()
+    assert "non_firm_share" not in spec.model_dump()
+
+
+@given(base_cases(), _size, _profile, _share, _share)
+def test_a_lower_share_never_lowers_overload_energy_nor_raises_curtailed_energy(
+    base: BaseCase, size: float, profile: str, a: float, b: float
+):
+    assume(profile == "flat" or base.demand_kw.max() > 0)
+    low, high = sorted((a, b))
+    k_low = _flexible(base, size, profile, low).kpis
+    k_high = _flexible(base, size, profile, high).kpis
+    assert k_low["overload_energy_kwh"] >= k_high["overload_energy_kwh"] - 1e-6
+    assert k_low["overload_hours"] >= k_high["overload_hours"]
+    assert k_low["load_curtailed_energy_kwh"] <= k_high["load_curtailed_energy_kwh"] + 1e-6
+    assert k_low["non_firm_share_needed"] == k_high["non_firm_share_needed"]
+
+
+@given(base_cases(), _size, _profile, _share)
+def test_at_the_needed_share_or_above_the_load_adds_no_overload_hour(
+    base: BaseCase, size: float, profile: str, share: float
+):
+    assume(profile == "flat" or base.demand_kw.max() > 0)
+    needed = _flexible(base, size, profile).kpis["non_firm_share_needed"]
+    assert 0 <= needed <= 1
+    # A hair above the needed share, so that rounding in 1 - firm / size cannot leave an excess. The hours are counted against a 1e-6 kW
+    # tolerance, as in the test of the flexible load above: net + added - curtailed can land a rounding error above the margin, at any share.
+    delta = _flexible(base, size, profile, min(1.0, max(share, needed + 1e-9)))
+    scenario, net, limit = apply_delta(base, delta).net_flow_kw, base.net_flow_kw, base.limit_kw
+    assert np.count_nonzero(scenario > limit + 1e-6) == np.count_nonzero(net > limit + 1e-6)
+    # Below the needed share, an hour above the margin is added.
+    if 0.01 < needed < 1 and size > 0:
+        below = apply_delta(base, _flexible(base, size, profile, needed * 0.5)).net_flow_kw
+        assert np.any((below > limit) & (net <= limit))
+
+
+def test_a_partially_firm_load_and_its_needed_share_by_hand():
+    # Margin 90 kW, demand and net flow 50 kW in every hour, so the firm size is 40 kW. A flat flexible 100 kW load needs a non-firm
+    # share of 1 - 40 / 100 = 0.6. At a share of 0.3 only 30 kW may be curtailed of the 60 kW over the margin: 120 kW, 30 kW over in
+    # every hour, 8,760 overload hours and 30 * 8,760 = 262,800 kWh; curtailed 262,800 kWh as well, 0.3 of what is added.
+    base = _station([50.0] * 24, 100)
+    kpis = _flexible(base, 100, share=0.3).kpis
+    assert kpis["non_firm_share_needed"] == pytest.approx(0.6)
+    assert kpis["overload_hours"] == HOURS
+    assert kpis["overload_energy_kwh"] == pytest.approx(262_800)
+    assert kpis["load_curtailed_energy_kwh"] == pytest.approx(262_800)
+    assert kpis["load_curtailed_share"] == pytest.approx(0.3)
+    assert _flexible(base, 100, share=0.6).kpis["overload_hours"] == 0
+    # A firm load reports the same needed share; a load of size 0 needs none; one at a frame already over the margin needs all of it.
+    firm = apply(base, AddLoad(station_id="S1", size_kw=100)).kpis
+    assert firm["non_firm_share_needed"] == pytest.approx(0.6)
+    assert apply(base, AddLoad(station_id="S1", size_kw=0)).kpis["non_firm_share_needed"] == 0
+    over = _station([100.0] + [50.0] * 23, 100)
+    assert apply(over, AddLoad(station_id="S1", size_kw=10)).kpis["non_firm_share_needed"] == 1

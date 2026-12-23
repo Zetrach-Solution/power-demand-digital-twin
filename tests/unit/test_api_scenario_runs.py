@@ -783,7 +783,7 @@ EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {bu
                "What-if, kind, demand": "Added load", "What-if, kind, storage": "Storage", "What-if, kind, pv": "Added PV",
                "Footer, caveat": "Estimates by this project.", "Series export, terms": "For the member's own use.",
                "What-if, connection": "Connection", "What-if, connection, firm": "Firm", "What-if, connection, flexible": "Flexible",
-               scenario_export.FIRST_RUN: "First run {hash}.", scenario_export.SECOND_RUN: "Second run {hash}.",
+               "What-if, connection, share": "Non-firm share (%)", scenario_export.FIRST_RUN: "First run {hash}.", scenario_export.SECOND_RUN: "Second run {hash}.",
                **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.KPIS},
                **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()}}
 
@@ -1323,6 +1323,20 @@ def test_a_flexible_runs_hourly_file_names_its_connection_and_carries_its_curtai
     assert sum(float(r[8]) for r in rows[1:]) == 14 * 365 * 1000.0                         # the run's load_curtailed_energy_kwh, hour by hour
 
 
+def test_the_header_names_a_non_firm_share_under_1_and_a_run_without_one_keeps_its_bytes():
+    load = {"type": "add_load", "station_id": "A/1", "size_kw": 5000.0, "connection": "flexible"}
+
+    def notes(spec):
+        return [line for _, line in scenario_export.header(EXPORT_COPY, spec, "2026-12-22", "h7")]
+
+    whole = notes({"modifications": [load]})
+    assert whole[2] == "Connection: Flexible"
+    assert notes({"modifications": [load | {"non_firm_share": 1.0}]}) == whole
+    partial = notes({"modifications": [load | {"non_firm_share": 0.3}]})
+    assert partial[2] == "Connection: Flexible; Non-firm share (%): 30"
+    assert partial[:2] + partial[3:] == whole[:2] + whole[3:]
+
+
 # ---- the base case: GET /v1/scenarios/base-case -------------------------------------------------------------------------------------------------
 BASE = "/v1/scenarios/base-case"
 
@@ -1539,6 +1553,17 @@ def test_a_member_submits_a_spec_and_gets_202_with_the_status_route_one_trigger_
     assert "s3cret" not in json.dumps(lines)
 
 
+LOAD = {"type": "add_load", "station_id": "A/1", "size_kw": 500, "connection": "flexible"}
+
+
+def test_a_flexible_load_with_a_non_firm_share_is_accepted_and_stored_with_it(tmp_path, audit):
+    store, airflow = FakeStore(), FakeAirflow()
+    body = {**SPEC, "modifications": [{**LOAD, "non_firm_share": 0.3}]}
+    got = post(write_app(tmp_path, store, airflow), body)
+    assert got["status"] == 202 and json.loads(got["body"])["spec_hash"] == spec_hash(ScenarioSpec.model_validate(body))
+    assert store.calls[0][3]["modifications"][0]["non_firm_share"] == 0.3
+
+
 def test_the_same_spec_again_and_with_a_default_written_out_is_the_same_run_and_the_trigger_is_idempotent(tmp_path, audit):
     store, airflow = FakeStore(), FakeAirflow()
     app = write_app(tmp_path, store, airflow)
@@ -1610,6 +1635,9 @@ def _over_the_cost_cap():
     {**SPEC, "modifications": [{**SPEC["modifications"][0], "size_kw": True}]},
     {**SPEC, "base_case": {**SPEC["base_case"], "weather_year": 2024.0}},
     {**SPEC, "base_case": {**SPEC["base_case"], "weather_year": "2024"}},
+    # a non-firm share: a firm load with one, and one sent as a string (#1770)
+    {**SPEC, "modifications": [{**LOAD, "connection": "firm", "non_firm_share": 0.3}]},
+    {**SPEC, "modifications": [{**LOAD, "non_firm_share": "0.3"}]},
     # a repeated member name (I-JSON, RFC 7493 §2.3), nested and at the top
     b'{"base_case": {"model_name": "estimate", "weather_year": 2024}, "modifications": '
     b'[{"type": "add_pv", "station_id": "A/1", "size_kw": 0, "size_kw": 500}]}',

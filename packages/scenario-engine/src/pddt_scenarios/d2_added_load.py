@@ -22,8 +22,17 @@ The connection is one of two:
       scenario net flow = min(net + added, max(net, limit))
       curtailed         = min(added, max(0, net + added - limit))
 
+A flexible load may name its non-firm share (`non_firm_share`, above 0 and at most 1, default 1): the part of it that may be curtailed in
+any hour, as a partially firm connection offer has a firm part and a non-firm part. The rest is never curtailed, so in each hour
+
+      curtailed         = min(share * added, max(0, net + added - limit))
+
+and the share of 1 is the rule above. A firm load names no share.
+
 Either way the part reports its firm size: the largest size of its profile that adds to no hour above the margin on this frame, so a
-flexible load of that size is never curtailed.
+flexible load of that size is never curtailed; and the non-firm share it needs, the least share at which it adds no overload hour,
+`1 - firm_size_kw / size_kw` clipped to 0 to 1. The profile scales the load and its non-firm part alike, so the one figure holds for both
+profiles.
 
 A screening delta against the base case, not a connection study, a utility's capacity assessment or a utility's flexible connection offer.
 The operating capacity in kVA is compared with flows in kW at unity power factor.
@@ -32,10 +41,10 @@ The operating capacity in kVA is compared with flows in kW at unity power factor
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Literal
+from typing import Literal, Self
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from pddt_scenarios.base_case import BaseCase, Delta, Series, apply_delta, flow_kpis
 from pddt_scenarios.contract import ModificationType
@@ -72,6 +81,25 @@ class AddLoad(BaseModel):
             "forward flow above the operating margin."
         ),
     )
+    non_firm_share: float = Field(
+        default=1.0,
+        gt=0,
+        le=1,
+        allow_inf_nan=False,
+        exclude_if=lambda share: share == 1.0,
+        description=(
+            "With a flexible connection, the share of the load that may be curtailed in any hour, a fraction; the rest is firm. "
+            "1, the default, may curtail all of it."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _a_share_only_when_flexible(self) -> Self:
+        if self.non_firm_share < 1 and self.connection == "firm":
+            raise ValueError(
+                "a non-firm share under 1 needs a flexible connection: a firm load is never curtailed"
+            )
+        return self
 
 
 def _shape(base_case: BaseCase, spec: AddLoad) -> Series:
@@ -104,11 +132,13 @@ def apply(base_case: BaseCase, spec: AddLoad) -> Delta:
     - `added_energy_kwh`: the added load's energy before curtailment, in kWh;
     - `firm_size_kw`: the largest size of this part's profile that adds to no hour above the operating margin on this frame, in kW, floored
       at 0 and capped at `limits.SIZE_KW_MAX` (the cap when the profile adds to no hour);
+    - `non_firm_share_needed`: the least non-firm share at which a flexible load of this size and profile adds no overload hour,
+      `1 - firm_size_kw / size_kw` clipped to 0 to 1, a fraction (0 when the size is 0);
 
     and with a flexible connection, never under D1's `curtailed_energy_kwh`, which is generation's:
 
     - `load_curtailed_hours`: hours in which part of the added load is curtailed (a count of hours);
-    - `load_curtailed_energy_kwh`: the added load's energy curtailed against the operating margin, in kWh;
+    - `load_curtailed_energy_kwh`: the added load's energy curtailed against the operating margin, at most its non-firm share, in kWh;
     - `load_curtailed_share`: that energy over `added_energy_kwh`, a fraction (0 when nothing is added).
 
     Raises ValueError when the spec names another station, or shapes a load by a base case's demand that is never above zero.
@@ -123,7 +153,7 @@ def apply(base_case: BaseCase, spec: AddLoad) -> Delta:
     limit = base_case.limit_kw
     flexible = spec.connection == "flexible"
     curtailed = (
-        np.minimum(added, np.maximum(0.0, net + added - limit))
+        np.minimum(spec.non_firm_share * added, np.maximum(0.0, net + added - limit))
         if flexible
         else np.zeros_like(added)
     )
@@ -137,13 +167,17 @@ def apply(base_case: BaseCase, spec: AddLoad) -> Delta:
     with np.errstate(over="ignore"):
         firm = float(np.min((limit - net[adds]) / shape[adds])) if np.any(adds) else SIZE_KW_MAX
     added_energy = float(added.sum())
+    firm_size = min(max(firm, 0.0), SIZE_KW_MAX)
     kpis = {
         "overload_hours_base": before["overload_hours"],
         "overload_hours": after["overload_hours"],
         "overload_energy_kwh_base": before["overload_energy_kwh"],
         "overload_energy_kwh": after["overload_energy_kwh"],
         "added_energy_kwh": added_energy,
-        "firm_size_kw": min(max(firm, 0.0), SIZE_KW_MAX),
+        "firm_size_kw": firm_size,
+        "non_firm_share_needed": (
+            min(max(1.0 - firm_size / spec.size_kw, 0.0), 1.0) if spec.size_kw > 0 else 0.0
+        ),
     }
     if flexible:
         energy = float(curtailed.sum())

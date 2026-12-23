@@ -97,6 +97,34 @@ def test_a_load_spec_keeps_its_hash_without_a_connection_and_writes_flexible_out
         spec(connection="interruptible")
 
 
+def test_a_flexible_load_keeps_its_hash_without_a_share_and_writes_a_share_under_1_out():
+    # The default non-firm share, 1, is left out, so a flexible load spec hashes as it did before the share existed (the canonical JSON
+    # pinned above), whether 1 is written out or not. A share under 1 is written; a firm load with one is refused.
+    load = {"type": "add_load", "station_id": "s1", "size_kw": 60}
+
+    def spec(**fields: object) -> ScenarioSpec:
+        return ScenarioSpec.model_validate(
+            {"base_case": {"model_name": "m", "weather_year": 2024}, "modifications": [load | fields]}
+        )
+
+    flexible = (
+        '{"base_case":{"alias":"champion","model_name":"m","weather_year":2024},'
+        '"modifications":[{"connection":"flexible","profile":"flat","size_kw":60,"station_id":"s1","type":"add_load"}],'
+        '"parameters":{}}'
+    )
+    assert canonical_json(spec(connection="flexible")) == flexible.encode()
+    assert canonical_json(spec(connection="flexible", non_firm_share=1)) == flexible.encode()
+    assert spec_hash(spec(connection="flexible", non_firm_share=1)) == spec_hash(spec(connection="flexible"))
+    assert spec_hash(spec()) == "37b2a24a5c2968ec52d6b91a50e747585f8a5dd82e5ef8f5f33f1b32db020f4c"
+    partial = flexible.replace('"connection":"flexible",', '"connection":"flexible","non_firm_share":0.3,')
+    assert canonical_json(spec(connection="flexible", non_firm_share=0.3)) == partial.encode()
+    assert ScenarioSpec.model_validate_json(partial) == spec(connection="flexible", non_firm_share=0.3)
+    for refused in ({"non_firm_share": 0.3}, {"connection": "firm", "non_firm_share": 0.3},
+                    {"connection": "flexible", "non_firm_share": 0}, {"connection": "flexible", "non_firm_share": 1.5}):
+        with pytest.raises(ValidationError):
+            spec(**refused)
+
+
 def test_an_added_pv_after_a_peak_shaving_store_is_refused_and_before_it_is_taken():
     pv = {"type": "add_pv", "station_id": "s1", "size_kw": 1}
     store = {"type": "add_storage", "station_id": "s1", "power_kw": 30, "duration_h": 2}
