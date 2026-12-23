@@ -577,6 +577,10 @@ first. The rows live here, not in a file of their own, because the tab is part o
   "What-if, flexible, firm size" in "What-if, unit, power" and, when flexible, "What-if, flexible, hours", "energy"
   and "share"; "What-if, flexible, caveat" closes it. The assumptions name the connection. A screening estimate at one
   substation: no verdict, no ranking.
+- **Non-firm share** ([#1793](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1793)): a flexible
+  load's "What-if, connection, share" field, in percent, 100 by default, with "What-if, connection, share, hint" under
+  it; a firm load shows none. Every load's "What-if, flexible" table adds "What-if, flexible, share needed", in
+  percent. The assumptions, the result file's header and the A4 parts name a share under 100 percent.
 - **Scenario assumptions** ([#1643](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1643)): under
   a succeeded run, "What-if, assumptions" lists what the run was screened with, one row per input as "What-if,
   assumptions, item" and "What-if, assumptions, value". Each part is "What-if, part" with the export header's "What-if,
@@ -638,6 +642,8 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, connection | Connection |
 | What-if, connection, firm | Firm: never curtailed |
 | What-if, connection, flexible | Flexible (non-firm): curtailed last in, first out where it would take the flow above the operating margin |
+| What-if, connection, share | Non-firm share (%) |
+| What-if, connection, share, hint | The part of the load that may be curtailed in any hour; the rest is never curtailed. |
 | What-if, power | Power (kW) |
 | What-if, duration | Hours at full power (h) |
 | What-if, efficiency | Round-trip efficiency |
@@ -717,6 +723,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, flexible, hours | Hours curtailed |
 | What-if, flexible, energy | Energy curtailed |
 | What-if, flexible, share | Share of the load's energy curtailed |
+| What-if, flexible, share needed | Least non-firm share that adds no overload hour (%) |
 | What-if, flexible, caveat | A screening estimate at one substation. It is not a utility's flexible connection offer or a connection study, and it ranks no site. |
 | What-if, hourly | Which hours: net flow over the year |
 | What-if, hourly, intro | Net flow at this substation in every hour of the year, without the project and with it, set against the operating margin, {margin} of the operating capacity, either way. A screening delta on an estimate: it is not the headroom left after the project. |
@@ -838,6 +845,8 @@ JA UI copy:
 | What-if, connection | 接続の種類 |
 | What-if, connection, firm | ファーム型:抑制しない |
 | What-if, connection, flexible | ノンファーム型接続:運用マージンを超える分を、後から接続したものから順に抑制する |
+| What-if, connection, share | ノンファーム比率(%) |
+| What-if, connection, share, hint | どの時間でも抑制してよい負荷の割合です。残りは抑制しません。 |
 | What-if, power | 出力(kW) |
 | What-if, duration | 最大出力で続く時間(時間) |
 | What-if, efficiency | 往復効率 |
@@ -917,6 +926,7 @@ JA UI copy:
 | What-if, flexible, hours | 抑制される時間 |
 | What-if, flexible, energy | 抑制される電力量 |
 | What-if, flexible, share | 負荷の電力量のうち抑制される割合 |
+| What-if, flexible, share needed | 過負荷の時間を生じない最小のノンファーム比率(%) |
 | What-if, flexible, caveat | 1つの配変での試算による推計です。電力会社のノンファーム型接続の提示でも接続検討でもなく、地点の順位付けでもありません。 |
 | What-if, hourly | どの時間か:1年間のネット潮流 |
 | What-if, hourly, intro | この配変のネット潮流を、事業がない場合とある場合について1年間の毎時で示し、順方向と逆方向の両側で、運用容量の{margin}に当たる運用マージンと比べます。推計にもとづくスクリーニングの差分であり、事業の後に残る接続余地ではありません。 |
