@@ -16,6 +16,9 @@ export function wrapIndex(i: number, n: number, back: boolean): number {
  * `onClose`, read through a ref, so a new function on every render neither re-runs the effect nor moves the focus.
  * `root` is the element itself, held in state by a callback ref (`ref={setRoot}`), not a ref object: a root that mounts after the first render (the caller rendered nothing
  * until its data came) re-runs the effect, where a ref object's change would not.
+ * Product: the platform's own `inert` attribute; none of the packaged modals fits. Searched: native `<dialog>` with `showModal()` (its scrim is a `::backdrop`, not an element, and the
+ * layout cases of monitoring.spec.ts hit the scrim element with `elementFromPoint`), Radix Dialog, react-aria `useModalOverlay`, focus-trap-react and `aria-hidden`'s `hideOthers`
+ * (each is a new dependency, with its own focus scope and portal, for one sheet; `hideOthers` alone sets `aria-hidden`, which leaves the page behind focusable, where `inert` does not).
  */
 export function useModal(root: HTMLElement | null, onClose: () => void): () => void {
   const latest = useRef(onClose);
