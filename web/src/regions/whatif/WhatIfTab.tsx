@@ -71,6 +71,7 @@ import { CompareReport, type ComparedRunHead } from "./CompareReport";
 import { ScenarioReport } from "./ScenarioReport";
 import { SensitivityCurve } from "./SensitivityCurve";
 import { StorageHint } from "./StorageHint";
+import { Tornado } from "./Tornado";
 
 const FIELD_ROW: Record<Field, string> = {
   size_kw: "What-if, size",
@@ -350,6 +351,9 @@ export function WhatIfTab() {
           efficiency={shown.flatMap((m) => (m.type === "add_storage" ? [m.round_trip_efficiency] : []))[0]}
           lang={lang}
         />
+      )}
+      {!comparing && status === "succeeded" && kpis.data && (
+        <Tornado rows={kpis.data} station={focus} mods={shown} lang={lang} />
       )}
       {!comparing && status === "succeeded" && runId && (
         <ScenarioHourly

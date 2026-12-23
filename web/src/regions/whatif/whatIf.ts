@@ -355,7 +355,7 @@ export interface EfficiencyPoint {
 }
 
 /**
- * The station's efficiency sensitivity from a run's KPI rows (`efficiency.<percent>.<kpi>`, pddt_scenarios.engine.efficiency_sweep), one point per
+ * The station's efficiency sensitivity from a run's KPI rows (`efficiency.<percent>.<kpi>`, pddt_scenarios.engine.one_at_a_time), one point per
  * `EFFICIENCY_PERCENT`. The engine skips the point every store was entered at, so that point is the run's own KPIs, marked as entered; stores entered at
  * different efficiencies, or between the points, have every point run and none marked. Null when the run has no
  * `efficiency.` row there (a run without storage, or one stored before the sensitivity) or `entered` is undefined; null too when the rows lack a point other
@@ -390,6 +390,72 @@ export function efficiencyOf(
     });
   }
   return points;
+}
+
+/**
+ * The tornado's inputs (#1821), each moved alone with the rest as entered, and the rows of its low and high point: the size curve's (`sweep.`,
+ * pddt_scenarios.engine.sweep) and the one-at-a-time sensitivity's (pddt_scenarios.engine.ONE_AT_A_TIME). The profile has one other point, so its low is the
+ * run's own value.
+ */
+export const TORNADO_INPUTS = [
+  { input: "size", low: "sweep.50", high: "sweep.150" },
+  { input: "efficiency", low: "efficiency.80", high: "efficiency.100" },
+  { input: "duration", low: "duration.50", high: "duration.150" },
+  { input: "profile", low: null, high: "profile.other" },
+  { input: "non_firm", low: "non_firm.50", high: "non_firm.100" },
+] as const;
+export type TornadoInput = (typeof TORNADO_INPUTS)[number]["input"];
+
+/** One bar of the tornado: the measure at the input's low and high point (null where the run has none), the run's own value, and the bar's width. */
+export interface TornadoBar {
+  input: TornadoInput;
+  low: number | null;
+  high: number | null;
+  entered: number;
+  swing: number;
+}
+
+export interface Tornado {
+  measure: "overload_hours" | "curtailed_energy_kwh";
+  bars: TornadoBar[];
+}
+
+/** Whether the engine skipped `point` as the one entered: every store at that efficiency, or every flexible load at that non-firm share. */
+function enteredAt(point: string, mods: Modification[]): boolean {
+  const m = /^(efficiency|non_firm)\.(\d+)$/.exec(point);
+  if (!m) return false;
+  const entered = mods.flatMap((p) =>
+    m[1] === "efficiency"
+      ? p.type === "add_storage"
+        ? [p.round_trip_efficiency]
+        : []
+      : p.type === "add_load" && p.connection === "flexible"
+        ? [p.non_firm_share ?? 1]
+        : [],
+  );
+  return entered.length > 0 && entered.every((v) => Math.round(v * 100) === Number(m[2]));
+}
+
+/**
+ * The tornado of a run at the station (#1821): one bar per input the run moved, from its low point to its high point, with the run's own value. The measure
+ * is overload hours, or curtailed energy when every part is an added PV. A point the engine skipped as the one entered is the run's own value; one it left
+ * out (its model refused it) is null. The bars are ordered by the width of their swing, widest first: an order of this station's inputs, never of stations.
+ * Null below two bars: a run stored before the sensitivity, or a run of added PV alone.
+ */
+export function tornadoOf(rows: ScenarioKpiRow[], station: string, mods: Modification[]): Tornado | null {
+  const measure = mods.length > 0 && mods.every((m) => m.type === "add_pv") ? "curtailed_energy_kwh" : "overload_hours";
+  const entered = compareRows(rows, station).find((c) => c.kpi === measure)?.scenario;
+  if (entered === undefined) return null;
+  const value = new Map(rows.filter((r) => r.station_id === station).map((r) => [r.kpi, r.value]));
+  const at = (point: string | null) =>
+    point === null ? entered : (value.get(`${point}.${measure}`) ?? (enteredAt(point, mods) ? entered : null));
+  const bars = TORNADO_INPUTS.flatMap(({ input, low, high }): TornadoBar[] => {
+    if (![low, high].some((p) => p !== null && value.has(`${p}.${measure}`))) return [];
+    const [l, h] = [at(low), at(high)];
+    const span = [l, h, entered].filter((v): v is number => v !== null);
+    return [{ input, low: l, high: h, entered, swing: Math.max(...span) - Math.min(...span) }];
+  }).sort((a, b) => b.swing - a.swing);
+  return bars.length < 2 ? null : { measure, bars };
 }
 
 const KW_PER_MW = 1000;

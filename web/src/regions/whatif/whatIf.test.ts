@@ -50,6 +50,8 @@ import {
   monthlyExtremes,
   specOf,
   storageHintOf,
+  TORNADO_INPUTS,
+  tornadoOf,
   typed,
   flagsKept,
   DISPATCHES,
@@ -459,6 +461,83 @@ describe("the efficiency sensitivity (#1785)", () => {
       [100, false],
     ]);
     expect(efficiencyOf(await rowsOf("add_pv"), "AREA_A/S01", 1)).toBeNull();
+  });
+});
+
+describe("the input sensitivity's tornado (#1821)", () => {
+  const row = (kpi: string, value: number, station_id = "A/1"): ScenarioKpiRow => ({ station_id, kpi, value });
+  const load = { type: "add_load", station_id: "A/1", size_kw: 60, profile: "flat" } as Modification;
+  const store = {
+    type: "add_storage",
+    station_id: "A/1",
+    power_kw: 30,
+    duration_h: 2,
+    round_trip_efficiency: 0.8,
+  } as Modification;
+  const pv: Modification = { type: "add_pv", station_id: "A/1", size_kw: 150 };
+  const own = [row("overload_hours_base", 10), row("overload_hours", 40), row("curtailed_energy_kwh", 0)];
+  it("gives one bar per input moved, its low, high and the run's own value, widest swing first", () => {
+    const rows = [
+      ...own,
+      row("sweep.50.overload_hours", 20),
+      row("sweep.150.overload_hours", 90),
+      row("efficiency.85.overload_hours", 39),
+      row("efficiency.100.overload_hours", 35),
+      row("duration.50.overload_hours", 48),
+      row("duration.150.overload_hours", 36),
+      row("profile.other.overload_hours", 70),
+      row("sweep.50.overload_hours", 1, "B/2"),
+    ];
+    const tornado = tornadoOf(rows, "A/1", [load, store])!;
+    expect(tornado.measure).toBe("overload_hours");
+    expect(tornado.bars.map((b) => [b.input, b.low, b.high, b.entered, b.swing])).toEqual([
+      ["size", 20, 90, 40, 70],
+      ["profile", 40, 70, 40, 30],
+      ["duration", 48, 36, 40, 12],
+      // Entered at 80 percent, so the engine skipped that point: the low is the run's own.
+      ["efficiency", 40, 35, 40, 5],
+    ]);
+    expect(TORNADO_INPUTS.map((i) => i.input)).toEqual(["size", "efficiency", "duration", "profile", "non_firm"]);
+  });
+  it("leaves a refused point empty and reads curtailed energy for a run of added PV alone", () => {
+    const rows = [...own, row("sweep.50.overload_hours", 20), row("duration.50.overload_hours", 45)];
+    expect(tornadoOf(rows, "A/1", [load, store])!.bars.find((b) => b.input === "duration")).toEqual({
+      input: "duration",
+      low: 45,
+      high: null,
+      entered: 40,
+      swing: 5,
+    });
+    const pvRows = [
+      ...own,
+      row("sweep.50.curtailed_energy_kwh", 0),
+      row("sweep.150.curtailed_energy_kwh", 900),
+      row("efficiency.80.curtailed_energy_kwh", 100),
+    ];
+    // The rule alone: a real run of added PV has no efficiency rows, so it draws one bar and no tornado (below).
+    expect(tornadoOf(pvRows, "A/1", [pv, pv])?.measure).toBe("curtailed_energy_kwh");
+  });
+  it("is null below two bars: a run stored before the sensitivity, a run of PV alone, another station", () => {
+    expect(tornadoOf(own, "A/1", [load])).toBeNull();
+    expect(tornadoOf([...own, row("sweep.50.curtailed_energy_kwh", 0)], "A/1", [pv])).toBeNull();
+    expect(tornadoOf([...own, row("sweep.50.overload_hours", 20)], "B/2", [load])).toBeNull();
+  });
+  it("comes from the fixture's run of a load and a store, and a PV run has none", async () => {
+    const data = createFixtureData("member");
+    const base = await data.getScenarioBaseCase();
+    const rowsOf = async (parts: Part[]) => {
+      const spec = specOf(base, "AREA_A/S01", parts);
+      const { run_id } = await data.submitScenario(spec);
+      for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
+      return { rows: (await allKpis(data, run_id))!, mods: spec.modifications ?? [] };
+    };
+    const both = await rowsOf([part("add_load"), part("add_storage")]);
+    const tornado = tornadoOf(both.rows, "AREA_A/S01", both.mods)!;
+    expect(tornado.bars.map((b) => b.input).sort()).toEqual(["duration", "efficiency", "profile", "size"]);
+    const swings = tornado.bars.map((b) => b.swing);
+    expect(swings).toEqual([...swings].sort((a, b) => b - a));
+    const alone = await rowsOf([part("add_pv")]);
+    expect(tornadoOf(alone.rows, "AREA_A/S01", alone.mods)).toBeNull();
   });
 });
 

@@ -448,7 +448,7 @@ function specKpisOf(mods: Modification[], yearOf: (station: string) => Year): Sc
   return [
     ...runKpisOf(mods, yearOf),
     ...sweepKpisOf(mods, yearOf),
-    ...efficiencyKpisOf(mods, yearOf),
+    ...oneAtATimeKpisOf(mods, yearOf),
     ...hintKpisOf(mods, yearOf),
   ];
 }
@@ -525,26 +525,51 @@ function sweepKpisOf(mods: Modification[], yearOf: (station: string) => Year): S
 /** The efficiencies of the efficiency sensitivity in percent, as pddt_scenarios.engine.EFFICIENCY_PERCENT. */
 const EFFICIENCY_PERCENT = [80, 85, 90, 95, 100] as const;
 
+/** The one-at-a-time inputs as pddt_scenarios.engine.ONE_AT_A_TIME declares them: each one's prefix, its points, and a part at a point (itself when unmoved). */
+const ONE_AT_A_TIME: [string, readonly (number | string)[], (m: Modification, p: number) => Modification][] = [
+  [
+    "efficiency",
+    EFFICIENCY_PERCENT,
+    (m, p) => (m.type === "add_storage" ? { ...m, round_trip_efficiency: p / 100 } : m),
+  ],
+  ["duration", [50, 150], (m, p) => (m.type === "add_storage" ? { ...m, duration_h: (m.duration_h * p) / 100 } : m)],
+  [
+    "profile",
+    ["other"],
+    (m) => (m.type === "add_load" ? { ...m, profile: m.profile === "demand" ? "flat" : "demand" } : m),
+  ],
+  [
+    "non_firm",
+    [50, 100],
+    (m, p) => (m.type === "add_load" && m.connection === "flexible" ? { ...m, non_firm_share: p / 100 } : m),
+  ],
+];
+
 /**
- * The efficiency sensitivity's rows as pddt_scenarios.engine.efficiency_sweep names them, `efficiency.<percent>.<kpi>`: a spec with storage run again with
- * every store at each efficiency, keeping the scenario KPIs of `SWEEP_KPIS`; the point every store was entered at is skipped. A spec without storage, or over
- * several stations (only the paging tests'), has none.
+ * The one-at-a-time sensitivity's rows as pddt_scenarios.engine.one_at_a_time names them, `<prefix>.<point>.<kpi>`: the spec run again with one input moved,
+ * keeping the scenario KPIs of `SWEEP_KPIS`. A point that moves no part (the one entered, or an input without a part) is skipped, and one past the API's
+ * duration bound is left out. A spec over several stations (only the paging tests') has none.
  */
-function efficiencyKpisOf(mods: Modification[], yearOf: (station: string) => Year): ScenarioKpiRow[] {
+function oneAtATimeKpisOf(mods: Modification[], yearOf: (station: string) => Year): ScenarioKpiRow[] {
   const station_id = mods[0]?.station_id;
   if (!station_id || mods.some((m) => m.station_id !== station_id)) return [];
-  const entered = new Set(
-    mods.flatMap((m) => (m.type === "add_storage" ? [Math.round(m.round_trip_efficiency * 100)] : [])),
-  );
-  if (entered.size === 0) return [];
   const kept = new Set<string>([...SWEEP_KPIS, LOAD_CURTAILED]);
-  return EFFICIENCY_PERCENT.flatMap((p) => {
-    if (entered.size === 1 && entered.has(p)) return [];
-    const at = mods.map((m) => (m.type === "add_storage" ? { ...m, round_trip_efficiency: p / 100 } : m));
-    return runKpisOf(at, yearOf)
-      .filter((r) => kept.has(r.kpi))
-      .map((r) => ({ ...r, kpi: `efficiency.${p}.${r.kpi}` }));
-  });
+  const share = (m: Modification) => (m.type === "add_load" ? (m.non_firm_share ?? 1) : null);
+  return ONE_AT_A_TIME.flatMap(([prefix, points, vary]) =>
+    points.flatMap((p) => {
+      const at = mods.map((m) => vary(m, Number(p)));
+      const moved = at.some(
+        (m, i) =>
+          JSON.stringify({ ...m, non_firm_share: share(m) }) !==
+          JSON.stringify({ ...mods[i]!, non_firm_share: share(mods[i]!) }),
+      );
+      if (!moved || at.some((m) => m.type === "add_storage" && m.duration_h > BOUNDS.add_storage.duration_h.maximum))
+        return [];
+      return runKpisOf(at, yearOf)
+        .filter((r) => kept.has(r.kpi))
+        .map((r) => ({ ...r, kpi: `${prefix}.${p}.${r.kpi}` }));
+    }),
+  );
 }
 
 function runKpisOf(mods: Modification[], yearOf: (station: string) => Year): ScenarioKpiRow[] {
