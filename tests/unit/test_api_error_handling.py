@@ -12,7 +12,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa
 
 from dt.api import app as api  # noqa: E402
 from dt.api import disclose  # noqa: E402
-from tests.unit.test_api_disclosure import FixtureStore, call, resolve  # noqa: E402
+from tests.unit.test_api_disclosure import (  # noqa: E402
+    FixtureStore,
+    assert_security_headers,
+    call,
+    resolve,
+)
 
 SECRET = "postgresql://u:secret@h/db SELECT 1"
 
@@ -52,6 +57,7 @@ def test_an_unhandled_exception_is_the_generic_500_with_no_store_one_row_and_one
             and got["headers"][b"vary"] == b"Authorization"
         )
         assert not leaks(got), path
+        assert_security_headers(got, path)
         assert [(e["status"], e["refusal"]) for e in seen] == [(500, "internal")], path
         errors = [r for r in caplog.records if r.levelno == logging.ERROR]
         assert len(errors) == 1 and errors[0].exc_info is not None
@@ -81,6 +87,7 @@ def test_an_unmatched_route_is_the_fixed_404_and_no_answer_has_a_detail_key():
         got = call(app, "/v1/no-such-route", audience=audience)
         assert got["status"] == 404 and got["body"] == disclose.FIXED_404, audience
         assert got["headers"][b"cache-control"] == b"no-store"
+        assert_security_headers(got, audience)
         other = call(app, "/v1/conflict", audience=audience)
         assert (
             other["status"] == 409

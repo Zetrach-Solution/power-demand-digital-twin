@@ -61,7 +61,7 @@ def call(app, path, audience=None, method="GET", query="", headers=None):
 
     async def send(message):
         if message["type"] == "http.response.start":
-            out["status"], out["headers"] = message["status"], dict(message["headers"])
+            out["status"], out["headers"], out["raw"] = message["status"], dict(message["headers"]), list(message["headers"])
         else:
             out["body"] += message.get("body", b"")
 
@@ -341,6 +341,43 @@ def test_one_caching_rule_for_every_route_and_audience_nothing_is_public_and_eve
             assert "public" not in cache and cache == "no-store", (audience, path, query, cache)
             assert got["headers"][b"vary"] == b"Authorization", (audience, path)
     assert call(app, "/healthz", method="POST")["headers"][b"cache-control"] == b"no-store"          # a refused method too
+
+
+POLICY = b"default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; sandbox"
+
+
+def assert_security_headers(got, label=None):
+    """The API's one security rule (ASVS 5.0 V3.4.3, V3.4.4, V3.4.6, V3.2.1): exactly one deny-all policy and nosniff, and no X-Frame-Options."""
+    names = [k.lower() for k, _ in got.get("raw", got["headers"].items())]
+    assert names.count(b"content-security-policy") == 1 and names.count(b"x-content-type-options") == 1, (label, names)
+    assert got["headers"][b"content-security-policy"] == POLICY and got["headers"][b"x-content-type-options"] == b"nosniff", label
+    assert b"x-frame-options" not in names, label
+
+
+def test_one_security_rule_for_every_route_and_audience_and_a_route_cannot_set_its_own_policy():
+    from fastapi import FastAPI
+    from fastapi.responses import JSONResponse
+
+    app = make()
+    paths = [("/healthz", ""), ("/v1/version", ""), (f"/v1/stations/{Z1}/headroom", "kind=reverse"), (f"/v1/stations/{Z1}/headroom", "kind=load"),
+             (f"/v1/stations/{SMALL}/headroom", "kind=reverse"), ("/v1/stations/NOPE/headroom", "kind=reverse"), ("/v1/headroom/map", "kind=reverse"),
+             ("/v1/headroom/map", "kind=Load"), ("/v1/openapi.json", "")]
+    for audience in (None, "nobody", "authenticated", "partner", "internal"):
+        for path, query in paths:
+            for method in ("GET", "HEAD"):
+                assert_security_headers(call(app, path, audience=audience, query=query, method=method), (audience, path, query, method))
+    assert_security_headers(call(app, "/healthz", method="POST"), "405")
+    assert_security_headers(call(make(log=lambda e: 1 / 0), "/v1/version", audience="partner"), "503")
+
+    a = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+
+    @a.get("/v1/own", openapi_extra={api.GRAIN_KEY: "area_hourly"})
+    def own():
+        return JSONResponse({"x": 1}, headers={"Content-Security-Policy": "default-src *", "X-Content-Type-Options": "sniff"})
+
+    got = call(api.finish_app(a, resolve, None), "/v1/own", audience="partner")
+    assert got["status"] == 200 and json.loads(got["body"]) == {"x": 1}
+    assert_security_headers(got, "planted")
 
 
 def test_a_route_that_declares_x_cache_immutable_is_kept_privately_and_a_route_cannot_set_its_own_cache_control():
