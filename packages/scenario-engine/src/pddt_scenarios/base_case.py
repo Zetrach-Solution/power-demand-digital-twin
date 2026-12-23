@@ -16,9 +16,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+
+from pddt_scenarios.limits import SIZE_KW_MAX
 
 HOURS = 8760
 """Hours in a base case's year: FY2024, April 2024 to March 2025, has no 29 February."""
@@ -128,6 +131,27 @@ def flow_kpis(frame: BaseCase) -> dict[str, float]:
         "overload_hours": float(np.count_nonzero(above > 0)),
         "overload_energy_kwh": float(above.sum()),
     }
+
+
+Side = Literal["pv", "load"]
+"""The side a size is added on: `pv` moves the flow towards reverse (D1), `load` towards forward (D2)."""
+
+
+def firm_size(frame: BaseCase, shape: Series, side: Side) -> float:
+    """The firm size in kW: the largest size of `shape` (1 kW at its peak) that the operating margin never binds on `frame`.
+
+    With `L = frame.limit_kw` and `net` the frame's net flow, `min((net + L) / shape)` on the `pv` side and `min((L - net) / shape)` on the
+    `load` side, over the hours the shape is above zero; floored at 0 and capped at `limits.SIZE_KW_MAX`, the cap when the shape is never
+    above zero. D1 and D2 report it as `firm_size_kw`; the storage-backed firm size (`sizing`) starts from it."""
+    net, limit = frame.net_flow_kw, frame.limit_kw
+    adds = shape > 0
+    if not np.any(adds):
+        return SIZE_KW_MAX
+    room = net[adds] + limit if side == "pv" else limit - net[adds]
+    # An hour of a vanishing share of the peak bounds nothing: its quotient overflows to infinity.
+    with np.errstate(over="ignore"):
+        firm = float(np.min(room / shape[adds]))
+    return min(max(firm, 0.0), SIZE_KW_MAX)
 
 
 def apply_delta(base_case: BaseCase, delta: Delta) -> BaseCase:

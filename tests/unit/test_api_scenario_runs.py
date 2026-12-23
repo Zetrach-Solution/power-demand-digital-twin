@@ -785,7 +785,7 @@ EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {bu
                "What-if, connection": "Connection", "What-if, connection, firm": "Firm", "What-if, connection, flexible": "Flexible",
                "What-if, connection, share": "Non-firm share (%)", scenario_export.FIRST_RUN: "First run {hash}.", scenario_export.SECOND_RUN: "Second run {hash}.",
                **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.KPIS},
-               **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()}, scenario_export.PV_FIRM_SIZE: "label pv firm_size_kw"}
+               **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()}, **{row: f"label pv {k}" for k, row in scenario_export.PV_ROWS.items()}}
 
 
 class ExportDb(ListDb):
@@ -1198,7 +1198,8 @@ def test_the_file_pairs_the_kpis_as_the_tab_does_on_the_shared_cases():
 
 @pytest.mark.parametrize("name_start, kinds", [("two parts, PV then storage", ("pv", "storage")), ("the same two parts, storage then PV", ("storage", "pv")),
                                                ("load then PV", ("load", "pv")), ("a flexible load", ("flexible",)), ("a firm load alone", ("load",)),
-                                               ("two loads, firm then flexible", ("half", "half flexible")), ("a PV alone", ("pv",))])
+                                               ("two loads, firm then flexible", ("half", "half flexible")), ("a PV alone", ("pv",)),
+                                               ("a PV with storage", ("pv", "storage")), ("a load with storage", ("load", "storage"))])
 def test_the_combined_cases_are_the_engines_own_figures_on_its_hand_built_station(name_start, kinds):
     from test_scenario_engine import _spec, _station
 
@@ -1319,6 +1320,16 @@ def test_a_pv_runs_files_carry_its_firm_size_under_its_own_label_and_no_connecti
         ["part1.firm_size_kw", "Part 1, Added PV: label pv firm_size_kw", "", "30", ""],
     ]
     assert [k for k in _connection_file("a PV alone", "geojson") if k.startswith("part")] == ["part1.firm_size_kw"]
+
+
+@pytest.mark.parametrize("name_start, kind, label", [("a PV with storage", "Added PV", "label pv storage_backed_firm_size_kw"),
+                                                     ("a load with storage", "Added load", "label storage_backed_firm_size_kw")])
+def test_a_run_with_storage_carries_the_storage_backed_firm_size_after_the_firm_size(name_start, kind, label):
+    """#1809: the storage-backed firm size is the connection row after the firm size, labelled by its part's type."""
+    _, lines = _connection_file(name_start, "csv")
+    assert [r[3:5] for r in lines if r[3].startswith("part")][-1] == ["part1.storage_backed_firm_size_kw", f"Part 1, {kind}: {label}"]
+    props = _connection_file(name_start, "geojson")
+    assert [k for k in props if k.startswith("part")][-2:] == ["part1.firm_size_kw", "part1.storage_backed_firm_size_kw"]
 
 
 def test_a_flexible_runs_hourly_file_names_its_connection_and_carries_its_curtailment_profile_beside_the_served_load():

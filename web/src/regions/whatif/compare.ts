@@ -33,6 +33,9 @@ export const SWEEP_KPIS = [
  */
 export const LOAD_CURTAILED = "load_curtailed_energy_kwh";
 
+/** An added PV's or added load's storage-backed firm size (pddt_scenarios.engine.STORAGE_BACKED, #1809): only a run with storage has it. A connection row. */
+export const STORAGE_BACKED = "storage_backed_firm_size_kw";
+
 type Kpi = (typeof KPIS)[number];
 type Modification = NonNullable<ScenarioSpec["modifications"]>[number];
 type Kind = Modification["type"];
@@ -41,13 +44,15 @@ type Connection = Extract<Modification, { type: "add_load" }>["connection"];
 /**
  * One added load's connection figures in a succeeded run (#1681), as pddt_scenarios.d2_added_load names them: its position in the order entered (from 0),
  * its connection, its firm size in kW, and with a flexible connection the hours, energy in kWh and share of its energy curtailed (null for a firm one).
- * An added PV (#1801, pddt_scenarios.d1_added_pv) has its firm size alone: no connection (null) and no curtailment rows.
+ * An added PV (#1801, pddt_scenarios.d1_added_pv) has its firm size alone: no connection (null) and no curtailment rows. In a run with storage, either has
+ * its storage-backed firm size in kW (#1809, pddt_scenarios.sizing.storage_backed_firm_size); absent otherwise.
  */
 export interface LoadConnection {
   position: number;
   type: "add_load" | "add_pv";
   connection: Connection | null;
   firmSizeKw: number;
+  storageBackedKw?: number;
   curtailedHours: number | null;
   curtailedKwh: number | null;
   curtailedShare: number | null;
@@ -79,6 +84,7 @@ export function loadConnectionsOf(
         type: m.type,
         connection,
         firmSizeKw,
+        storageBackedKw: kpi(STORAGE_BACKED) ?? undefined,
         curtailedHours: flexible ? kpi("load_curtailed_hours") : null,
         curtailedKwh: flexible ? kpi(LOAD_CURTAILED) : null,
         curtailedShare: flexible ? kpi("load_curtailed_share") : null,
@@ -90,20 +96,29 @@ export function loadConnectionsOf(
 /** Each connection figure's "What-if, flexible" copy row, in the order shown. */
 export const CONNECTION_KPI_ROW = {
   firm_size_kw: "What-if, flexible, firm size",
+  [STORAGE_BACKED]: "What-if, flexible, storage-backed firm size",
   load_curtailed_hours: "What-if, flexible, hours",
   load_curtailed_energy_kwh: "What-if, flexible, energy",
   load_curtailed_share: "What-if, flexible, share",
 } as const;
 type ConnectionKpi = keyof typeof CONNECTION_KPI_ROW;
+const PV_KPI_ROW: Partial<Record<ConnectionKpi, string>> = {
+  firm_size_kw: "What-if, pv, firm size",
+  [STORAGE_BACKED]: "What-if, pv, storage-backed firm size",
+};
 
-/** A connection figure's copy row by its part's type: an added PV's firm size has its own (#1801), every other figure its "What-if, flexible" row. */
+/** A connection figure's copy row by its part's type: an added PV's sizes have their own (#1801, #1809), every other figure its "What-if, flexible" row. */
 export const connectionKpiRow = (type: LoadConnection["type"], kpi: ConnectionKpi) =>
-  type === "add_pv" && kpi === "firm_size_kw" ? "What-if, pv, firm size" : CONNECTION_KPI_ROW[kpi];
+  (type === "add_pv" ? PV_KPI_ROW[kpi] : undefined) ?? CONNECTION_KPI_ROW[kpi];
 
-/** A load's connection figures as named rows, `firm_size_kw` then the `load_curtailed_*` it has, as the result file's `part<n>.<kpi>` and the report read them. */
+/**
+ * A part's connection figures as named rows, `firm_size_kw`, the storage-backed firm size when the run holds storage, then the `load_curtailed_*` it has,
+ * as the result file's `part<n>.<kpi>` reads them.
+ */
 export function connectionKpis(l: LoadConnection): { kpi: ConnectionKpi; value: number }[] {
   const all: [ConnectionKpi, number | null][] = [
     ["firm_size_kw", l.firmSizeKw],
+    [STORAGE_BACKED, l.storageBackedKw ?? null],
     ["load_curtailed_hours", l.curtailedHours],
     [LOAD_CURTAILED, l.curtailedKwh],
     ["load_curtailed_share", l.curtailedShare],

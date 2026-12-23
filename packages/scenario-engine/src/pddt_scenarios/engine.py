@@ -22,6 +22,11 @@ PV produces nothing. A store listed before a PV charges from the export it finds
 and lowers its curtailment. A store listed after a PV finds the PV's curtailment already set (last in, first out) and absorbs only the
 export left after it.
 
+So a store listed after a part cannot lift that part's own firm size. When a spec holds added storage, each added PV and added load also
+reports its storage-backed firm size (`sizing.storage_backed_firm_size`) on the frame it is given: the largest size of its shape that a
+co-located store of the spec's storage parts' summed power and energy, at their lowest round-trip efficiency, keeps uncurtailed and under
+the margin, whatever the stores' order or dispatch mode. It is a screening bound beside the run, not a dispatch: no flow changes for it.
+
 A peak-shaving store (D3's `peak_shave` mode) recharges from the grid in any hour under the margin, PV hours included, so a PV listed after
 it could be curtailed more by a larger store. `ScenarioSpec` refuses an `add_pv` listed after one: every curtailment is then set before
 the store acts, the store cannot raise curtailed energy, and decision 0081's storage property holds by construction. A run with the store
@@ -38,9 +43,12 @@ from dataclasses import replace
 
 from pydantic import ValidationError
 
-from pddt_scenarios.base_case import BaseCase, Delta, apply_delta, flow_kpis
+from pddt_scenarios.base_case import BaseCase, Delta, Side, apply_delta, flow_kpis
 from pddt_scenarios.contract import DISCRIMINATOR, apply_modification, modification_types
+from pddt_scenarios.d1_added_pv import AddPV, pv_shape
+from pddt_scenarios.d2_added_load import AddLoad, load_shape
 from pddt_scenarios.d3_added_storage import AddStorage
+from pddt_scenarios.sizing import storage_backed_firm_size
 from pddt_scenarios.spec import ScenarioSpec
 
 CURTAILED = "curtailed_energy_kwh"
@@ -48,6 +56,36 @@ CURTAILED = "curtailed_energy_kwh"
 
 LOAD_CURTAILED = "load_curtailed_energy_kwh"
 """The KPI a flexible load (D2) reports its curtailed energy under, in kWh: load, kept apart from generation's `CURTAILED`."""
+
+STORAGE_BACKED = "storage_backed_firm_size_kw"
+"""The KPI an added PV or added load reports its storage-backed firm size under, in kW, when the spec holds added storage."""
+
+
+def _storage_backed(
+    frame: BaseCase, modification: object, stores: list[AddStorage]
+) -> float | None:
+    """The storage-backed firm size of an added PV or added load on the frame it is given (`sizing.storage_backed_firm_size`), at the
+    stores' summed power and energy and their lowest round-trip efficiency; None for any other part, with no store, or for a PV where the
+    frame has no PV to shape it."""
+    if not stores:
+        return None
+    side: Side
+    if isinstance(modification, AddPV):
+        shape, side = pv_shape(frame), "pv"
+        if not shape.any():
+            return None
+    elif isinstance(modification, AddLoad):
+        shape, side = load_shape(frame, modification), "load"
+    else:
+        return None
+    return storage_backed_firm_size(
+        frame,
+        shape,
+        side,
+        sum(s.power_kw for s in stores),
+        sum(s.energy_capacity_kwh for s in stores),
+        min(s.round_trip_efficiency for s in stores),
+    )
 
 
 def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
@@ -68,13 +106,17 @@ def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
       without a flexible load keeps the KPIs it had before the connection existed;
 
     and each modification's own KPIs, named `<position>.<type>.<kpi>`, the position counted from 0: `0.add_pv.curtailed_energy_kwh`.
+    When the spec holds added storage, each added PV and added load also reports `<position>.<type>.storage_backed_firm_size_kw` (the
+    module's storage-backed firm size); a spec without storage has no such KPI.
     """
     frame = base_case
     total = Delta.empty(base_case)
     kpis: dict[str, float] = {}
     curtailed = 0.0
     load_curtailed: float | None = None
+    stores = [m for m in spec.modifications if isinstance(m, AddStorage)]
     for position, modification in enumerate(spec.modifications):
+        given = frame
         delta = apply_modification(frame, modification)
         frame = apply_delta(frame, delta)
         total = Delta(
@@ -87,6 +129,9 @@ def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
         )
         name = getattr(modification, DISCRIMINATOR)
         kpis |= {f"{position}.{name}.{k}": v for k, v in delta.kpis.items()}
+        backed = _storage_backed(given, modification, stores)
+        if backed is not None:
+            kpis[f"{position}.{name}.{STORAGE_BACKED}"] = backed
         curtailed += delta.kpis.get(CURTAILED, 0.0)
         if LOAD_CURTAILED in delta.kpis:
             load_curtailed = (load_curtailed or 0.0) + delta.kpis[LOAD_CURTAILED]

@@ -18,6 +18,7 @@ import { START, hourParts, longDate, nf } from "@/lib/time";
 import { MW } from "@/lib/units";
 import {
   LOAD_CURTAILED,
+  STORAGE_BACKED,
   SWEEP_KPIS,
   compareRows,
   connectionKpiRow,
@@ -814,12 +815,13 @@ export function figuresOf(t: TFunction, lang: Lang) {
 
 /**
  * An added load's or added PV's connection figures as the tab prints them, the one formatting any other printed view reuses: {kpi, label, value}, the firm
- * size in "What-if, unit, power" under its type's row, the hours and energy as `figuresOf` gives them, the share in percent. A figure the run lacks has no row.
+ * size and the storage-backed one in "What-if, unit, power" under its type's row, the hours and energy as `figuresOf` gives them, the share in percent. A
+ * figure the run lacks has no row.
  */
 export function connectionRowsOf(l: LoadConnection, t: TFunction, lang: Lang) {
   const { figure } = figuresOf(t, lang);
   const valueOf = (kpi: string, v: number) =>
-    kpi === "firm_size_kw"
+    kpi === "firm_size_kw" || kpi === STORAGE_BACKED
       ? `${nf(v, lang, 0)} ${t("What-if, unit, power")}`
       : kpi === "load_curtailed_share"
         ? `${nf(v * 100, lang, 1)}%`
@@ -939,6 +941,7 @@ export {
   KPIS,
   LOAD_CURTAILED,
   PART_KPIS,
+  STORAGE_BACKED,
   SWEEP_KPIS,
   SWEEP_PERCENT,
   compareRows,

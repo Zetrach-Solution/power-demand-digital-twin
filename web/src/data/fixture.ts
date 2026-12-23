@@ -1,5 +1,6 @@
 import {
   LOAD_CURTAILED,
+  STORAGE_BACKED,
   SWEEP_KPIS,
   SWEEP_PERCENT,
   compareRows,
@@ -558,6 +559,19 @@ function runKpisOf(mods: Modification[], yearOf: (station: string) => Year): Sce
   const row = (kpi: string, value: number) => ({ station_id, kpi, value });
   // The flexible loads' curtailed energy summed, only when there is one, as pddt_scenarios.engine sums it.
   const flexible = own.filter((r) => r.kpi.endsWith(`.add_load.${LOAD_CURTAILED}`));
+  // With storage, each added PV's and added load's storage-backed firm size (#1809), after its firm size: a stand-in, the firm size plus the stores' summed
+  // power, capped at the size bound. The rule (pddt_scenarios.sizing.storage_backed_firm_size) lives in Python alone.
+  const power = mods.reduce((s, m) => s + (m.type === "add_storage" ? m.power_kw : 0), 0);
+  const backed = mods.some((m) => m.type === "add_storage")
+    ? own.filter((r) => /^\d+\.add_(pv|load)\.firm_size_kw$/.test(r.kpi))
+    : [];
+  own.push(
+    ...backed.map((r) => ({
+      ...r,
+      kpi: r.kpi.replace(/firm_size_kw$/, STORAGE_BACKED),
+      value: Math.min(r.value + power, SIZE_KW_MAX),
+    })),
+  );
   return [
     ...(flexible.length > 0
       ? [

@@ -46,7 +46,7 @@ from typing import Literal, Self
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from pddt_scenarios.base_case import BaseCase, Delta, Series, apply_delta, flow_kpis
+from pddt_scenarios.base_case import BaseCase, Delta, Series, apply_delta, firm_size, flow_kpis
 from pddt_scenarios.contract import ModificationType
 from pddt_scenarios.limits import SIZE_KW_MAX, STATION_ID_MAX, STATION_ID_PATTERN
 
@@ -102,7 +102,7 @@ class AddLoad(BaseModel):
         return self
 
 
-def _shape(base_case: BaseCase, spec: AddLoad) -> Series:
+def load_shape(base_case: BaseCase, spec: AddLoad) -> Series:
     """The added load of 1 kW peak in each hour, by the spec's profile.
 
     Raises ValueError when the profile is the demand's and the base case's demand is never above zero, unless the size is 0."""
@@ -147,7 +147,7 @@ def apply(base_case: BaseCase, spec: AddLoad) -> Delta:
         raise ValueError(
             f"the modification is for station {spec.station_id!r}, the base case for {base_case.station_id!r}"
         )
-    shape = _shape(base_case, spec)
+    shape = load_shape(base_case, spec)
     added = spec.size_kw * shape
     net = base_case.net_flow_kw
     limit = base_case.limit_kw
@@ -162,21 +162,17 @@ def apply(base_case: BaseCase, spec: AddLoad) -> Delta:
     delta = Delta(base_case.station_id, served, served, np.zeros_like(added))
     before = flow_kpis(base_case)
     after = flow_kpis(apply_delta(base_case, delta))
-    adds = shape > 0
-    # An hour of a vanishing share of the peak bounds nothing: its quotient overflows to infinity.
-    with np.errstate(over="ignore"):
-        firm = float(np.min((limit - net[adds]) / shape[adds])) if np.any(adds) else SIZE_KW_MAX
     added_energy = float(added.sum())
-    firm_size = min(max(firm, 0.0), SIZE_KW_MAX)
+    firm = firm_size(base_case, shape, "load")
     kpis = {
         "overload_hours_base": before["overload_hours"],
         "overload_hours": after["overload_hours"],
         "overload_energy_kwh_base": before["overload_energy_kwh"],
         "overload_energy_kwh": after["overload_energy_kwh"],
         "added_energy_kwh": added_energy,
-        "firm_size_kw": firm_size,
+        "firm_size_kw": firm,
         "non_firm_share_needed": (
-            min(max(1.0 - firm_size / spec.size_kw, 0.0), 1.0) if spec.size_kw > 0 else 0.0
+            min(max(1.0 - firm / spec.size_kw, 0.0), 1.0) if spec.size_kw > 0 else 0.0
         ),
     }
     if flexible:

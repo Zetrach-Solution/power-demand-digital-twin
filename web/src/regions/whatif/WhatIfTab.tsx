@@ -596,8 +596,9 @@ function PartResults({ rows, mods, lang }: { rows: PartRow[]; mods: Modification
 }
 
 /**
- * Each added load's firm size and, on a flexible connection, the hours, energy and share of it curtailed (#1681), and each added PV's firm size (#1801): one
- * table per part, headed by its project row, and the caveat once. Figures only: no mark says a size fits, and no part is ranked.
+ * Each added load's firm size and, on a flexible connection, the hours, energy and share of it curtailed (#1681), and each added PV's firm size (#1801),
+ * with the storage-backed firm size after the firm size in a run with storage (#1809, `connectionKpiRow`): one table per part, headed by its project row,
+ * and the caveat once. Figures only: no mark says a size fits, and no part is ranked.
  */
 function LoadConnections({
   loads,

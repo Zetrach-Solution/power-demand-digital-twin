@@ -13,7 +13,8 @@ it and the change, as CSV or GeoJSON. The downloadable screening result of a hos
     file is as it was.
   * Each added load's connection rows (#1694) come last, as the tab's `loadConnectionsOf` reads them (`connection_rows`): its firm size and, when
     flexible, the hours, energy and share curtailed, named and labelled as part rows with a "What-if, flexible" row for the KPI's. An added
-    PV's firm size (#1801) is its one such row, labelled "What-if, pv, firm size". A run from before #1681 (#1801 for PV) has no firm size,
+    PV's firm size (#1801) is its one such row, labelled "What-if, pv, firm size". In a run with storage, the storage-backed firm size (#1809)
+    follows the firm size, labelled by its "What-if, pv" or "What-if, flexible" row. A run from before #1681 (#1801 for PV) has no firm size,
     so no connection row. The header names each added load's connection after its project line.
   * The `#` header block (the GeoJSON `pgdt` member) is copy rows only: the data date, the project as entered, the spec hash, the What-if caveat,
     the footer caveat and the own-use terms. No estimate run id, model version, commit or build id is in the file or its name.
@@ -69,13 +70,20 @@ KIND_ROW = {
 # An added load's connection figures (#1681), in the tab's order, each with its "What-if, flexible" label; a firm load has the first alone.
 CONNECTION_KPIS = {
     "firm_size_kw": "What-if, flexible, firm size",
+    "storage_backed_firm_size_kw": "What-if, flexible, storage-backed firm size",
     "load_curtailed_hours": "What-if, flexible, hours",
     "load_curtailed_energy_kwh": "What-if, flexible, energy",
     "load_curtailed_share": "What-if, flexible, share",
 }
 CONNECTION_ROW = {"firm": "What-if, connection, firm", "flexible": "What-if, connection, flexible"}
-# An added PV's firm size (#1801) is labelled by its own row: it is the largest PV of its shape that is never curtailed.
+# An added PV's firm size (#1801) and storage-backed firm size (#1809) are labelled by their own rows: the largest PV of its shape never curtailed.
 PV_FIRM_SIZE = "What-if, pv, firm size"
+PV_ROWS = {
+    "firm_size_kw": PV_FIRM_SIZE,
+    "storage_backed_firm_size_kw": "What-if, pv, storage-backed firm size",
+}
+# A firm load's and an added PV's rows: the firm size, and the storage-backed one when the run holds storage (#1809).
+SIZE_KPIS = ("firm_size_kw", "storage_backed_firm_size_kw")
 HEADROOM_ROWS = (
     "What-if, file, title",
     "What-if, file, project",
@@ -89,7 +97,7 @@ HEADROOM_ROWS = (
     *CONNECTION_ROW.values(),
     "What-if, connection, share",
     *CONNECTION_KPIS.values(),
-    PV_FIRM_SIZE,
+    *PV_ROWS.values(),
 )
 WORKBENCH_ROWS = ("Footer, caveat", "Series export, terms")
 COPY_KEYS = tuple(f"headroom.{r}" for r in HEADROOM_ROWS) + tuple(
@@ -252,9 +260,10 @@ def connection_rows(
     rows: Sequence[Mapping[str, Any]], station: str, modifications: Sequence[Mapping[str, Any]]
 ) -> list[dict[str, Any]]:
     """Each added load's and added PV's connection rows at the station, as the tab's `loadConnectionsOf` reads them: {position, type,
-    connection, kpi, scenario} for its `firm_size_kw` and, for a flexible load, its `load_curtailed_*` KPIs, in the order entered and then
-    CONNECTION_KPIS'. An added PV (#1801) has its firm size alone and no connection (None). A part's own `<position>.<type>.<kpi>`, or the
-    bare name in a run of one part. A part without a firm size (a run from before #1681, or #1801 for PV) has none."""
+    connection, kpi, scenario} for its `firm_size_kw`, its `storage_backed_firm_size_kw` when the run holds storage (#1809) and, for a flexible
+    load, its `load_curtailed_*` KPIs, in the order entered and then CONNECTION_KPIS'. An added PV (#1801) has its sizes alone and no connection
+    (None). A part's own `<position>.<type>.<kpi>`, or the bare name in a run of one part. A part without a firm size (a run from before #1681,
+    or #1801 for PV) has none."""
     at = {r["kpi"]: r["value"] for r in rows if r["station_id"] == station}
     one = len(modifications) == 1
     out: list[dict[str, Any]] = []
@@ -268,7 +277,7 @@ def connection_rows(
         if values["firm_size_kw"] is None:
             continue
         connection = _connection(m) if kind == "add_load" else None
-        kept = list(CONNECTION_KPIS) if connection == "flexible" else ["firm_size_kw"]
+        kept = list(CONNECTION_KPIS) if connection == "flexible" else SIZE_KPIS
         out += [
             {
                 "position": position,
@@ -381,8 +390,8 @@ def _values(copy: Mapping[str, str], s: Mapping[str, Any], c: Mapping[str, Any])
 def _named(copy: Mapping[str, str], s: Mapping[str, Any], c: Mapping[str, Any]) -> list[Any]:
     """A row's first five cells: the station's key, name and area, the KPI's name in the file and its label."""
     label = copy[CONNECTION_KPIS.get(c["kpi"], f"What-if, kpi, {c['kpi']}")]
-    if c["kpi"] == "firm_size_kw" and c.get("type") == "add_pv":
-        label = copy[PV_FIRM_SIZE]
+    if c["kpi"] in PV_ROWS and c.get("type") == "add_pv":
+        label = copy[PV_ROWS[c["kpi"]]]
     if "position" in c:
         kind = copy.get(KIND_ROW.get(c.get("type", "add_load"), ""), c.get("type", "add_load"))
         label = sle.fill(copy["What-if, file, part"], n=c["position"] + 1, kind=kind, kpi=label)
