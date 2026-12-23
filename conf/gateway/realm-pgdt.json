@@ -34,6 +34,7 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
       "redirectUris": [
         "${GATEWAY_ORIGIN}/oidc/callback"
       ],
@@ -42,7 +43,10 @@
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "${GATEWAY_ORIGIN}/"
+        "post.logout.redirect.uris": "${GATEWAY_ORIGIN}/",
+        "backchannel.logout.url": "http://api:8000/v1/session/backchannel-logout",
+        "backchannel.logout.session.required": "true",
+        "backchannel.logout.revoke.offline.tokens": "false"
       },
       "defaultClientScopes": [
         "web-origins",
