@@ -173,6 +173,7 @@ def test_each_loader_declares_its_tables_as_outlets_and_its_source_as_inlet_and_
         lock, run = cmd.index("-m dt.db.lock --status"), cmd.index(how)
         assert lock < cmd.index("refusing to write") < run                                          # the lock is FREE before the loader starts
         assert ("ALLOW_DB_WRITE=1 " in cmd) is loader.gated and cmd.count("ALLOW_DB_WRITE=1") <= 1
+        assert t.kw["env"]["DLT_USE_JSON"] == "simplejson"                                         # dlt never loads orjson (#1844)
         assert t.kw["env"]["ALLOW_DB_WRITE"] == "" and t.kw["execution_timeout"].total_seconds() == loader.minutes * 60
         assert cmd.rstrip().endswith(sys.modules["pgdt_pins"].call(loader.run, loaders.loader_args(loader, family.wap)))
         assert ('--fiscal-year "$FY"' in cmd) is loader.fiscal_year and ("$MINE" in cmd) is bool(loader.utilities)
