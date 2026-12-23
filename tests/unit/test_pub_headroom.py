@@ -39,6 +39,7 @@ sys.path.insert(0, str(REPO / "db" / "flyway"))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
 import apply_pub  # noqa: E402
 import migrate  # noqa: E402
+from pub_build_role import before_record  # noqa: E402
 from test_pub_legend_scale import merge_sql as definition_merge_sql  # noqa: E402
 from test_pub_station_roster import VARS, CompilerError, compiled, merge_sql  # noqa: E402
 
@@ -503,7 +504,7 @@ def test_the_runbook_builds_the_headroom_in_step_6_and_the_build_records_rollbac
     assert "--exclude tag:pub_after_series tag:pub_after_headroom" in steps["4"] and "--exclude tag:pub_after_headroom" in steps["5"]
     assert "--select tag:pub_after_headroom" in steps["6"] and "base_run" in steps["6"] and MIGRATION.name in section
     assert pathlib.Path(LOADER).stem not in text and "parallel run" not in text[text.index("### The headroom of a build"):][:2000]
-    record = (REPO / "db" / "pub" / "load_build_record.py").read_text(encoding="utf-8")
+    record = (REPO / "db" / "pub" / "seal_run.py").read_text(encoding="utf-8")           # the run's discard (--discard)
     order = ["DELETE FROM pub.station_headroom ", "DELETE FROM pub.headroom_load ", "DELETE FROM pub.headroom_flags ", "DELETE FROM pub.station_rank ",
              "DELETE FROM metadata.build_info "]
     assert [record.index(d) for d in order] == sorted(record.index(d) for d in order)
@@ -546,7 +547,7 @@ def test_it_grants_select_insert_and_the_value_columns_never_a_key_nor_delete_an
 
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_twenty_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
-    role = yaml.safe_load((REPO / "db" / "pub" / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
+    role = before_record()                                                      # grants.yml less what migrate_pub_202612232330 added
     held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]}
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
     updated = tail[:tail.index("may not update a column")]

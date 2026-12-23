@@ -106,7 +106,7 @@ def end_state(g=GRANTS):
                                              "pub.station_mean", *headroom],
                                   "insert": ["pub.key_number", "pub.product_copy", "pub.station", "pub_internal.station_internal", "pub.area",
                                              "metadata.build_definition", "pub.station_typical", "pub.service_area", "pub.frames", *ranks, "pub.station_series",
-                                             "pub.station_mean", *headroom]}
+                                             "pub.station_mean", *headroom, "metadata.build_info"]}       # the record: insert alone (202612232330)
     assert g["roles"]["pub_build_w"]["delete"] == ["pub.key_number", "pub.product_copy"]
     assert g["roles"]["pub_build_w"]["update"] == {
         "pub.station": ["utility", "name", "municipality", "municipality_code", "operating_capacity_mw", "operating_capacity_source", "rank_eligible_member",
@@ -357,7 +357,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
                                                                       "pub_202612222201", "pub_202612222300", "pub_202612230100", "pub_202612230200",
                                                                       "pub_202612230300", "pub_202612230400", "pub_202612230500", "pub_202612230600",
                                                                       "pub_202612230800", "pub_202612230900", "pub_202612231301", "pub_202612231500",
-                                                                      "pub_202612231700", "pub_202612231900", "pub_202612232100"]
+                                                                      "pub_202612231700", "pub_202612231900", "pub_202612232100", "pub_202612232330"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():
@@ -532,5 +532,6 @@ def test_every_pub_build_models_grants_are_the_ones_grants_yml_gives_its_table()
             built[table] = m["name"]
     written = set(out[project["login"]]["insert"]) | set(GRANTS["roles"][project["login"]].get("update", {}))
     assert built and set(built) == written == {t for t in out[project["login"]]["select"] if t.split(".")[0] in ("pub", "pub_internal")} | {
-        "metadata.build_definition"}
+        "metadata.build_definition", "metadata.build_info"}
     assert built["metadata.build_definition"] == "pub_build_definition" and built["pub.station_series"] == "pub_station_series"
+    assert built["metadata.build_info"] == "pub_build_info"                                         # the record, no longer a loader's

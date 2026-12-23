@@ -466,7 +466,7 @@ def test_the_runbook_builds_the_findings_in_step_5_and_the_build_records_rollbac
     section = text[text.index("## Building pub.key_number"):text.index("## Warehouse of record on ESI")]
     assert "pub_finding_internal" in section and "stg_pub__finding_stops" in section and MIGRATION.name in section and "load_findings" not in text
     assert "stg_pub__finding" in section[section.index("# 5. each run"):]
-    record = (REPO / "db" / "pub" / "load_build_record.py").read_text(encoding="utf-8")
+    record = (REPO / "db" / "pub" / "seal_run.py").read_text(encoding="utf-8")           # the run's discard (--discard)
     assert "table_name NOT IN ('area', 'service_area', 'frames', 'finding', 'lens_frame', 'lens_unit'," in record
     assert record.index("DELETE FROM pub.finding ") < record.index("DELETE FROM pub_internal.finding ") < record.index("DELETE FROM pub.frames ")
 

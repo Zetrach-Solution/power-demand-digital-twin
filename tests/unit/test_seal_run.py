@@ -353,25 +353,26 @@ def test_the_run_must_record_everything_the_bundle_needs_before_it_is_sealed():
 # is not rewritten by an append. Its protection is the trigger that refuses UPDATE, DELETE and TRUNCATE (migrate_pub_011).
 NOT_RUN_KEYED = {"load_check_results.py"}
 LOADERS = sorted(p for p in (REPO / "db" / "pub").glob("load_*.py") if p.name not in NOT_RUN_KEYED)
+# Every run-keyed loader went to dbt, the build record last (#1395); a loader added again must refuse a sealed run, and so does the run's discard.
+WRITERS = [(p.stem, m) for p in LOADERS for m in ("--apply", "--rollback")] + [("seal_run", "--discard")]
 
 
 def test_every_loader_calls_the_guard_before_it_writes_or_rolls_back_so_a_new_loader_must_too():
-    assert len(LOADERS) >= 1                                                    # the service-area (#1580), frames (#1591), rank (#1598), findings (#1605), lens (#1609), series (#1613) and headroom (#1671) loaders went to dbt
-    for path in LOADERS:
+    assert LOADERS == []                                                        # the service areas (#1580) to the headroom (#1671) and the record (#1395) are dbt's
+    for path in [*LOADERS, REPO / "db" / "pub" / "seal_run.py"]:
         assert "apply_pub.refuse_if_sealed(args.run_id)" in path.read_text(encoding="utf-8"), f"{path.name} does not refuse a sealed run"
 
 
-@pytest.mark.parametrize("path", LOADERS, ids=lambda p: p.stem)
-@pytest.mark.parametrize("mode", ["--apply", "--rollback"])
-def test_a_loader_stops_on_a_sealed_run_before_it_reads_its_input_or_writes_anything(path, mode, monkeypatch):
+@pytest.mark.parametrize("stem, mode", WRITERS, ids=lambda x: x)
+def test_a_loader_stops_on_a_sealed_run_before_it_reads_its_input_or_writes_anything(stem, mode, monkeypatch):
     import importlib
-    module = importlib.import_module(path.stem)
+    module = importlib.import_module(stem)
     seen = []
 
     def psql(name, sql=None, data=None, single_transaction=False, params=None):
         sql = sql if params is None else bind(sql, params)
         seen.append(sql)
-        assert sql and "run_sealed" in sql, f"{path.stem} asked something else first: {sql}"
+        assert sql and "run_sealed" in sql, f"{stem} asked something else first: {sql}"
         return "1\n"
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
     monkeypatch.delenv("DT_PUB_CONTAINER", raising=False)
@@ -379,6 +380,61 @@ def test_a_loader_stops_on_a_sealed_run_before_it_reads_its_input_or_writes_anyt
     with pytest.raises(SystemExit, match=r"is sealed: it is the run the API serves"):
         module.main(["--run-id", RUN, mode])
     assert len(seen) == 1
+
+
+# ---- the run's discard (--discard): the build record's rollback, moved here with the record's loader gone (#1395) ----------------------------------
+class Discard:
+    """Answers the discard's questions: the tables of pub and pub_internal with a run_id column off its list, and which of them hold rows of the run."""
+
+    OWN = ("pub\tarea\npub\tfinding\npub\tframes\npub\tlens_frame\npub\tlens_unit\npub\tservice_area\npub_internal\tfinding\npub\tstation_mean\npub\tstation_rank\n"
+           "pub\tstation_series\npub\tstation_typical\npub_internal\tstation_rank_strict\npub\tstation_headroom\npub\theadroom_load\npub\theadroom_flags\n")
+
+    def __init__(self, busy=()):
+        self.busy, self.scripts = list(busy), []
+
+    def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
+        sql = sql if params is None else bind(sql, params)
+        if data is not None:
+            self.scripts.append(data.decode("utf-8"))
+            return ""
+        if "run_sealed" in sql:
+            return "0\n"
+        if "information_schema.columns" in sql:
+            listed = ("AND table_name NOT IN ('area', 'service_area', 'frames', 'finding', 'lens_frame', 'lens_unit', 'station_rank', 'station_rank_strict',"
+                      " 'station_typical', 'station_mean', 'station_series', 'station_headroom', 'headroom_load', 'headroom_flags')" in sql)   # it deletes these itself
+            return ("" if listed else self.OWN) + "pub\tstation\n"
+        if sql.startswith("SELECT count(*)"):
+            return ("1" if any('"' + b.replace(".", '"."') + '"' in sql for b in self.busy) else "0") + "\n"      # the table as a quoted identifier
+        raise AssertionError(sql)
+
+
+def test_the_discard_is_refused_while_any_other_table_of_the_run_holds_rows_and_removes_the_rest_in_one_transaction(monkeypatch, capsys):
+    monkeypatch.setenv("DT_PUB_CONTAINER", "pgdt_pub_rehearsal")
+    monkeypatch.setenv("ALLOW_DB_WRITE", "1")
+    busy = Discard(busy=["pub.station"])                                          # the roster's rows hold the discard
+    monkeypatch.setattr(apply_pub, "psql", busy)
+    with pytest.raises(SystemExit, match=r"refusing the discard: .*\(pub\.station\).*removes the record, the run's headroom \(pub\.station_headroom, "
+                                         r"pub\.headroom_load, pub\.headroom_flags\), its areas \(pub\.area\), its service areas \(pub\.service_area\), its frames "
+                                         r"\(pub\.frames\), its findings \(pub\.finding, pub_internal\.finding\), its lenses \(pub\.lens_frame, pub\.lens_unit\), its ranks "
+                                         r"\(pub\.station_rank, pub_internal\.station_rank_strict\), its typical days \(pub\.station_typical\) and its series "
+                                         r"\(pub\.station_mean, pub\.station_series\)"):
+        seal_run.main(["--run-id", RUN, "--discard"])
+    assert not busy.scripts
+    free = Discard(busy=[t.replace("\t", ".") for t in Discard.OWN.splitlines()])      # not busy: pub_build_w deletes none, so the discard removes them
+    monkeypatch.setattr(apply_pub, "psql", free)
+    assert seal_run.main(["--run-id", RUN, "--discard"]) == 0 and "the build record, the run's headroom" in capsys.readouterr().out
+    (script,) = free.scripts
+    assert script.startswith("BEGIN;") and script.rstrip().endswith("COMMIT;") and script.count("DELETE FROM") == 17
+    order = ["pub.station_headroom", "pub.headroom_load", "pub.headroom_flags", "pub.station_rank", "pub_internal.station_rank_strict", "pub.station_typical",
+             "pub.station_mean", "pub.station_series", "pub.lens_frame", "pub.lens_unit", "pub.finding", "pub_internal.finding", "pub.frames", "pub.service_area",
+             "pub.area", "metadata.build_definition", "metadata.build_info"]
+    assert [script.index(f"DELETE FROM {t} WHERE run_id = '{RUN}';") for t in order] == sorted(script.index(f"DELETE FROM {t} WHERE run_id = '{RUN}';") for t in order)
+    monkeypatch.delenv("ALLOW_DB_WRITE")
+    with pytest.raises(SystemExit, match="ALLOW_DB_WRITE=1"):
+        seal_run.main(["--run-id", RUN, "--discard"])
+    for other in ("--apply", "--rollback"):
+        with pytest.raises(SystemExit):
+            seal_run.main(["--run-id", RUN, "--discard", other])                      # one mode at a time
 
 
 def test_a_dry_run_may_read_a_sealed_run_and_an_unsealed_run_is_not_refused(monkeypatch):

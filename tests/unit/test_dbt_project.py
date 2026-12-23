@@ -1322,6 +1322,8 @@ def test_the_lake_target_names_its_own_schema_and_its_models_are_off_on_every_ot
 # --- the pub target: dbt-duckdb building pgdt_pub's read models for one unsealed run (#1439) ---------------------------------------------------------
 
 PUB_MODEL, PUB_STAGE = "model.pgdt.pub_key_number", "model.pgdt.stg_pub__key_number"
+PUB_RECORD, PUB_RECORD_STAGE, PUB_RECORD_TEST = "model.pgdt.pub_build_info", "model.pgdt.stg_pub__build_info", "test.pgdt.pub_build_info_is_the_stage"
+RECORD = (PUB_RECORD_STAGE, PUB_RECORD, PUB_RECORD_TEST)                                       # tag:pub_record, the build record's own step
 
 
 def _render_pub(which="build", full_refresh=False, run="r1", database="pgdt_pub", schema="pub", selected=(PUB_STAGE, PUB_MODEL),
@@ -1346,6 +1348,9 @@ def _render_pub(which="build", full_refresh=False, run="r1", database="pgdt_pub"
         run_query=run_query, selected_resources=list(selected),
         graph={"nodes": {PUB_MODEL: {"tags": ["pub_build"], "resource_type": "model", "database": "pgdt_pub"},
                          PUB_STAGE: {"tags": ["pub_build"], "resource_type": "model", "database": "memory"},
+                         PUB_RECORD: {"tags": ["pub_build", "pub_record"], "resource_type": "model", "database": "pgdt_pub"},
+                         PUB_RECORD_STAGE: {"tags": ["pub_build", "pub_record"], "resource_type": "model", "database": "memory"},
+                         PUB_RECORD_TEST: {"tags": ["pub_build", "pub_record"], "resource_type": "test", "database": "memory"},
                          LAKE_MODEL: {"tags": ["scenario_lake"], "resource_type": "model", "database": "pgdt_pub"}}},
         exceptions=types.SimpleNamespace(raise_compiler_error=raise_compiler_error))
     return asked
@@ -1387,10 +1392,28 @@ def test_every_runbook_build_on_the_pub_target_sets_the_lake_settings_its_every_
     ({"selected": (PUB_MODEL, LAKE_MODEL)}, "builds only tag:pub_build, not " + LAKE_MODEL),
     ({"session": ("pub_owner", 1, 0)}, "session is pub_owner, not pub_build_w"), ({"session": None}, "session is unknown"),
     ({"session": ("pub_build_w", 0, 0)}, "is not in metadata.build_info"), ({"session": ("pub_build_w", 1, 1)}, "is sealed"),
+    ({"selected": (*RECORD, PUB_MODEL)}, "the build record (tag:pub_record) is its own step"),                  # the record beside the run's build
+    ({"selected": (PUB_RECORD, PUB_MODEL), "session": ("pub_build_w", 0, 0)}, "the build record (tag:pub_record) is its own step"),
+    ({"selected": RECORD, "session": ("pub_build_w", 1, 1)}, "is sealed"),                                      # nor is a sealed run recorded
+    ({"selected": RECORD, "session": ("pub_build_w", 0, 1)}, "is sealed"),
+    ({"selected": RECORD, "session": ("pub_owner", 0, 0)}, "session is pub_owner, not pub_build_w"),
 ])
 def test_the_pub_target_refuses_anything_but_one_unsealed_runs_build(kw, refusal):
     with pytest.raises(_Refused, match=re.escape(refusal)):
         _render_pub(**kw)
+
+
+def test_the_build_record_alone_runs_without_a_record_of_the_run_and_the_run_needs_it():
+    # tag:pub_record writes metadata.build_info first: alone, it runs for an unsealed run not recorded yet (or recorded: the merge leaves it, and
+    # pub_build_info_is_the_stage judges it); every other model that writes pgdt_pub still needs the record
+    for session in (("pub_build_w", 0, 0), ("pub_build_w", 1, 0)):
+        (asked,) = _render_pub(selected=RECORD, session=session)
+        assert "metadata.build_info" in asked and "''run_sealed''" in asked
+    assert _render_pub(selected=(PUB_RECORD_STAGE,), session=("pub_build_w", 0, 1))                         # the stage alone writes nothing
+    with pytest.raises(_Refused, match="is not in metadata.build_info: load the build record first"):
+        _render_pub(selected=(PUB_STAGE, PUB_MODEL), session=("pub_build_w", 0, 0))
+    pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]["pub_target"]
+    assert pins["record_tag"] == "pub_record" and "pub.record_tag in node.tags" in _text("macros/guards.sql")
 
 
 def test_every_column_the_model_selects_is_declared_in_schema_yml_so_the_docs_describe_all_of_them():
