@@ -8,7 +8,8 @@ The middleware runs on every request, before and after the handler, so nothing d
   4. the handler's JSON body is passed through `disclose.for_audience`, so a member never receives a field the audience may not see (the run id, the
      estimate version, the build id, the engine layer, the series basis, the provenance block) whatever the route returned;
   5. the request is written to the access log, refused ones too (a 401 is logged with audience "public", the log's word for a caller with no valid
-     audience, with refusal `unauthorised:<reason>`; every refusal word is a key of REFUSALS; the token is never logged); if the write of an answered request fails the request is refused (fail closed).
+     audience, with refusal `unauthorised:<reason>`; every refusal word is a key of REFUSALS; the token is never logged); if the write of an answered request fails the request is refused (fail closed);
+  6. every answer carries SECURITY_HEADERS (a deny-all Content-Security-Policy with frame-ancestors 'none', and nosniff), replacing any a route set.
 HEAD is served as GET with the same disclosure path and an empty body.
 `check_routes` fails at startup if a route has no declared grain and is not on the open list, or if a parameter of its contract has no bound.
 Inside the middleware, each route's ParameterValidator holds its path and query parameters to the contract before the handler runs.
@@ -97,6 +98,16 @@ CACHE_KEY = "x-cache"  # "immutable" for a body that is the same for every audie
 NO_STORE = (b"cache-control", b"no-store")
 PRIVATE_IMMUTABLE = (b"cache-control", b"private, max-age=31536000, immutable")
 VARY = (b"vary", b"Authorization")
+# Sent on every answer, whatever its route, audience, method or status: no API answer renders or frames in a browser (W3C CSP Level 3). No X-Frame-Options:
+# ASVS 5.0 V3.4.6 calls it obsolete, and frame-ancestors replaces it.
+SECURITY_HEADERS = (
+    (
+        b"content-security-policy",
+        b"default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; sandbox",
+    ),
+    (b"x-content-type-options", b"nosniff"),
+)
+SECURITY_HEADER_NAMES = frozenset(k for k, _ in SECURITY_HEADERS)
 MEDIA_KEY, READS_KEY = (
     "x-media",
     "x-reads",
@@ -480,8 +491,14 @@ class DisclosureMiddleware:
             reply = _packed(
                 503, json.dumps({"code": "unavailable", "message": "unavailable"}).encode()
             )
+        # one security rule for every answer, beside the caching rule: a route's own policy is replaced by the API's deny-all one
+        headers = [(k, v) for k, v in reply.headers if k.lower() not in SECURITY_HEADER_NAMES]
         await send(
-            {"type": "http.response.start", "status": reply.status, "headers": reply.headers}
+            {
+                "type": "http.response.start",
+                "status": reply.status,
+                "headers": headers + list(SECURITY_HEADERS),
+            }
         )
         await send({"type": "http.response.body", "body": b"" if method == "HEAD" else reply.body})
 

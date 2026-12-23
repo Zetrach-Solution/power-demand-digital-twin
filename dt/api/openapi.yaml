@@ -24,7 +24,9 @@ info:
     champion is an open item, #236.)
 
     **Transport.** The gateway compresses JSON (gzip); every size figure in the contract and in the client budget assumes it. Frames stay JSON: a float16
-    form would break agreement between the map, the card and the export (Lead, 2026-10-22).
+    form would break agreement between the map, the card and the export (Lead, 2026-10-22). Every response, whatever its route, status or audience, is
+    Cache-Control no-store or private (never public) with Vary Authorization, and carries `Content-Security-Policy: default-src 'none'; object-src 'none';
+    base-uri 'none'; frame-ancestors 'none'; form-action 'none'; sandbox` and `X-Content-Type-Options: nosniff`, so no answer renders or frames in a browser.
 
     **Nothing is computed in the client.** Every value the screens show (reached90, legend scale, typical days, caps) is a build value.
     **No maximum and no merit rank of headroom is served anywhere.**

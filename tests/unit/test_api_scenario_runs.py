@@ -24,7 +24,7 @@ import pytest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
-from test_api_disclosure import Z1, FixtureStore, call  # noqa: E402
+from test_api_disclosure import Z1, FixtureStore, assert_security_headers, call  # noqa: E402
 from test_api_station_list_export import AREA_ORDER, HIDDEN, STATIONS  # noqa: E402
 from test_api_station_list_export import Fake as ListDb  # noqa: E402
 from test_api_tokens import ISSUER, key_for  # noqa: E402
@@ -391,6 +391,9 @@ def test_a_member_names_their_own_run_and_the_status_and_the_list_answer_it(audi
     assert all(line["run_id"] == DONE and line["spec_hash"] is None for line in audit())
     assert rename(app, DONE, {"display_name": "x" * 80})[0] == 200                                   # the column's bound, in characters
     assert rename(app, DONE, {"display_name": (chr(0x8A66) + chr(0x7B97)) * 40})[0] == 200  # a Japanese name of 80 characters
+    patched = post(app, {"display_name": NAME}, path=PATH.format(run_id=DONE), method="PATCH")
+    assert patched["status"] == 200
+    assert_security_headers(patched, "PATCH 200")
 
 
 def test_a_run_that_is_not_the_members_own_is_the_one_404(audit):
@@ -748,6 +751,7 @@ def test_a_succeeded_run_is_a_csv_of_base_scenario_and_change_per_station_and_kp
     status, headers, body = exported(query="format=csv&lang=en")
     assert status == 200 and headers[b"content-type"] == b"text/csv; charset=utf-8"
     assert headers[b"content-disposition"] == b'attachment; filename="pddt_whatif_A_1_2026-10-22_h3.csv"'
+    assert_security_headers({"headers": headers}, "csv export")  # an attachment, and a policy too (ASVS 5.0 V3.2.1)
     text = body.decode("utf-8")
     assert text.startswith(chr(0xFEFF))
     lines = text[1:].split("\r\n")
@@ -1309,7 +1313,7 @@ def post(app, body, path=RUNS, method="POST", parts=None, length=None, **claims)
 
     async def send(message):
         if message["type"] == "http.response.start":
-            out["status"], out["headers"] = message["status"], dict(message["headers"])
+            out["status"], out["headers"], out["raw"] = message["status"], dict(message["headers"]), list(message["headers"])
         else:
             out["body"] += message.get("body", b"")
 
@@ -1322,6 +1326,7 @@ def test_a_member_submits_a_spec_and_gets_202_with_the_status_route_one_trigger_
     got = post(write_app(tmp_path, store, airflow), SPEC, sub="pseudonym-7")
     body = json.loads(got["body"])
     assert got["status"] == 202 and set(body) == {"run_id", "status", "spec_hash"} and body["status"] == "queued"
+    assert_security_headers(got, 202)
     assert body["spec_hash"] == spec_hash(ScenarioSpec.model_validate(SPEC))
     assert got["headers"][b"location"] == f"/api/v1/scenarios/runs/{uuid.UUID(body['run_id'])}".encode()
     assert store.calls == [(ORG, "pseudonym-7", body["spec_hash"], ScenarioSpec.model_validate(SPEC).model_dump(mode="json"), 1, 1)]
@@ -1381,6 +1386,7 @@ def test_a_body_out_of_bounds_or_of_the_wrong_shape_is_422_and_nothing_is_stored
     store, airflow = FakeStore(), FakeAirflow()
     got = post(write_app(tmp_path, store, airflow), body)
     assert got["status"] == 422 and store.calls == [] and airflow.posts == []
+    assert_security_headers(got, 422)
     assert [(line["decision"], line["spec_hash"], line["organisation"]) for line in audit()] == [("invalid", None, ORG)]
 
 
@@ -1460,6 +1466,7 @@ def test_over_the_quota_is_429(tmp_path, audit):
     store, seen = FakeStore(quota=0), []
     got = post(write_app(tmp_path, store, log=seen.append), SPEC)
     assert got["status"] == 429 and json.loads(got["body"]) == scenarios.QUOTA and store.inserts == 0
+    assert_security_headers(got, 429)
     assert [line["decision"] for line in audit()] == ["quota"]
     assert [(e["status"], e["refusal"]) for e in seen] == [(429, "quota")]  # the denial is a named event in the access log (ASVS 5.0 V16.3.2)
 
