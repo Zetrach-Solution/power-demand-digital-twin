@@ -192,6 +192,7 @@ def test_a_member_reads_their_own_run_as_the_list_names_it_never_stored(audience
         "created_at": "2026-12-15T01:02:03.000004Z", "updated_at": "2026-12-15T01:02:03.000000Z",
         "modifications": [], "base_case": None,                      # a spec that names neither
         "display_name": None,                                        # a run its member has not named (#1727)
+        "base_case_current": None, "base_built_on": None,            # no build recorded (#1742)
     }
 
 
@@ -318,9 +319,11 @@ def test_a_station_the_run_does_not_hold_is_a_404_with_no_refusal_word_and_the_r
 
 
 # ---- the declaration -----------------------------------------------------------------------------------------------------------------------------
-def test_the_route_declares_its_organisation_scoped_read_and_nothing_else():
+def test_the_route_declares_its_organisation_scoped_read_and_the_newest_build_it_compares_with():
     route = next(r for r in make_app().routes if getattr(r, "path", "") == PATH)
-    assert route.openapi_extra == {api.GRAIN_KEY: "area_hourly", api.READS_KEY: [], api.READS_ORGANISATION_KEY: ["scenario.scenario_run"]}
+    assert route.openapi_extra == {api.GRAIN_KEY: "area_hourly", api.READS_KEY: ["metadata.build_info", "metadata.build_definition"],
+                                   api.READS_ORGANISATION_KEY: ["scenario.scenario_run"]}
+    assert scenarios.BASE_READS == ["metadata.build_info", "metadata.build_definition"]
 
 
 def test_schema_scenario_is_declared_only_in_its_organisation_scoped_form():
@@ -611,7 +614,7 @@ def test_a_member_lists_their_own_runs_newest_first_with_the_project_and_nothing
     assert [r["run_id"] for r in body["runs"]] == [DONE, MINE]                                # the same created_at: run_id descending
     assert body["runs"][0] == {"run_id": DONE, "status": "succeeded", "spec_hash": "h3", "created_at": "2026-12-15T01:02:03.000004Z",
                                "updated_at": "2026-12-15T01:02:03.000004Z", "modifications": EXPORT_SPEC["modifications"],
-                               "base_case": EXPORT_SPEC["base_case"], "display_name": None}
+                               "base_case": EXPORT_SPEC["base_case"], "display_name": None, "base_case_current": None, "base_built_on": None}
     assert body["runs"][1]["modifications"] == [] and body["runs"][1]["base_case"] is None   # no spec held: no project, no base case, never an error
     for run in body["runs"]:
         assert "base_case" in run and not {"subject", "organisation", "dag_run_id", "error"} & set(run)
@@ -694,7 +697,75 @@ def test_the_list_needs_one_organisation_and_an_unusable_store_is_503(organizati
 
 def test_the_list_route_declares_the_status_routes_grain_and_organisation_scoped_read():
     route = next(r for r in make_app().routes if getattr(r, "path", "") == "/v1/scenarios/runs" and r.methods == {"GET"})
-    assert route.openapi_extra == {api.GRAIN_KEY: "area_hourly", api.READS_KEY: [], api.READS_ORGANISATION_KEY: ["scenario.scenario_run"]}
+    assert route.openapi_extra == {api.GRAIN_KEY: "area_hourly", api.READS_KEY: scenarios.BASE_READS, api.READS_ORGANISATION_KEY: ["scenario.scenario_run"]}
+
+
+# ---- the build a run was screened on (#1742) -------------------------------------------------------------------------------------------------------
+class BuiltStore(FixtureStore):
+    """The fixture store whose newest sealed build is b1, built 2026-12-20; b0, an earlier build, 2026-10-22. It counts the dates asked."""
+
+    dates = {"b1": "2026-12-20", "b0": "2026-10-22"}
+
+    def __init__(self):
+        self.asked = []
+
+    def built_on(self, run, view=None):
+        self.asked.append(run)
+        return self.dates.get(run)
+
+
+def screened_runs():
+    """FakeRuns whose DONE was screened on b0, MINE on b1, and ten more of u1 on b0, b1 or none."""
+    runs = many_runs()
+    runs.rows[DONE]["base_build"], runs.rows[MINE]["base_build"] = "b0", "b1"
+    for n in (10, 11, 12):
+        runs.rows[str(uuid.UUID(int=n))]["base_build"] = "b0"
+    return runs
+
+
+def test_the_status_says_whether_a_runs_base_case_is_current_and_the_date_of_the_build_it_read():
+    runs, store = screened_runs(), BuiltStore()
+    app = api.create_app(store, resolve=RESOLVE, scenario_runs=lambda: runs)
+    done, mine, none = (json.loads(get(app, r)["body"]) for r in (DONE, MINE, str(uuid.UUID(int=13))))
+    assert (done["base_case_current"], done["base_built_on"]) == (False, "2026-10-22")           # screened on an earlier build
+    assert (mine["base_case_current"], mine["base_built_on"]) == (True, "2026-12-20")
+    assert (none["base_case_current"], none["base_built_on"]) == (None, None)                    # none recorded: never guessed
+    assert {"base_build"} & (set(done) | set(mine)) == set()
+
+
+def test_the_list_carries_both_fields_and_reads_each_distinct_build_once_per_page():
+    runs, store = screened_runs(), BuiltStore()
+    app = api.create_app(store, resolve=RESOLVE, scenario_runs=lambda: runs)
+    body = listed(app, "page_size=100")[1]
+    states = {r["run_id"]: (r["base_case_current"], r["base_built_on"]) for r in body["runs"]}
+    assert states[DONE] == states[str(uuid.UUID(int=10))] == (False, "2026-10-22") and states[MINE] == (True, "2026-12-20")
+    assert states[str(uuid.UUID(int=14))] == (None, None)
+    assert sorted(store.asked) == ["b0", "b1"]                                                   # once per distinct build of the page
+
+
+def test_a_store_that_cannot_read_the_newest_build_answers_the_runs_with_their_base_case_not_known():
+    class Down(BuiltStore):
+        def version(self):
+            raise OSError("no database")
+
+    runs = screened_runs()
+    got = get(api.create_app(Down(), resolve=RESOLVE, scenario_runs=lambda: runs), DONE)
+    assert got["status"] == 200 and json.loads(got["body"])["base_case_current"] is None
+
+
+def test_no_answer_or_header_holds_the_build_a_run_read(audit):
+    runs, store = screened_runs(), BuiltStore()
+    store.dates = {"b1": "2026-12-20", "build-0-secret": "2026-10-22"}
+    runs.rows[DONE]["base_build"] = "build-0-secret"
+    app = api.create_app(store, resolve=RESOLVE, scenario_runs=lambda: runs)
+    one, listing = get(app, DONE), call(app, "/v1/scenarios/runs", headers=bearer(organization=[ORG]))
+    texts = [got["body"] + b"".join(k + v for k, v in got["headers"].items()) for got in (one, listing)]
+    code, body = rename(app, DONE, {"display_name": "x"})
+    texts.append(json.dumps(body).encode())
+    assert code == 200 and body["base_case_current"] is False and body["base_built_on"] == "2026-10-22"
+    for text in texts:
+        assert b"build-0-secret" not in text and b"base_build" not in text
+    assert "build-0-secret" not in json.dumps(audit())
 
 
 # ---- the result as a file: GET /v1/scenarios/runs/{run_id}/export (#1467) -----------------------------------------------------------------------
@@ -925,6 +996,18 @@ def test_a_run_on_another_base_case_has_its_change_alone_and_the_header_says_so(
     assert all(r[2] == r[3] == "" for r in rows[1:]) and rows[8761][4] == "5000"
     assert not any("pub.station_series" in sql for _, sql in hourly_exported.db.calls)    # the served year is not read
     assert len(audit()) == 1
+
+
+@pytest.mark.parametrize("screened, added", [("r0", False), ("r1", True), (None, True)])
+def test_a_run_screened_on_an_earlier_build_has_its_change_alone_and_the_header_says_so(hourly_exported, audit, screened, added):
+    """#1742: the same model, alias and year, but an earlier build than the served year's (r1): its delta is not added to the new year. A run that
+    records no build is a run from before base_build, read as before."""
+    hourly_exported.runs.rows[DONE]["base_build"] = screened
+    status, _, body = hourly_exported()
+    notes, rows = hourly_file(body)
+    assert status == 200 and ("# Screened on an earlier estimate: no year without or with the project." in notes) is not added
+    assert any("pub.station_series" in sql for _, sql in hourly_exported.db.calls) is added
+    assert (rows[8761][2] == "") is not added and b"r0" not in body
 
 
 @pytest.mark.parametrize("a, b, same", [
@@ -1238,16 +1321,18 @@ SPEC = {"base_case": {"model_name": "estimate", "weather_year": 2024},
 
 
 class FakeStore:
-    """`ScenarioRuns.submit` in memory: an organisation's open or succeeded run of the same spec hash is returned, else one queued run is inserted."""
+    """`ScenarioRuns.submit` in memory: an organisation's open run of the same spec hash, or its succeeded one on the build given (SCENARIO_SAME_SPEC,
+    #1742), is returned, else one queued run is inserted."""
 
     def __init__(self, quota=3):
         self.rows, self.inserts, self.calls, self.quota = [], 0, [], quota
 
-    def submit(self, organisation, subject, digest, spec_json, stations, modifications):
-        self.calls.append((organisation, subject, digest, json.loads(spec_json), stations, modifications))
-        same = [r for r in self.rows if r["organisation"] == organisation and r["spec_hash"] == digest and r["status"] != "failed"]
+    def submit(self, organisation, subject, digest, spec_json, stations, modifications, base_build=None):
+        self.calls.append((organisation, subject, digest, json.loads(spec_json), stations, modifications, base_build))
+        same = [r for r in self.rows if r["organisation"] == organisation and r["spec_hash"] == digest
+                and (r["status"] in ("queued", "running") or (r["status"] == "succeeded" and base_build is not None and r.get("base_build") == base_build))]
         if same:
-            return {k: v for k, v in same[-1].items() if k != "organisation"}, False
+            return {k: v for k, v in same[-1].items() if k not in ("organisation", "base_build")}, False
         if len([r for r in self.rows if r["organisation"] == organisation and r["status"] in ("queued", "running")]) >= self.quota:
             raise pubstore.QuotaSpent("spent")
         self.inserts += 1
@@ -1329,7 +1414,7 @@ def test_a_member_submits_a_spec_and_gets_202_with_the_status_route_one_trigger_
     assert_security_headers(got, 202)
     assert body["spec_hash"] == spec_hash(ScenarioSpec.model_validate(SPEC))
     assert got["headers"][b"location"] == f"/api/v1/scenarios/runs/{uuid.UUID(body['run_id'])}".encode()
-    assert store.calls == [(ORG, "pseudonym-7", body["spec_hash"], ScenarioSpec.model_validate(SPEC).model_dump(mode="json"), 1, 1)]
+    assert store.calls == [(ORG, "pseudonym-7", body["spec_hash"], ScenarioSpec.model_validate(SPEC).model_dump(mode="json"), 1, 1, "b1")]  # the newest build
     tokens_asked, dag = airflow.posts[0], airflow.posts[1:]
     assert tokens_asked == ("http://airflow:8080/auth/token", {"username": "pgdt-api", "password": "s3cret"}, {})
     assert dag == [("http://airflow:8080/api/v2/dags/scenario_run/dagRuns",
@@ -1355,10 +1440,36 @@ def test_a_reused_run_that_is_no_longer_queued_is_not_triggered_again(tmp_path, 
     store, airflow = FakeStore(), FakeAirflow()
     app = write_app(tmp_path, store, airflow)
     first = json.loads(post(app, SPEC)["body"])
-    store.rows[0]["status"] = "succeeded"
+    store.rows[0] |= {"status": "succeeded", "base_build": "b1"}                         # screened on the newest sealed build
     again = post(app, SPEC)
     assert again["status"] == 202 and json.loads(again["body"]) == {**first, "status": "succeeded"}
     assert len([p for p in airflow.posts if p[0].endswith("/dagRuns")]) == 1
+
+
+@pytest.mark.parametrize("screened", ["b0", None])
+def test_a_succeeded_run_on_an_earlier_build_or_none_recorded_is_not_reused_and_a_new_run_starts(tmp_path, audit, screened):
+    """#1742: the reuse is keyed on the input build as well as the spec. The newest sealed build is FixtureStore's b1."""
+    store, airflow = FakeStore(), FakeAirflow()
+    app = write_app(tmp_path, store, airflow)
+    first = json.loads(post(app, SPEC)["body"])
+    store.rows[0] |= {"status": "succeeded", "base_build": screened}
+    again = json.loads(post(app, SPEC)["body"])
+    assert again["run_id"] != first["run_id"] and again["status"] == "queued" and store.inserts == 2
+    assert [line["decision"] for line in audit()] == ["accepted", "accepted"]
+
+
+def test_no_succeeded_run_is_reused_when_the_newest_build_cannot_be_read(tmp_path, audit):
+    class Down(FixtureStore):
+        def version(self):
+            raise OSError("no database")
+
+    store, airflow = FakeStore(), FakeAirflow()
+    client = dag_runs.DagRuns(airflow_env(tmp_path), post=airflow)
+    app = api.create_app(Down(), resolve=RESOLVE, scenario_runs=lambda: store, dag_runs=client)
+    first = json.loads(post(app, SPEC)["body"])
+    assert store.calls[0][-1] is None and json.loads(post(app, SPEC)["body"]) == first   # an open run is still reused
+    store.rows[0] |= {"status": "succeeded", "base_build": "b1"}
+    assert json.loads(post(app, SPEC)["body"])["run_id"] != first["run_id"] and store.inserts == 2
 
 
 @pytest.mark.parametrize("organization", [..., [], [ORG, OTHER]])

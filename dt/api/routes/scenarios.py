@@ -7,7 +7,8 @@ A member finds their own runs again in GET /v1/scenarios/runs (#1478): the token
 A member names a run of their own with PATCH /v1/scenarios/runs/{run_id} (#1727): its display_name, never part of the spec or its hash.
 
 The submit validates the body with `pddt_scenarios.spec.ScenarioSpec` (its bounds and its cost cap; 422 otherwise), then, in one transaction of the
-caller's organisation, reuses that organisation's open or succeeded run of the same spec hash or inserts a queued one, and triggers `scenario_run` in
+caller's organisation, reuses that organisation's open run of the same spec hash, or its succeeded one on the newest sealed build (#1742), or inserts a
+queued one, and triggers `scenario_run` in
 Airflow for a queued run (dt/api/dag_runs.py; the DAG run id is the run's own, so a retry never starts a second one). Every submit that reaches the
 route is a line of the disclosure audit (`dt.disclosure.record_write`), refused ones included. Without a kept audit location or the Airflow settings
 it answers 503 and writes nothing. Only the spec model enters this API: the engine, the lake and the tracking never do (decision 0081 point 5.2).
@@ -92,6 +93,9 @@ EXPORT_READS = [
     "pub.product_copy",
     "metadata.build_info",
 ]
+# what the status and the list read beside the organisation's rows: the newest sealed build and a run's build date (#1742). The write routes read
+# the same, but declare no reads: an exposure is one per path (dbt/api_exposures.py), and their GET twins declare them
+BASE_READS = ["metadata.build_info", "metadata.build_definition"]
 # the hourly file reads, beyond them, the served year's net flow and the newest sealed build's base case (the base-case route's seal)
 HOURLY_EXPORT_READS = [*EXPORT_READS, "pub.station_series", "metadata.build_definition"]
 log = logging.getLogger(__name__)
@@ -127,15 +131,55 @@ def run_answer(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def run_listed(row: dict[str, Any]) -> dict[str, Any]:
-    """A run as the list and the status route both answer it (#1726, Google AIP-131): its status's five fields, its modifications, its base case and
-    the member's name of it, null when none (#1727)."""
+def run_listed(row: dict[str, Any], base: Callable[[dict[str, Any]], dict[str, Any]]) -> dict[str, Any]:
+    """A run as the list and the status route both answer it (#1726, Google AIP-131): its status's five fields, its modifications, its base case,
+    the member's name of it, null when none (#1727), and whether its base case is still current with the date of the build it read (`base`, #1742)."""
     return {
         **run_answer(row),
         "modifications": modifications_of(row),
         "base_case": base_case_of(row),
         "display_name": row.get("display_name"),
+        **base(row),
     }
+
+
+def base_build_of(row: dict[str, Any]) -> str | None:
+    """The build the run's base case was read from (`base_build`, recorded by the run DAG's plan step); None before it. Never served."""
+    found = row.get("base_build")
+    return found if isinstance(found, str) and found else None
+
+
+def newest_build(store: Any) -> str | None:
+    """The newest sealed build's id (`store.version()`, LATEST_RUN), or None when there is none or it cannot be read."""
+    try:
+        found = store.version().get("buildId")
+    except Exception as e:  # a store that cannot be read: the runs are answered, their base case not known to be current
+        log.warning("the newest sealed build is unavailable: %s", type(e).__name__)
+        return None
+    return found if isinstance(found, str) and found else None
+
+
+def base_states(store: Any, rows: list[dict[str, Any]]) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """The two base case fields of each of `rows` (#1742): `base_case_current`, true when the run's build is the newest sealed build, false when it is
+    another, null when the run records none or the newest cannot be read; and `base_built_on`, the run's build's date (`store.built_on`), read once per
+    distinct build of the rows. As `base_case_answer` does, the newest sealed build (LATEST_RUN) is taken to be the one the champion points to. The
+    build's id never leaves the server; its date may (ruling of 2026-10-23)."""
+    builds = sorted({b for b in map(base_build_of, rows) if b})
+    newest = newest_build(store) if builds else None
+    dates: dict[str, str | None] = {}
+    for b in builds:
+        try:
+            dates[b] = store.built_on(b)
+        except Exception as e:  # as newest_build: no date, never an error
+            log.warning("a run's build date is unavailable: %s", type(e).__name__)
+            dates[b] = None
+
+    def fields(row: dict[str, Any]) -> dict[str, Any]:
+        b = base_build_of(row)
+        current = None if b is None or newest is None else b == newest
+        return {"base_case_current": current, "base_built_on": dates.get(b) if b else None}
+
+    return fields
 
 
 def refused(request: Request, status: int, content: dict[str, Any], word: str) -> JSONResponse:
@@ -237,6 +281,8 @@ def add_routes(
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         modifications = len(spec.modifications)
         stations = run_cost(spec) // modifications if modifications else 0
+        # read before the submit's transaction: a succeeded run is reused only on the newest sealed build (#1742), none when it cannot be read
+        newest = await run_in_threadpool(newest_build, store)
         try:
             row, inserted = await run_in_threadpool(
                 lambda: runs().submit(
@@ -246,6 +292,7 @@ def add_routes(
                     canonical_json(spec).decode("utf-8"),
                     stations,
                     modifications,
+                    newest,
                 )
             )
         except QuotaSpent:
@@ -273,7 +320,7 @@ def add_routes(
 
     @router.get(
         "/v1/scenarios/runs",
-        **api.route("area_hourly", [], organisation_reads=["scenario.scenario_run"]),
+        **api.route("area_hourly", BASE_READS, organisation_reads=["scenario.scenario_run"]),
     )  # the status route's rows and the project as entered, no station data: the status route's grain
     def list_scenario_runs(
         request: Request, page_size: str | None = None, page_token: str | None = None
@@ -300,18 +347,20 @@ def add_routes(
             log.warning("the scenario run list is unavailable: %s", type(e).__name__)
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         more, rows = len(rows) > size, rows[:size]
+        base = base_states(store, rows)  # one read of the newest build, and of each distinct build's date, per page
         return {
-            "runs": [run_listed(r) for r in rows],
+            "runs": [run_listed(r, base) for r in rows],
             "next_page_token": page_token_of(rows[-1]) if more else None,
         }
 
     @router.get(
         "/v1/scenarios/runs/{run_id}",
-        **api.route("area_hourly", [], organisation_reads=["scenario.scenario_run"]),
+        **api.route("area_hourly", BASE_READS, organisation_reads=["scenario.scenario_run"]),
     )  # a run as the list names it, the stations its member entered and no station data: the coarsest grain; the audience and an organisation are required
     def scenario_run_status(request: Request, run_id: str) -> Any:
         """One scenario run of the caller's organisation, as the list names it (#1726): run_id, status, spec_hash, created_at, updated_at,
-        modifications and base_case. 403 when the token names no single organisation; the one 404 for another organisation's run, an unknown run and a
+        modifications, base_case, display_name, base_case_current and base_built_on (`base_states`). 403 when the token names no single organisation;
+        the one 404 for another organisation's run, an unknown run and a
         malformed id; 503 when the store cannot be used."""
         organisation = request.scope.get("organisation")
         if not isinstance(organisation, str) or not organisation:
@@ -323,7 +372,7 @@ def add_routes(
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         if row is None:
             return run_not_found(request)
-        return run_listed(row)
+        return run_listed(row, base_states(store, [row]))
 
     @router.patch(
         "/v1/scenarios/runs/{run_id}",
@@ -366,7 +415,7 @@ def add_routes(
             audit("not-found")
             return run_not_found(request)
         audit("renamed" if name else "cleared", str(row["run_id"]))
-        return run_listed(row)
+        return run_listed(row, base_states(store, [row]))
 
     @router.get(
         "/v1/scenarios/runs/{run_id}/kpis",
@@ -592,8 +641,9 @@ def add_routes(
                 for k, texts in store.copy_rows(run, scenario_export.HOURLY_COPY_KEYS, view).items()
                 if lang in texts
             }
-            base = None  # a delta on another base case is never added to the served year (#1488)
-            if same_base_case(base_case_of(spec), base_case_answer(store)):
+            base = None  # a delta on another base case, or on an earlier build of it (#1742), is never added to the served year (#1488)
+            screened = base_build_of(row)
+            if same_base_case(base_case_of(spec), base_case_answer(store)) and screened in (None, run):
                 arrays = store.series_export_arrays(run, keys, view, stored=("net",))
                 base = {k: v["net"] for k, v in arrays.items()}
             body, count = scenario_export.render_hourly(
