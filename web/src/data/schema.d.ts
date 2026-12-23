@@ -4,1388 +4,1882 @@
  */
 
 export interface paths {
-  "/healthz": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/healthz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The service is up and the publication database is reachable. */
+        get: operations["getHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** The service is up and the publication database is reachable. */
-    get: operations["getHealth"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/version": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Build id, estimate version, built at and contract version; the main sha and the tier-notes sha256 for the internal audience only.
+         * @description The build record of the latest sealed run, and the version of this contract. A member is sent `builtAt` and `contractVersion` only: the build id, the main sha,
+         *     the estimate version and the tier-notes sha256 are the internal view's (disclosure removes them from a member's body). Before any run is sealed there is no build
+         *     to describe, and only `contractVersion` carries a value. Takes no parameter.
+         */
+        get: operations["getVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * Build id, estimate version, built at and contract version; the main sha and the tier-notes sha256 for the internal audience only.
-     * @description The build record of the latest sealed run, and the version of this contract. A member is sent `builtAt` and `contractVersion` only: the build id, the main sha,
-     *     the estimate version and the tier-notes sha256 are the internal view's (disclosure removes them from a member's body). Before any run is sealed there is no build
-     *     to describe, and only `contractVersion` carries a value. Takes no parameter.
-     */
-    get: operations["getVersion"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/files": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The data files a member can download, with what each holds, its size and its SHA-256.
+         * @description One row per file, as codes and measures. `id` keys the product copy; `grain` is one of station_hourly, area_hourly (what one row of the file is); `covers` is
+         *     register, municipality or prefecture; `variable` is net, pv or demand; `periodStart` and `periodEnd` are ISO dates. `bytes` and `sha256` come from the build record. Only stored
+         *     files are listed: the exports generated for each request are not. `href` is the download path, which answers a Range request. A frame the build does not hold is not listed.
+         */
+        get: operations["getFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The data files a member can download, with what each holds, its size and its SHA-256.
-     * @description One row per file, as codes and measures. `id` keys the product copy; `grain` is one of station_hourly, area_hourly (what one row of the file is); `covers` is
-     *     register, municipality or prefecture; `variable` is net, pv or demand; `periodStart` and `periodEnd` are ISO dates. `bytes` and `sha256` come from the build record. Only stored
-     *     files are listed: the exports generated for each request are not. `href` is the download path, which answers a Range request. A frame the build does not hold is not listed.
-     */
-    get: operations["getFiles"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/datasets": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The published datasets, one row each, with their whole-year files in Parquet and CSV.
+         * @description Generated from dbt's manifest (dt/api/datasets.py): a dataset is listed when its dbt source entry marks it published and both its files, exported from the latest
+         *     sealed run, are ready; a dataset whose files are still being built is left out and its build is started. `group`, `grain` and `unit` are codes; the words are the copy
+         *     rows `<copy>, title` and `<copy>, summary`. `period`, `areas` and `stations` are counted from the file, never typed: `period` holds `start`, `end` and `fiscalYear` for a
+         *     dataset over a span of time, or `asOf` (the build date) for one that is a state. Each file gives its format, media type, packaging (a CSV of an hourly dataset is a
+         *     ZIP with one CSV per area), size, row count, SHA-256 and download path. No run id and no dataset version: the version of decision 0049 cannot be computed yet. Takes
+         *     no parameter. 503 until the deployment has switched the downloads on (a manifest, an export folder and a kept audit location).
+         */
+        get: operations["getDatasets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The published datasets, one row each, with their whole-year files in Parquet and CSV.
-     * @description Generated from dbt's manifest (dt/api/datasets.py): a dataset is listed when its dbt source entry marks it published and both its files, exported from the latest
-     *     sealed run, are ready; a dataset whose files are still being built is left out and its build is started. `group`, `grain` and `unit` are codes; the words are the copy
-     *     rows `<copy>, title` and `<copy>, summary`. `period`, `areas` and `stations` are counted from the file, never typed: `period` holds `start`, `end` and `fiscalYear` for a
-     *     dataset over a span of time, or `asOf` (the build date) for one that is a state. Each file gives its format, media type, packaging (a CSV of an hourly dataset is a
-     *     ZIP with one CSV per area), size, row count, SHA-256 and download path. No run id and no dataset version: the version of decision 0049 cannot be computed yet. Takes
-     *     no parameter. 503 until the deployment has switched the downloads on (a manifest, an export folder and a kept audit location).
-     */
-    get: operations["getDatasets"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/register-sources": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/register-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sources and terms, the sources the page's values rest on, in English and Japanese, from the product manager's copy file.
+         * @description For signed-in callers only: it is not one of the open routes (`/v1/copy`, `/v1/key-numbers`). Each row names a source, its page and terms addresses (null where there is none:
+         *     a source that is not public, or whose terms were not found, is named by what it is and carries no address), its publisher, what it provides, its terms as the publisher states
+         *     them and the date the terms were read. `vintage` is present only on the two FIT rows. Nothing is computed: the rows are the copy file's, placed as given.
+         */
+        get: operations["getRegisterSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * Sources and terms, the sources the page's values rest on, in English and Japanese, from the product manager's copy file.
-     * @description For signed-in callers only: it is not one of the open routes (`/v1/copy`, `/v1/key-numbers`). Each row names a source, its page and terms addresses (null where there is none:
-     *     a source that is not public, or whose terms were not found, is named by what it is and carries no address), its publisher, what it provides, its terms as the publisher states
-     *     them and the date the terms were read. `vintage` is present only on the two FIT rows. Nothing is computed: the rows are the copy file's, placed as given.
-     */
-    get: operations["getRegisterSources"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/bundle": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The units, the areas, the opening finding, the legend scale and the address of the service areas, in one response.
+         * @description The one call the page opens with. `units` are in the register's fixed order; `serviceAreas` has one feature per unit in the same order.
+         *     Both audiences are served both headroom kinds, `flagReason` and `basis` (decision 0038, and 0039); the engine layer and the run id are the internal view's only. The strict
+         *     opening finding is the internal view's.
+         */
+        get: operations["getBundle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The units, the areas, the opening finding, the legend scale and the address of the service areas, in one response.
-     * @description The one call the page opens with. `units` are in the register's fixed order; `serviceAreas` has one feature per unit in the same order.
-     *     Both audiences are served both headroom kinds, `flagReason` and `basis` (decision 0038, and 0039); the engine layer and the run id are the internal view's only. The strict
-     *     opening finding is the internal view's.
-     */
-    get: operations["getBundle"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/service-areas": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/service-areas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Redirects (307) to the service areas at the address of their current content hash.
+         * @description Never cached (Cache-Control no-store). The geometry changes with a rebuild, so an immutable copy lives only at /v1/service-areas/{buildHash}.
+         */
+        get: operations["getServiceAreas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * Redirects (307) to the service areas at the address of their current content hash.
-     * @description Never cached (Cache-Control no-store). The geometry changes with a rebuild, so an immutable copy lives only at /v1/service-areas/{buildHash}.
-     */
-    get: operations["getServiceAreas"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/service-areas/{buildHash}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/service-areas/{buildHash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The service areas at the address of their content hash, simplified, as one GeoJSON FeatureCollection in unit order.
+         * @description Built simplified with topology preserved (shared edges are simplified once, so no gap or overlap opens between neighbours). The tolerance is a
+         *     named build definition recorded in `simplification`, not a value typed in; about 40 vertices per polygon is the aim for the national view. The
+         *     content hash in the address makes the response immutable: Cache-Control private, max-age=31536000, immutable and Vary Authorization (the API sets no `public` anywhere: every response is private or no-store), with an ETag. If the real geometry
+         *     cannot reach the aim it is tiled by the gateway, not by the API. Geometry is the same for both audiences.
+         */
+        get: operations["getServiceAreasByHash"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The service areas at the address of their content hash, simplified, as one GeoJSON FeatureCollection in unit order.
-     * @description Built simplified with topology preserved (shared edges are simplified once, so no gap or overlap opens between neighbours). The tolerance is a
-     *     named build definition recorded in `simplification`, not a value typed in; about 40 vertices per polygon is the aim for the national view. The
-     *     content hash in the address makes the response immutable: Cache-Control private, max-age=31536000, immutable and Vary Authorization (the API sets no `public` anywhere: every response is private or no-store), with an ETag. If the real geometry
-     *     cannot reach the aim it is tiled by the gateway, not by the API. Geometry is the same for both audiences.
-     */
-    get: operations["getServiceAreasByHash"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/frames": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/frames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One map frame, a value per unit in unit order, and the colour cap. With from and to, the frame averaged over the inclusive hours.
+         * @description JSON, compressed by the gateway. Immutable per run, so the response carries an ETag and may be cached.
+         */
+        get: operations["getFrame"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * One map frame, a value per unit in unit order, and the colour cap. With from and to, the frame averaged over the inclusive hours.
-     * @description JSON, compressed by the gateway. Immutable per run, so the response carries an ETag and may be cached.
-     */
-    get: operations["getFrame"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/frames/columns": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/frames/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The frame file's column order and what a client needs to read it by range.
+         * @description The register keys in column order (the order of GET /v1/service-areas), the number of hours, the bytes of one hour (a Range for hour h starts at h x bytesPerHour), and the file's size. Every unit with a series and a geometry holds its hourly series; a unit with neither holds NaN. The same for every audience except `runId`, which only an internal reader receives. ETag carries the run and the file's hash for an internal reader, and the hash alone for a member.
+         */
+        get: operations["getFrameColumns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The frame file's column order and what a client needs to read it by range.
-     * @description The register keys in column order (the order of GET /v1/service-areas), the number of hours, the bytes of one hour (a Range for hour h starts at h x bytesPerHour), and the file's size. Every unit with a series and a geometry holds its hourly series; a unit with neither holds NaN. The same for every audience except `runId`, which only an internal reader receives. ETag carries the run and the file's hash for an internal reader, and the hash alone for a member.
-     */
-    get: operations["getFrameColumns"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/frames/file": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/frames/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The whole frame file, Range-readable, float16 little-endian, one value per unit per hour.
+         * @description Accept-Ranges bytes; a Range request returns 206. The header X-Frame-Columns points to GET /v1/frames/columns, the column order. One range per request; several ranges, or a range this API does not understand, get the whole file; a range outside the file is 416. HEAD works. ETag carries the run and the file's hash for an internal reader, and the hash alone for a member.
+         */
+        get: operations["getFrameFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The whole frame file, Range-readable, float16 little-endian, one value per unit per hour.
-     * @description Accept-Ranges bytes; a Range request returns 206. The header X-Frame-Columns points to GET /v1/frames/columns, the column order. One range per request; several ranges, or a range this API does not understand, get the whole file; a range outside the file is 416. HEAD works. ETag carries the run and the file's hash for an internal reader, and the hash alone for a member.
-     */
-    get: operations["getFrameFile"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/lens/{lens}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/lens/{lens}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The units of a lens (municipality or prefecture), their coverage, and the residual line of the whole lens.
+         * @description A lens value is an ALLOCATION of estimated station values by public weights (households and employees for demand, public PV capacity for PV; net is demand minus PV), never a
+         *     measurement and never a municipal statistic. Every unit with a contributing station is hourly; a unit with none is blank (grain null), never zero. Each unit carries its coverage per
+         *     variable, the share of its allocated weight that lies on stations with a series; `coverageMinShare` is the level under which a unit is not drawn as a plain value. `residual` is one line
+         *     for the whole lens (the stations placed in no unit and the allocated weight on stations without a series), never per area, hourly or named. ETag covers the frames and the inputs.
+         */
+        get: operations["getLens"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The units of a lens (municipality or prefecture), their coverage, and the residual line of the whole lens.
-     * @description A lens value is an ALLOCATION of estimated station values by public weights (households and employees for demand, public PV capacity for PV; net is demand minus PV), never a
-     *     measurement and never a municipal statistic. Every unit with a contributing station is hourly; a unit with none is blank (grain null), never zero. Each unit carries its coverage per
-     *     variable, the share of its allocated weight that lies on stations with a series; `coverageMinShare` is the level under which a unit is not drawn as a plain value. `residual` is one line
-     *     for the whole lens (the stations placed in no unit and the allocated weight on stations without a series), never per area, hourly or named. ETag covers the frames and the inputs.
-     */
-    get: operations["getLens"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/lens/{lens}/geometry": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/lens/{lens}/geometry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The boundaries of a lens as one GeoJSON FeatureCollection, `properties.i` the unit's column.
+         * @description A unit with no polygon is not a feature (its `hasPolygon` in getLens is false). The ETag is the content hash of the collection.
+         */
+        get: operations["getLensGeometry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The boundaries of a lens as one GeoJSON FeatureCollection, `properties.i` the unit's column.
-     * @description A unit with no polygon is not a feature (its `hasPolygon` in getLens is false). The ETag is the content hash of the collection.
-     */
-    get: operations["getLensGeometry"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/lens/{lens}/frame": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/lens/{lens}/frame": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The frame of a lens and variable, Range-readable, float16 little-endian, hours x units, hour-major; NaN where a unit is blank.
+         * @description Accept-Ranges bytes; a Range request returns 206; a range outside the file is 416. The column order is the unit order of getLens. The ETag carries the hash of that frame.
+         */
+        get: operations["getLensFrame"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The frame of a lens and variable, Range-readable, float16 little-endian, hours x units, hour-major; NaN where a unit is blank.
-     * @description Accept-Ranges bytes; a Range request returns 206; a range outside the file is 416. The column order is the unit order of getLens. The ETag carries the hash of that frame.
-     */
-    get: operations["getLensFrame"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/stations/{key}/series": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/stations/{key}/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One station's year, 8,760 hourly values in MW (net, gross, PV).
+         * @description The key is the register key (for example AREA_A/S01) and must be URL-encoded. Grain station_hourly: every station with a series is served, whatever
+         *     its capacity (the public-data estimates are open data behind member login). The binary form is the next operation, on its own path.
+         */
+        get: operations["getYear"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * One station's year, 8,760 hourly values in MW (net, gross, PV).
-     * @description The key is the register key (for example AREA_A/S01) and must be URL-encoded. Grain station_hourly: every station with a series is served, whatever
-     *     its capacity (the public-data estimates are open data behind member login). The binary form is the next operation, on its own path.
-     */
-    get: operations["getYear"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/stations/{key}/series.bin": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/stations/{key}/series.bin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One station's year as float16 little-endian, net then gross then PV (3 x 8,760 values).
+         * @description The same data and the same gate as getYear, in the compact form.
+         */
+        get: operations["getYearBinary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * One station's year as float16 little-endian, net then gross then PV (3 x 8,760 values).
-     * @description The same data and the same gate as getYear, in the compact form.
-     */
-    get: operations["getYearBinary"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/stations/{key}/typical": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/stations/{key}/typical": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Typical days, month by weekday or weekend by hour, built by the data side.
+         * @description Flattened [month 0..11 from April][weekday 0, weekend 1][hour 0..23], in MW. Saturday and Sunday are the weekend; holidays count as weekdays.
+         */
+        get: operations["getTypicalDays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * Typical days, month by weekday or weekend by hour, built by the data side.
-     * @description Flattened [month 0..11 from April][weekday 0, weekend 1][hour 0..23], in MW. Saturday and Sunday are the weekend; holidays count as weekdays.
-     */
-    get: operations["getTypicalDays"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/stations/{key}/duration": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/stations/{key}/duration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A station's variable sorted from highest to lowest, 8,760 values in MW.
+         * @description The station's year of one variable (net, pv or demand, the last read from the gross series), sorted from highest to lowest: the hourly values of getYear in
+         *     descending order, in MW to four decimals. `variable` is given exactly once; any other value or a repeat answers 400. A station with no series answers 404. The run
+         *     id is the internal view's only.
+         */
+        get: operations["getDurationCurve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * A station's variable sorted from highest to lowest, 8,760 values in MW.
-     * @description The station's year of one variable (net, pv or demand, the last read from the gross series), sorted from highest to lowest: the hourly values of getYear in
-     *     descending order, in MW to four decimals. `variable` is given exactly once; any other value or a repeat answers 400. A station with no series answers 404. The run
-     *     id is the internal view's only.
-     */
-    get: operations["getDurationCurve"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/station-statistics": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/station-statistics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One statistic of a year of hourly values for every register station, in the bundle's order.
+         * @description `values[i]` is the statistic of the bundle's unit `i` (the `frame_col` order of `/v1/bundle`, which is the only order this route has) over the station's 8,760 stored hourly
+         *     values for FY2024. A station with no series has null. The stored values are float16 (about three significant digits) and are widened to float64 before the statistic is taken.
+         *     - `max` and `min`: the largest and the smallest hourly value in MW, rounded to four decimals.
+         *     - `percentile`: the p-th percentile, `p` an integer from 1 to 99 (required with this statistic, refused with any other), by linear interpolation between the sorted hourly values
+         *       (the "type 7" method, numpy's default), so it can lie between two hourly values. Rounded to four decimals.
+         *     - `hours_above`: the number of hours whose value is strictly greater than `x` MW, an integer from 0 to 8760. `x` is a plain decimal with an optional minus sign, no exponent, at most
+         *       1,000,000 in absolute value (required with this statistic, refused with any other).
+         *     The latest sealed run only: there is no `run_id` parameter and one is refused. Any other parameter, a repeat, an unknown variable or statistic, or a bad `p` or `x` is the one fixed 400.
+         *     Grain station_hourly, as the series routes: each value is a summary of the hourly series that route already serves, behind member login. A member gets no run id.
+         */
+        get: operations["getStationStatistics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * One statistic of a year of hourly values for every register station, in the bundle's order.
-     * @description `values[i]` is the statistic of the bundle's unit `i` (the `frame_col` order of `/v1/bundle`, which is the only order this route has) over the station's 8,760 stored hourly
-     *     values for FY2024. A station with no series has null. The stored values are float16 (about three significant digits) and are widened to float64 before the statistic is taken.
-     *     - `max` and `min`: the largest and the smallest hourly value in MW, rounded to four decimals.
-     *     - `percentile`: the p-th percentile, `p` an integer from 1 to 99 (required with this statistic, refused with any other), by linear interpolation between the sorted hourly values
-     *       (the "type 7" method, numpy's default), so it can lie between two hourly values. Rounded to four decimals.
-     *     - `hours_above`: the number of hours whose value is strictly greater than `x` MW, an integer from 0 to 8760. `x` is a plain decimal with an optional minus sign, no exponent, at most
-     *       1,000,000 in absolute value (required with this statistic, refused with any other).
-     *     The latest sealed run only: there is no `run_id` parameter and one is refused. Any other parameter, a repeat, an unknown variable or statistic, or a bad `p` or `x` is the one fixed 400.
-     *     Grain station_hourly, as the series routes: each value is a summary of the hourly series that route already serves, behind member login. A member gets no run id.
-     */
-    get: operations["getStationStatistics"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/stations": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find a station by the start of its name or register key.
+         * @description Prefix match on the Japanese name or on the register key, after Unicode NFKC normalisation and trimming. `q` is required, 1 to 40 characters. At most
+         *     `limit` stations come back (1 to 20, default 10) and `truncated` says whether there were more. The cap is for the size of an answer; prefix queries could still enumerate the units one page at a time, which discloses nothing the bundle does not already list. Order: the exact key
+         *     first, then name and key in byte order. Each result names a station (key, name, area, primary voltage in kV, the point where the map labels it) and carries no
+         *     value. Romanised names are not searched yet: neither the register nor the roster has a source for them. Any other parameter, a missing or over-long `q` or a bad `limit` is
+         *     the one fixed 400. Declared grain area_hourly, the coarsest, like the version: an identity list carries no value; the audience is still required and the same fields go to both views.
+         */
+        get: operations["searchStations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * Find a station by the start of its name or register key.
-     * @description Prefix match on the Japanese name or on the register key, after Unicode NFKC normalisation and trimming. `q` is required, 1 to 40 characters. At most
-     *     `limit` stations come back (1 to 20, default 10) and `truncated` says whether there were more. The cap is for the size of an answer; prefix queries could still enumerate the units one page at a time, which discloses nothing the bundle does not already list. Order: the exact key
-     *     first, then name and key in byte order. Each result names a station (key, name, area, primary voltage in kV, the point where the map labels it) and carries no
-     *     value. Romanised names are not searched yet: neither the register nor the roster has a source for them. Any other parameter, a missing or over-long `q` or a bad `limit` is
-     *     the one fixed 400. Declared grain area_hourly, the coarsest, like the version: an identity list carries no value; the audience is still required and the same fields go to both views.
-     */
-    get: operations["searchStations"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/checks": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The latest result of each check, or its last few, from the check-result table.
+         * @description The last `history` rows of each check on each subject and scope (decision 0049), read from `metadata.check_result`, ordered by subject, check id and scope, and newest first
+         *     within each (a tie on `checkedAt` is broken by the row id, so the order is the same every time). `history` is 1 to 30, default 1: the latest row of each, as before the
+         *     parameter existed; the monitoring page's trend and history strips ask for more. A check with fewer rows answers the rows it has. `subject` is the dataset id and
+         *     `check_id` the check; each narrows the list. `limit` counts checks (one subject, check id and scope), never rows, so no check's history is cut short: 1 to 1000, default 200.
+         *     Any other parameter or a value outside its pattern is the one fixed 400. A member sees only the member rows and only the member fields: never the run, the producer, the
+         *     audience or the row id (decision 0039), and a member's history is the last member rows; an internal caller also gets `runId`, `producer` and `audience`. A check that
+         *     reads restricted data carries a status only (the measured, threshold, detail and failures fields are null). Declared grain area_hourly, the coarsest: the answer carries
+         *     no station data; the audience is still required.
+         *
+         *     `expected` lists, beside the rows, each check a producer writes on every run, narrowed by `subject` and `check_id` as the rows are (`limit` and `history` do not apply),
+         *     with `expectedEvery`: the time between two runs of its producer, an ISO 8601 duration derived from the task, timer or Airflow DAG that schedules it (conf/deploy/host_tasks.yaml, orchestration/dags),
+         *     never typed; null when no declaration schedules the producer. A check with an interval and no row is unknown; one whose newest row is older than its interval is stale.
+         *     A member sees the expected checks whose rows are member rows, without `scheduledBy` and `audience`.
+         */
+        get: operations["listChecks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The latest result of each check, or its last few, from the check-result table.
-     * @description The last `history` rows of each check on each subject and scope (decision 0049), read from `metadata.check_result`, ordered by subject, check id and scope, and newest first
-     *     within each (a tie on `checkedAt` is broken by the row id, so the order is the same every time). `history` is 1 to 30, default 1: the latest row of each, as before the
-     *     parameter existed; the monitoring page's trend and history strips ask for more. A check with fewer rows answers the rows it has. `subject` is the dataset id and
-     *     `check_id` the check; each narrows the list. `limit` counts checks (one subject, check id and scope), never rows, so no check's history is cut short: 1 to 1000, default 200.
-     *     Any other parameter or a value outside its pattern is the one fixed 400. A member sees only the member rows and only the member fields: never the run, the producer, the
-     *     audience or the row id (decision 0039), and a member's history is the last member rows; an internal caller also gets `runId`, `producer` and `audience`. A check that
-     *     reads restricted data carries a status only (the measured, threshold, detail and failures fields are null). Declared grain area_hourly, the coarsest: the answer carries
-     *     no station data; the audience is still required.
-     *
-     *     `expected` lists, beside the rows, each check a producer writes on every run, narrowed by `subject` and `check_id` as the rows are (`limit` and `history` do not apply),
-     *     with `expectedEvery`: the time between two runs of its producer, an ISO 8601 duration derived from the task, timer or Airflow DAG that schedules it (conf/deploy/host_tasks.yaml, orchestration/dags),
-     *     never typed; null when no declaration schedules the producer. A check with an interval and no row is unknown; one whose newest row is older than its interval is stale.
-     *     A member sees the expected checks whose rows are member rows, without `scheduledBy` and `audience`.
-     */
-    get: operations["listChecks"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/areas/frame": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/areas/frame": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One value per area at an hour, on the one counted set.
+         * @description The function panel reads one value per area at the cursor from here. No rank or ordering of the areas is served.
+         *     Areas are listed in the register's fixed order. The set is the one counted set, the member flag, for both audiences
+         *     (decision 0038, Lead ruling of 2026-10-28); the strict flag no longer enters any sum. Grain area_hourly.
+         */
+        get: operations["getAreaFrame"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * One value per area at an hour, on the one counted set.
-     * @description The function panel reads one value per area at the cursor from here. No rank or ordering of the areas is served.
-     *     Areas are listed in the register's fixed order. The set is the one counted set, the member flag, for both audiences
-     *     (decision 0038, Lead ruling of 2026-10-28); the strict flag no longer enters any sum. Grain area_hourly.
-     */
-    get: operations["getAreaFrame"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/aggregate": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/aggregate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The hourly sum over the stations in scope, 8,760 values in MW.
+         * @description Empty `areas` means every area. With `eligibleOnly=true` only ranking-eligible stations count. The eligibility used is the one counted set, the member flag (rankEligible), for both
+         *     audiences (decision 0038, Lead ruling of 2026-10-28). Grain area_hourly.
+         *     A member request is always on the member set: `eligibleOnly` omitted means true, and any other value is refused with the same 400 as any invalid value.
+         *     A scope that holds no station answers 404 `no-data`. No area is withheld for having few stations (the public-data estimates are open data behind member login).
+         */
+        get: operations["getAggregate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The hourly sum over the stations in scope, 8,760 values in MW.
-     * @description Empty `areas` means every area. With `eligibleOnly=true` only ranking-eligible stations count. The eligibility used is the one counted set, the member flag (rankEligible), for both
-     *     audiences (decision 0038, Lead ruling of 2026-10-28). Grain area_hourly.
-     *     A member request is always on the member set: `eligibleOnly` omitted means true, and any other value is refused with the same 400 as any invalid value.
-     *     A scope that holds no station answers 404 `no-data`. No area is withheld for having few stations (the public-data estimates are open data behind member login).
-     */
-    get: operations["getAggregate"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/headroom/map": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/headroom/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One headroom map: a value per unit, the fixed scale, and why a unit has none.
+         * @description `kind` is `reverse` or `load` and both audiences may ask for either (decision 0038); any other spelling, a repeat or a missing kind answers one fixed 404.
+         *     Values are `reached90` per unit in unit order; null means no value. `reasons` carries the full reason per unit for both audiences.
+         */
+        get: operations["getHeadroomMap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * One headroom map: a value per unit, the fixed scale, and why a unit has none.
-     * @description `kind` is `reverse` or `load` and both audiences may ask for either (decision 0038); any other spelling, a repeat or a missing kind answers one fixed 404.
-     *     Values are `reached90` per unit in unit order; null means no value. `reasons` carries the full reason per unit for both audiences.
-     */
-    get: operations["getHeadroomMap"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/headroom/export": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/headroom/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The stations that show a value on the map, as one CSV file.
+         * @description `kind` is `reverse` or `load` and both audiences may ask for either (decision 0038); any other spelling, a repeat or a missing kind answers one fixed 404. One row per unit
+         *     that shows a value, in the map's order: the value, the capacity and the register field it was read from, the estimate's build date, the claim id, the basis marker and
+         *     the caveat. A member file has no run id and no `run_id` parameter; an internal file adds the run id. `lang` is `en` (default) or `ja` and sets the language of the caveat.
+         *     UTF-8 with a byte order mark. Grain station_summary: a summary per station, no hourly value.
+         */
+        get: operations["getHeadroomExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The stations that show a value on the map, as one CSV file.
-     * @description `kind` is `reverse` or `load` and both audiences may ask for either (decision 0038); any other spelling, a repeat or a missing kind answers one fixed 404. One row per unit
-     *     that shows a value, in the map's order: the value, the capacity and the register field it was read from, the estimate's build date, the claim id, the basis marker and
-     *     the caveat. A member file has no run id and no `run_id` parameter; an internal file adds the run id. `lang` is `en` (default) or `ja` and sets the language of the caveat.
-     *     UTF-8 with a byte order mark. Grain station_summary: a summary per station, no hourly value.
-     */
-    get: operations["getHeadroomExport"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/export/dataset": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/export/dataset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The whole-year file of one published dataset, in Parquet or CSV.
+         * @description `dataset` is an id from `/v1/datasets` and `format` is `parquet` or `csv`; any other parameter, a repeat or a `run_id` answers 400, an id that is not published 404. The
+         *     file is an export of the latest sealed run, built once and served as stored, and checked against its recorded SHA-256 before it is sent; its bytes, size and hash are
+         *     the ones `/v1/datasets` lists. Parquet holds the declared columns and types (an hour is a timestamp at +09:00) and carries the dataset id, the build date and the file
+         *     notes in its key-value metadata. CSV is UTF-8 with a byte order mark and a `#` header block (dataset id, build date, then each file note in English and Japanese); an
+         *     hourly dataset's CSV is a ZIP with one CSV per area. A missing value is an empty cell, never zero, and a text cell a spreadsheet would read as a formula starts with an
+         *     apostrophe. The headroom file carries the build date and the caveat on every row, as the headroom export does. The file name is `pgdt_<dataset>_<build date>` with its
+         *     extension; no run id is in the file, its name or a header. Every delivery is recorded by the disclosure audit with the run id and the SHA-256. HEAD answers the headers
+         *     from the file's record, Content-Length included, and records no delivery. 503 until the deployment has switched the downloads on (a manifest, an export folder, a kept
+         *     audit location and `dataset_export.max_concurrent` in the disclosure policy), when the run cannot give the file, or with code `busy` while that many files are being
+         *     sent. Signed-in members and the lab.
+         */
+        get: operations["getDatasetFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The whole-year file of one published dataset, in Parquet or CSV.
-     * @description `dataset` is an id from `/v1/datasets` and `format` is `parquet` or `csv`; any other parameter, a repeat or a `run_id` answers 400, an id that is not published 404. The
-     *     file is an export of the latest sealed run, built once and served as stored, and checked against its recorded SHA-256 before it is sent; its bytes, size and hash are
-     *     the ones `/v1/datasets` lists. Parquet holds the declared columns and types (an hour is a timestamp at +09:00) and carries the dataset id, the build date and the file
-     *     notes in its key-value metadata. CSV is UTF-8 with a byte order mark and a `#` header block (dataset id, build date, then each file note in English and Japanese); an
-     *     hourly dataset's CSV is a ZIP with one CSV per area. A missing value is an empty cell, never zero, and a text cell a spreadsheet would read as a formula starts with an
-     *     apostrophe. The headroom file carries the build date and the caveat on every row, as the headroom export does. The file name is `pgdt_<dataset>_<build date>` with its
-     *     extension; no run id is in the file, its name or a header. Every delivery is recorded by the disclosure audit with the run id and the SHA-256. HEAD answers the headers
-     *     from the file's record, Content-Length included, and records no delivery. 503 until the deployment has switched the downloads on (a manifest, an export folder, a kept
-     *     audit location and `dataset_export.max_concurrent` in the disclosure policy), when the run cannot give the file, or with code `busy` while that many files are being
-     *     sent. Signed-in members and the lab.
-     */
-    get: operations["getDatasetFile"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/export/series": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/export/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The estimated hourly series of one substation or of one area, as one CSV file.
+         * @description `scope=station` with `key` (a register key), or `scope=area` with `area` (a utility code); any other combination, a repeat, an unknown name or a `run_id` answers 400.
+         *     `vars` is a comma list of `net`, `demand` and `pv` (default all three) and `lang` is `en` (default) or `ja`. One row per substation and hour (8,760 hours from
+         *     2024-04-01 00:00 Japan time): `station_key`, `hour_jst`, the variables as `estimated_net_mw`, `estimated_total_demand_mw` and `estimated_pv_mw`, and the basis marker.
+         *     An hour with no value is an empty cell, never zero. The file opens with a `#` header block: what the file is, the columns, the sign convention, the empty cells for each
+         *     variable, the substation and row counts, the substations left out and why (no series of their own), the
+         *     caveat and the terms. Estimates only; measured flows are not in this file. Grain station_hourly: every substation with a series goes in, whatever its capacity;
+         *     one without a series is counted as left out. Every request is recorded by the disclosure audit. 503 until the deployment has
+         *     switched the export on (a kept audit location and a size limit); 413 above the size limit. Signed-in members and the lab; UTF-8 with a byte order mark.
+         */
+        get: operations["getSeriesExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The estimated hourly series of one substation or of one area, as one CSV file.
-     * @description `scope=station` with `key` (a register key), or `scope=area` with `area` (a utility code); any other combination, a repeat, an unknown name or a `run_id` answers 400.
-     *     `vars` is a comma list of `net`, `demand` and `pv` (default all three) and `lang` is `en` (default) or `ja`. One row per substation and hour (8,760 hours from
-     *     2024-04-01 00:00 Japan time): `station_key`, `hour_jst`, the variables as `estimated_net_mw`, `estimated_total_demand_mw` and `estimated_pv_mw`, and the basis marker.
-     *     An hour with no value is an empty cell, never zero. The file opens with a `#` header block: what the file is, the columns, the sign convention, the empty cells for each
-     *     variable, the substation and row counts, the substations left out and why (no series of their own), the
-     *     caveat and the terms. Estimates only; measured flows are not in this file. Grain station_hourly: every substation with a series goes in, whatever its capacity;
-     *     one without a series is counted as left out. Every request is recorded by the disclosure audit. 503 until the deployment has
-     *     switched the export on (a kept audit location and a size limit); 413 above the size limit. Signed-in members and the lab; UTF-8 with a byte order mark.
-     */
-    get: operations["getSeriesExport"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/export/stations": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/export/stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The substation grid's rows as one CSV or GeoJSON file.
+         * @description `scope=list` with `units` and `build` (and optionally `filters`), `scope=area` with `area`, or `scope=station` with `key`; any other combination, a repeat or an unknown name
+         *     answers 400. One row per substation in the register's fixed order (the area's place in the bundle's area list, then the register key), whatever the grid's sort. Columns:
+         *     `station_key`, `station_name`, `area`, `municipality`, `operating_capacity_mw`, `headroom_load_mw`, `headroom_generation_mw`, `headroom_note`, `caveat`. A substation with no
+         *     headroom value has an empty cell, never zero, and `headroom_note` carries the grid's own member-safe sentence where the grid shows one; the held-back designation is shown
+         *     nowhere. No run id, estimate version or build id is in the file or its name; the build date is. CSV opens with a `#` header block (title, filters in force, units, the
+         *     count, caveat, terms) and has a byte order mark. GeoJSON is a FeatureCollection whose features carry the same properties and the service area (a Polygon or MultiPolygon, the point
+         *     for a unit that has none, null for an unplaced one), with the header block in a top-level `pgdt` member. The file name is `pgdt_list_<scope>_<build date>.csv` or `.geojson`.
+         *     Grain station_summary. Every file made is recorded by the disclosure audit. 503 until the deployment has switched it on (a kept audit location), or when the build lacks the
+         *     file's copy rows; 413 above the size limit; 409 for a list from an earlier build. Signed-in members and the lab.
+         */
+        get: operations["getStationListExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The substation grid's rows as one CSV or GeoJSON file.
-     * @description `scope=list` with `units` and `build` (and optionally `filters`), `scope=area` with `area`, or `scope=station` with `key`; any other combination, a repeat or an unknown name
-     *     answers 400. One row per substation in the register's fixed order (the area's place in the bundle's area list, then the register key), whatever the grid's sort. Columns:
-     *     `station_key`, `station_name`, `area`, `municipality`, `operating_capacity_mw`, `headroom_load_mw`, `headroom_generation_mw`, `headroom_note`, `caveat`. A substation with no
-     *     headroom value has an empty cell, never zero, and `headroom_note` carries the grid's own member-safe sentence where the grid shows one; the held-back designation is shown
-     *     nowhere. No run id, estimate version or build id is in the file or its name; the build date is. CSV opens with a `#` header block (title, filters in force, units, the
-     *     count, caveat, terms) and has a byte order mark. GeoJSON is a FeatureCollection whose features carry the same properties and the service area (a Polygon or MultiPolygon, the point
-     *     for a unit that has none, null for an unplaced one), with the header block in a top-level `pgdt` member. The file name is `pgdt_list_<scope>_<build date>.csv` or `.geojson`.
-     *     Grain station_summary. Every file made is recorded by the disclosure audit. 503 until the deployment has switched it on (a kept audit location), or when the build lacks the
-     *     file's copy rows; 413 above the size limit; 409 for a list from an earlier build. Signed-in members and the lab.
-     */
-    get: operations["getStationListExport"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/export/stations/count": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/export/stations/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How many substations the station-list file will hold.
+         * @description The same scope parameters and the same checks as the file route (400, 403, 404, 409, 503), with nothing built and nothing recorded. `stations` is what the file will hold, so
+         *     the panel can say it before the click; `fits` is false above `limit` (the file route answers 413 for the same request). `builtOn` is the build date.
+         */
+        get: operations["getStationListCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * How many substations the station-list file will hold.
-     * @description The same scope parameters and the same checks as the file route (400, 403, 404, 409, 503), with nothing built and nothing recorded. `stations` is what the file will hold, so
-     *     the panel can say it before the click; `fits` is false above `limit` (the file route answers 413 for the same request). `builtOn` is the build date.
-     */
-    get: operations["getStationListCount"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/stations/{key}/headroom": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/stations/{key}/headroom": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Indicative headroom of one station and one kind.
+         * @description Load headroom is C minus net flow, reverse headroom is C plus net flow; no factor in either. Load is null outside layer z1 (the response is a 404
+         *     `no-record` carrying the reason for a layer with no such kind), for both audiences. With no capacity there is no record. It is a
+         *     screening bound, never called hosting capacity.
+         *     **Kind.** `kind` is exactly `reverse` or `load`; every other value, a repeated `kind` and a missing one answer the same fixed 404 body for any station
+         *     and any key (code not-found). A test over the spellings pins it.
+         */
+        get: operations["getHeadroom"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * Indicative headroom of one station and one kind.
-     * @description Load headroom is C minus net flow, reverse headroom is C plus net flow; no factor in either. Load is null outside layer z1 (the response is a 404
-     *     `no-record` carrying the reason for a layer with no such kind), for both audiences. With no capacity there is no record. It is a
-     *     screening bound, never called hosting capacity.
-     *     **Kind.** `kind` is exactly `reverse` or `load`; every other value, a repeated `kind` and a missing one answer the same fixed 404 body for any station
-     *     and any key (code not-found). A test over the spellings pins it.
-     */
-    get: operations["getHeadroom"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/stations/{key}/headroom/series": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/stations/{key}/headroom/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The station's hourly headroom, 8,760 values in MW floored at zero.
+         * @description The hours behind the station's headroom record of the same `kind`: for each hour of the fiscal year, the record's capacity less the stored net flow (load) or plus
+         *     it (reverse), floored at zero, with the build's own arithmetic, so the series agrees with the record's `reached90`. A station with no record of the kind, no capacity
+         *     or no series answers 404. `kind` takes the allow-list of getHeadroom: any other spelling, a repeat or none answers the same fixed 404. The run id is the internal
+         *     view's only.
+         */
+        get: operations["getHeadroomSeries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The station's hourly headroom, 8,760 values in MW floored at zero.
-     * @description The hours behind the station's headroom record of the same `kind`: for each hour of the fiscal year, the record's capacity less the stored net flow (load) or plus
-     *     it (reverse), floored at zero, with the build's own arithmetic, so the series agrees with the record's `reached90`. A station with no record of the kind, no capacity
-     *     or no series answers 404. `kind` takes the allow-list of getHeadroom: any other spelling, a repeat or none answers the same fixed 404. The run id is the internal
-     *     view's only.
-     */
-    get: operations["getHeadroomSeries"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/findings/opening": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/findings/opening": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The opening finding, a build value per audience.
+         * @description Built on the audience's own eligible set. It states no area order: `areas` lists every area whose share of stations below zero is within the
+         *     build-recorded margin of the leading share, in the register's fixed area order. `station` is an example, never labelled "lowest in the country".
+         */
+        get: operations["getOpeningFinding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The opening finding, a build value per audience.
-     * @description Built on the audience's own eligible set. It states no area order: `areas` lists every area whose share of stations below zero is within the
-     *     build-recorded margin of the leading share, in the register's fixed area order. `station` is an example, never labelled "lowest in the country".
-     */
-    get: operations["getOpeningFinding"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/copy": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The product text as one JSON, English and Japanese, keys namespaced by file stem.
+         * @description Public by design (the sign-in page needs it before there is a token). Answered without a token, always with the member view of the product text, whatever credential the request carries.
+         */
+        get: operations["getCopy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The product text as one JSON, English and Japanese, keys namespaced by file stem.
-     * @description Public by design (the sign-in page needs it before there is a token). Answered without a token, always with the member view of the product text, whatever credential the request carries.
-     */
-    get: operations["getCopy"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/key-numbers": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/key-numbers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The key numbers as the build recorded them, with the file's sha256. Figures are served from here and nowhere else.
+         * @description Public by design (the sign-in page needs it before there is a token). Answered without a token, always with the member shape, whatever credential the request carries.
+         */
+        get: operations["getKeyNumbers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The key numbers as the build recorded them, with the file's sha256. Figures are served from here and nowhere else.
-     * @description Public by design (the sign-in page needs it before there is a token). Answered without a token, always with the member shape, whatever credential the request carries.
-     */
-    get: operations["getKeyNumbers"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/scenarios/base-case": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/scenarios/base-case": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The base case a member's scenario spec names.
+         * @description The `base_case` of a scenario spec, so a client never types it: the registered model of the newest sealed build under its `champion` alias,
+         *     and the published weather year. The build's version is read on the server and never served (ruling of 2026-10-23). A token that names no
+         *     organisation, or more than one, is 403 with `refusedBy` organisation; 503 when no sealed build names a registry version or the publication
+         *     database cannot be read. Declared grain area_hourly, the coarsest: the answer carries no station data.
+         */
+        get: operations["getScenarioBaseCase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The base case a member's scenario spec names.
-     * @description The `base_case` of a scenario spec, so a client never types it: the registered model of the newest sealed build under its `champion` alias,
-     *     and the published weather year. The build's version is read on the server and never served (ruling of 2026-10-23). A token that names no
-     *     organisation, or more than one, is 403 with `refusedBy` organisation; 503 when no sealed build names a registry version or the publication
-     *     database cannot be read. Declared grain area_hourly, the coarsest: the answer carries no station data.
-     */
-    get: operations["getScenarioBaseCase"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/scenarios/runs": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/scenarios/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's own scenario runs, newest first, a page at a time.
+         * @description The List method of the scenario runs (#1478; Google AIP-132 and AIP-158): the runs the access token's subject (`sub`) submitted, within the
+         *     organisation the token names, so a member finds a run again without its address. The organisation and the subject come from the verified token,
+         *     never from a parameter; the database's row-level security bounds the organisation. Runs are ordered by `created_at`, then `run_id`, both
+         *     descending. Each run is the status route's representation of it: its five status fields, `modifications`, the spec's list as it was submitted,
+         *     and `base_case`, the base case the spec names (null when it names none), so two runs are compared only on one base case (#1488). `page_size` is 1 to 100, default
+         *     20; `next_page_token` is the opaque token to send as `page_token` for the next page, null on the last. The status route's 403 and 503; any other
+         *     parameter, a repeat, a bad `page_size` or a `page_token` this route did not give is the one fixed 400. Declared grain area_hourly, the coarsest:
+         *     the answer carries no station data but the stations the member entered.
+         */
+        get: operations["listScenarioRuns"];
+        put?: never;
+        /**
+         * Submit a scenario spec as a run of the caller's organisation.
+         * @description The write half of the Async Request-Reply pattern (decision 0081 points 3, 5.3 and 6), and the one route that is not GET. The body is a scenario
+         *     spec, validated with its bounds and its per-run cost cap; a body that is not a valid spec is 422. The organisation is the one the access token's
+         *     `organization` claim names, and nothing else; a token that names no organisation, or more than one, is 403 with `refusedBy` organisation. If the
+         *     organisation already has a queued, running or succeeded run of the same spec (the same spec hash: a default left out and the same value written
+         *     out are one spec), that run is answered and nothing is inserted; a failed run is not reused. Otherwise a queued run is inserted, 429 when the
+         *     organisation already has its quota of runs queued or running. A queued run is started in Airflow, idempotently, so submitting the same spec again
+         *     after a 503 retries the start. 202 names the run's status route in `Location`. 503 when the audit location, the Airflow settings, the scenario store
+         *     or the start is unavailable; nothing is inserted unless the store was reached. Every submit is recorded in the disclosure audit, refused ones
+         *     included. Declared grain area_hourly, the coarsest: the answer carries no station data.
+         */
+        post: operations["submitScenarioRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The caller's own scenario runs, newest first, a page at a time.
-     * @description The List method of the scenario runs (#1478; Google AIP-132 and AIP-158): the runs the access token's subject (`sub`) submitted, within the
-     *     organisation the token names, so a member finds a run again without its address. The organisation and the subject come from the verified token,
-     *     never from a parameter; the database's row-level security bounds the organisation. Runs are ordered by `created_at`, then `run_id`, both
-     *     descending. Each run is the status route's representation of it: its five status fields, `modifications`, the spec's list as it was submitted,
-     *     and `base_case`, the base case the spec names (null when it names none), so two runs are compared only on one base case (#1488). `page_size` is 1 to 100, default
-     *     20; `next_page_token` is the opaque token to send as `page_token` for the next page, null on the last. The status route's 403 and 503; any other
-     *     parameter, a repeat, a bad `page_size` or a `page_token` this route did not give is the one fixed 400. Declared grain area_hourly, the coarsest:
-     *     the answer carries no station data but the stations the member entered.
-     */
-    get: operations["listScenarioRuns"];
-    put?: never;
-    /**
-     * Submit a scenario spec as a run of the caller's organisation.
-     * @description The write half of the Async Request-Reply pattern (decision 0081 points 3, 5.3 and 6), and the one route that is not GET. The body is a scenario
-     *     spec, validated with its bounds and its per-run cost cap; a body that is not a valid spec is 422. The organisation is the one the access token's
-     *     `organization` claim names, and nothing else; a token that names no organisation, or more than one, is 403 with `refusedBy` organisation. If the
-     *     organisation already has a queued, running or succeeded run of the same spec (the same spec hash: a default left out and the same value written
-     *     out are one spec), that run is answered and nothing is inserted; a failed run is not reused. Otherwise a queued run is inserted, 429 when the
-     *     organisation already has its quota of runs queued or running. A queued run is started in Airflow, idempotently, so submitting the same spec again
-     *     after a 503 retries the start. 202 names the run's status route in `Location`. 503 when the audit location, the Airflow settings, the scenario store
-     *     or the start is unavailable; nothing is inserted unless the store was reached. Every submit is recorded in the disclosure audit, refused ones
-     *     included. Declared grain area_hourly, the coarsest: the answer carries no station data.
-     */
-    post: operations["submitScenarioRun"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/scenarios/runs/{run_id}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/scenarios/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One scenario run of the caller's organisation, its status and its spec's project.
+         * @description The status endpoint of the Async Request-Reply pattern (decision 0081 points 5.3 and 6): a member polls it for a run of their own organisation until the
+         *     status is `succeeded` or `failed`. The organisation is the one the access token's `organization` claim (Keycloak Organizations) names, and nothing else:
+         *     never a header, a parameter or the path. A token that names no organisation, or more than one, is 403 with `refusedBy` organisation. Another
+         *     organisation's run, an unknown run and a run id that is not a UUID all answer the same 404, byte for byte: the database's row-level security hides the
+         *     other organisation's run, and the answer does not tell the three apart. 503 when the scenario store is not configured or cannot be used; every other
+         *     route is unaffected. The run is answered as the list route answers it (Google AIP-131): its five status fields, `modifications`, the spec's list as it
+         *     was submitted, and `base_case`, so a run opened from its address is shown whole without the list (#1726). No result is served here: a run's results are
+         *     published as datasets. Declared grain area_hourly, the coarsest: the answer carries no station data but the stations the member entered. `run_id` here names a scenario run, not an estimate run, so the member rule on the `run_id` query parameter does not apply to it.
+         */
+        get: operations["getScenarioRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * One scenario run of the caller's organisation, its status and its spec's project.
-     * @description The status endpoint of the Async Request-Reply pattern (decision 0081 points 5.3 and 6): a member polls it for a run of their own organisation until the
-     *     status is `succeeded` or `failed`. The organisation is the one the access token's `organization` claim (Keycloak Organizations) names, and nothing else:
-     *     never a header, a parameter or the path. A token that names no organisation, or more than one, is 403 with `refusedBy` organisation. Another
-     *     organisation's run, an unknown run and a run id that is not a UUID all answer the same 404, byte for byte: the database's row-level security hides the
-     *     other organisation's run, and the answer does not tell the three apart. 503 when the scenario store is not configured or cannot be used; every other
-     *     route is unaffected. The run is answered as the list route answers it (Google AIP-131): its five status fields, `modifications`, the spec's list as it
-     *     was submitted, and `base_case`, so a run opened from its address is shown whole without the list (#1726). No result is served here: a run's results are
-     *     published as datasets. Declared grain area_hourly, the coarsest: the answer carries no station data but the stations the member entered. `run_id` here names a scenario run, not an estimate run, so the member rule on the `run_id` query parameter does not apply to it.
-     */
-    get: operations["getScenarioRun"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/scenarios/runs/{run_id}/kpis": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/scenarios/runs/{run_id}/kpis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The KPIs of one succeeded scenario run of the caller's organisation, a page at a time.
+         * @description The result endpoint of the Async Request-Reply pattern (decision 0081 points 2 and 5.3): each station's KPIs of the run, a screening delta, as the
+         *     scenario run served them to the publication database before it succeeded. A run of the caller's organisation that has not succeeded answers 409
+         *     with `code` not_ready and its `status`: the client polls the status route until it is `succeeded`. The organisation, the 403, the one 404 (another
+         *     organisation's run, an unknown run and a run id that is not a UUID alike) and the 503 are the status route's; the database's row-level security is
+         *     the only organisation filter. Rows are ordered by station id, then KPI. `limit` is 1 to 5000, default 1000; `truncated` says there are more, and
+         *     `next` is the opaque cursor to send as `cursor` for the next page, null on the last. Any other parameter, a repeat, a bad `limit` or a cursor this
+         *     route did not give is the one fixed 400. Declared grain station_summary: one value per station and KPI, no hourly value.
+         */
+        get: operations["getScenarioRunKpis"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The KPIs of one succeeded scenario run of the caller's organisation, a page at a time.
-     * @description The result endpoint of the Async Request-Reply pattern (decision 0081 points 2 and 5.3): each station's KPIs of the run, a screening delta, as the
-     *     scenario run served them to the publication database before it succeeded. A run of the caller's organisation that has not succeeded answers 409
-     *     with `code` not_ready and its `status`: the client polls the status route until it is `succeeded`. The organisation, the 403, the one 404 (another
-     *     organisation's run, an unknown run and a run id that is not a UUID alike) and the 503 are the status route's; the database's row-level security is
-     *     the only organisation filter. Rows are ordered by station id, then KPI. `limit` is 1 to 5000, default 1000; `truncated` says there are more, and
-     *     `next` is the opaque cursor to send as `cursor` for the next page, null on the last. Any other parameter, a repeat, a bad `limit` or a cursor this
-     *     route did not give is the one fixed 400. Declared grain station_summary: one value per station and KPI, no hourly value.
-     */
-    get: operations["getScenarioRunKpis"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/scenarios/runs/{run_id}/stations/{key}/hourly": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/scenarios/runs/{run_id}/stations/{key}/hourly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One station's hourly delta of a succeeded scenario run of the caller's organisation.
+         * @description A sub-resource of the Async Request-Reply result (#1564): the run's change of net flow, demand and PV at one station, in kW, one value per hour of
+         *     the base case's year, as the scenario run served them to the publication database before it succeeded. The client adds them to the station's
+         *     year from the series route only when the run's base case is the current one. The organisation, the 403, the one 404, the 409 `not_ready` and the
+         *     503 are the KPI route's; a station the run does not hold is the same 404. A run whose hours were not served (more stations than the serving
+         *     bound) answers 404 with `code` not_served; its KPIs are served. Any query parameter is the one fixed 400. A screening delta, never a verdict.
+         *     Declared grain station_hourly, as the series routes.
+         */
+        get: operations["getScenarioRunHourly"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * One station's hourly delta of a succeeded scenario run of the caller's organisation.
-     * @description A sub-resource of the Async Request-Reply result (#1564): the run's change of net flow, demand and PV at one station, in kW, one value per hour of
-     *     the base case's year, as the scenario run served them to the publication database before it succeeded. The client adds them to the station's
-     *     year from the series route only when the run's base case is the current one. The organisation, the 403, the one 404, the 409 `not_ready` and the
-     *     503 are the KPI route's; a station the run does not hold is the same 404. A run whose hours were not served (more stations than the serving
-     *     bound) answers 404 with `code` not_served; its KPIs are served. Any query parameter is the one fixed 400. A screening delta, never a verdict.
-     *     Declared grain station_hourly, as the series routes.
-     */
-    get: operations["getScenarioRunHourly"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/scenarios/runs/{run_id}/export": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/scenarios/runs/{run_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A succeeded scenario run's result as one CSV or GeoJSON file.
+         * @description The result of the KPI route as a file a member takes away (#1467), a sub-resource of the Async Request-Reply result. The organisation, the 403, the one
+         *     404, the 409 `not_ready` and the 503 are the KPI route's; any parameter but `format` and `lang`, or a repeat, is the one fixed 400. CSV is long
+         *     format, one row per station and KPI: `station_key`, `station_name`, `area`, `kpi`, `kpi_label`, `without_project`, `with_project`, `change`, the
+         *     stations in the register's order and the KPIs in the What-if tab's order, paired as the tab pairs them; a KPI with no base has an empty
+         *     `without_project` and `change`, never zero. A combined project's part rows, then each added load's connection rows (its firm size and, when
+         *     flexible, the hours, energy and share curtailed), follow the station's KPIs as `part<n>.<kpi>`, `with_project` alone. The `#` header block holds the
+         *     data date, the project as entered with each added load's connection, the spec hash, the What-if caveat, the footer caveat and the terms, every
+         *     sentence a copy row. GeoJSON is one Feature per station with the station list's geometry, the station's columns
+         *     and each KPI's three values as properties, and the header block in the foreign member `pgdt`. No estimate run id, model version, commit or build id
+         *     is in the file or its name, `pddt_whatif_<station>_<data date>_<spec hash, 8 characters>.csv` or `.geojson`. A screening delta, never a verdict.
+         *     Every file made is recorded by the disclosure audit (organisation, spec hash, row count, SHA-256); 503 without a kept audit location or when the build
+         *     lacks the file's copy rows. Declared grain station_summary.
+         */
+        get: operations["getScenarioRunExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * A succeeded scenario run's result as one CSV or GeoJSON file.
-     * @description The result of the KPI route as a file a member takes away (#1467), a sub-resource of the Async Request-Reply result. The organisation, the 403, the one
-     *     404, the 409 `not_ready` and the 503 are the KPI route's; any parameter but `format` and `lang`, or a repeat, is the one fixed 400. CSV is long
-     *     format, one row per station and KPI: `station_key`, `station_name`, `area`, `kpi`, `kpi_label`, `without_project`, `with_project`, `change`, the
-     *     stations in the register's order and the KPIs in the What-if tab's order, paired as the tab pairs them; a KPI with no base has an empty
-     *     `without_project` and `change`, never zero. A combined project's part rows, then each added load's connection rows (its firm size and, when
-     *     flexible, the hours, energy and share curtailed), follow the station's KPIs as `part<n>.<kpi>`, `with_project` alone. The `#` header block holds the
-     *     data date, the project as entered with each added load's connection, the spec hash, the What-if caveat, the footer caveat and the terms, every
-     *     sentence a copy row. GeoJSON is one Feature per station with the station list's geometry, the station's columns
-     *     and each KPI's three values as properties, and the header block in the foreign member `pgdt`. No estimate run id, model version, commit or build id
-     *     is in the file or its name, `pddt_whatif_<station>_<data date>_<spec hash, 8 characters>.csv` or `.geojson`. A screening delta, never a verdict.
-     *     Every file made is recorded by the disclosure audit (organisation, spec hash, row count, SHA-256); 503 without a kept audit location or when the build
-     *     lacks the file's copy rows. Declared grain station_summary.
-     */
-    get: operations["getScenarioRunExport"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/scenarios/runs/{run_id}/hourly/export": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/v1/scenarios/runs/{run_id}/hourly/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A succeeded scenario run's hours at every served station as one CSV file.
+         * @description The hourly route's delta for every station of the run as a file a member takes away (#1650), a sub-resource of the Async Request-Reply result. The
+         *     organisation, the 403, the one 404, the 409 `not_ready`, the 404 `not_served` and the 503 are the hourly route's; any parameter but `lang`, or a
+         *     repeat, is the one fixed 400. Long format, one row per station and hour: `station_key`, `hour_jst`, `net_flow_without_project_kw`,
+         *     `net_flow_with_project_kw`, `net_flow_change_kw`, `demand_change_kw`, `pv_change_kw`, `pv_curtailed_kw`, `load_curtailed_kw`, the stations in the
+         *     register's order. The change columns are the run's delta as stored, after curtailment; the curtailed columns are the curtailment profile (#1704),
+         *     the kW an added PV and a flexible added load lose in the hour, each summing over the year to the run's curtailed energy, empty for a run stored
+         *     before them. Without and with are filled only when the run's base case is the served one, else both are empty and the header says so. A missing
+         *     hour is an empty cell, never zero. The `#` header block is the result file's with the sign convention and the curtailed columns' note, every
+         *     sentence a copy row. No
+         *     estimate run id, model version, commit or build id is in the file or its name, `pddt_whatif_hourly_<station>_<data date>_<spec hash, 8
+         *     characters>.csv`. A screening delta, never a verdict. Every file made is recorded by the disclosure audit (organisation, spec hash, row count,
+         *     SHA-256); 503 without a kept audit location or when the build lacks the file's copy rows. Declared grain station_hourly.
+         */
+        get: operations["getScenarioRunHourlyExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * A succeeded scenario run's hours at every served station as one CSV file.
-     * @description The hourly route's delta for every station of the run as a file a member takes away (#1650), a sub-resource of the Async Request-Reply result. The
-     *     organisation, the 403, the one 404, the 409 `not_ready`, the 404 `not_served` and the 503 are the hourly route's; any parameter but `lang`, or a
-     *     repeat, is the one fixed 400. Long format, one row per station and hour: `station_key`, `hour_jst`, `net_flow_without_project_kw`,
-     *     `net_flow_with_project_kw`, `net_flow_change_kw`, `demand_change_kw`, `pv_change_kw`, `pv_curtailed_kw`, `load_curtailed_kw`, the stations in the
-     *     register's order. The change columns are the run's delta as stored, after curtailment; the curtailed columns are the curtailment profile (#1704),
-     *     the kW an added PV and a flexible added load lose in the hour, each summing over the year to the run's curtailed energy, empty for a run stored
-     *     before them. Without and with are filled only when the run's base case is the served one, else both are empty and the header says so. A missing
-     *     hour is an empty cell, never zero. The `#` header block is the result file's with the sign convention and the curtailed columns' note, every
-     *     sentence a copy row. No
-     *     estimate run id, model version, commit or build id is in the file or its name, `pddt_whatif_hourly_<station>_<data date>_<spec hash, 8
-     *     characters>.csv`. A screening delta, never a verdict. Every file made is recorded by the disclosure audit (organisation, spec hash, row count,
-     *     SHA-256); 503 without a kept audit location or when the build lacks the file's copy rows. Declared grain station_hourly.
-     */
-    get: operations["getScenarioRunHourlyExport"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
-  schemas: {
-    Lens: {
-      /** @description Present for an internal reader only. */
-      runId?: string;
-      /** @enum {string} */
-      lens: "municipality" | "prefecture";
-      /**
-       * @description Every value is allocated from station values by public weights.
-       * @enum {string}
-       */
-      kind: "allocation";
-      hours: number;
-      variables: string[];
-      /** @description A unit whose coverage is under this share is not drawn as a plain value. */
-      coverageMinShare: number;
-      residual: {
-        stations: number;
-        energyMwh: {
-          [key: string]: number;
+    schemas: {
+        Lens: {
+            /** @description Present for an internal reader only. */
+            runId?: string;
+            /** @enum {string} */
+            lens: "municipality" | "prefecture";
+            /**
+             * @description Every value is allocated from station values by public weights.
+             * @enum {string}
+             */
+            kind: "allocation";
+            hours: number;
+            variables: string[];
+            /** @description A unit whose coverage is under this share is not drawn as a plain value. */
+            coverageMinShare: number;
+            residual: {
+                stations: number;
+                energyMwh: {
+                    [key: string]: number;
+                };
+                unservedStations: number;
+                unservedWeightShare: {
+                    [key: string]: number;
+                };
+            };
+            units: {
+                i: number;
+                key: string;
+                nameJa: string;
+                parent: string | null;
+                /**
+                 * @description Null for a blank unit that no station with a series contributes to; never a zero.
+                 * @enum {string|null}
+                 */
+                grain: "hourly" | null;
+                coverage: {
+                    demand?: number | null;
+                    pv?: number | null;
+                };
+                centre: number[] | null;
+                hasPolygon: boolean;
+            }[];
         };
-        unservedStations: number;
-        unservedWeightShare: {
-          [key: string]: number;
+        LensGeometry: {
+            /** @enum {string} */
+            type: "FeatureCollection";
+            features: Record<string, never>[];
+            /** @description How the geometry was simplified, recorded by the build. */
+            simplification: {
+                /** @example coverage simplification of the municipality and prefecture polygons */
+                method: string;
+                /** @description In metres, the coverage simplification parameter of the build (area-based, not a positional bound). */
+                tolerance_m: number;
+            };
         };
-      };
-      units: {
-        i: number;
-        key: string;
-        nameJa: string;
-        parent: string | null;
-        /**
-         * @description Null for a blank unit that no station with a series contributes to; never a zero.
-         * @enum {string|null}
-         */
-        grain: "hourly" | null;
-        coverage: {
-          demand?: number | null;
-          pv?: number | null;
+        Error: {
+            code: string;
+            message: string;
+            /** @description The disclosure rule that refused. Present on 403 only. */
+            refusedBy?: string;
+            /** @description On a 404 of a headroom record, why there is no value, when a member may be told. */
+            memberReason?: components["schemas"]["MemberReason"];
+            /**
+             * @description The full reason on a 404 of a headroom record, for both audiences (decision 0038). A wrong key has neither field.
+             * @enum {string}
+             */
+            reason?: "no-published-flow" | "no-capacity" | "series-shared" | "no-covariates" | "negative-demand";
         };
-        centre: number[] | null;
-        hasPolygon: boolean;
-      }[];
-    };
-    LensGeometry: {
-      /** @enum {string} */
-      type: "FeatureCollection";
-      features: Record<string, never>[];
-      /** @description How the geometry was simplified, recorded by the build. */
-      simplification: {
-        /** @example coverage simplification of the municipality and prefecture polygons */
-        method: string;
-        /** @description In metres, the coverage simplification parameter of the build (area-based, not a positional bound). */
-        tolerance_m: number;
-      };
-    };
-    Error: {
-      code: string;
-      message: string;
-      /** @description The disclosure rule that refused. Present on 403 only. */
-      refusedBy?: string;
-      /** @description On a 404 of a headroom record, why there is no value, when a member may be told. */
-      memberReason?: components["schemas"]["MemberReason"];
-      /**
-       * @description The full reason on a 404 of a headroom record, for both audiences (decision 0038). A wrong key has neither field.
-       * @enum {string}
-       */
-      reason?: "no-published-flow" | "no-capacity" | "series-shared" | "no-covariates" | "negative-demand";
-    };
-    StationSearch: {
-      /** @description The text searched, as normalised. */
-      query: string;
-      limit: number;
-      /** @description True when more stations match than `limit`. */
-      truncated: boolean;
-      results: {
-        /** @description The register key. */
-        key: string;
-        name: string;
-        area: string;
-        /** @description The primary-side voltage in kV, from the canonical roster; null when the roster has none. */
-        primaryKv: number | null;
-        /** @description [longitude, latitude] of the map label; null for a station with no coordinates. */
-        point: number[] | null;
-      }[];
-    };
-    CheckResults: {
-      /** @description Each check a producer writes on every run, with the interval its schedule declares; ordered by subject and check id. */
-      expected: {
-        checkId: string;
-        /** @description The dataset id. */
-        subject: string;
+        StationSearch: {
+            /** @description The text searched, as normalised. */
+            query: string;
+            limit: number;
+            /** @description True when more stations match than `limit`. */
+            truncated: boolean;
+            results: {
+                /** @description The register key. */
+                key: string;
+                name: string;
+                area: string;
+                /** @description The primary-side voltage in kV, from the canonical roster; null when the roster has none. */
+                primaryKv: number | null;
+                /** @description [longitude, latitude] of the map label; null for a station with no coordinates. */
+                point: number[] | null;
+            }[];
+        };
+        CheckResults: {
+            /** @description Each check a producer writes on every run, with the interval its schedule declares; ordered by subject and check id. */
+            expected: {
+                checkId: string;
+                /** @description The dataset id. */
+                subject: string;
+                /** @enum {string} */
+                source: "dbt" | "contract" | "freshness" | "restore" | "probe";
+                /** @description The time between two runs of the check's producer, an ISO 8601 duration such as P1D or PT5M; null when no declaration schedules it. */
+                expectedEvery: string | null;
+                /** @description Internal callers only: the task or WSL timer of conf/deploy/host_tasks.yaml, or the Airflow DAG, the interval comes from. */
+                scheduledBy?: string | null;
+                /**
+                 * @description Internal callers only: the audience of the check's rows.
+                 * @enum {string}
+                 */
+                audience?: "member" | "internal";
+            }[];
+            results: {
+                checkId: string;
+                /** @description The dataset id. */
+                subject: string;
+                columnName: string | null;
+                /** @description Facets such as {area, fy}; area and year are never part of the subject. */
+                scope: {
+                    [key: string]: unknown;
+                };
+                /** @enum {string} */
+                source: "dbt" | "contract" | "freshness" | "restore" | "probe";
+                /** @enum {string} */
+                status: "pass" | "fail" | "warn" | "skipped";
+                measured: string | null;
+                threshold: string | null;
+                detail: string | null;
+                failures: number | null;
+                durationMs: number | null;
+                /** @description When the check ran, UTC. */
+                checkedAt: string;
+                /** @description Internal callers only; never in a member answer (decision 0039). */
+                runId?: string | null;
+                /** @description Internal callers only; never in a member answer. */
+                producer?: string;
+                /**
+                 * @description Internal callers only; never in a member answer.
+                 * @enum {string}
+                 */
+                audience?: "member" | "internal";
+            }[];
+        };
         /** @enum {string} */
-        source: "dbt" | "contract" | "freshness" | "restore" | "probe";
-        /** @description The time between two runs of the check's producer, an ISO 8601 duration such as P1D or PT5M; null when no declaration schedules it. */
-        expectedEvery: string | null;
-        /** @description Internal callers only: the task or WSL timer of conf/deploy/host_tasks.yaml, or the Airflow DAG, the interval comes from. */
-        scheduledBy?: string | null;
+        Layer: "z1" | "z1s" | "z2";
+        /** @enum {string} */
+        Variable: "net" | "pv" | "demand";
+        /** @enum {string} */
+        HeadroomKind: "load" | "reverse";
         /**
-         * @description Internal callers only: the audience of the check's rows.
+         * @description A register key, `<utility>/<station id>`. Its pattern and length are pddt_scenarios.limits.STATION_ID_PATTERN and STATION_ID_MAX (a test holds them equal).
+         * @example AREA_A/S01
+         */
+        StationKey: string;
+        /** @description An area key from the bundle's areas, the utility part of a register key, so the key's character set and length. */
+        AreaKey: string;
+        /** @description An estimate run id, the shape the seal accepts (dt/core/seal.py RUN_ID). */
+        EstimateRunId: string;
+        /** @description The service areas' content hash, twelve hexadecimal characters (station_list_export's build hash). */
+        BuildHash: string;
+        /**
+         * @description Why a station has no value on the reverse headroom map, in the two words a member may be told. Present only where the value is absent. The text
+         *     shown comes from the copy rows headroom.memberReason.noOwnSeries and headroom.memberReason.negativeDemand, never from the data. Served to
+         *     members and internal alike, beside the full reason (decision 0038). The page does not cross it with the engine layer, which a member never receives.
          * @enum {string}
          */
-        audience?: "member" | "internal";
-      }[];
-      results: {
-        checkId: string;
-        /** @description The dataset id. */
-        subject: string;
-        columnName: string | null;
-        /** @description Facets such as {area, fy}; area and year are never part of the subject. */
-        scope: {
-          [key: string]: unknown;
-        };
-        /** @enum {string} */
-        source: "dbt" | "contract" | "freshness" | "restore" | "probe";
-        /** @enum {string} */
-        status: "pass" | "fail" | "warn" | "skipped";
-        measured: string | null;
-        threshold: string | null;
-        detail: string | null;
-        failures: number | null;
-        durationMs: number | null;
-        /** @description When the check ran, UTC. */
-        checkedAt: string;
-        /** @description Internal callers only; never in a member answer (decision 0039). */
-        runId?: string | null;
-        /** @description Internal callers only; never in a member answer. */
-        producer?: string;
+        MemberReason: "noOwnSeries" | "negativeDemand";
         /**
-         * @description Internal callers only; never in a member answer.
+         * @description The view a response is built for (the token's audience claim has the values internal, authenticated and partner; the last two are the member view).
          * @enum {string}
          */
-        audience?: "member" | "internal";
-      }[];
-    };
-    /** @enum {string} */
-    Layer: "z1" | "z1s" | "z2";
-    /** @enum {string} */
-    Variable: "net" | "pv" | "demand";
-    /** @enum {string} */
-    HeadroomKind: "load" | "reverse";
-    /**
-     * @description A register key, `<utility>/<station id>`. Its pattern and length are pddt_scenarios.limits.STATION_ID_PATTERN and STATION_ID_MAX (a test holds them equal).
-     * @example AREA_A/S01
-     */
-    StationKey: string;
-    /** @description An area key from the bundle's areas, the utility part of a register key, so the key's character set and length. */
-    AreaKey: string;
-    /** @description An estimate run id, the shape the seal accepts (dt/core/seal.py RUN_ID). */
-    EstimateRunId: string;
-    /** @description The service areas' content hash, twelve hexadecimal characters (station_list_export's build hash). */
-    BuildHash: string;
-    /**
-     * @description Why a station has no value on the reverse headroom map, in the two words a member may be told. Present only where the value is absent. The text
-     *     shown comes from the copy rows headroom.memberReason.noOwnSeries and headroom.memberReason.negativeDemand, never from the data. Served to
-     *     members and internal alike, beside the full reason (decision 0038). The page does not cross it with the engine layer, which a member never receives.
-     * @enum {string}
-     */
-    MemberReason: "noOwnSeries" | "negativeDemand";
-    /**
-     * @description The view a response is built for (the token's audience claim has the values internal, authenticated and partner; the last two are the member view).
-     * @enum {string}
-     */
-    Audience: "member" | "internal";
-    RegisterSourceText: {
-      /** @description The first link's text, or the whole Source cell when it has no link. */
-      source: string;
-      /** @description Every link of the Source cell, in order. The dataset or disclosure page comes first and the terms page last; a row may carry a link between them (Chubu's grid map). */
-      links: {
-        label: string;
-        url: string;
-      }[];
-      publisher: string;
-      provides: string;
-      /** @description The publisher's terms as the product manager summarises them. It interprets nothing and grants nothing. */
-      terms: string;
-      /** @description The date the product manager read the terms page, as written. */
-      dateRead: string;
-    };
-    RegisterSource: {
-      key: string;
-      /** @enum {string} */
-      group: "utility" | "other";
-      /** @description The first link's address; null when the row has no link. */
-      pageUrl: string | null;
-      /** @description The last link's address when the row has two or more; else null. */
-      termsUrl: string | null;
-      en: components["schemas"]["RegisterSourceText"];
-      ja: components["schemas"]["RegisterSourceText"];
-      /** @description Only on the two FIT rows: the dates of the files we hold, under the copy file's own keys, in each language. */
-      vintage?: {
-        [key: string]: unknown;
-      };
-    };
-    RegisterSources: {
-      /** @description The copy file the rows were read from. */
-      source?: string;
-      sourceSha256?: string;
-      rows: components["schemas"]["RegisterSource"][];
-    };
-    StationListCount: {
-      /** @enum {string} */
-      scope: "list" | "area" | "station";
-      /** @description The substations the file will hold. */
-      stations: number;
-      /** @description The most substations one file may hold. */
-      limit: number;
-      fits: boolean;
-      /** Format: date */
-      builtOn: string;
-    };
-    Files: {
-      /** @description INTERNAL ONLY. Absent from a member response, which holds no run id. */
-      runId?: string;
-      /** Format: date-time */
-      builtAt: string;
-      files: {
-        /** @example frames_net */
-        id: string;
-        /** @enum {string} */
-        grain: "station_hourly" | "area_hourly";
-        /** @enum {string} */
-        covers: "register" | "municipality" | "prefecture";
-        /** @enum {string} */
-        variable: "net" | "pv" | "demand";
-        /** Format: date */
-        periodStart: string;
-        /** Format: date */
-        periodEnd: string;
-        bytes: number;
-        sha256: string;
-        href: string;
-      }[];
-    };
-    Datasets: {
-      /**
-       * Format: date
-       * @description The build date of the run the files are exported from.
-       */
-      builtOn: string;
-      datasets: {
-        /** @example estimated_net_flow */
-        id: string;
-        /** @enum {string} */
-        group: "estimate" | "measured" | "register_grid" | "mesh";
-        /** @description The copy key prefix, `stem.row prefix`: the title is `<copy>, title` and the one line `<copy>, summary`. */
-        copy: string;
-        /** @description The dbt description, in English. */
-        description: string;
-        /** @example MW */
-        unit: string | null;
-        /** @enum {string} */
-        grain: "station_hour" | "station_year" | "station";
-        period: {
-          /** Format: date */
-          start?: string;
-          /** Format: date */
-          end?: string;
-          fiscalYear?: number | null;
-          /** Format: date */
-          asOf?: string;
+        Audience: "member" | "internal";
+        RegisterSourceText: {
+            /** @description The first link's text, or the whole Source cell when it has no link. */
+            source: string;
+            /** @description Every link of the Source cell, in order. The dataset or disclosure page comes first and the terms page last; a row may carry a link between them (Chubu's grid map). */
+            links: {
+                label: string;
+                url: string;
+            }[];
+            publisher: string;
+            provides: string;
+            /** @description The publisher's terms as the product manager summarises them. It interprets nothing and grants nothing. */
+            terms: string;
+            /** @description The date the product manager read the terms page, as written. */
+            dateRead: string;
         };
-        /** @description The utility areas the file's substations belong to, counted from the file. */
-        areas: number;
-        /** @description The distinct substations in the file, counted from it. */
-        stations: number;
-        columns: {
-          name: string;
-          description: string;
-          type: string;
-          unit: string | null;
-        }[];
-        files: {
-          /** @enum {string} */
-          format: "parquet" | "csv";
-          media: string;
-          /** @enum {string} */
-          packaging: "file" | "zip";
-          bytes: number;
-          rows: number;
-          sha256: string;
-          href: string;
-        }[];
-      }[];
-    };
-    Version: {
-      /** @description INTERNAL ONLY. The run id under its other name: absent from a member response, which holds no run id whatever the field is called (ruling of 2026-10-23). */
-      buildId?: string;
-      /** @description INTERNAL ONLY. Absent from a member response. */
-      mainSha?: string;
-      /** @description INTERNAL ONLY. Absent from a member response (ruling of 2026-10-23, members see no estimate version anywhere). builtAt stays, because the member caveat uses it. */
-      estimateVersion?: string;
-      /** Format: date-time */
-      builtAt: string;
-      /** @description INTERNAL ONLY. Absent from a member response. */
-      tierNotesSha256?: string;
-      contractVersion: string;
-    };
-    ScenarioBaseCase: {
-      /** @description The registered estimate model of the newest sealed build; the spec's base_case.model_name. */
-      model_name: string;
-      /**
-       * @description The one alias a member's spec names.
-       * @enum {string}
-       */
-      alias: "champion";
-      /** @description The weather year of every published build; the spec's base_case.weather_year. */
-      weather_year: number;
-    };
-    ScenarioRun: {
-      /** Format: uuid */
-      run_id: string;
-      /** @enum {string} */
-      status: "queued" | "running" | "succeeded" | "failed";
-      /** @description The hash of the run's scenario specification, as the write half recorded it. */
-      spec_hash: string;
-      /**
-       * Format: date-time
-       * @description When the run was submitted, ISO 8601 in UTC.
-       */
-      created_at: string;
-      /**
-       * Format: date-time
-       * @description When the status last changed, ISO 8601 in UTC.
-       */
-      updated_at: string;
-      modifications: components["schemas"]["ScenarioSpec"]["modifications"];
-      /** @description The base case the run's spec names, as it was submitted; null when it names none. */
-      base_case: components["schemas"]["ScenarioSpec"]["$defs"]["BaseCaseRef"] | null;
-    };
-    ScenarioRunList: {
-      runs: components["schemas"]["ScenarioRun"][];
-      /** @description The token of the next page; null on the last. */
-      next_page_token: string | null;
-    };
-    /**
-     * ScenarioSpec
-     * @description A scenario: the base case it changes, its modifications in the order they apply, and its parameters.
-     */
-    ScenarioSpec: {
-      base_case: components["schemas"]["ScenarioSpec"]["$defs"]["BaseCaseRef"];
-      /**
-       * Modifications
-       * @description The modifications, applied in this order. An empty list is the empty scenario delta: the base case itself.
-       */
-      modifications?: (
-        | components["schemas"]["ScenarioSpec"]["$defs"]["AddLoad"]
-        | components["schemas"]["ScenarioSpec"]["$defs"]["AddPV"]
-        | components["schemas"]["ScenarioSpec"]["$defs"]["AddStorage"]
-      )[];
-      /**
-       * Parameters
-       * @description The run's parameters, by name.
-       */
-      parameters?: {
-        [key: string]: string | number | boolean;
-      };
-      $defs: {
+        RegisterSource: {
+            key: string;
+            /** @enum {string} */
+            group: "utility" | "other";
+            /** @description The first link's address; null when the row has no link. */
+            pageUrl: string | null;
+            /** @description The last link's address when the row has two or more; else null. */
+            termsUrl: string | null;
+            en: components["schemas"]["RegisterSourceText"];
+            ja: components["schemas"]["RegisterSourceText"];
+            /** @description Only on the two FIT rows: the dates of the files we hold, under the copy file's own keys, in each language. */
+            vintage?: {
+                [key: string]: unknown;
+            };
+        };
+        RegisterSources: {
+            /** @description The copy file the rows were read from. */
+            source?: string;
+            sourceSha256?: string;
+            rows: components["schemas"]["RegisterSource"][];
+        };
+        StationListCount: {
+            /** @enum {string} */
+            scope: "list" | "area" | "station";
+            /** @description The substations the file will hold. */
+            stations: number;
+            /** @description The most substations one file may hold. */
+            limit: number;
+            fits: boolean;
+            /** Format: date */
+            builtOn: string;
+        };
+        Files: {
+            /** @description INTERNAL ONLY. Absent from a member response, which holds no run id. */
+            runId?: string;
+            /** Format: date-time */
+            builtAt: string;
+            files: {
+                /** @example frames_net */
+                id: string;
+                /** @enum {string} */
+                grain: "station_hourly" | "area_hourly";
+                /** @enum {string} */
+                covers: "register" | "municipality" | "prefecture";
+                /** @enum {string} */
+                variable: "net" | "pv" | "demand";
+                /** Format: date */
+                periodStart: string;
+                /** Format: date */
+                periodEnd: string;
+                bytes: number;
+                sha256: string;
+                href: string;
+            }[];
+        };
+        Datasets: {
+            /**
+             * Format: date
+             * @description The build date of the run the files are exported from.
+             */
+            builtOn: string;
+            datasets: {
+                /** @example estimated_net_flow */
+                id: string;
+                /** @enum {string} */
+                group: "estimate" | "measured" | "register_grid" | "mesh";
+                /** @description The copy key prefix, `stem.row prefix`: the title is `<copy>, title` and the one line `<copy>, summary`. */
+                copy: string;
+                /** @description The dbt description, in English. */
+                description: string;
+                /** @example MW */
+                unit: string | null;
+                /** @enum {string} */
+                grain: "station_hour" | "station_year" | "station";
+                period: {
+                    /** Format: date */
+                    start?: string;
+                    /** Format: date */
+                    end?: string;
+                    fiscalYear?: number | null;
+                    /** Format: date */
+                    asOf?: string;
+                };
+                /** @description The utility areas the file's substations belong to, counted from the file. */
+                areas: number;
+                /** @description The distinct substations in the file, counted from it. */
+                stations: number;
+                columns: {
+                    name: string;
+                    description: string;
+                    type: string;
+                    unit: string | null;
+                }[];
+                files: {
+                    /** @enum {string} */
+                    format: "parquet" | "csv";
+                    media: string;
+                    /** @enum {string} */
+                    packaging: "file" | "zip";
+                    bytes: number;
+                    rows: number;
+                    sha256: string;
+                    href: string;
+                }[];
+            }[];
+        };
+        Version: {
+            /** @description INTERNAL ONLY. The run id under its other name: absent from a member response, which holds no run id whatever the field is called (ruling of 2026-10-23). */
+            buildId?: string;
+            /** @description INTERNAL ONLY. Absent from a member response. */
+            mainSha?: string;
+            /** @description INTERNAL ONLY. Absent from a member response (ruling of 2026-10-23, members see no estimate version anywhere). builtAt stays, because the member caveat uses it. */
+            estimateVersion?: string;
+            /** Format: date-time */
+            builtAt: string;
+            /** @description INTERNAL ONLY. Absent from a member response. */
+            tierNotesSha256?: string;
+            contractVersion: string;
+        };
+        ScenarioBaseCase: {
+            /** @description The registered estimate model of the newest sealed build; the spec's base_case.model_name. */
+            model_name: string;
+            /**
+             * @description The one alias a member's spec names.
+             * @enum {string}
+             */
+            alias: "champion";
+            /** @description The weather year of every published build; the spec's base_case.weather_year. */
+            weather_year: number;
+        };
+        ScenarioRun: {
+            /** Format: uuid */
+            run_id: string;
+            /** @enum {string} */
+            status: "queued" | "running" | "succeeded" | "failed";
+            /** @description The hash of the run's scenario specification, as the write half recorded it. */
+            spec_hash: string;
+            /**
+             * Format: date-time
+             * @description When the run was submitted, ISO 8601 in UTC.
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When the status last changed, ISO 8601 in UTC.
+             */
+            updated_at: string;
+            modifications: components["schemas"]["ScenarioSpec"]["modifications"];
+            /** @description The base case the run's spec names, as it was submitted; null when it names none. */
+            base_case: components["schemas"]["ScenarioSpec"]["$defs"]["BaseCaseRef"] | null;
+        };
+        ScenarioRunList: {
+            runs: components["schemas"]["ScenarioRun"][];
+            /** @description The token of the next page; null on the last. */
+            next_page_token: string | null;
+        };
+        /**
+         * ScenarioSpec
+         * @description A scenario: the base case it changes, its modifications in the order they apply, and its parameters.
+         */
+        ScenarioSpec: {
+            base_case: components["schemas"]["ScenarioSpec"]["$defs"]["BaseCaseRef"];
+            /**
+             * Modifications
+             * @description The modifications, applied in this order. An empty list is the empty scenario delta: the base case itself.
+             */
+            modifications?: (components["schemas"]["ScenarioSpec"]["$defs"]["AddLoad"] | components["schemas"]["ScenarioSpec"]["$defs"]["AddPV"] | components["schemas"]["ScenarioSpec"]["$defs"]["AddStorage"])[];
+            /**
+             * Parameters
+             * @description The run's parameters, by name.
+             */
+            parameters?: {
+                [key: string]: string | number | boolean;
+            };
+            $defs: {
+                /**
+                 * AddLoad
+                 * @description Add a load at one station: `size_kw` is its peak hourly value in kW, flat or shaped by the base case's own demand.
+                 */
+                AddLoad: {
+                    /**
+                     * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
+                     * @enum {string}
+                     */
+                    type: "add_load";
+                    /**
+                     * Station Id
+                     * @description The station the load is added at.
+                     */
+                    station_id: string;
+                    /**
+                     * Size Kw
+                     * @description The added load's highest hourly value in the year, in kW; 0 adds nothing.
+                     */
+                    size_kw: number;
+                    /**
+                     * Profile
+                     * @description flat: the size in every hour; demand: the base case's demand divided by its peak hour, times the size.
+                     * @default flat
+                     * @enum {string}
+                     */
+                    profile: "flat" | "demand";
+                    /**
+                     * Connection
+                     * @description firm: the load is never curtailed; flexible: a non-firm connection, curtailed last in, first out where it would take the forward flow above the operating margin.
+                     * @default firm
+                     * @enum {string}
+                     */
+                    connection: "firm" | "flexible";
+                };
+                /**
+                 * AddPV
+                 * @description Add PV at one station: `size_kw` is the added PV's peak hourly output in kW, shaped by the base case's own PV profile.
+                 */
+                AddPV: {
+                    /**
+                     * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
+                     * @enum {string}
+                     */
+                    type: "add_pv";
+                    /**
+                     * Station Id
+                     * @description The station the PV is added at.
+                     */
+                    station_id: string;
+                    /**
+                     * Size Kw
+                     * @description The added PV's highest hourly output in the year, in kW; 0 adds nothing.
+                     */
+                    size_kw: number;
+                };
+                /**
+                 * AddStorage
+                 * @description Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it,
+                 *     `dispatch` its mode, `reverse_flow` (charge from export, discharge into load) or `peak_shave` (discharge above the operating margin,
+                 *     recharge from the grid below it). The default mode is left out of the canonical JSON, so a spec without it keeps its hash.
+                 */
+                AddStorage: {
+                    /**
+                     * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
+                     * @enum {string}
+                     */
+                    type: "add_storage";
+                    /**
+                     * Station Id
+                     * @description The station the storage is added at.
+                     */
+                    station_id: string;
+                    /**
+                     * Power Kw
+                     * @description The most the store charges or discharges in an hour, in kW; 0 adds nothing.
+                     */
+                    power_kw: number;
+                    /**
+                     * Duration H
+                     * @description Hours at full power: the energy capacity is power_kw * duration_h kWh.
+                     */
+                    duration_h: number;
+                    /**
+                     * Round Trip Efficiency
+                     * @description The share of the energy charged that can be discharged; all of the loss is counted on charge.
+                     * @default 1
+                     */
+                    round_trip_efficiency: number;
+                    /**
+                     * Dispatch
+                     * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it.
+                     * @default reverse_flow
+                     * @enum {string}
+                     */
+                    dispatch: "reverse_flow" | "peak_shave";
+                };
+                /**
+                 * BaseCaseRef
+                 * @description The versioned base case a scenario changes: a registered model, resolved through its MLflow alias, and a weather year.
+                 */
+                BaseCaseRef: {
+                    /**
+                     * Model Name
+                     * @description The registered estimate model's name in the MLflow registry.
+                     */
+                    model_name: string;
+                    /**
+                     * Alias
+                     * @description The MLflow alias resolved to a version and run when the run starts: models:/<model_name>@<alias>.
+                     * @default champion
+                     */
+                    alias: string;
+                    /**
+                     * Weather Year
+                     * @description The year of weather the base case is driven by.
+                     */
+                    weather_year: number;
+                };
+            };
+        };
+        ScenarioRunHourly: {
+            /** Format: uuid */
+            run_id: string;
+            /** @description The run's scenario version, the hash of its specification. */
+            spec_hash: string;
+            /** @description The register key the path named. */
+            station_id: string;
+            /** @description The change of net flow, kW, hour 0 first. */
+            net_flow_kw: number[];
+            /** @description The change of demand, kW. */
+            demand_kw: number[];
+            /** @description The change of PV, kW. */
+            pv_kw: number[];
+            /** @description What curtailment takes from the added PV, kW, hour by hour; null for a run stored before the curtailment profiles. */
+            pv_curtailed_kw: number[] | null;
+            /** @description What curtailment takes from the flexible loads, kW, hour by hour; null for a run stored before the curtailment profiles. */
+            load_curtailed_kw: number[] | null;
+            /** @description The share of the station's operating capacity the run's overload and curtailment are read against (pddt_scenarios.base_case.OPERATING_MARGIN). */
+            operating_margin: number;
+        };
+        ScenarioRunKpis: {
+            /** Format: uuid */
+            run_id: string;
+            /** @description The run's scenario version, the hash of its specification. */
+            spec_hash: string;
+            rows: {
+                station_id: string;
+                /** @description The KPI's name, as its modification type documents it. */
+                kpi: string;
+                value: number;
+            }[];
+            limit: number;
+            /** @description True when the run has more rows after this page. */
+            truncated: boolean;
+            /** @description The cursor of the next page; null on the last. */
+            next: string | null;
+        };
+        ScenarioRunNotReady: {
+            /** @enum {string} */
+            code: "not_ready";
+            message: string;
+            /** @enum {string} */
+            status: "queued" | "running" | "failed";
+        };
+        ScenarioRunAccepted: {
+            /** Format: uuid */
+            run_id: string;
+            /**
+             * @description queued for a new run; a reused run answers its own status.
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded";
+            /** @description The SHA-256 of the spec's RFC 8785 canonical JSON, defaults included. */
+            spec_hash: string;
+        };
+        Unit: {
+            /** @example AREA_A/S01 */
+            key: string;
+            name: string;
+            area: string;
+            municipality: string | null;
+            /** @description The five-digit municipality code of the register (so two towns of one name in different prefectures stay apart). Null when the unit has no municipality, and null for every unit of a run whose roster was loaded before migrate_pub_010 (no sealed run is given codes). The statement reads it as `to_jsonb(s) ->> 'municipality_code'`, so the API works whether or not the column exists yet. */
+            municipalityCode: string | null;
+            /** @description [longitude, latitude] of the point where the map labels the unit (pub.service_area label point; for a unit with no polygon, its register point). Null for a unit with neither. */
+            centre: [
+                number,
+                number
+            ] | null;
+            /** @description False when the unit has no series of its own; it is drawn blank, which is not zero. */
+            hasSeries: boolean;
+            /**
+             * @description The one counted set, for both audiences (decision 0038): the unit has its own series and no FY2024 hour of total demand below zero; validated (T1)
+             *     stations stay in. The strict rule (T1 out) is kept internally for the opening finding and is not served here.
+             */
+            rankingEligible: boolean;
+            /** @description Layer z1 only, with a capacity. The same for both audiences. */
+            loadHeadroomEligible: boolean;
+            /** @description Layers z1, z1s and z2, with a capacity. */
+            reverseHeadroomEligible: boolean;
+            /** @description Why the unit is flagged. Served to both audiences (decision 0038). */
+            flagReason?: string;
+            /** @description The operating capacity C in MW; null when the register has none (the unit is then not eligible). The basis of C is one choice for every station. */
+            operatingCapacityMw: number | null;
+            /** @description The register field C was read from. A parameter of the record, not part of the shape. */
+            operatingCapacitySource?: string | null;
+            /**
+             * @deprecated
+             * @description Deprecated: use operatingCapacityMw. Removed after 2026-12-29.
+             */
+            capacity: number | null;
+            /**
+             * @deprecated
+             * @description Deprecated: use operatingCapacitySource. Removed after 2026-12-29.
+             */
+            capacitySource?: string | null;
+            /** @description INTERNAL ONLY. Absent from a member response: the engine layer (z1, z1s, z2) is the engine's label; the two-valued basis marker below is what a member sees (decision 0038, Lead ruling of 2026-10-28). */
+            layer?: components["schemas"]["Layer"];
+            /** @description The basis marker (published flow, or model estimate). Served to both audiences (decision 0038). */
+            basis?: string;
+        };
+        Bundle: {
+            audience: components["schemas"]["Audience"];
+            /** @description Both kinds for both audiences (decision 0038 point 2 was dropped on 2026-11-02). */
+            headroomKinds: components["schemas"]["HeadroomKind"][];
+            units: components["schemas"]["Unit"][];
+            /** @description Area codes in the register's fixed order, north to south. */
+            areas: string[];
+            areaNames: {
+                [key: string]: {
+                    en: string;
+                    ja: string;
+                };
+            };
+            /**
+             * @description The address of the service areas, with the content hash in it (for example /v1/service-areas/3f9c2a1b4d5e), so a cached copy is valid for exactly the geometry it names.
+             * @example /v1/service-areas/3f9c2a1b4d5e
+             */
+            serviceAreasHref: string;
+            opening: components["schemas"]["OpeningFinding"];
+            /** @description The fixed colour scale, a build value. One colour means one number across the whole view. */
+            legendScale: number;
+            /** @description Internal only: absent from a member response, at every depth. */
+            runId?: string;
+            /** Format: date */
+            asOf: string;
+            /** @description For each area code, how many of its units the series export (GET /v1/export/series, scope=area) would write into a file for this caller. A unit goes in when it has a series; the count is made by the route's own selection, so it equals the file's station count. Compare it with `exportLimits.series`: an area whose count is above the limit is refused with 413. */
+            seriesExportableByArea?: {
+                [key: string]: number;
+            };
+            /** @description The most substations one export file may hold, read from the disclosure policy (never typed), so the panel knows before the click. A limit the policy does not define is null (that export is not switched on). */
+            exportLimits?: {
+                /** @description GET /v1/export/series: series_export.max_stations. Counts the substations that go into the file (those with a series), not the substations in the area; see `seriesExportableByArea`. */
+                series: number | null;
+                /** @description GET /v1/export/stations: station_list_export.max_stations. */
+                list: number | null;
+            };
+        };
+        /**
+         * @description A GeoJSON FeatureCollection with one feature per unit, in unit order: a Polygon or MultiPolygon for a unit that has a service-area polygon, and a Point
+         *     at its register coordinates for a unit that has none (87 of the 5,968 stations; the map draws neither an area nor a dot for it, and search finds it). Feature id and properties.i are the unit's
+         *     index in Bundle.units. properties.i is the only property and the only link between a feature and a unit; no key, basis, layer or tier is in it, and every
+         *     feature has the same fields. A unit whose polygon the build could not repair is also a Point. A unit with neither a polygon nor register coordinates keeps its feature with `geometry` null (a handful of the 5,968; the count is a build definition), so the indices stay complete and the client draws nothing for it. The build keeps the
+         *     vertices within a budget recorded as named definitions (p99 of vertices per polygon at most about 200 and the total at most about 110,000, so the
+         *     geometry stays under 0.5 MB compressed), and runs the Product Engineer's checkSimplification (no overlapping edge, no open chain, no hole, no more
+         *     separate outer loops than the original) on the simplified output before it is served.
+         */
+        ServiceAreas: {
+            /** @constant */
+            type: "FeatureCollection";
+            /** @description How the geometry was simplified, recorded by the build. */
+            simplification: {
+                /** @example topology-preserving (shared edges simplified once) */
+                method: string;
+                /** @description In degrees, the build parameter. */
+                tolerance: number;
+                /** @description The name of the build definition that holds the tolerance. */
+                definition: string;
+                verticesPerPolygon?: {
+                    p50?: number;
+                    p90?: number;
+                    p99?: number;
+                    max?: number;
+                };
+            };
+            features: {
+                /** @constant */
+                type: "Feature";
+                /** @description The unit index. */
+                id: number;
+                properties: {
+                    /** @description The unit index; the map reads it. */
+                    i: number;
+                };
+                /** @description A Polygon or MultiPolygon, a Point for a unit with no polygon, or null for a unit with neither polygon nor register coordinates. */
+                geometry: {
+                    /** @enum {string} */
+                    type: "Polygon" | "MultiPolygon" | "Point";
+                    coordinates: unknown[];
+                } | null;
+            }[];
+        };
+        FrameColumns: {
+            /** @description INTERNAL ONLY. Absent from a member response. */
+            runId?: string;
+            /** @description The register key of each column, in file order. */
+            columns: string[];
+            /** @description 8760 */
+            hours: number;
+            /** @description columns x 2. */
+            bytesPerHour: number;
+            /** @description hours x bytesPerHour. */
+            bytes: number;
+        };
+        Frame: {
+            /** @description One value per unit in unit order, MW. */
+            values: (number | null)[];
+            /** @description The colour cap, the build's recorded legend scale (the same number as `legendScale` in the bundle). One number per build, whatever the hour or window. */
+            cap: number;
+        };
+        AreaFrame: {
+            hour: number;
+            variable: components["schemas"]["Variable"];
+            /** @description In the register's fixed area order. */
+            areas: {
+                area: string;
+                /** @description The sum over the eligible set in MW; null where the area has none. */
+                value: number | null;
+                /** @description How many stations the value is built on. */
+                stations: number;
+                /** @description For variable net: the share of the counted stations (the same set as value and stations) whose net flow at this hour is below zero, 4 decimals. Null for any other variable and where the area has no value. */
+                shareBelowZero?: number | null;
+            }[];
+            /** @description Internal only: absent from a member response, at every depth. */
+            runId?: string;
+        };
+        Series: {
+            /** @description Hourly values in MW: 8,760 for the whole year, or the window's hours (to - from + 1) when from and to are given. */
+            values: number[];
+            /** @description The first hour, present when a window was asked for. */
+            from?: number;
+            /** @description Internal only: absent from a member response, at every depth. */
+            runId?: string;
+        };
+        StationStatistics: {
+            /** @description One value per register station in the bundle's order; null where the station has no series. */
+            values: (number | null)[];
+            /** @description Internal only: absent from a member response, at every depth. */
+            runId?: string;
+        };
+        Year: {
+            net: number[];
+            gross: number[];
+            pv: number[];
+            /** @description Internal only: absent from a member response, at every depth. */
+            runId?: string;
+        };
+        TypicalDays: {
+            /** @description 12 months from April x weekday/weekend x 24 hours, flattened, MW. */
+            values: number[];
+            /** @description Internal only: absent from a member response, at every depth. */
+            runId?: string;
+        };
+        HeadroomMap: {
+            kind: components["schemas"]["HeadroomKind"];
+            /** @description reached90 per unit in unit order, MW floored at zero; null means no value. */
+            values: (number | null)[];
+            /** @description Per unit, the full reason there is no value. Served to both audiences (decision 0038). */
+            reasons?: ("no-published-flow" | "no-capacity" | "series-shared" | "no-covariates" | "negative-demand" | null)[];
+            /** @description Per unit in unit order, the member-safe reason where the value is absent, and null where there is one. A unit held back for another reason has null here too. */
+            memberReasons?: (components["schemas"]["MemberReason"] | null)[];
+            /**
+             * @description Counted by the server from `values` and `reasons` of this same response, so it always agrees with the map. For the screen's "N of M show no value" line; a document that
+             *     needs the figure takes it from docs/key_numbers.json, not from here. Served to both audiences; it carries no unit.
+             */
+            counts?: {
+                /** @description The units of the map (the length of values). */
+                units: number;
+                withValue: number;
+                withoutValue: number;
+                /** @description The units without a value, by the full reason (the values of `reasons`); "unexplained" where a unit has none recorded. */
+                byReason: {
+                    [key: string]: number;
+                };
+            };
+            /** @description The fixed top of the colour scale, a build value. */
+            scale: number;
+            /** @description Per unit in unit order; null where the station has no value. See Headroom.longFeederLikely. */
+            longFeederLikely?: (boolean | null)[];
+            /** @description Internal only: absent from a member response, at every depth. */
+            runId?: string;
+            /** Format: date */
+            asOf: string;
+        };
+        /**
+         * @description The record of one station and one kind, exactly the Product Engineer's `Headroom`. There is no maximum field and no rank. `basis` is served to both
+         *     audiences (decision 0038); `layer` is internal only.
+         */
+        Headroom: {
+            unitKey: string;
+            kind: components["schemas"]["HeadroomKind"];
+            /** @description INTERNAL ONLY. Absent from a member response. */
+            layer?: components["schemas"]["Layer"];
+            /** @description The operating capacity C in MW. */
+            operatingCapacityMw: number;
+            /** @description The register field C was read from. */
+            operatingCapacitySource: string;
+            /**
+             * @deprecated
+             * @description Deprecated: use operatingCapacityMw. Removed after 2026-12-29.
+             */
+            capacity: number;
+            /**
+             * @deprecated
+             * @description Deprecated: use operatingCapacitySource. Removed after 2026-12-29.
+             */
+            capacitySource?: string;
+            /** @description The value reached in at least 90 percent of FY2024 hours, floored at zero. The map colour. */
+            reached90: number;
+            /** @description True when reached90 is above the capacity (existing flow runs the other way and offsets the new one); null when the station has no capacity. */
+            aboveCapacity: boolean | null;
+            /** @description True when the unfloored value was below zero ("estimated flow exceeds registered capacity"); null when unknown. */
+            exceedsCapacity: boolean | null;
+            /**
+             * @description True when the station's equivalent territory radius (sqrt(inhabited 1 km meshes / pi), from public geometry) is at or above a recorded build
+             *     threshold (a named build definition; 3 km suggested). It means only that a long feeder is likely, so voltage may bind before the thermal limit.
+             *     Null means unknown, which is not a clearance either. Its absence is not a clearance. Served to members and internal, subject to the Validator's check against the held-back set before it ships.
+             */
+            longFeederLikely: boolean | null;
+            median: number;
+            /** @description Hours in which the flow exceeded the capacity. */
+            hoursAbove: number;
+            /** @description The lowest headroom hour and its value; shown only with the label "lowest hour in the estimate; hourly values are not validated". */
+            lowest: {
+                hour: number;
+                value: number;
+            };
+            /** @description The headroom's own duration curve, highest to lowest, floored at zero. */
+            duration: number[];
+            /** @description Gridlines to draw, MW; a build choice. No project-size line is ever drawn. */
+            gridlines: number[];
+            /** @description Internal only: absent from a member response, at every depth. */
+            runId?: string;
+            /** Format: date */
+            asOf: string;
+            claimId: string;
+            /** @description The basis marker. Served to both audiences (decision 0038). */
+            basis?: string;
+        };
+        OpeningFinding: {
+            /** @description Every area whose share of stations below zero is within the margin of the leading share, with its share, in the register's fixed area order. No order of merit is stated. */
+            areas: {
+                area: string;
+                shareBelowZero: number;
+            }[];
+            /** @description Whether the rule that chose this view is agreed (a build value). The screens switch their placeholder line on it. The one opening shape is served in the bundle and at GET /v1/findings/opening. */
+            agreed: boolean;
+            /** @description The named margin in percentage points (2 for now), recorded in the build. A definition, not a result. */
+            marginPp: number;
+            /** @description An example station, the lowest on the eligible set within the first area of `areas`. Never labelled "lowest in the country". */
+            station: {
+                unitKey: string;
+                /** @description Estimated net flow in MW. */
+                net: number;
+                hour: number;
+            };
+            hour: {
+                hour: number;
+                /**
+                 * @description A copy row key (GET /v1/copy), never English text in the data. The row reads: lowest in the estimate.
+                 * @example opening.hourLabel
+                 */
+                labelKey: string;
+            };
+            /** @description Internal only: absent from a member response, at every depth. */
+            runId?: string;
+            /** Format: date */
+            asOf: string;
+        };
+        /** @description {file stem: {en: {key: text}, ja: {key: text}}} */
+        Copy: {
+            [key: string]: {
+                en?: {
+                    [key: string]: string;
+                };
+                ja?: {
+                    [key: string]: string;
+                };
+            };
+        };
+        KeyNumbers: {
+            /** @description docs/key_numbers.json in its own nested structure (values.stations.headline is 5968). An internal reader gets the file verbatim, with its `_provenance` (the table, the ten estimate run ids and the generation time). A member gets the same file without `_provenance`: it names run ids. The screens resolve {kn:path} against it. */
+            values: Record<string, never>;
+            /** @description The sha256 of the whole file, `_provenance` included, for both audiences. */
+            fileSha256: string;
+            /** @description Internal only: absent from a member response, at every depth. */
+            runId?: string;
+        };
         /**
          * AddLoad
          * @description Add a load at one station: `size_kw` is its peak hourly value in kW, flat or shaped by the base case's own demand.
          */
         AddLoad: {
-          /**
-           * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
-           * @enum {string}
-           */
-          type: "add_load";
-          /**
-           * Station Id
-           * @description The station the load is added at.
-           */
-          station_id: string;
-          /**
-           * Size Kw
-           * @description The added load's highest hourly value in the year, in kW; 0 adds nothing.
-           */
-          size_kw: number;
-          /**
-           * Profile
-           * @description flat: the size in every hour; demand: the base case's demand divided by its peak hour, times the size.
-           * @default flat
-           * @enum {string}
-           */
-          profile: "flat" | "demand";
-          /**
-           * Connection
-           * @description firm: the load is never curtailed; flexible: a non-firm connection, curtailed last in, first out where it would take the forward flow above the operating margin.
-           * @default firm
-           * @enum {string}
-           */
-          connection: "firm" | "flexible";
+            /**
+             * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "add_load";
+            /**
+             * Station Id
+             * @description The station the load is added at.
+             */
+            station_id: string;
+            /**
+             * Size Kw
+             * @description The added load's highest hourly value in the year, in kW; 0 adds nothing.
+             */
+            size_kw: number;
+            /**
+             * Profile
+             * @description flat: the size in every hour; demand: the base case's demand divided by its peak hour, times the size.
+             * @default flat
+             * @enum {string}
+             */
+            profile: "flat" | "demand";
+            /**
+             * Connection
+             * @description firm: the load is never curtailed; flexible: a non-firm connection, curtailed last in, first out where it would take the forward flow above the operating margin.
+             * @default firm
+             * @enum {string}
+             */
+            connection: "firm" | "flexible";
         };
         /**
          * AddPV
          * @description Add PV at one station: `size_kw` is the added PV's peak hourly output in kW, shaped by the base case's own PV profile.
          */
         AddPV: {
-          /**
-           * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
-           * @enum {string}
-           */
-          type: "add_pv";
-          /**
-           * Station Id
-           * @description The station the PV is added at.
-           */
-          station_id: string;
-          /**
-           * Size Kw
-           * @description The added PV's highest hourly output in the year, in kW; 0 adds nothing.
-           */
-          size_kw: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "add_pv";
+            /**
+             * Station Id
+             * @description The station the PV is added at.
+             */
+            station_id: string;
+            /**
+             * Size Kw
+             * @description The added PV's highest hourly output in the year, in kW; 0 adds nothing.
+             */
+            size_kw: number;
         };
         /**
          * AddStorage
@@ -1394,1797 +1888,1302 @@ export interface components {
          *     recharge from the grid below it). The default mode is left out of the canonical JSON, so a spec without it keeps its hash.
          */
         AddStorage: {
-          /**
-           * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
-           * @enum {string}
-           */
-          type: "add_storage";
-          /**
-           * Station Id
-           * @description The station the storage is added at.
-           */
-          station_id: string;
-          /**
-           * Power Kw
-           * @description The most the store charges or discharges in an hour, in kW; 0 adds nothing.
-           */
-          power_kw: number;
-          /**
-           * Duration H
-           * @description Hours at full power: the energy capacity is power_kw * duration_h kWh.
-           */
-          duration_h: number;
-          /**
-           * Round Trip Efficiency
-           * @description The share of the energy charged that can be discharged; all of the loss is counted on charge.
-           * @default 1
-           */
-          round_trip_efficiency: number;
-          /**
-           * Dispatch
-           * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it.
-           * @default reverse_flow
-           * @enum {string}
-           */
-          dispatch: "reverse_flow" | "peak_shave";
+            /**
+             * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "add_storage";
+            /**
+             * Station Id
+             * @description The station the storage is added at.
+             */
+            station_id: string;
+            /**
+             * Power Kw
+             * @description The most the store charges or discharges in an hour, in kW; 0 adds nothing.
+             */
+            power_kw: number;
+            /**
+             * Duration H
+             * @description Hours at full power: the energy capacity is power_kw * duration_h kWh.
+             */
+            duration_h: number;
+            /**
+             * Round Trip Efficiency
+             * @description The share of the energy charged that can be discharged; all of the loss is counted on charge.
+             * @default 1
+             */
+            round_trip_efficiency: number;
+            /**
+             * Dispatch
+             * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it.
+             * @default reverse_flow
+             * @enum {string}
+             */
+            dispatch: "reverse_flow" | "peak_shave";
         };
+    };
+    responses: {
         /**
-         * BaseCaseRef
-         * @description The versioned base case a scenario changes: a registered model, resolved through its MLflow alias, and a weather year.
+         * @description One error shape. A refusal by the disclosure gate is 403 and carries `refusedBy` and, when one exists, the coarser grain it offers. A resource
+         *     that does not exist for the audience is 404 with no reason.
          */
-        BaseCaseRef: {
-          /**
-           * Model Name
-           * @description The registered estimate model's name in the MLflow registry.
-           */
-          model_name: string;
-          /**
-           * Alias
-           * @description The MLflow alias resolved to a version and run when the run starts: models:/<model_name>@<alias>.
-           * @default champion
-           */
-          alias: string;
-          /**
-           * Weather Year
-           * @description The year of weather the base case is driven by.
-           */
-          weather_year: number;
+        Error: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
         };
-      };
     };
-    ScenarioRunHourly: {
-      /** Format: uuid */
-      run_id: string;
-      /** @description The run's scenario version, the hash of its specification. */
-      spec_hash: string;
-      /** @description The register key the path named. */
-      station_id: string;
-      /** @description The change of net flow, kW, hour 0 first. */
-      net_flow_kw: number[];
-      /** @description The change of demand, kW. */
-      demand_kw: number[];
-      /** @description The change of PV, kW. */
-      pv_kw: number[];
-      /** @description What curtailment takes from the added PV, kW, hour by hour; null for a run stored before the curtailment profiles. */
-      pv_curtailed_kw: number[] | null;
-      /** @description What curtailment takes from the flexible loads, kW, hour by hour; null for a run stored before the curtailment profiles. */
-      load_curtailed_kw: number[] | null;
-      /** @description The share of the station's operating capacity the run's overload and curtailment are read against (pddt_scenarios.base_case.OPERATING_MARGIN). */
-      operating_margin: number;
+    parameters: {
+        /** @description Which aggregation. A municipality is the whole designated city (its wards are not separate units); a prefecture is the sum of its municipalities. */
+        Lens: "municipality" | "prefecture";
+        /** @description Which series the lens frame holds. A value outside the three, or a repeat, is a 400. The three frames have the same units. */
+        LensVariable: "net" | "pv" | "demand";
+        /** @description Which series the frame holds: net flow (the default, and what a request without this parameter has always got), PV generation, or gross demand. The three frames have the same units, the same columns and the same blank units. A run that holds no frame of the variable answers 404; a value outside the three, or a repeat, is a 400. The ETag is the hash of that variable's file. */
+        FrameVariable: "net" | "pv" | "demand";
+        /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
+        Key: components["schemas"]["StationKey"];
+        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+        RunId: components["schemas"]["EstimateRunId"];
+        /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
+        ScenarioRunId: string;
     };
-    ScenarioRunKpis: {
-      /** Format: uuid */
-      run_id: string;
-      /** @description The run's scenario version, the hash of its specification. */
-      spec_hash: string;
-      rows: {
-        station_id: string;
-        /** @description The KPI's name, as its modification type documents it. */
-        kpi: string;
-        value: number;
-      }[];
-      limit: number;
-      /** @description True when the run has more rows after this page. */
-      truncated: boolean;
-      /** @description The cursor of the next page; null on the last. */
-      next: string | null;
-    };
-    ScenarioRunNotReady: {
-      /** @enum {string} */
-      code: "not_ready";
-      message: string;
-      /** @enum {string} */
-      status: "queued" | "running" | "failed";
-    };
-    ScenarioRunAccepted: {
-      /** Format: uuid */
-      run_id: string;
-      /**
-       * @description queued for a new run; a reused run answers its own status.
-       * @enum {string}
-       */
-      status: "queued" | "running" | "succeeded";
-      /** @description The SHA-256 of the spec's RFC 8785 canonical JSON, defaults included. */
-      spec_hash: string;
-    };
-    Unit: {
-      /** @example AREA_A/S01 */
-      key: string;
-      name: string;
-      area: string;
-      municipality: string | null;
-      /** @description The five-digit municipality code of the register (so two towns of one name in different prefectures stay apart). Null when the unit has no municipality, and null for every unit of a run whose roster was loaded before migrate_pub_010 (no sealed run is given codes). The statement reads it as `to_jsonb(s) ->> 'municipality_code'`, so the API works whether or not the column exists yet. */
-      municipalityCode: string | null;
-      /** @description [longitude, latitude] of the point where the map labels the unit (pub.service_area label point; for a unit with no polygon, its register point). Null for a unit with neither. */
-      centre: [number, number] | null;
-      /** @description False when the unit has no series of its own; it is drawn blank, which is not zero. */
-      hasSeries: boolean;
-      /**
-       * @description The one counted set, for both audiences (decision 0038): the unit has its own series and no FY2024 hour of total demand below zero; validated (T1)
-       *     stations stay in. The strict rule (T1 out) is kept internally for the opening finding and is not served here.
-       */
-      rankingEligible: boolean;
-      /** @description Layer z1 only, with a capacity. The same for both audiences. */
-      loadHeadroomEligible: boolean;
-      /** @description Layers z1, z1s and z2, with a capacity. */
-      reverseHeadroomEligible: boolean;
-      /** @description Why the unit is flagged. Served to both audiences (decision 0038). */
-      flagReason?: string;
-      /** @description The operating capacity C in MW; null when the register has none (the unit is then not eligible). The basis of C is one choice for every station. */
-      operatingCapacityMw: number | null;
-      /** @description The register field C was read from. A parameter of the record, not part of the shape. */
-      operatingCapacitySource?: string | null;
-      /**
-       * @deprecated
-       * @description Deprecated: use operatingCapacityMw. Removed after 2026-12-29.
-       */
-      capacity: number | null;
-      /**
-       * @deprecated
-       * @description Deprecated: use operatingCapacitySource. Removed after 2026-12-29.
-       */
-      capacitySource?: string | null;
-      /** @description INTERNAL ONLY. Absent from a member response: the engine layer (z1, z1s, z2) is the engine's label; the two-valued basis marker below is what a member sees (decision 0038, Lead ruling of 2026-10-28). */
-      layer?: components["schemas"]["Layer"];
-      /** @description The basis marker (published flow, or model estimate). Served to both audiences (decision 0038). */
-      basis?: string;
-    };
-    Bundle: {
-      audience: components["schemas"]["Audience"];
-      /** @description Both kinds for both audiences (decision 0038 point 2 was dropped on 2026-11-02). */
-      headroomKinds: components["schemas"]["HeadroomKind"][];
-      units: components["schemas"]["Unit"][];
-      /** @description Area codes in the register's fixed order, north to south. */
-      areas: string[];
-      areaNames: {
-        [key: string]: {
-          en: string;
-          ja: string;
-        };
-      };
-      /**
-       * @description The address of the service areas, with the content hash in it (for example /v1/service-areas/3f9c2a1b4d5e), so a cached copy is valid for exactly the geometry it names.
-       * @example /v1/service-areas/3f9c2a1b4d5e
-       */
-      serviceAreasHref: string;
-      opening: components["schemas"]["OpeningFinding"];
-      /** @description The fixed colour scale, a build value. One colour means one number across the whole view. */
-      legendScale: number;
-      /** @description Internal only: absent from a member response, at every depth. */
-      runId?: string;
-      /** Format: date */
-      asOf: string;
-      /** @description For each area code, how many of its units the series export (GET /v1/export/series, scope=area) would write into a file for this caller. A unit goes in when it has a series; the count is made by the route's own selection, so it equals the file's station count. Compare it with `exportLimits.series`: an area whose count is above the limit is refused with 413. */
-      seriesExportableByArea?: {
-        [key: string]: number;
-      };
-      /** @description The most substations one export file may hold, read from the disclosure policy (never typed), so the panel knows before the click. A limit the policy does not define is null (that export is not switched on). */
-      exportLimits?: {
-        /** @description GET /v1/export/series: series_export.max_stations. Counts the substations that go into the file (those with a series), not the substations in the area; see `seriesExportableByArea`. */
-        series: number | null;
-        /** @description GET /v1/export/stations: station_list_export.max_stations. */
-        list: number | null;
-      };
-    };
-    /**
-     * @description A GeoJSON FeatureCollection with one feature per unit, in unit order: a Polygon or MultiPolygon for a unit that has a service-area polygon, and a Point
-     *     at its register coordinates for a unit that has none (87 of the 5,968 stations; the map draws neither an area nor a dot for it, and search finds it). Feature id and properties.i are the unit's
-     *     index in Bundle.units. properties.i is the only property and the only link between a feature and a unit; no key, basis, layer or tier is in it, and every
-     *     feature has the same fields. A unit whose polygon the build could not repair is also a Point. A unit with neither a polygon nor register coordinates keeps its feature with `geometry` null (a handful of the 5,968; the count is a build definition), so the indices stay complete and the client draws nothing for it. The build keeps the
-     *     vertices within a budget recorded as named definitions (p99 of vertices per polygon at most about 200 and the total at most about 110,000, so the
-     *     geometry stays under 0.5 MB compressed), and runs the Product Engineer's checkSimplification (no overlapping edge, no open chain, no hole, no more
-     *     separate outer loops than the original) on the simplified output before it is served.
-     */
-    ServiceAreas: {
-      /** @constant */
-      type: "FeatureCollection";
-      /** @description How the geometry was simplified, recorded by the build. */
-      simplification: {
-        /** @example topology-preserving (shared edges simplified once) */
-        method: string;
-        /** @description In degrees, the build parameter. */
-        tolerance: number;
-        /** @description The name of the build definition that holds the tolerance. */
-        definition: string;
-        verticesPerPolygon?: {
-          p50?: number;
-          p90?: number;
-          p99?: number;
-          max?: number;
-        };
-      };
-      features: {
-        /** @constant */
-        type: "Feature";
-        /** @description The unit index. */
-        id: number;
-        properties: {
-          /** @description The unit index; the map reads it. */
-          i: number;
-        };
-        /** @description A Polygon or MultiPolygon, a Point for a unit with no polygon, or null for a unit with neither polygon nor register coordinates. */
-        geometry: {
-          /** @enum {string} */
-          type: "Polygon" | "MultiPolygon" | "Point";
-          coordinates: unknown[];
-        } | null;
-      }[];
-    };
-    FrameColumns: {
-      /** @description INTERNAL ONLY. Absent from a member response. */
-      runId?: string;
-      /** @description The register key of each column, in file order. */
-      columns: string[];
-      /** @description 8760 */
-      hours: number;
-      /** @description columns x 2. */
-      bytesPerHour: number;
-      /** @description hours x bytesPerHour. */
-      bytes: number;
-    };
-    Frame: {
-      /** @description One value per unit in unit order, MW. */
-      values: (number | null)[];
-      /** @description The colour cap, the build's recorded legend scale (the same number as `legendScale` in the bundle). One number per build, whatever the hour or window. */
-      cap: number;
-    };
-    AreaFrame: {
-      hour: number;
-      variable: components["schemas"]["Variable"];
-      /** @description In the register's fixed area order. */
-      areas: {
-        area: string;
-        /** @description The sum over the eligible set in MW; null where the area has none. */
-        value: number | null;
-        /** @description How many stations the value is built on. */
-        stations: number;
-        /** @description For variable net: the share of the counted stations (the same set as value and stations) whose net flow at this hour is below zero, 4 decimals. Null for any other variable and where the area has no value. */
-        shareBelowZero?: number | null;
-      }[];
-      /** @description Internal only: absent from a member response, at every depth. */
-      runId?: string;
-    };
-    Series: {
-      /** @description Hourly values in MW: 8,760 for the whole year, or the window's hours (to - from + 1) when from and to are given. */
-      values: number[];
-      /** @description The first hour, present when a window was asked for. */
-      from?: number;
-      /** @description Internal only: absent from a member response, at every depth. */
-      runId?: string;
-    };
-    StationStatistics: {
-      /** @description One value per register station in the bundle's order; null where the station has no series. */
-      values: (number | null)[];
-      /** @description Internal only: absent from a member response, at every depth. */
-      runId?: string;
-    };
-    Year: {
-      net: number[];
-      gross: number[];
-      pv: number[];
-      /** @description Internal only: absent from a member response, at every depth. */
-      runId?: string;
-    };
-    TypicalDays: {
-      /** @description 12 months from April x weekday/weekend x 24 hours, flattened, MW. */
-      values: number[];
-      /** @description Internal only: absent from a member response, at every depth. */
-      runId?: string;
-    };
-    HeadroomMap: {
-      kind: components["schemas"]["HeadroomKind"];
-      /** @description reached90 per unit in unit order, MW floored at zero; null means no value. */
-      values: (number | null)[];
-      /** @description Per unit, the full reason there is no value. Served to both audiences (decision 0038). */
-      reasons?: ("no-published-flow" | "no-capacity" | "series-shared" | "no-covariates" | "negative-demand" | null)[];
-      /** @description Per unit in unit order, the member-safe reason where the value is absent, and null where there is one. A unit held back for another reason has null here too. */
-      memberReasons?: (components["schemas"]["MemberReason"] | null)[];
-      /**
-       * @description Counted by the server from `values` and `reasons` of this same response, so it always agrees with the map. For the screen's "N of M show no value" line; a document that
-       *     needs the figure takes it from docs/key_numbers.json, not from here. Served to both audiences; it carries no unit.
-       */
-      counts?: {
-        /** @description The units of the map (the length of values). */
-        units: number;
-        withValue: number;
-        withoutValue: number;
-        /** @description The units without a value, by the full reason (the values of `reasons`); "unexplained" where a unit has none recorded. */
-        byReason: {
-          [key: string]: number;
-        };
-      };
-      /** @description The fixed top of the colour scale, a build value. */
-      scale: number;
-      /** @description Per unit in unit order; null where the station has no value. See Headroom.longFeederLikely. */
-      longFeederLikely?: (boolean | null)[];
-      /** @description Internal only: absent from a member response, at every depth. */
-      runId?: string;
-      /** Format: date */
-      asOf: string;
-    };
-    /**
-     * @description The record of one station and one kind, exactly the Product Engineer's `Headroom`. There is no maximum field and no rank. `basis` is served to both
-     *     audiences (decision 0038); `layer` is internal only.
-     */
-    Headroom: {
-      unitKey: string;
-      kind: components["schemas"]["HeadroomKind"];
-      /** @description INTERNAL ONLY. Absent from a member response. */
-      layer?: components["schemas"]["Layer"];
-      /** @description The operating capacity C in MW. */
-      operatingCapacityMw: number;
-      /** @description The register field C was read from. */
-      operatingCapacitySource: string;
-      /**
-       * @deprecated
-       * @description Deprecated: use operatingCapacityMw. Removed after 2026-12-29.
-       */
-      capacity: number;
-      /**
-       * @deprecated
-       * @description Deprecated: use operatingCapacitySource. Removed after 2026-12-29.
-       */
-      capacitySource?: string;
-      /** @description The value reached in at least 90 percent of FY2024 hours, floored at zero. The map colour. */
-      reached90: number;
-      /** @description True when reached90 is above the capacity (existing flow runs the other way and offsets the new one); null when the station has no capacity. */
-      aboveCapacity: boolean | null;
-      /** @description True when the unfloored value was below zero ("estimated flow exceeds registered capacity"); null when unknown. */
-      exceedsCapacity: boolean | null;
-      /**
-       * @description True when the station's equivalent territory radius (sqrt(inhabited 1 km meshes / pi), from public geometry) is at or above a recorded build
-       *     threshold (a named build definition; 3 km suggested). It means only that a long feeder is likely, so voltage may bind before the thermal limit.
-       *     Null means unknown, which is not a clearance either. Its absence is not a clearance. Served to members and internal, subject to the Validator's check against the held-back set before it ships.
-       */
-      longFeederLikely: boolean | null;
-      median: number;
-      /** @description Hours in which the flow exceeded the capacity. */
-      hoursAbove: number;
-      /** @description The lowest headroom hour and its value; shown only with the label "lowest hour in the estimate; hourly values are not validated". */
-      lowest: {
-        hour: number;
-        value: number;
-      };
-      /** @description The headroom's own duration curve, highest to lowest, floored at zero. */
-      duration: number[];
-      /** @description Gridlines to draw, MW; a build choice. No project-size line is ever drawn. */
-      gridlines: number[];
-      /** @description Internal only: absent from a member response, at every depth. */
-      runId?: string;
-      /** Format: date */
-      asOf: string;
-      claimId: string;
-      /** @description The basis marker. Served to both audiences (decision 0038). */
-      basis?: string;
-    };
-    OpeningFinding: {
-      /** @description Every area whose share of stations below zero is within the margin of the leading share, with its share, in the register's fixed area order. No order of merit is stated. */
-      areas: {
-        area: string;
-        shareBelowZero: number;
-      }[];
-      /** @description Whether the rule that chose this view is agreed (a build value). The screens switch their placeholder line on it. The one opening shape is served in the bundle and at GET /v1/findings/opening. */
-      agreed: boolean;
-      /** @description The named margin in percentage points (2 for now), recorded in the build. A definition, not a result. */
-      marginPp: number;
-      /** @description An example station, the lowest on the eligible set within the first area of `areas`. Never labelled "lowest in the country". */
-      station: {
-        unitKey: string;
-        /** @description Estimated net flow in MW. */
-        net: number;
-        hour: number;
-      };
-      hour: {
-        hour: number;
-        /**
-         * @description A copy row key (GET /v1/copy), never English text in the data. The row reads: lowest in the estimate.
-         * @example opening.hourLabel
-         */
-        labelKey: string;
-      };
-      /** @description Internal only: absent from a member response, at every depth. */
-      runId?: string;
-      /** Format: date */
-      asOf: string;
-    };
-    /** @description {file stem: {en: {key: text}, ja: {key: text}}} */
-    Copy: {
-      [key: string]: {
-        en?: {
-          [key: string]: string;
-        };
-        ja?: {
-          [key: string]: string;
-        };
-      };
-    };
-    KeyNumbers: {
-      /** @description docs/key_numbers.json in its own nested structure (values.stations.headline is 5968). An internal reader gets the file verbatim, with its `_provenance` (the table, the ten estimate run ids and the generation time). A member gets the same file without `_provenance`: it names run ids. The screens resolve {kn:path} against it. */
-      values: Record<string, never>;
-      /** @description The sha256 of the whole file, `_provenance` included, for both audiences. */
-      fileSha256: string;
-      /** @description Internal only: absent from a member response, at every depth. */
-      runId?: string;
-    };
-    /**
-     * AddLoad
-     * @description Add a load at one station: `size_kw` is its peak hourly value in kW, flat or shaped by the base case's own demand.
-     */
-    AddLoad: {
-      /**
-       * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
-       * @enum {string}
-       */
-      type: "add_load";
-      /**
-       * Station Id
-       * @description The station the load is added at.
-       */
-      station_id: string;
-      /**
-       * Size Kw
-       * @description The added load's highest hourly value in the year, in kW; 0 adds nothing.
-       */
-      size_kw: number;
-      /**
-       * Profile
-       * @description flat: the size in every hour; demand: the base case's demand divided by its peak hour, times the size.
-       * @default flat
-       * @enum {string}
-       */
-      profile: "flat" | "demand";
-      /**
-       * Connection
-       * @description firm: the load is never curtailed; flexible: a non-firm connection, curtailed last in, first out where it would take the forward flow above the operating margin.
-       * @default firm
-       * @enum {string}
-       */
-      connection: "firm" | "flexible";
-    };
-    /**
-     * AddPV
-     * @description Add PV at one station: `size_kw` is the added PV's peak hourly output in kW, shaped by the base case's own PV profile.
-     */
-    AddPV: {
-      /**
-       * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
-       * @enum {string}
-       */
-      type: "add_pv";
-      /**
-       * Station Id
-       * @description The station the PV is added at.
-       */
-      station_id: string;
-      /**
-       * Size Kw
-       * @description The added PV's highest hourly output in the year, in kW; 0 adds nothing.
-       */
-      size_kw: number;
-    };
-    /**
-     * AddStorage
-     * @description Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it,
-     *     `dispatch` its mode, `reverse_flow` (charge from export, discharge into load) or `peak_shave` (discharge above the operating margin,
-     *     recharge from the grid below it). The default mode is left out of the canonical JSON, so a spec without it keeps its hash.
-     */
-    AddStorage: {
-      /**
-       * @description discriminator enum property added by openapi-typescript (enum property replaced by openapi-typescript)
-       * @enum {string}
-       */
-      type: "add_storage";
-      /**
-       * Station Id
-       * @description The station the storage is added at.
-       */
-      station_id: string;
-      /**
-       * Power Kw
-       * @description The most the store charges or discharges in an hour, in kW; 0 adds nothing.
-       */
-      power_kw: number;
-      /**
-       * Duration H
-       * @description Hours at full power: the energy capacity is power_kw * duration_h kWh.
-       */
-      duration_h: number;
-      /**
-       * Round Trip Efficiency
-       * @description The share of the energy charged that can be discharged; all of the loss is counted on charge.
-       * @default 1
-       */
-      round_trip_efficiency: number;
-      /**
-       * Dispatch
-       * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it.
-       * @default reverse_flow
-       * @enum {string}
-       */
-      dispatch: "reverse_flow" | "peak_shave";
-    };
-  };
-  responses: {
-    /**
-     * @description One error shape. A refusal by the disclosure gate is 403 and carries `refusedBy` and, when one exists, the coarser grain it offers. A resource
-     *     that does not exist for the audience is 404 with no reason.
-     */
-    Error: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        "application/json": components["schemas"]["Error"];
-      };
-    };
-  };
-  parameters: {
-    /** @description Which aggregation. A municipality is the whole designated city (its wards are not separate units); a prefecture is the sum of its municipalities. */
-    Lens: "municipality" | "prefecture";
-    /** @description Which series the lens frame holds. A value outside the three, or a repeat, is a 400. The three frames have the same units. */
-    LensVariable: "net" | "pv" | "demand";
-    /** @description Which series the frame holds: net flow (the default, and what a request without this parameter has always got), PV generation, or gross demand. The three frames have the same units, the same columns and the same blank units. A run that holds no frame of the variable answers 404; a value outside the three, or a repeat, is a 400. The ETag is the hash of that variable's file. */
-    FrameVariable: "net" | "pv" | "demand";
-    /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
-    Key: components["schemas"]["StationKey"];
-    /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-    RunId: components["schemas"]["EstimateRunId"];
-    /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
-    ScenarioRunId: string;
-  };
-  requestBodies: never;
-  headers: never;
-  pathItems: never;
+    requestBodies: never;
+    headers: never;
+    pathItems: never;
 }
 export type $defs = Record<string, never>;
 export interface operations {
-  getHealth: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            /** @constant */
-            status: "ok";
-          };
-        };
-      };
-      503: components["responses"]["Error"];
-    };
-  };
-  getVersion: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Version"];
-        };
-      };
-    };
-  };
-  getFiles: {
-    parameters: {
-      query?: {
-        /** @description INTERNAL ONLY. A member's request names no run. */
-        run_id?: components["schemas"]["EstimateRunId"];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Files"];
-        };
-      };
-      404: components["responses"]["Error"];
-      default: components["responses"]["Error"];
-    };
-  };
-  getDatasets: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Datasets"];
-        };
-      };
-      400: components["responses"]["Error"];
-      404: components["responses"]["Error"];
-      503: components["responses"]["Error"];
-      default: components["responses"]["Error"];
-    };
-  };
-  getRegisterSources: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["RegisterSources"];
-        };
-      };
-      default: components["responses"]["Error"];
-    };
-  };
-  getBundle: {
-    parameters: {
-      query?: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          /** @description RFC 9745: the response carries deprecated fields (Unit.capacity, Unit.capacitySource) since this date. */
-          Deprecation?: string;
-          /** @description RFC 8594: the deprecated fields are removed after this date. */
-          Sunset?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Bundle"];
-        };
-      };
-      default: components["responses"]["Error"];
-    };
-  };
-  getServiceAreas: {
-    parameters: {
-      query?: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Redirect to the hashed address */
-      307: {
-        headers: {
-          Location?: string;
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      404: components["responses"]["Error"];
-    };
-  };
-  getServiceAreasByHash: {
-    parameters: {
-      query?: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-      };
-      header?: never;
-      path: {
-        /** @description The content hash from Bundle.serviceAreasHref. A hash that is not the run's current one answers 404, never the new body under an old address. */
-        buildHash: components["schemas"]["BuildHash"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          "Cache-Control"?: string;
-          ETag?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ServiceAreas"];
-        };
-      };
-      default: components["responses"]["Error"];
-    };
-  };
-  getFrame: {
-    parameters: {
-      query?: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-        /** @description A single hour. Give hour, or from and to. */
-        hour?: number;
-        from?: number;
-        to?: number;
-        /** @description Which series the frame holds: net flow (the default, and what a request without this parameter has always got), PV generation, or gross demand. The three frames have the same units, the same columns and the same blank units. A run that holds no frame of the variable answers 404; a value outside the three, or a repeat, is a 400. The ETag is the hash of that variable's file. */
-        variable?: components["parameters"]["FrameVariable"];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Frame"];
-        };
-      };
-      400: components["responses"]["Error"];
-      default: components["responses"]["Error"];
-    };
-  };
-  getFrameColumns: {
-    parameters: {
-      query?: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-        /** @description Which series the frame holds: net flow (the default, and what a request without this parameter has always got), PV generation, or gross demand. The three frames have the same units, the same columns and the same blank units. A run that holds no frame of the variable answers 404; a value outside the three, or a repeat, is a 400. The ETag is the hash of that variable's file. */
-        variable?: components["parameters"]["FrameVariable"];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          ETag?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["FrameColumns"];
-        };
-      };
-      /** @description the ETag matches */
-      304: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      404: components["responses"]["Error"];
-      default: components["responses"]["Error"];
-    };
-  };
-  getFrameFile: {
-    parameters: {
-      query?: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-        /** @description Which series the frame holds: net flow (the default, and what a request without this parameter has always got), PV generation, or gross demand. The three frames have the same units, the same columns and the same blank units. A run that holds no frame of the variable answers 404; a value outside the three, or a repeat, is a 400. The ETag is the hash of that variable's file. */
-        variable?: components["parameters"]["FrameVariable"];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description the file */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/octet-stream": string;
-        };
-      };
-      /** @description a byte range */
-      206: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/octet-stream": string;
-        };
-      };
-      default: components["responses"]["Error"];
-    };
-  };
-  getLens: {
-    parameters: {
-      query?: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-      };
-      header?: never;
-      path: {
-        /** @description Which aggregation. A municipality is the whole designated city (its wards are not separate units); a prefecture is the sum of its municipalities. */
-        lens: components["parameters"]["Lens"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Lens"];
-        };
-      };
-      404: components["responses"]["Error"];
-      default: components["responses"]["Error"];
-    };
-  };
-  getLensGeometry: {
-    parameters: {
-      query?: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-      };
-      header?: never;
-      path: {
-        /** @description Which aggregation. A municipality is the whole designated city (its wards are not separate units); a prefecture is the sum of its municipalities. */
-        lens: components["parameters"]["Lens"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["LensGeometry"];
-        };
-      };
-      404: components["responses"]["Error"];
-      default: components["responses"]["Error"];
-    };
-  };
-  getLensFrame: {
-    parameters: {
-      query?: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-        /** @description Which series the lens frame holds. A value outside the three, or a repeat, is a 400. The three frames have the same units. */
-        variable?: components["parameters"]["LensVariable"];
-      };
-      header?: never;
-      path: {
-        /** @description Which aggregation. A municipality is the whole designated city (its wards are not separate units); a prefecture is the sum of its municipalities. */
-        lens: components["parameters"]["Lens"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description the file */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/octet-stream": string;
-        };
-      };
-      /** @description a byte range */
-      206: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/octet-stream": string;
-        };
-      };
-      404: components["responses"]["Error"];
-      default: components["responses"]["Error"];
-    };
-  };
-  getYear: {
-    parameters: {
-      query?: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-      };
-      header?: never;
-      path: {
-        /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
-        key: components["parameters"]["Key"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Year"];
-        };
-      };
-      404: components["responses"]["Error"];
-    };
-  };
-  getYearBinary: {
-    parameters: {
-      query?: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-      };
-      header?: never;
-      path: {
-        /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
-        key: components["parameters"]["Key"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/octet-stream": string;
-        };
-      };
-      404: components["responses"]["Error"];
-    };
-  };
-  getTypicalDays: {
-    parameters: {
-      query?: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-      };
-      header?: never;
-      path: {
-        /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
-        key: components["parameters"]["Key"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["TypicalDays"];
-        };
-      };
-      404: components["responses"]["Error"];
-    };
-  };
-  getDurationCurve: {
-    parameters: {
-      query: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-        variable: components["schemas"]["Variable"];
-      };
-      header?: never;
-      path: {
-        /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
-        key: components["parameters"]["Key"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Series"];
-        };
-      };
-      404: components["responses"]["Error"];
-    };
-  };
-  getStationStatistics: {
-    parameters: {
-      query: {
-        variable: components["schemas"]["Variable"];
-        stat: "max" | "min" | "percentile" | "hours_above";
-        /** @description The percentile, an integer from 1 to 99. Required with stat=percentile only. */
-        p?: number;
-        /** @description The threshold in MW, a plain decimal. Required with stat=hours_above only. */
-        x?: number;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["StationStatistics"];
-        };
-      };
-      400: components["responses"]["Error"];
-      404: components["responses"]["Error"];
-    };
-  };
-  searchStations: {
-    parameters: {
-      query: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-        /** @description 40 characters at most (SEARCH_MAX_QUERY), none a control character. */
-        q: string;
-        limit?: number;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["StationSearch"];
-        };
-      };
-      400: components["responses"]["Error"];
-      404: components["responses"]["Error"];
-    };
-  };
-  listChecks: {
-    parameters: {
-      query?: {
-        /** @description A dataset id: check_result.SUBJECT's pattern and length. */
-        subject?: string;
-        /** @description A check id: check_result.CHECK_ID's pattern and length. */
-        check_id?: string;
-        limit?: number;
-        /** @description How many of each check's latest results to answer, newest first. */
-        history?: number;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["CheckResults"];
-        };
-      };
-      400: components["responses"]["Error"];
-    };
-  };
-  getAreaFrame: {
-    parameters: {
-      query: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-        hour: number;
-        variable: components["schemas"]["Variable"];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["AreaFrame"];
-        };
-      };
-      400: components["responses"]["Error"];
-      403: components["responses"]["Error"];
-    };
-  };
-  getAggregate: {
-    parameters: {
-      query: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-        variable: components["schemas"]["Variable"];
-        /** @description Area codes as one comma-separated value (areas=AREA_A,AREA_B); empty or omitted means all. The contract test sends two. At most the register's ten utility areas. */
-        areas?: components["schemas"]["AreaKey"][];
-        eligibleOnly?: boolean;
-        /** @description First hour of a window (inclusive). With from and to the response holds only that window, so a brushed range does not need the whole year. */
-        from?: number;
-        /** @description Last hour of the window (inclusive). */
-        to?: number;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Series"];
-        };
-      };
-      403: components["responses"]["Error"];
-    };
-  };
-  getHeadroomMap: {
-    parameters: {
-      query: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-        kind: components["schemas"]["HeadroomKind"];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HeadroomMap"];
-        };
-      };
-      404: components["responses"]["Error"];
-    };
-  };
-  getHeadroomExport: {
-    parameters: {
-      query: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-        kind: components["schemas"]["HeadroomKind"];
-        lang?: "en" | "ja";
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description the file */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "text/csv": string;
-        };
-      };
-      400: components["responses"]["Error"];
-      404: components["responses"]["Error"];
-    };
-  };
-  getDatasetFile: {
-    parameters: {
-      query: {
-        /** @description A dataset id: an identifier as datasets.IDENTIFIER writes one. */
-        dataset: string;
-        format: "parquet" | "csv";
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description the file */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/vnd.apache.parquet": string;
-          "text/csv": string;
-          "application/zip": string;
-        };
-      };
-      400: components["responses"]["Error"];
-      403: components["responses"]["Error"];
-      404: components["responses"]["Error"];
-      503: components["responses"]["Error"];
-    };
-  };
-  getSeriesExport: {
-    parameters: {
-      query: {
-        scope: "station" | "area";
-        key?: components["schemas"]["StationKey"];
-        area?: components["schemas"]["AreaKey"];
-        /** @description At most the three names once each, as series_export.variables reads them. */
-        vars?: string;
-        lang?: "en" | "ja";
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description the file */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "text/csv": string;
-        };
-      };
-      400: components["responses"]["Error"];
-      403: components["responses"]["Error"];
-      404: components["responses"]["Error"];
-      413: components["responses"]["Error"];
-      503: components["responses"]["Error"];
-    };
-  };
-  getStationListExport: {
-    parameters: {
-      query: {
-        scope: "list" | "area" | "station";
-        /** @description scope=list only. The bundle's unit indexes as a base64url bitmask (no padding): bit i of byte i//8, least significant first, is unit i. 995 characters at most for 5,968 units. */
-        units?: string;
-        /** @description scope=list only. The hash at the end of the bundle's serviceAreasHref. A different one is a stale page (409). */
-        build?: components["schemas"]["BuildHash"];
-        /** @description scope=list only. The filters in force as the panel words them, printed in the file header. The server does not evaluate it. Short text (station_list_export.MAX_FILTERS) without a control character. */
-        filters?: string;
-        /** @description scope=area only. An area key from the bundle's areas. */
-        area?: components["schemas"]["AreaKey"];
-        /** @description scope=station only. A register key. */
-        key?: components["schemas"]["StationKey"];
-        lang?: "en" | "ja";
-        format?: "csv" | "geojson";
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description the file */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "text/csv": string;
-          "application/geo+json": Record<string, never>;
-        };
-      };
-      400: components["responses"]["Error"];
-      403: components["responses"]["Error"];
-      404: components["responses"]["Error"];
-      409: components["responses"]["Error"];
-      413: components["responses"]["Error"];
-      503: components["responses"]["Error"];
-    };
-  };
-  getStationListCount: {
-    parameters: {
-      query: {
-        scope: "list" | "area" | "station";
-        /** @description scope=list only. The bundle's unit indexes as a base64url bitmask (no padding): bit i of byte i//8, least significant first, is unit i. 995 characters at most for 5,968 units. */
-        units?: string;
-        /** @description scope=list only. The hash at the end of the bundle's serviceAreasHref. A different one is a stale page (409). */
-        build?: components["schemas"]["BuildHash"];
-        /** @description scope=list only. The filters in force as the panel words them, printed in the file header. The server does not evaluate it. Short text (station_list_export.MAX_FILTERS) without a control character. */
-        filters?: string;
-        /** @description scope=area only. An area key from the bundle's areas. */
-        area?: components["schemas"]["AreaKey"];
-        /** @description scope=station only. A register key. */
-        key?: components["schemas"]["StationKey"];
-        lang?: "en" | "ja";
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["StationListCount"];
-        };
-      };
-      400: components["responses"]["Error"];
-      403: components["responses"]["Error"];
-      404: components["responses"]["Error"];
-      409: components["responses"]["Error"];
-      503: components["responses"]["Error"];
-    };
-  };
-  getHeadroom: {
-    parameters: {
-      query: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-        kind: components["schemas"]["HeadroomKind"];
-      };
-      header?: never;
-      path: {
-        /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
-        key: components["parameters"]["Key"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          /** @description RFC 9745: the response carries deprecated fields (capacity, capacitySource) since this date. */
-          Deprecation?: string;
-          /** @description RFC 8594: the deprecated fields are removed after this date. */
-          Sunset?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Headroom"];
-        };
-      };
-      404: components["responses"]["Error"];
-    };
-  };
-  getHeadroomSeries: {
-    parameters: {
-      query: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-        kind: components["schemas"]["HeadroomKind"];
-      };
-      header?: never;
-      path: {
-        /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
-        key: components["parameters"]["Key"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Series"];
-        };
-      };
-      404: components["responses"]["Error"];
-    };
-  };
-  getOpeningFinding: {
-    parameters: {
-      query?: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["OpeningFinding"];
-        };
-      };
-      default: components["responses"]["Error"];
-    };
-  };
-  getCopy: {
-    parameters: {
-      query?: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-        lang?: "en" | "ja";
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Copy"];
-        };
-      };
-    };
-  };
-  getKeyNumbers: {
-    parameters: {
-      query?: {
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
-        run_id?: components["parameters"]["RunId"];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["KeyNumbers"];
-        };
-      };
-    };
-  };
-  getScenarioBaseCase: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ScenarioBaseCase"];
-        };
-      };
-      403: components["responses"]["Error"];
-      503: components["responses"]["Error"];
-    };
-  };
-  listScenarioRuns: {
-    parameters: {
-      query?: {
-        page_size?: number;
-        /** @description The `next_page_token` of the previous page, as it was given: base64url of a timestamp and a UUID, under 100 characters. */
-        page_token?: string;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ScenarioRunList"];
-        };
-      };
-      400: components["responses"]["Error"];
-      403: components["responses"]["Error"];
-      503: components["responses"]["Error"];
-    };
-  };
-  submitScenarioRun: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["ScenarioSpec"];
-      };
-    };
-    responses: {
-      /** @description accepted */
-      202: {
-        headers: {
-          /** @description The run's status route as the client sees it, /api/v1/scenarios/runs/{run_id}. */
-          Location?: string;
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ScenarioRunAccepted"];
-        };
-      };
-      403: components["responses"]["Error"];
-      422: components["responses"]["Error"];
-      429: components["responses"]["Error"];
-      503: components["responses"]["Error"];
-    };
-  };
-  getScenarioRun: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
-        run_id: components["parameters"]["ScenarioRunId"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ScenarioRun"];
-        };
-      };
-      403: components["responses"]["Error"];
-      404: components["responses"]["Error"];
-      503: components["responses"]["Error"];
-    };
-  };
-  getScenarioRunKpis: {
-    parameters: {
-      query?: {
-        limit?: number;
-        /** @description The `next` of the previous page, as it was given: base64url of a station id (at most 64 characters) and a KPI name. */
-        cursor?: string;
-      };
-      header?: never;
-      path: {
-        /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
-        run_id: components["parameters"]["ScenarioRunId"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ScenarioRunKpis"];
-        };
-      };
-      400: components["responses"]["Error"];
-      403: components["responses"]["Error"];
-      404: components["responses"]["Error"];
-      /** @description the run has not succeeded */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ScenarioRunNotReady"];
-        };
-      };
-      503: components["responses"]["Error"];
-    };
-  };
-  getScenarioRunHourly: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
-        run_id: components["parameters"]["ScenarioRunId"];
-        /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
-        key: components["parameters"]["Key"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description ok */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ScenarioRunHourly"];
-        };
-      };
-      400: components["responses"]["Error"];
-      403: components["responses"]["Error"];
-      404: components["responses"]["Error"];
-      /** @description the run has not succeeded */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ScenarioRunNotReady"];
-        };
-      };
-      503: components["responses"]["Error"];
-    };
-  };
-  getScenarioRunExport: {
-    parameters: {
-      query?: {
-        format?: "csv" | "geojson";
-        lang?: "en" | "ja";
-      };
-      header?: never;
-      path: {
-        /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
-        run_id: components["parameters"]["ScenarioRunId"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description the file */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "text/csv": string;
-          "application/geo+json": Record<string, never>;
-        };
-      };
-      400: components["responses"]["Error"];
-      403: components["responses"]["Error"];
-      404: components["responses"]["Error"];
-      /** @description the run has not succeeded */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ScenarioRunNotReady"];
-        };
-      };
-      503: components["responses"]["Error"];
-    };
-  };
-  getScenarioRunHourlyExport: {
-    parameters: {
-      query?: {
-        lang?: "en" | "ja";
-      };
-      header?: never;
-      path: {
-        /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
-        run_id: components["parameters"]["ScenarioRunId"];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description the file */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "text/csv": string;
-        };
-      };
-      400: components["responses"]["Error"];
-      403: components["responses"]["Error"];
-      404: components["responses"]["Error"];
-      /** @description the run has not succeeded */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ScenarioRunNotReady"];
-        };
-      };
-      503: components["responses"]["Error"];
-    };
-  };
+    getHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        status: "ok";
+                    };
+                };
+            };
+            503: components["responses"]["Error"];
+        };
+    };
+    getVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Version"];
+                };
+            };
+        };
+    };
+    getFiles: {
+        parameters: {
+            query?: {
+                /** @description INTERNAL ONLY. A member's request names no run. */
+                run_id?: components["schemas"]["EstimateRunId"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Files"];
+                };
+            };
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getDatasets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Datasets"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getRegisterSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisterSources"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getBundle: {
+        parameters: {
+            query?: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    /** @description RFC 9745: the response carries deprecated fields (Unit.capacity, Unit.capacitySource) since this date. */
+                    Deprecation?: string;
+                    /** @description RFC 8594: the deprecated fields are removed after this date. */
+                    Sunset?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bundle"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getServiceAreas: {
+        parameters: {
+            query?: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the hashed address */
+            307: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    getServiceAreasByHash: {
+        parameters: {
+            query?: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+            };
+            header?: never;
+            path: {
+                /** @description The content hash from Bundle.serviceAreasHref. A hash that is not the run's current one answers 404, never the new body under an old address. */
+                buildHash: components["schemas"]["BuildHash"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAreas"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getFrame: {
+        parameters: {
+            query?: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+                /** @description A single hour. Give hour, or from and to. */
+                hour?: number;
+                from?: number;
+                to?: number;
+                /** @description Which series the frame holds: net flow (the default, and what a request without this parameter has always got), PV generation, or gross demand. The three frames have the same units, the same columns and the same blank units. A run that holds no frame of the variable answers 404; a value outside the three, or a repeat, is a 400. The ETag is the hash of that variable's file. */
+                variable?: components["parameters"]["FrameVariable"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Frame"];
+                };
+            };
+            400: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getFrameColumns: {
+        parameters: {
+            query?: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+                /** @description Which series the frame holds: net flow (the default, and what a request without this parameter has always got), PV generation, or gross demand. The three frames have the same units, the same columns and the same blank units. A run that holds no frame of the variable answers 404; a value outside the three, or a repeat, is a 400. The ETag is the hash of that variable's file. */
+                variable?: components["parameters"]["FrameVariable"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FrameColumns"];
+                };
+            };
+            /** @description the ETag matches */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getFrameFile: {
+        parameters: {
+            query?: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+                /** @description Which series the frame holds: net flow (the default, and what a request without this parameter has always got), PV generation, or gross demand. The three frames have the same units, the same columns and the same blank units. A run that holds no frame of the variable answers 404; a value outside the three, or a repeat, is a 400. The ETag is the hash of that variable's file. */
+                variable?: components["parameters"]["FrameVariable"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description a byte range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getLens: {
+        parameters: {
+            query?: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+            };
+            header?: never;
+            path: {
+                /** @description Which aggregation. A municipality is the whole designated city (its wards are not separate units); a prefecture is the sum of its municipalities. */
+                lens: components["parameters"]["Lens"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lens"];
+                };
+            };
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getLensGeometry: {
+        parameters: {
+            query?: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+            };
+            header?: never;
+            path: {
+                /** @description Which aggregation. A municipality is the whole designated city (its wards are not separate units); a prefecture is the sum of its municipalities. */
+                lens: components["parameters"]["Lens"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LensGeometry"];
+                };
+            };
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getLensFrame: {
+        parameters: {
+            query?: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+                /** @description Which series the lens frame holds. A value outside the three, or a repeat, is a 400. The three frames have the same units. */
+                variable?: components["parameters"]["LensVariable"];
+            };
+            header?: never;
+            path: {
+                /** @description Which aggregation. A municipality is the whole designated city (its wards are not separate units); a prefecture is the sum of its municipalities. */
+                lens: components["parameters"]["Lens"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description a byte range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getYear: {
+        parameters: {
+            query?: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+            };
+            header?: never;
+            path: {
+                /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
+                key: components["parameters"]["Key"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Year"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    getYearBinary: {
+        parameters: {
+            query?: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+            };
+            header?: never;
+            path: {
+                /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
+                key: components["parameters"]["Key"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    getTypicalDays: {
+        parameters: {
+            query?: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+            };
+            header?: never;
+            path: {
+                /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
+                key: components["parameters"]["Key"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TypicalDays"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    getDurationCurve: {
+        parameters: {
+            query: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+                variable: components["schemas"]["Variable"];
+            };
+            header?: never;
+            path: {
+                /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
+                key: components["parameters"]["Key"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Series"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    getStationStatistics: {
+        parameters: {
+            query: {
+                variable: components["schemas"]["Variable"];
+                stat: "max" | "min" | "percentile" | "hours_above";
+                /** @description The percentile, an integer from 1 to 99. Required with stat=percentile only. */
+                p?: number;
+                /** @description The threshold in MW, a plain decimal. Required with stat=hours_above only. */
+                x?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StationStatistics"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    searchStations: {
+        parameters: {
+            query: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+                /** @description 40 characters at most (SEARCH_MAX_QUERY), none a control character. */
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StationSearch"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listChecks: {
+        parameters: {
+            query?: {
+                /** @description A dataset id: check_result.SUBJECT's pattern and length. */
+                subject?: string;
+                /** @description A check id: check_result.CHECK_ID's pattern and length. */
+                check_id?: string;
+                limit?: number;
+                /** @description How many of each check's latest results to answer, newest first. */
+                history?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckResults"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    getAreaFrame: {
+        parameters: {
+            query: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+                hour: number;
+                variable: components["schemas"]["Variable"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AreaFrame"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    getAggregate: {
+        parameters: {
+            query: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+                variable: components["schemas"]["Variable"];
+                /** @description Area codes as one comma-separated value (areas=AREA_A,AREA_B); empty or omitted means all. The contract test sends two. At most the register's ten utility areas. */
+                areas?: components["schemas"]["AreaKey"][];
+                eligibleOnly?: boolean;
+                /** @description First hour of a window (inclusive). With from and to the response holds only that window, so a brushed range does not need the whole year. */
+                from?: number;
+                /** @description Last hour of the window (inclusive). */
+                to?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Series"];
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    getHeadroomMap: {
+        parameters: {
+            query: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+                kind: components["schemas"]["HeadroomKind"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeadroomMap"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    getHeadroomExport: {
+        parameters: {
+            query: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+                kind: components["schemas"]["HeadroomKind"];
+                lang?: "en" | "ja";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getDatasetFile: {
+        parameters: {
+            query: {
+                /** @description A dataset id: an identifier as datasets.IDENTIFIER writes one. */
+                dataset: string;
+                format: "parquet" | "csv";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.apache.parquet": string;
+                    "text/csv": string;
+                    "application/zip": string;
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getSeriesExport: {
+        parameters: {
+            query: {
+                scope: "station" | "area";
+                key?: components["schemas"]["StationKey"];
+                area?: components["schemas"]["AreaKey"];
+                /** @description At most the three names once each, as series_export.variables reads them. */
+                vars?: string;
+                lang?: "en" | "ja";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getStationListExport: {
+        parameters: {
+            query: {
+                scope: "list" | "area" | "station";
+                /** @description scope=list only. The bundle's unit indexes as a base64url bitmask (no padding): bit i of byte i//8, least significant first, is unit i. 995 characters at most for 5,968 units. */
+                units?: string;
+                /** @description scope=list only. The hash at the end of the bundle's serviceAreasHref. A different one is a stale page (409). */
+                build?: components["schemas"]["BuildHash"];
+                /** @description scope=list only. The filters in force as the panel words them, printed in the file header. The server does not evaluate it. Short text (station_list_export.MAX_FILTERS) without a control character. */
+                filters?: string;
+                /** @description scope=area only. An area key from the bundle's areas. */
+                area?: components["schemas"]["AreaKey"];
+                /** @description scope=station only. A register key. */
+                key?: components["schemas"]["StationKey"];
+                lang?: "en" | "ja";
+                format?: "csv" | "geojson";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/geo+json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getStationListCount: {
+        parameters: {
+            query: {
+                scope: "list" | "area" | "station";
+                /** @description scope=list only. The bundle's unit indexes as a base64url bitmask (no padding): bit i of byte i//8, least significant first, is unit i. 995 characters at most for 5,968 units. */
+                units?: string;
+                /** @description scope=list only. The hash at the end of the bundle's serviceAreasHref. A different one is a stale page (409). */
+                build?: components["schemas"]["BuildHash"];
+                /** @description scope=list only. The filters in force as the panel words them, printed in the file header. The server does not evaluate it. Short text (station_list_export.MAX_FILTERS) without a control character. */
+                filters?: string;
+                /** @description scope=area only. An area key from the bundle's areas. */
+                area?: components["schemas"]["AreaKey"];
+                /** @description scope=station only. A register key. */
+                key?: components["schemas"]["StationKey"];
+                lang?: "en" | "ja";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StationListCount"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getHeadroom: {
+        parameters: {
+            query: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+                kind: components["schemas"]["HeadroomKind"];
+            };
+            header?: never;
+            path: {
+                /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
+                key: components["parameters"]["Key"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    /** @description RFC 9745: the response carries deprecated fields (capacity, capacitySource) since this date. */
+                    Deprecation?: string;
+                    /** @description RFC 8594: the deprecated fields are removed after this date. */
+                    Sunset?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Headroom"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    getHeadroomSeries: {
+        parameters: {
+            query: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+                kind: components["schemas"]["HeadroomKind"];
+            };
+            header?: never;
+            path: {
+                /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
+                key: components["parameters"]["Key"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Series"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    getOpeningFinding: {
+        parameters: {
+            query?: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpeningFinding"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getCopy: {
+        parameters: {
+            query?: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+                lang?: "en" | "ja";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Copy"];
+                };
+            };
+        };
+    };
+    getKeyNumbers: {
+        parameters: {
+            query?: {
+                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                run_id?: components["parameters"]["RunId"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyNumbers"];
+                };
+            };
+        };
+    };
+    getScenarioBaseCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioBaseCase"];
+                };
+            };
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    listScenarioRuns: {
+        parameters: {
+            query?: {
+                page_size?: number;
+                /** @description The `next_page_token` of the previous page, as it was given: base64url of a timestamp and a UUID, under 100 characters. */
+                page_token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    submitScenarioRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScenarioSpec"];
+            };
+        };
+        responses: {
+            /** @description accepted */
+            202: {
+                headers: {
+                    /** @description The run's status route as the client sees it, /api/v1/scenarios/runs/{run_id}. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunAccepted"];
+                };
+            };
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getScenarioRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
+                run_id: components["parameters"]["ScenarioRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRun"];
+                };
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getScenarioRunKpis: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description The `next` of the previous page, as it was given: base64url of a station id (at most 64 characters) and a KPI name. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
+                run_id: components["parameters"]["ScenarioRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunKpis"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description the run has not succeeded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunNotReady"];
+                };
+            };
+            503: components["responses"]["Error"];
+        };
+    };
+    getScenarioRunHourly: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
+                run_id: components["parameters"]["ScenarioRunId"];
+                /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
+                key: components["parameters"]["Key"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunHourly"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description the run has not succeeded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunNotReady"];
+                };
+            };
+            503: components["responses"]["Error"];
+        };
+    };
+    getScenarioRunExport: {
+        parameters: {
+            query?: {
+                format?: "csv" | "geojson";
+                lang?: "en" | "ja";
+            };
+            header?: never;
+            path: {
+                /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
+                run_id: components["parameters"]["ScenarioRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/geo+json": Record<string, never>;
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description the run has not succeeded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunNotReady"];
+                };
+            };
+            503: components["responses"]["Error"];
+        };
+    };
+    getScenarioRunHourlyExport: {
+        parameters: {
+            query?: {
+                lang?: "en" | "ja";
+            };
+            header?: never;
+            path: {
+                /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
+                run_id: components["parameters"]["ScenarioRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description the run has not succeeded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunNotReady"];
+                };
+            };
+            503: components["responses"]["Error"];
+        };
+    };
 }
