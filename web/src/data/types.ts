@@ -9,6 +9,12 @@ import type { components } from "./schema";
  */
 export type FiscalYear = components["schemas"]["Bundle"]["year"];
 
+/** One fiscal year a request may pin with `fy` (GET /v1/fiscal-years): its newest build's date, and whether a request without `fy` is served it. No build id or estimate version: a member never sees them. */
+export type PublishedYear = Pick<
+  components["schemas"]["FiscalYears"]["fiscalYears"][number],
+  "fiscalYear" | "builtAt" | "default"
+>;
+
 export type Lang = "en" | "ja";
 
 /** A copy file's rows: { file stem: { en: { key: text }, ja: { key: text } } }, the shape of the view contract's copy.json. */
@@ -162,7 +168,7 @@ export type MemberReason = "noOwnSeries" | "negativeDemand";
 /** One headroom map: a value per unit (NaN where there is none, with its reason), the fixed scale, and the basis the values carry. */
 export interface HeadroomMap {
   kind: HeadroomKind;
-  /** The value reached in at least 90 percent of FY2024 hours, floored at zero, per unit in unit order; NaN means no value. */
+  /** The value reached in at least 90 percent of the served fiscal year's hours, floored at zero, per unit in unit order; NaN means no value. */
   values: Float32Array;
   /** Per unit, why there is no value; null where there is one. Internal audience only: absent from a member response, where a unit with no value is known by its missing value alone. */
   reasons?: (NoValueReason | null)[];
@@ -304,6 +310,8 @@ export interface GridData {
    * audience, but only an internal build may show it: a member surface reads `builtAt` and never `estimateVersion`.
    */
   getBuild(): Promise<{ estimateVersion?: string; builtAt: string }>;
+  /** The fiscal years a request may pin, one per year, newest first, the default marked (GET /v1/fiscal-years). A refusal or a missing route throws. */
+  getFiscalYears(): Promise<PublishedYear[]>;
   /**
    * The map frame at one hour, one value per unit in unit order: net flow unless a variable is named (PV, or total demand, the gross series). The three frames have the same units and
    * the same blank units; a run that holds no frame of the variable rejects.
@@ -320,7 +328,7 @@ export interface GridData {
   /** One value and a count per area at an hour, on the audience's eligible set. */
   getAreaFrame(hour: number, variable: Variable): Promise<AreaFrame>;
   /**
-   * One statistic of each station's own FY2024 hourly values, one value per unit in unit order (GET /v1/station-statistics): the largest or the smallest hourly value, the p-th percentile
+   * One statistic of each station's own hourly values over the served fiscal year, one value per unit in unit order (GET /v1/station-statistics): the largest or the smallest hourly value, the p-th percentile
    * of its own hours (`arg` is p, 1 to 99), or the number of hours above `arg` MW. NaN where the station has no series; nothing is ordered. Float64, because the served values are rounded to
    * four decimals and a float32 would move a value across the member's own.
    */
@@ -345,7 +353,7 @@ export interface GridData {
 export type HeadroomKind = "load" | "reverse";
 
 /**
- * Indicative headroom of one station, built by the data side from its capacity and its FY2024 series. The browser shows these values and computes
+ * Indicative headroom of one station, built by the data side from its capacity and its series of the served fiscal year. The browser shows these values and computes
  * none of them. There is no maximum and no merit rank: the card shows the level reached in most hours, the median, the hours above capacity,
  * the duration curve and the worst hour.
  */
@@ -360,7 +368,7 @@ export interface Headroom {
   operatingCapacityMw: number;
   /** The register field C was read from (the operating capacity, `opcap_mva`), as the API names it. It travels in the export; no page shows it. */
   operatingCapacitySource?: string;
-  /** The value reached in at least 90 percent of FY2024 hours, floored at zero: the map colour. */
+  /** The value reached in at least 90 percent of the served fiscal year's hours, floored at zero: the map colour. */
   reached90: number;
   /**
    * True when the level reached in 90 percent of hours is above the capacity, which happens when the existing flow runs the other way and offsets

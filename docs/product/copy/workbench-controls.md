@@ -63,7 +63,7 @@ panel are `grid-web.md`'s; the headroom statistic, the side switch, the reasons,
 | Key | EN |
 |---|---|
 | App, copy failed to load | The page's text could not load. Reload the page to try again. |
-| Period, FY2024 | FY2024 |
+| Period, FY2024 | FY{fy} |
 | Region, function | Function |
 | Region, display | Display |
 | Region, time | Time |
@@ -78,7 +78,7 @@ JA UI copy:
 
 ```text
 | App, copy failed to load | ページの文言を読み込めませんでした。ページを再読み込みしてください。 |
-| Period, FY2024 | 2024年度 |
+| Period, FY2024 | {fy}年度 |
 | Region, function | 機能 |
 | Region, display | 表示 |
 | Region, time | 時間 |
@@ -106,7 +106,7 @@ JA UI copy:
 | Legend, no value | No value |
 | Legend, finer near zero | Colour steps are finer near zero, not equal in MW; ticks are in MW. |
 | Map shows, heading | Map shows |
-| Map shows, headroom | Headroom reached or exceeded in at least {share}% of FY2024 hours |
+| Map shows, headroom | Headroom reached or exceeded in at least {share}% of FY{fy} hours |
 | Map, net flow, label | Map of estimated net flow by estimated service area. Arrow keys move between substations. |
 | Map, headroom, label | Map of indicative headroom. Arrow keys move between substations. |
 | Map, step, selected | Selected: {name}, {place} |
@@ -134,7 +134,7 @@ JA UI copy:
 | Legend, no value | 値なし |
 | Legend, finer near zero | 色はゼロ付近ほど細かく、MWで等間隔ではありません。目盛はMW値です。 |
 | Map shows, heading | 地図の表示 |
-| Map shows, headroom | 2024年度の時間の{share}%以上で確保される余地 |
+| Map shows, headroom | {fy}年度の時間の{share}%以上で確保される余地 |
 | Map, net flow, label | 推定供給区域ごとの推計ネット潮流の地図です。矢印キーで配変を移動できます。 |
 | Map, headroom, label | 接続余地の目安の地図です。矢印キーで配変を移動できます。 |
 | Map, step, selected | 選択中:{name}、{place} |
@@ -174,7 +174,7 @@ arrow and no text, so each row says the whole action.
 | Cursor, keys hint | Arrow keys step one hour, one day or one month, as chosen; Page Up and Page Down step one day. |
 | Cursor, previous day | Move the time cursor back one day |
 | Cursor, next day | Move the time cursor forward one day |
-| Year chart, label | The FY2024 chart |
+| Year chart, label | The FY{fy} chart |
 | Window, label | Window: {from} – {to} |
 | Window, reset | Show the whole year |
 | Window, start | Window start |
@@ -211,7 +211,7 @@ JA UI copy:
 | Cursor, keys hint | 矢印キーで、選んだ単位(1時間・1日・1か月)ずつ動かせます。Page Up・Page Downキーでは1日ずつ動かせます。 |
 | Cursor, previous day | 時刻カーソルを1日戻す |
 | Cursor, next day | 時刻カーソルを1日進める |
-| Year chart, label | 2024年度のグラフ |
+| Year chart, label | {fy}年度のグラフ |
 | Window, label | 表示期間:{from}–{to} |
 | Window, reset | 1年全体を表示 |
 | Window, start | 表示期間の開始 |
@@ -565,7 +565,7 @@ The buttons and states of the member series export on the substation card and th
 |---|---|
 | Series download, button, substation | Download this substation's hourly series (CSV) |
 | Series download, button, area | Download this area's hourly series (CSV) |
-| Series download, hint | Estimated net flow, total demand and PV, for each hour of FY2024. |
+| Series download, hint | Estimated net flow, total demand and PV, for each hour of FY{fy}. |
 | Series download, preparing | Preparing the file... |
 | Series download, not available | Hourly downloads are not available yet. |
 | Series download, too large | This file would be larger than one download allows (at most {limit} substations). Download one substation at a time. |
@@ -577,7 +577,7 @@ JA UI copy:
 ```text
 | Series download, button, substation | この配変の時間別の系列をダウンロード(CSV) |
 | Series download, button, area | このエリアの時間別の系列をダウンロード(CSV) |
-| Series download, hint | 2024年度の各時間について、推計したネット潮流、総需要、太陽光発電の出力です。 |
+| Series download, hint | {fy}年度の各時間について、推計したネット潮流、総需要、太陽光発電の出力です。 |
 | Series download, preparing | ファイルを準備しています... |
 | Series download, not available | 時間別の系列のダウンロードは、まだご利用いただけません。 |
 | Series download, too large | 1回でダウンロードできる量を超えます(1ファイルあたり{limit}か所まで)。配変を1か所ずつダウンロードしてください。 |
@@ -630,7 +630,7 @@ Engineer, 2026-11-11, by key. The export panel's rows come after Platform's expo
 | Grid, column, operating capacity, note | Each substation's filed operating capacity, from the register, in MVA read as MW. |
 | Grid, column, headroom, demand side | Load headroom (MW) |
 | Grid, column, headroom, generation side | Reverse-flow headroom (MW) |
-| Grid, column, headroom note | Each value is the headroom reached or exceeded in at least {share}% of FY2024 hours. |
+| Grid, column, headroom note | Each value is the headroom reached or exceeded in at least {share}% of FY{fy} hours. |
 | Grid, column, caveat | Caveat |
 | Grid, search, placeholder | Substation name or code |
 | Grid, filter, area | Area |
@@ -672,7 +672,7 @@ JA UI copy:
 | Grid, column, operating capacity, note | 台帳に記録した各配変の運用容量です。MVAの値をMWとして読んでいます。 |
 | Grid, column, headroom, demand side | 需要の余地(MW) |
 | Grid, column, headroom, generation side | 逆潮流の余地(MW) |
-| Grid, column, headroom note | いずれの値も、2024年度の時間の{share}%以上で確保される余地です。 |
+| Grid, column, headroom note | いずれの値も、{fy}年度の時間の{share}%以上で確保される余地です。 |
 | Grid, column, caveat | 注意 |
 | Grid, search, placeholder | 配変の名前またはコード |
 | Grid, filter, area | エリア |
@@ -741,7 +741,7 @@ substation" on a card. The file's own text is `workbench.md`'s "Export file" row
 | Export, scope, substation | One substation |
 | Export, content, heading | What the file holds |
 | Export, content, list | The list as shown |
-| Export, content, series | FY2024 hourly series: estimated net flow, total demand and PV, in MW (CSV) |
+| Export, content, series | FY{fy} hourly series: estimated net flow, total demand and PV, in MW (CSV) |
 | Export, format, heading | Format |
 | Export, count | The file will hold {n} substations. |
 | Export, count_one | The file will hold {n} substation. |
@@ -766,7 +766,7 @@ JA UI copy:
 | Export, scope, substation | 1か所の配変 |
 | Export, content, heading | ファイルの内容 |
 | Export, content, list | 一覧の表示どおり |
-| Export, content, series | 2024年度の時間別の系列:推計したネット潮流、総需要、太陽光発電(MW、CSV) |
+| Export, content, series | {fy}年度の時間別の系列:推計したネット潮流、総需要、太陽光発電(MW、CSV) |
 | Export, format, heading | 形式 |
 | Export, count | ファイルには{n}か所の配変を収めます。 |
 | Export, count, series fewer | 選んだ{m}か所のうち、時間別の系列があるのは{n}か所です。ファイルにはその{n}か所を収めます。 |

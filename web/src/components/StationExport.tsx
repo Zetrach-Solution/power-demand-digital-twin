@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { PlaceName } from "@/components/PlaceName";
 import { gridData } from "@/data";
 import { ApiError } from "@/data/api";
-import { useBundle } from "@/data/hooks";
+import { useBundle, useServesDefaultYear } from "@/data/hooks";
 import type { Bundle, Lang, StationExportFormat, StationExportScope } from "@/data/types";
 import { downloadFile } from "@/lib/export";
 import {
@@ -34,7 +34,7 @@ export interface ExportList {
 
 /**
  * The substation export (docs/design/spec-station-grid.md, Export): one button, one panel with three scopes (this list, one area, one substation) and two contents (the list as
- * shown, in CSV or GeoJSON; the FY2024 hourly series), the count before the click, the terms and the caveat above the one action, and a line under the button for what is happening
+ * shown, in CSV or GeoJSON; the hourly series of the API's default fiscal year, the only one it is drawn on), the count before the click, the terms and the caveat above the one action, and a line under the button for what is happening
  * or why there is no file. The file is the data side's and is saved as it is. Every word is a PM row and a row that is not served is not drawn: with no button row the component
  * draws nothing. A failure keeps no partial file and offers one retry; "not available" is a state with no retry. The panel names no station and no rule that refused a request.
  */
@@ -55,6 +55,7 @@ export function StationExport({
   const { t: tw, i18n: iw } = useTranslation("workbench");
   const lang = i18n.language as Lang;
   const bundle = useBundle().data;
+  const servesDefault = useServesDefaultYear();
   const queryClient = useQueryClient();
   const heading = useId();
   const [open, setOpen] = useState(false);
@@ -210,7 +211,8 @@ export function StationExport({
     }
   };
 
-  if (!bundle || !has(label)) return null;
+  // The export's routes take no `fy` and answer the default year only: on another year the export is not drawn, so no file of one year goes out under another's name.
+  if (!bundle || !has(label) || !servesDefault) return null;
 
   const word = (key: string, vars: Record<string, unknown> = {}) => (has(key) ? t(key, vars) : null);
   const notAvailable =

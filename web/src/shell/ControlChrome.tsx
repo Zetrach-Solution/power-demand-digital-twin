@@ -1,11 +1,13 @@
 import { Activity, BookOpen, ChevronRight, Database, House, ListChecks, Map } from "lucide-react";
-import { useEffect, useSyncExternalStore } from "react";
+import { useContext, useEffect, useId, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { getExpired, getSignedIn, subscribeExpired, subscribeSignedIn } from "@/auth/session";
 import { PlaceName } from "@/components/PlaceName";
+import { FiscalYearContext } from "@/data/fiscalYear";
 import { useBuild, useBundle } from "@/data/hooks";
 import { useGrid } from "@/state/store";
+import { withYear } from "@/state/url";
 import { CommandSearch } from "./CommandSearch";
 import { InfoButton } from "./InfoButton";
 import { Mark } from "./Mark";
@@ -150,6 +152,53 @@ function Breadcrumb() {
 }
 
 /**
+ * The fiscal-year selector: the published years (GET /v1/fiscal-years), the one served selected. A pick writes `fy` to the address, the latest year's too, so a shared link stays on its
+ * year, and keeps every other key. With one year listed, or no list, it is the year as text and no control.
+ */
+function FiscalYearSelector() {
+  const { t, i18n } = useTranslation("shell");
+  const { rows, shown } = useContext(FiscalYearContext);
+  const bundleYear = useBundle().data?.year?.fiscalYear;
+  const { search, pathname } = useLocation();
+  const navigate = useNavigate();
+  const id = useId();
+  const year = shown ?? bundleYear;
+  if (year === undefined || !i18n.exists("Shell, fiscal year, year", { ns: "shell" })) return null;
+  const named = (fy: number) => t("Shell, fiscal year, year", { fy });
+  if (rows.length < 2)
+    return (
+      <span
+        className="inline-flex min-h-11 items-center whitespace-nowrap px-2 text-mute desk:min-h-10"
+        data-testid="fiscal-year"
+      >
+        {named(year)}
+      </span>
+    );
+  return (
+    <>
+      <label htmlFor={id} className="sr-only">
+        {t("Shell, fiscal year, label")}
+      </label>
+      <select
+        id={id}
+        className="min-h-11 rounded border border-line bg-surface px-1 font-medium text-ink desk:min-h-10"
+        data-testid="fiscal-year"
+        value={year}
+        onChange={(e) =>
+          navigate({ pathname, search: withYear(new URLSearchParams(search), Number(e.target.value)).toString() })
+        }
+      >
+        {rows.map((r) => (
+          <option key={r.fiscalYear} value={r.fiscalYear}>
+            {named(r.fiscalYear)}
+          </option>
+        ))}
+      </select>
+    </>
+  );
+}
+
+/**
  * The top bar: the product mark, then either the breadcrumb and the command search (the map's pages: `map`) or the page's name, an internal build's release, a lapsed session, who
  * is signed in with the sign-out control, and the language switch.
  */
@@ -235,6 +284,7 @@ export function ControlTopBar({ title, map = false }: { title: string; map?: boo
             </button>
           </span>
         )}
+        <FiscalYearSelector />
         <InfoButton search={search} />
         <button
           className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 font-medium desk:min-h-10"

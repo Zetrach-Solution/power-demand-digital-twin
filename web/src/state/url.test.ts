@@ -1,7 +1,17 @@
 import { beforeEach, expect, test } from "vitest";
 import { FIXTURE_YEAR } from "@/data/fixture";
 import { initialState as opening, useGrid } from "./store";
-import { canonical, fromParams, fromParamsFull, onlyCursorDiffers, scenarioRunOf, toParams, withRun } from "./url";
+import {
+  canonical,
+  fromParams,
+  fromParamsFull,
+  onlyCursorDiffers,
+  scenarioRunOf,
+  toParams,
+  withRun,
+  withYear,
+  yearOf,
+} from "./url";
 
 // The store once the bundle has named the fixture's year: the whole of it is the window.
 beforeEach(() => {
@@ -70,6 +80,27 @@ test("a state round-trips through the URL, and lang is left alone", () => {
     areas: ["AREA_A"],
     series: ["pv"],
   });
+});
+
+test("fy is the shell's, as lang is: a state write keeps it, and the state reads nothing from it", () => {
+  const p = toParams({ ...initialState, cursor: 12 }, new URLSearchParams("lang=en&fy=2022&t=4"));
+  expect([p.get("fy"), p.get("lang"), p.get("t")]).toEqual(["2022", "en", "12"]);
+  expect(fromParams(new URLSearchParams("fy=2022"))).toEqual({});
+  expect(onlyCursorDiffers(p, new URLSearchParams("lang=en&fy=2022&t=4"))).toBe(true);
+  expect(onlyCursorDiffers(p, new URLSearchParams("lang=en&fy=2024&t=12"))).toBe(false);
+});
+
+test("yearOf reads a four-digit fy, and withYear sets or drops it and leaves every other key alone", () => {
+  expect(yearOf(new URLSearchParams("fy=2022"))).toBe(2022);
+  for (const bad of ["", "fy=", "fy=22", "fy=2022.5", "fy=FY2022", "fy=-2022"])
+    expect(yearOf(new URLSearchParams(bad))).toBeNull();
+  const base = new URLSearchParams("t=4739&st=AREA_A%2FS01&layer=headroom&tab=data&lang=ja&run=x");
+  const picked = withYear(base, 2022);
+  expect(picked.get("fy")).toBe("2022");
+  for (const k of ["t", "st", "layer", "tab", "lang", "run"]) expect(picked.get(k)).toBe(base.get(k));
+  expect(withYear(picked, null).has("fy")).toBe(false);
+  expect(canonical(withYear(picked, null))).toBe(canonical(base));
+  expect(base.has("fy")).toBe(false);
 });
 
 test("the time dock draws one variable: an address that names several opens on the first", () => {

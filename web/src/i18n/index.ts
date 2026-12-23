@@ -14,10 +14,11 @@ export function langFromSearch(search: string): Lang {
 
 /**
  * Namespaces are the copy files' stems; a key is a copy row's key, kept as written (commas, spaces and colons included),
- * so separators are off. {name} placeholders interpolate; {kn:path} figures are resolved once, here, from the key numbers.
+ * so separators are off. {name} placeholders interpolate; {kn:path} figures are resolved once, here, from the key numbers. {fy} is the served fiscal year (`fiscalYear`), resolved once
+ * here as every row's default value: a row that states the served year reads it, and a call that names another year (the selector's option) passes its own `fy`.
  * A row missing in the page's language takes the other language's text, and only a row missing in both shows a visible placeholder, so no element loses its words.
  */
-export function createI18n(copy: Copy, keyNumbers: unknown, lang: Lang): i18n {
+export function createI18n(copy: Copy, keyNumbers: unknown, lang: Lang, fiscalYear?: number): i18n {
   const resources: Record<string, Record<string, Record<string, string>>> = { en: {}, ja: {} };
   for (const [stem, byLang] of Object.entries(copy)) {
     for (const l of LANGS) {
@@ -38,7 +39,12 @@ export function createI18n(copy: Copy, keyNumbers: unknown, lang: Lang): i18n {
     defaultNS: Object.keys(copy)[0] ?? "shell",
     keySeparator: false,
     nsSeparator: false,
-    interpolation: { prefix: "{", suffix: "}", escapeValue: false },
+    interpolation: {
+      prefix: "{",
+      suffix: "}",
+      escapeValue: false,
+      ...(fiscalYear === undefined ? {} : { defaultVariables: { fy: fiscalYear } }),
+    },
     returnNull: false,
     saveMissing: false,
     parseMissingKeyHandler: (key) => `[missing copy: ${key}]`,

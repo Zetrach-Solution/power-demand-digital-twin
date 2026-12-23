@@ -149,6 +149,27 @@ export const NO_OUTLINE = "AREA_C/S10";
 export const CLAIM_ID = "headroom-indicative";
 /** A run id shaped like a real one, so a test can tell whether a member surface leaks it. Only an internal build shows a run id. */
 export const FIXTURE_RUN_ID = "stage2_pvaware_fy2024_fixture";
+/** One sealed build the fixture serves: its fiscal year, run id, date and the seed of its synthetic series. */
+export interface FixtureBuild {
+  year: FiscalYear;
+  runId: string;
+  builtAt: string;
+  seed: number;
+}
+/** The newest build, of the latest fiscal year: the default. */
+export const FIXTURE_BUILD: FixtureBuild = {
+  year: FIXTURE_YEAR,
+  runId: FIXTURE_RUN_ID,
+  builtAt: "2026-10-20T03:00:00Z",
+  seed: 11,
+};
+/** An earlier fiscal year's build, served beside the default one under `?fiscalYears=two` (index.ts): FY2022 also has 8,760 hours, so every series keeps its length. */
+export const FIXTURE_EARLIER_BUILD: FixtureBuild = {
+  year: { fiscalYear: 2022, start: "2022-04-01", hours: 24 * 365 },
+  runId: "stage2_pvaware_fy2022_fixture",
+  builtAt: "2026-06-01T03:00:00Z",
+  seed: 2022,
+};
 /** A unit the build could neither outline nor place: its feature has null geometry and nothing is drawn. */
 export const NOT_DRAWN = "AREA_B/S16";
 /**
@@ -243,8 +264,8 @@ function rng(seed: number): () => number {
   };
 }
 
-function seriesOf(index: number, flagged: boolean): Year {
-  const r = rng(index + 11);
+function seriesOf(index: number, flagged: boolean, seed: number): Year {
+  const r = rng(index + seed);
   const scale = 4 + r() * 10;
   const base = 2 + r() * 6;
   const pvPeak = 3 + r() * 14;
@@ -738,12 +759,13 @@ export function createFixtureData(
   openingAgreed = false,
   kept?: RunKeeper,
   refreshed = false,
+  build: FixtureBuild = FIXTURE_BUILD,
 ): GridData {
   // The run id is the internal build's: a member response carries no run id, estimate version or build id (rulings of 2026-10-23, kept by decision 0038).
-  const idOf = (): { runId?: string } => (audience === "internal" ? { runId: FIXTURE_RUN_ID } : {});
+  const idOf = (): { runId?: string } => (audience === "internal" ? { runId: build.runId } : {});
   const units = makeUnits();
   // A unit with negative total demand gets an extreme series, so any leak of it into a ranking or an aggregate would show.
-  const years = units.map((u, i) => seriesOf(i, u.hasSeries && !u.reverseHeadroomEligible));
+  const years = units.map((u, i) => seriesOf(i, u.hasSeries && !u.reverseHeadroomEligible, build.seed));
   const total = new Float64Array(HOURS);
   units.forEach((u, i) => {
     if (!u.rankingEligible) return;
@@ -808,7 +830,7 @@ export function createFixtureData(
     legendScale: cap95(
       Float32Array.from(units.flatMap((u, i) => (u.rankingEligible ? Array.from(years[i]!.net) : []))),
     ),
-    year: FIXTURE_YEAR,
+    year: build.year,
   };
   // The dataset catalogue and its files, made once from the units and series above when first asked.
   let sets: ReturnType<typeof fixtureDatasets> | undefined;
@@ -1176,8 +1198,10 @@ export function createFixtureData(
     getBundle: async () => bundle,
     getBuild: async () => ({
       ...(audience === "internal" ? { estimateVersion: "estimate-fixture" } : {}),
-      builtAt: "2026-10-20T03:00:00Z",
+      builtAt: FIXTURE_BUILD.builtAt,
     }),
+    // This build's year alone; `?fiscalYears=two` (index.ts) serves two.
+    getFiscalYears: async () => [{ fiscalYear: build.year.fiscalYear, builtAt: build.builtAt, default: true }],
     getFrame: async (h: number, variable: Variable = "net"): Promise<Frame> => {
       const values = Float32Array.from(units, (_, i) => pick(years[i]!, variable)[h] ?? 0);
       return { values, cap: cap95(values) };

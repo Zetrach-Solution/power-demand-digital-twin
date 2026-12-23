@@ -14,8 +14,8 @@ import {
 
 /**
  * The shareable part of the state, as URL query parameters: t (cursor hour), window (the time window as `from,to` hours, absent for the whole year), st (stations, comma-separated; the last is the focus),
- * area (area filter), series (the one variable the time dock draws), dir (headroom direction), tech (what to connect), tab (the headroom page's inspector tab). `lang` belongs to the shell and is
- * never touched here.
+ * area (area filter), series (the one variable the time dock draws), dir (headroom direction), tech (what to connect), tab (the headroom page's inspector tab). `lang` and `fy` belong to the
+ * shell and are never touched here.
  */
 export const URL_KEYS = ["t", "window", "st", "area", "series", "dir", "tech", "tab"] as const;
 
@@ -133,6 +133,20 @@ export function withRun(prev: URLSearchParams, runId: string, compare: string | 
   p.set("run", runId);
   if (compare === null) p.delete("compare");
   else p.set("compare", compare);
+  return p;
+}
+
+/** The fiscal year the address pins (`fy`, a shell key like `lang`): a whole number, else null. Whether a build of it exists is the list's to say (data/fiscalYear.ts `resolveYear`). */
+export function yearOf(p: URLSearchParams): number | null {
+  const v = p.get("fy");
+  return v !== null && /^\d{4}$/.test(v) ? Number(v) : null;
+}
+
+/** The address with `fy` set, or dropped when null, every other key as it was: what the fiscal-year selector writes, and what drops a year the list does not hold. */
+export function withYear(prev: URLSearchParams, fy: number | null): URLSearchParams {
+  const p = new URLSearchParams(prev);
+  if (fy === null) p.delete("fy");
+  else p.set("fy", String(fy));
   return p;
 }
 

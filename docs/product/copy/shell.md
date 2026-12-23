@@ -65,7 +65,7 @@ do not change.
 | Shell, navigation, PV grid | PV capacity (500 m) |
 | Shell, navigation, label | Sections |
 | Shell, language switch | 日本語 |
-| Shell, landing line | Estimated hourly net flow, total demand and PV for distribution substations across Japan's ten utility areas, FY2024. Find a substation on the map or by search, and open it to see its year. |
+| Shell, landing line | Estimated hourly net flow, total demand and PV for distribution substations across Japan's ten utility areas, FY{fy}. Find a substation on the map or by search, and open it to see its year. |
 | Shell, landing line, dismiss | Got it |
 | Shell, loading | Loading… |
 | Shell, load failed | This part of the page could not load. Reload the page to try again. |
@@ -74,7 +74,7 @@ do not change.
 | Panel, heading, details | Substation details |
 | Panel, details, code | Code |
 | Panel, details, municipality | Municipality |
-| Panel, heading, year | FY2024, hour by hour |
+| Panel, heading, year | FY{fy}, hour by hour |
 | Panel, heading, typical days | Typical days by month |
 | Panel, heading, sources and method | Sources and method |
 | Panel, sources and method, line | Where this substation's values come from, and how the estimate is made, are on the About page. The validation account says what has been checked and what has not. |
@@ -110,7 +110,7 @@ do not change.
 | Headline | Hourly estimates for {kn:stations.headline} distribution substations, FY2024. The validation account says how many have been compared with measurements. |
 | Map hint | Click an estimated service area to open its substation's details. |
 | Map hint, dismiss | Close the hint |
-| Panel, before a choice | Choose a substation to see its FY2024 hourly net flow, total demand and PV, its typical days by month, and its sources. Click its estimated service area on the map, or search by name, code or municipality. |
+| Panel, before a choice | Choose a substation to see its FY{fy} hourly net flow, total demand and PV, its typical days by month, and its sources. Click its estimated service area on the map, or search by name, code or municipality. |
 | Panel, details could not load | This substation's details could not be read. Reload the page to try again. |
 | About, how to use, heading | How to use |
 | About, how to use, language | Choose 日本語 or English from the language menu. The pages remember the choice. |
@@ -119,6 +119,8 @@ do not change.
 | About, how to use, register | The register, under Data, lists every substation with an estimate and finds one by name, code or municipality. |
 | Sources, terms, more | More |
 | Sources, terms, less | Less |
+| Shell, fiscal year, label | Fiscal year |
+| Shell, fiscal year, year | FY{fy} |
 
 <!-- cjk-ok-end -->
 
@@ -134,7 +136,7 @@ JA UI copy (composed with the glossary's terms, not translated):
 | Shell, navigation, PV grid | 太陽光の認定容量(500mメッシュ) |
 | Shell, navigation, label | メニュー |
 | Shell, language switch | English |
-| Shell, landing line | 全国10エリアの配電用変電所(配変)について、2024年度の時間別のネット潮流・総需要・太陽光発電を推計しています。地図または検索で配変を探し、開くと1年間の推移を確認できます。 |
+| Shell, landing line | 全国10エリアの配電用変電所(配変)について、{fy}年度の時間別のネット潮流・総需要・太陽光発電を推計しています。地図または検索で配変を探し、開くと1年間の推移を確認できます。 |
 | Shell, landing line, dismiss | 閉じる |
 | Shell, loading | 読み込み中… |
 | Shell, load failed | この部分を読み込めませんでした。ページを再読み込みしてください。 |
@@ -143,7 +145,7 @@ JA UI copy (composed with the glossary's terms, not translated):
 | Panel, heading, details | 配変の基本情報 |
 | Panel, details, code | コード |
 | Panel, details, municipality | 市区町村 |
-| Panel, heading, year | 2024年度の時間別推移 |
+| Panel, heading, year | {fy}年度の時間別推移 |
 | Panel, heading, typical days | 月別の代表的な日 |
 | Panel, heading, sources and method | 出典と推計方法 |
 | Panel, sources and method, line | この配変の値の出典と推計の方法は「このサイトについて」に記載しています。何が確認済みで何が未確認かは「検証の説明」に記載しています。 |
@@ -178,7 +180,7 @@ JA UI copy (composed with the glossary's terms, not translated):
 | Headline | 全国10エリアの配電用変電所(配変){kn:stations.headline}か所の、2024年度の時間別推計です。実測と照合した配変の数とエリアは「検証の説明」に記載しています。 |
 | Map hint | 推定供給区域をクリックすると、その配変の詳細が開きます。 |
 | Map hint, dismiss | ヒントを閉じる |
-| Panel, before a choice | 配変を選ぶと、2024年度の時間別のネット潮流・総需要・太陽光発電、月別の代表的な日、出典が表示されます。地図上の推定供給区域をクリックするか、配変名・コード・市区町村名で検索してください。 |
+| Panel, before a choice | 配変を選ぶと、{fy}年度の時間別のネット潮流・総需要・太陽光発電、月別の代表的な日、出典が表示されます。地図上の推定供給区域をクリックするか、配変名・コード・市区町村名で検索してください。 |
 | Panel, details could not load | この配変の詳細を読み込めませんでした。ページを再読み込みしてください。 |
 | About, how to use, heading | 使い方 |
 | About, how to use, language | 言語メニューで日本語またはEnglishを選びます。選んだ言語は次回以降も使われます。 |
@@ -187,6 +189,8 @@ JA UI copy (composed with the glossary's terms, not translated):
 | About, how to use, register | 「データ」の台帳には、推計のあるすべての配変が載っており、配変名・コード・市区町村名で探せます。 |
 | Sources, terms, more | 続きを表示 |
 | Sources, terms, less | 閉じる |
+| Shell, fiscal year, label | 年度 |
+| Shell, fiscal year, year | {fy}年度 |
 ```
 
 ## Glossary rows added with this file
@@ -298,3 +302,22 @@ the sources table is long running text. Each terms cell shows at most three line
 control under it that opens the full text ("Sources, terms, more") and closes it again ("Sources, terms, less"). A
 cell that fits in three lines has no control. With either row missing, every cell shows its full text. The two rows are
 in the English table and the first Japanese block above, after the earlier rows. No new glossary term.
+
+## The fiscal-year selector
+
+Epic #1397, issue #1946. The top bar offers the fiscal years with a published build (GET /v1/fiscal-years), the latest
+by default. "Shell, fiscal year, label" names the control for a screen reader; "Shell, fiscal year, year" names each
+year, and is the text shown in its place when one year is published. `{fy}` is the year as the address's `fy` holds it,
+and each row wraps it as the glossary's *fiscal year* says, so the year is never shown as a number alone. New
+glossary term: *fiscal-year selector*.
+
+**Rows that name the served year.** A row that states the year of the build on screen reads `{fy}`, filled by the page
+with the selected year: the titles, the time bar, the statistics over the hours on screen, headroom over the year and
+`Period, FY2024` (a key is a name, so it keeps its year). A row that carries a `{kn:…}` figure or a validation result
+keeps the year that figure was computed for, as do the rows that name a source vintage or a load plan. The key numbers
+are the published `docs/key_numbers.json` year's whatever year is selected (the page sends no `fy` for them), so a
+`{kn:…}` figure and the year its row names never change with the selector. A row the API
+writes into a file ("Series export, title", "Export file, list, units", `headroom.md`'s "memberReason.negativeDemand")
+keeps its year too: the export routes take no `fy` and fill no `{fy}`. The screen's year statistics, the substation
+export and the series download read routes that take no `fy`, so the page offers them only while the API's default
+year is selected; that is the only year their `{fy}` rows are shown for.

@@ -2,7 +2,7 @@ import { ghostButton } from "@/lib/controlStyles";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { gridData } from "@/data";
-import { useBundle } from "@/data/hooks";
+import { useBundle, useServesDefaultYear } from "@/data/hooks";
 import type { Lang, SeriesExportScope } from "@/data/types";
 import { downloadCsv } from "@/lib/export";
 import { exportFailure, type ExportFailure } from "@/lib/exportFailure";
@@ -19,10 +19,12 @@ export function SeriesDownload({ scope }: { scope: SeriesExportScope }) {
   const { t, i18n } = useTranslation(NS);
   const lang = i18n.language as Lang;
   const asOf = useBundle().data?.opening.asOf;
+  const servesDefault = useServesDefaultYear();
   const [state, setState] = useState<State>({ phase: "idle" });
   const buttonKey: string =
     scope.scope === "station" ? "Series download, button, substation" : "Series download, button, area";
-  if (!i18n.exists(buttonKey, { ns: NS })) return null;
+  // GET /v1/export/series takes no `fy` and answers the default year only: on another year there is no button, so no file of one year goes out under another's name.
+  if (!i18n.exists(buttonKey, { ns: NS }) || !servesDefault) return null;
   const target = scope.scope === "station" ? scope.key : scope.area;
   const preparing = state.phase === "preparing";
 

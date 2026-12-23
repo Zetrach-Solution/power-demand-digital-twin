@@ -18,7 +18,7 @@ text as given, and any change to the wording comes back here first.
 |---|---|
 | Tab title | Substation card |
 | Title | Substation card |
-| Subtitle | Estimated hourly net flow for one distribution substation, FY2024. Choose an area, then search by name. |
+| Subtitle | Estimated hourly net flow for one distribution substation, FY{fy}. Choose an area, then search by name. |
 | Search, placeholder | Search substations by name |
 | Series, own | Own series |
 | Series, shared | Series shared with another substation ({names}) |
@@ -48,7 +48,7 @@ JA UI copy (the same items, composed in Japanese with the glossary's terms):
 ```text
 | Tab title | 配変カード |
 | Title | 配変カード |
-| Subtitle | 配電用変電所(配変)ごとの時間別の推計ネット潮流(2024年度)です。エリアを選び、名称で検索してください。 |
+| Subtitle | 配電用変電所(配変)ごとの時間別の推計ネット潮流({fy}年度)です。エリアを選び、名称で検索してください。 |
 | Search, placeholder | 配変を名称で検索 |
 | Series, own | 独自の系列 |
 | Series, shared | 他の配変と系列を共有({names}) |

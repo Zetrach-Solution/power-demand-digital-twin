@@ -2,7 +2,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { EChartBox } from "@/components/EChartBox";
-import { useBundle } from "@/data/hooks";
+import { useBundle, useYearKey } from "@/data/hooks";
 import { gridData } from "@/data/index";
 import type { Lang, Variable, Year } from "@/data/types";
 import { tokenColour } from "@/lib/chartTheme";
@@ -30,8 +30,13 @@ const bandOf = (values: ArrayLike<number>) => {
 export function useSelectedYears() {
   const stations = useGrid((s) => s.stations);
   const units = useBundle().data?.units;
+  const keyed = useYearKey();
   const years = useQueries({
-    queries: stations.map((k) => ({ queryKey: ["year", k], queryFn: () => gridData.getYear(k), staleTime: Infinity })),
+    queries: stations.map((k) => ({
+      queryKey: keyed(["year", k]),
+      queryFn: () => gridData.getYear(k),
+      staleTime: Infinity,
+    })),
   });
   return stations.flatMap((key, place) => {
     const year = years[place]?.data;

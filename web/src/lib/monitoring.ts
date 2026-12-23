@@ -24,7 +24,7 @@ export interface CoverageRow {
   calibration: boolean;
   whole: CountCell;
   partial: CountCell;
-  /** Months of FY2024 with a monthly ratio; undefined where the build publishes none. */
+  /** Months of the build's fiscal year with a monthly ratio; undefined where the build publishes none. */
   months?: number;
 }
 

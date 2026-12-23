@@ -1,4 +1,5 @@
 import createClient, { type Middleware } from "openapi-fetch";
+import { distinctYears, withFiscalYear } from "./fiscalYear";
 import { scopeQuery } from "./stationScope";
 import type { components, paths } from "./schema";
 import type {
@@ -37,6 +38,14 @@ const auth: Middleware = {
   },
 };
 
+// The pinned fiscal year, on the routes that take it (`withFiscalYear`): the screens never pass it, as they never pass the token.
+const fiscalYear: Middleware = {
+  onRequest({ request, schemaPath }) {
+    const url = withFiscalYear(new URL(request.url), schemaPath);
+    return url.href === request.url ? request : new Request(url, request);
+  },
+};
+
 const nan = (v: number | null) => v ?? Number.NaN;
 
 export class ApiError extends Error {
@@ -51,8 +60,9 @@ export class ApiError extends Error {
 /** A GET the typed client does not know yet (the station export's routes): the same address, token and refusals. */
 async function raw(baseUrl: string, fetchImpl: typeof fetch | undefined, path: string, query: Record<string, string>) {
   // An empty base is the page's own origin; outside a page (the client's own tests) the base is a full address.
-  const url = new URL(`${baseUrl}${path}`, typeof window === "undefined" ? undefined : window.location.origin);
-  for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+  const asked = new URL(`${baseUrl}${path}`, typeof window === "undefined" ? undefined : window.location.origin);
+  for (const [k, v] of Object.entries(query)) asked.searchParams.set(k, v);
+  const url = withFiscalYear(asked, path);
   const token = tokenProvider();
   const r = await (fetchImpl ?? fetch)(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   if (!r.ok) throw new ApiError(r.status, await r.json().catch(() => undefined));
@@ -80,7 +90,7 @@ export function createApiData(baseUrl: string, fetchImpl?: typeof fetch): GridDa
     // The contract's `areas` is a comma-separated list.
     querySerializer: { array: { style: "form", explode: false } },
   });
-  client.use(auth);
+  client.use(auth, fiscalYear);
 
   /** The body of a successful call; a refusal or a missing resource throws, unless it is the 404 that means "not for this audience". */
   async function need<T>(r: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
@@ -173,6 +183,8 @@ export function createApiData(baseUrl: string, fetchImpl?: typeof fetch): GridDa
       const v = await need(client.GET("/v1/version", {}));
       return { estimateVersion: v.estimateVersion, builtAt: v.builtAt };
     },
+    // One row per year: the newest build of each, its date, and the default. The build id and the estimate version are dropped, as a member is never shown them.
+    getFiscalYears: async () => distinctYears((await need(client.GET("/v1/fiscal-years", {}))).fiscalYears),
     getBundle: async () => (await need(client.GET("/v1/bundle", {}))) as unknown as Bundle,
     // Net flow is the route's default, so the net-flow request is the one it has always been (same address, same cache entry); the other two name their variable.
     getFrame: async (hour, variable = "net") =>

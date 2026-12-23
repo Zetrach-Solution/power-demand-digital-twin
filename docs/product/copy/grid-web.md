@@ -96,8 +96,8 @@ follows:
 | Key | EN |
 |---|---|
 | First screen, check line | Estimates, built on the utilities' published flow where there is one, apart from the measurements held back for checking. Of {kn:stations.headline} substations, {kn:tiers.register.total.T1} are compared with measurements, most of them in the Tokyo area, where the method was calibrated; {kn:tiers.register.total.T2} are checked against the area total only; {kn:tiers.register.total.T3} are not yet validated; and {kn:tiers.register.total.none} have no validation tier yet. |
-| Opening, short | Opened at the FY2024 hour of lowest total net flow across the counted substations |
-| opening.hourLabel | the hour of FY2024 with the lowest total net flow in the estimate, across the counted substations |
+| Opening, short | Opened at the FY{fy} hour of lowest total net flow across the counted substations |
+| opening.hourLabel | the hour of FY{fy} with the lowest total net flow in the estimate, across the counted substations |
 | Opening, after the cursor moves | Opened at {date} {hh}:00: {reason}. You are now viewing {view_date} {view_hh}:00. |
 | Opening, return | Back to the opening hour |
 | Opening, button | Opening hour |
@@ -112,7 +112,7 @@ follows:
 | Card, not counted | Not among the counted substations. |
 | notCounted.series-shared | Not among the counted substations: this substation has no series of its own. |
 | notCounted.no-covariates | Not among the counted substations: this substation has no series of its own. |
-| notCounted.negative-demand | Not among the counted substations: this substation's estimated total demand is below zero in at least one FY2024 hour. |
+| notCounted.negative-demand | Not among the counted substations: this substation's estimated total demand is below zero in at least one FY{fy} hour. |
 | Legend, fixed scale | Fixed scale for {period}: ±{scale} MW, so a colour means the same value at every hour. Values beyond it take the end colour. |
 | Legend, follows the hour, toggle | Scale follows the hour |
 | Legend, follows the hour, note | Scale for this hour only: ±{scale} MW. Colours at different hours cannot be compared. |
@@ -129,8 +129,8 @@ JA UI copy:
 
 ```text
 | First screen, check line | 推計値です。電力会社が潮流を公開している箇所では、検証のために取り置いている実測を除き、それを用いています。配変{kn:stations.headline}か所のうち、実測と照合した配変が{kn:tiers.register.total.T1}(大半は手法を標定した東京エリア)、エリア合計とのみ照合した配変が{kn:tiers.register.total.T2}、未検証の配変が{kn:tiers.register.total.T3}、検証区分が未付与の配変が{kn:tiers.register.total.none}です。 |
-| Opening, short | 2024年度のうち、集計対象の配変のネット潮流の合計が最も小さい時刻で開いています |
-| opening.hourLabel | 2024年度のうち、推計で集計対象の配変のネット潮流の合計が最も小さい時刻です |
+| Opening, short | {fy}年度のうち、集計対象の配変のネット潮流の合計が最も小さい時刻で開いています |
+| opening.hourLabel | {fy}年度のうち、推計で集計対象の配変のネット潮流の合計が最も小さい時刻です |
 | Opening, after the cursor moves | {date} {hh}時に開きました。{reason}。いま表示しているのは{view_date} {view_hh}時です。 |
 | Opening, return | 開いた時刻に戻る |
 | Opening, button | 開いた時刻 |
@@ -143,7 +143,7 @@ JA UI copy:
 | Card, not counted | 集計対象の配変に含めていません。 |
 | notCounted.series-shared | 集計対象の配変に含めていません。この配変には独自の系列がありません。 |
 | notCounted.no-covariates | 集計対象の配変に含めていません。この配変には独自の系列がありません。 |
-| notCounted.negative-demand | 集計対象の配変に含めていません。この配変は、2024年度のある時間に推計した総需要が負になっています。 |
+| notCounted.negative-demand | 集計対象の配変に含めていません。この配変は、{fy}年度のある時間に推計した総需要が負になっています。 |
 | Legend, fixed scale | {period}を通じて固定したスケール:±{scale} MW。同じ色はどの時刻でも同じ値を表します。範囲を超える値は端の色で示します。 |
 | Legend, follows the hour, toggle | スケールを時刻に合わせる |
 | Legend, follows the hour, note | この時刻だけのスケール:±{scale} MW。時刻が違うと、色どうしは比べられません。 |

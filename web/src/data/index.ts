@@ -1,5 +1,6 @@
 import { ApiError, createApiData } from "./api";
-import { createFixtureData } from "./fixture";
+import { createFixtureData, FIXTURE_EARLIER_BUILD } from "./fixture";
+import { requestedYear } from "./fiscalYear";
 import type { Audience, Copy, GridData } from "./types";
 
 /**
@@ -25,10 +26,52 @@ const baseRefreshed =
   import.meta.env.DEV && new URLSearchParams(window.location.search).get("scenarioBase") === "refreshed";
 
 // The fixture keeps its scenario runs in the tab's sessionStorage, so a reload finds them again as the database keeps them (#1478).
-const base: GridData =
+const latest: GridData =
   apiUrl !== undefined
     ? createApiData(apiUrl)
     : createFixtureData(audience, openingAgreed, window.sessionStorage, baseRefreshed);
+
+// A development build can play two sealed fiscal years, to see the fiscal-year selector: ?fiscalYears=two serves an FY2022 build beside the latest one, which stays the default. A call
+// whose route takes `fy` (fiscalYear.ts FY_PATHS) is answered by the pinned year's build; every other call, the scenarios' among them, by the latest.
+const twoYears =
+  apiUrl === undefined &&
+  import.meta.env.DEV &&
+  new URLSearchParams(window.location.search).get("fiscalYears") === "two";
+const earlier = twoYears ? createFixtureData(audience, openingAgreed, undefined, false, FIXTURE_EARLIER_BUILD) : null;
+const YEAR_SCOPED = [
+  "getBundle",
+  "getFrame",
+  "getFrameRange",
+  "getYear",
+  "getAggregate",
+  "getServiceAreas",
+  "getAreaFrame",
+  "getHeadroomMap",
+  "getHeadroomExport",
+  "getHeadroomSeries",
+  "getHeadroom",
+  "getCopy",
+] as const satisfies readonly (keyof GridData)[];
+const base: GridData = earlier
+  ? {
+      ...latest,
+      ...(Object.fromEntries(
+        YEAR_SCOPED.map((m) => [
+          m,
+          (...args: unknown[]) =>
+            (
+              (requestedYear() === FIXTURE_EARLIER_BUILD.year.fiscalYear ? earlier : latest)[m] as (
+                ...a: unknown[]
+              ) => unknown
+            )(...args),
+        ]),
+      ) as Partial<GridData>),
+      getFiscalYears: async () => [
+        ...(await latest.getFiscalYears()),
+        ...(await earlier.getFiscalYears()).map((y) => ({ ...y, default: false })),
+      ],
+    }
+  : latest;
 
 // A development build can play the series export's refusals, to see each state the page words: ?seriesExport=503, 413, 403, 500, 500-once (a failure that the retry clears), or slow (a file that takes a moment).
 const playedRefusal = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("seriesExport") : null;
