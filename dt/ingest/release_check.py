@@ -10,8 +10,12 @@ For each row whose rule is a pattern: one GET of the page (TIMEOUT seconds, a ge
 markup and to its text, and the highest fiscal year taken (a `reiwa` year n is FY 2018 + n, the first year written as the character for "first").
 The last line printed is one JSON list, a row per page read:
 {inventory, family, utility, page, status, fiscal_year, held, etag, last_modified, checked}. `status` is FOUND, NO_MATCH, `http_<code>` for a
-page that did not answer 200, or UNREACHABLE; only FOUND carries a year. A page that refuses or fails is a row, never a crash: the exit code is 0
-whenever the check ran, and the DAG's `announce` decides what a row means. A row whose rule is `none` (a page a machine does not read) is not
+page that did not answer 200, or UNREACHABLE; only FOUND carries a year. A page that refuses or fails is a row, never a crash, and the DAG's
+`announce` decides what a FOUND row means. With `--report` (#1885) every other row becomes one StatsD gauge,
+`pgdt.release_unread.<inventory>.<utility or all>.<status>`, which conf/observability/statsd-mapping.yml maps and the rule PgdtPublisherPageUnread
+turns into one issue per source: an unread page is the metrics store's incident, not the DAG's red run. The exit code is 0 once every gauge is
+sent, unread pages included, and 1 for a pipeline fault alone (a row without a rule, a label part not [A-Za-z0-9_-]+, StatsD settings unset,
+a send that raises). A row whose rule is `none` (a page a machine does not read) is not
 listed. A row whose rule is `held` ("dt.ingest.<module>:<function>", for a page a machine may not read) makes no request: the named function,
 the loader's own, lists its folder and returns the fiscal years its held files complete; the row is FOUND with the newest, else NO_MATCH, and
 its `page` is the folder read. A `held` rule with `utilities` gives one row per utility, and a function that takes `utility` is asked
@@ -181,14 +185,69 @@ def check(
     ]
 
 
+# inventory, utility (`all` for a source with one page), status: statsd-mapping.yml's pgdt_release_unread; each part matches freshness_rows.LABEL.
+GAUGE = "pgdt.release_unread.{}.{}.{}"
+
+
+def report(rows: Iterable[Mapping[str, Any]], send: Callable[[str], Any]) -> int:
+    """The exit code of `--report`: one gauge through `send(name)` for every row whose status is not FOUND (a page or a folder not read). 0 once
+    every gauge is sent: the unread page is the store's alert, not the task's. 1 for a pipeline fault: a label part that is not
+    [A-Za-z0-9_-]+ (nothing is sent then), or a send that raises."""
+    from dt.publish.freshness_rows import LABEL
+
+    gauges = [
+        (r["inventory"], r["utility"] or "all", r["status"]) for r in rows if r["status"] != FOUND
+    ]
+    bad = [g for g in gauges if not all(LABEL.fullmatch(str(p)) for p in g)]
+    if bad:
+        print(
+            f"the release report failed: a label of {bad[0]} is not [A-Za-z0-9_-]+", file=sys.stderr
+        )
+        return 1
+    try:
+        for gauge in gauges:
+            name = GAUGE.format(*gauge)
+            send(name)
+            print(f"unread: {name}", file=sys.stderr)
+    # the statsd client's socket error, or any other: the report did not reach the store
+    except Exception as e:
+        print(f"the release report failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Read every page and print the JSON list as the last line; 0 whenever the check ran, whatever each page answered."""
-    found = check(rules(), get=fetch)
+    """Read every page and print the JSON list as the last line. Without `--report`, 0 whenever the check ran; with it, report()'s exit code,
+    and 1 when the StatsD settings are unset or a row has no rule."""
+    import argparse
+
+    ap = argparse.ArgumentParser(description="The release watcher's check of every publisher page")
+    ap.add_argument(
+        "--report", action="store_true", help="send one gauge per page or folder not read"
+    )
+    args = ap.parse_args(sys.argv[1:] if argv is None else argv)
+    send = None
+    if args.report:
+        from dt.publish.freshness_rows import ReportError, statsd_sender
+
+        try:
+            send = statsd_sender()
+        except ReportError as e:
+            print(f"the release report failed: {e}", file=sys.stderr)
+            return 1
+    try:
+        found = check(rules(), get=fetch)
+    except ValueError as e:
+        if send is None:
+            raise
+        print(f"the release report failed: {e}", file=sys.stderr)
+        return 1
     for r in found:
         print(
             f"{r['inventory']}{' ' + r['utility'] if r['utility'] else ''}: {r['status']}"
             + (f", FY{r['fiscal_year']}" if r["fiscal_year"] else ""),
             file=sys.stderr,
         )
-    print(json.dumps(found, ensure_ascii=True, sort_keys=True))
-    return 0
+    code = 0 if send is None else report(found, send)
+    print(json.dumps(found, ensure_ascii=True, sort_keys=True))  # the last line: announce reads it
+    return code

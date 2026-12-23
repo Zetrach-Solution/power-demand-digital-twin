@@ -80,6 +80,52 @@ def test_main_prints_the_json_list_as_its_last_line_and_exits_0_whatever_the_pag
     assert [r["status"] for r in rows] == ["http_403", "http_403"]
 
 
+# ---- #1885: --report sends one gauge per page or folder not read; the exit is 1 for a pipeline fault alone ----
+
+def _report(rows):
+    sent = []
+    return rc.report(rows, sent.append), sent
+
+
+def test_a_refused_an_unmatched_and_an_unreachable_page_each_send_one_gauge_and_a_found_page_none():
+    rows = [{"inventory": "flow", "utility": "HOKURIKU", "status": "http_403"}, {"inventory": "jepx", "utility": None, "status": rc.NO_MATCH},
+            {"inventory": "flow", "utility": "KANSAI", "status": rc.UNREACHABLE}, {"inventory": "flow", "utility": "CHUBU", "status": rc.FOUND},
+            {"inventory": "msm", "utility": None, "status": rc.NO_MATCH}]                       # a held folder with no year, as a page
+    assert _report(rows) == (0, ["pgdt.release_unread.flow.HOKURIKU.http_403", "pgdt.release_unread.jepx.all.no_match",
+                                 "pgdt.release_unread.flow.KANSAI.unreachable", "pgdt.release_unread.msm.all.no_match"])
+
+
+def test_a_bad_label_part_sends_nothing_and_a_raising_sender_exits_1():
+    assert _report([{"inventory": "flow", "utility": "a.b", "status": "http_404"}]) == (1, [])
+
+    def boom(name):
+        raise OSError("no route")
+
+    assert rc.report([{"inventory": "flow", "utility": "KANSAI", "status": "http_404"}], boom) == 1
+
+
+def test_main_report_exits_0_with_a_404_sends_its_gauge_and_keeps_the_json_last(monkeypatch, capsys):
+    from dt.publish import freshness_rows
+
+    sent = []
+    monkeypatch.setattr(freshness_rows, "statsd_sender", lambda: sent.append)
+    monkeypatch.setattr(rc, "rules", lambda: [_row(utility="HOKURIKU")])
+    monkeypatch.setattr(rc, "fetch", lambda url: rc.Page(404))
+    assert rc.main(["--report"]) == 0 and sent == ["pgdt.release_unread.flow.HOKURIKU.http_404"]
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])[0]["status"] == "http_404"
+
+
+def test_main_report_exits_1_without_statsd_settings_or_for_a_row_without_a_rule(monkeypatch):
+    from dt.publish import freshness_rows
+
+    monkeypatch.delenv("AIRFLOW__METRICS__STATSD_HOST", raising=False)
+    monkeypatch.setattr(rc, "rules", lambda: [_row()])
+    assert rc.main(["--report"]) == 1
+    monkeypatch.setattr(freshness_rows, "statsd_sender", lambda: [].append)
+    monkeypatch.setattr(rc, "rules", lambda: [{**_row(), "problem": "no `release` rule"}])
+    assert rc.main(["--report"]) == 1
+
+
 def test_the_rules_are_the_dbt_sources_own():
     rows = rc.rules()
     assert rows and all(r["problem"] is None for r in rows) and any("pattern" in r["release"] for r in rows)

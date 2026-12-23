@@ -215,7 +215,7 @@ SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticke
             "PgdtAirflowDagImportErrors": "ticket", "PgdtAirflowDagsOutOfSync": "ticket",
             "PgdtMetricsStoreReloadFailed": "ticket", "PgdtAlertRouterReloadFailed": "ticket",
             "PgdtRuleEvaluationFailing": "page", "PgdtRuleEvaluationsMissed": "ticket",
-            "PgdtSourceStale": "ticket"}
+            "PgdtSourceStale": "ticket", "PgdtPublisherPageUnread": "ticket"}
 # The team of a Healthchecks check's alert: grid for a check of the production account (its name ends -prd), data-platform for the rest.
 TEAM_BY_CHECK = '{{ if match "-prd$" $labels.name }}grid{{ else }}data-platform{{ end }}'
 
@@ -249,6 +249,9 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
     # #1816: a stale partition is an incident about its source, one issue per source, apart from the DAG's own run state
     assert ALERTS["PgdtSourceStale"]["labels"] == {"severity": "ticket", "team": "data-platform", "service": "{{ $labels.source }}"}
     assert ALERTS["PgdtSourceStale"]["expr"] == "max by (source, utility, period) (pgdt_source_stale) == 1"
+    # #1885: a publisher page the release watcher cannot read is an incident about its source, one issue per source, apart from the DAG's run
+    assert ALERTS["PgdtPublisherPageUnread"]["labels"] == {"severity": "ticket", "team": "data-platform", "service": "{{ $labels.inventory }}"}
+    assert ALERTS["PgdtPublisherPageUnread"]["expr"] == "max by (inventory, utility, status) (pgdt_release_unread) == 1"
 
 
 RUNBOOK_BASE = "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#"
@@ -519,7 +522,10 @@ def test_the_airflow_exporter_publishes_only_its_two_loopback_ports_behind_the_s
     # #1816: one stale partition of dbt source freshness, a glob above the drop rule, dropped a day after its last nightly send
     assert rules[4] == {"match": "pgdt.source_stale.*.*.*.*", "name": "pgdt_source_stale", "ttl": "26h",
                         "labels": {"source": "$1.$2", "utility": "$3", "period": "$4"}}
-    assert rules[-1] == {"match": ".", "match_type": "regex", "action": "drop", "name": "dropped"} and len(rules) == 6
+    # #1885: one publisher page or held folder the release watcher could not read, above the drop rule, dropped a day after its last send
+    assert rules[5] == {"match": "pgdt.release_unread.*.*.*", "name": "pgdt_release_unread", "ttl": "26h",
+                        "labels": {"inventory": "$1", "utility": "$2", "status": "$3"}}
+    assert rules[-1] == {"match": ".", "match_type": "regex", "action": "drop", "name": "dropped"} and len(rules) == 7
     env = (REPO / "orchestration" / "wsl" / "airflow_env.sh").read_text(encoding="utf-8")
     for name, value in (("STATSD_ON", "True"), ("STATSD_HOST", "127.0.0.1"), ("STATSD_PORT", "19125"), ("STATSD_PREFIX", "airflow")):
         assert f'export AIRFLOW__METRICS__{name}="${{AIRFLOW__METRICS__{name}:-{value}}}"' in env, name

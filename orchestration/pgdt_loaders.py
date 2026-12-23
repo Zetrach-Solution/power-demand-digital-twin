@@ -831,8 +831,9 @@ RELEASE_CHECK_MINUTES = 15
 
 def release_check_task():
     """The keyword arguments of pgdt_release_check's `check`: it reads the publishers' pages and writes nothing, so no lock and no pool. Its last
-    line of output, the JSON list of rows, is the task's XCom."""
-    return _bash("check", call(RELEASE_CHECK), RELEASE_CHECK_MINUTES)
+    line of output, the JSON list of rows, is the task's XCom. `--report` sends each page or folder not read to the metrics store (#1885), to
+    the StatsD host and port of AIRFLOW__METRICS__STATSD_HOST and _PORT, which the task inherits (append_env) as pgdt_verify's source_freshness does."""
+    return _bash("check", call(RELEASE_CHECK, "--report"), RELEASE_CHECK_MINUTES)
 
 
 def schedule(family, sdk=None):
