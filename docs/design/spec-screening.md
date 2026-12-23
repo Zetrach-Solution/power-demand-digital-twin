@@ -11,6 +11,7 @@ It generalises "Mark a size" (`spec-shell-control.md` section 5), a one-conditio
 ## The control
 
 A ghost button **Screen** in the map toolbar (`spec-shell-control.md` section 5, after the lens control), 32 px, outline `accent` while a screen is set. It opens a popover about 360 px wide (a bottom sheet on a phone, 44 px targets) holding the conditions.
+It is a dialog (the WAI-ARIA APG Dialog pattern, made responsive): opening it moves the focus inside, Escape closes it alone, Close and Escape give the focus back to the control that opened it, and on a phone the sheet is modal (the page behind is inert and Tab stays inside).
 
 **A condition is one sentence of four fields** (Esri's filter builder and Linear's filter bar are the pattern; the benchmark):
 
