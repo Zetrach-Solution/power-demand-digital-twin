@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApiData, setTokenProvider } from "@/data/api";
@@ -128,6 +129,7 @@ describe("signing out", () => {
           addAccessTokenExpired() {},
         };
         getUser = async () => current;
+        removeUser = async () => undefined;
         signoutRedirect = signoutRedirect;
       },
     }));
@@ -165,6 +167,7 @@ describe("an expired session", () => {
           addAccessTokenExpired: (cb: () => void) => void (expire = cb),
         };
         getUser = async () => ({ expired: false, access_token: "a.e30.sig", profile: { name: "Test User" } });
+        removeUser = async () => undefined;
         signinRedirect = signinRedirect;
       },
     }));
@@ -176,6 +179,7 @@ describe("an expired session", () => {
     // The address moves on after sign-in; signing in again returns to where it stands when the member asks.
     location.search = "?layer=headroom&lang=en&st=AREA_A%2FS01&t=12";
     expire();
+    await new Promise((r) => setTimeout(r, 0));
     expect(m.getSignedIn()).toBeNull();
     expect(m.sessionExpired()).toBe(true);
     await m.getExpired()!.signIn();
@@ -200,7 +204,14 @@ describe("renewal before the token expires", () => {
     });
     vi.stubGlobal("window", win);
     let expiring = () => undefined as void;
-    const removeUser = vi.fn(async () => undefined);
+    let expired = () => undefined as void;
+    // Each call records whether the session had already said it expired: the stored user must leave first.
+    const steps: string[] = [];
+    const removeUser = vi.fn(async () => void steps.push(`removeUser, expired=${m.sessionExpired()}`));
+    const signoutRedirect = vi.fn(
+      async (args: unknown) =>
+        void steps.push(`signoutRedirect ${JSON.stringify(args)}, expired=${m.sessionExpired()}`),
+    );
     const silent = vi.fn(signinSilent);
     vi.doMock("oidc-client-ts", () => ({
       WebStorageStateStore: class {},
@@ -209,23 +220,26 @@ describe("renewal before the token expires", () => {
           addUserLoaded() {},
           addUserUnloaded() {},
           addAccessTokenExpiring: (cb: () => void) => void (expiring = cb),
-          addAccessTokenExpired() {},
+          addAccessTokenExpired: (cb: () => void) => void (expired = cb),
         };
         getUser = async () => ({
           expired: false,
           access_token: "a.e30.sig",
           refresh_token: "r",
+          id_token: "i",
           profile: { name: "Test User" },
         });
         signinSilent = silent;
         removeUser = removeUser;
+        signoutRedirect = signoutRedirect;
       },
     }));
     const m = await import("./session");
     const settings = m.authSettings({ VITE_OIDC_AUTHORITY: "https://idp" }, "https://x", {} as Storage)!;
-    await m.createSession(settings, { idleLimitS }).start("/");
+    const session = m.createSession(settings, { idleLimitS });
+    await session.start("/");
     expect(m.getSignedIn()).not.toBeNull();
-    return { m, win, expiring: () => expiring(), removeUser, silent };
+    return { m, win, session, steps, expiring: () => expiring(), expired: () => expired(), removeUser, silent };
   }
   const settle = () => new Promise((r) => setTimeout(r, 0));
   afterEach(() => {
@@ -264,5 +278,45 @@ describe("renewal before the token expires", () => {
     expect(s.silent).toHaveBeenCalledTimes(1);
     expect(s.m.getSignedIn()).toBeNull();
     expect(s.m.sessionExpired()).toBe(true);
+  });
+
+  // ASVS 5.0 V14.3.1: whichever way the session ends, the stored user (with its refresh token) leaves the tab's storage before the page says it has expired.
+  it.each([
+    ["the token expired", (s: Awaited<ReturnType<typeof sessionAt>>) => s.expired()],
+    ["the renewal failed", (s: Awaited<ReturnType<typeof sessionAt>>) => s.expiring()],
+    ["the member was idle", (s: Awaited<ReturnType<typeof sessionAt>>) => (vi.setSystemTime(61_000), s.expiring())],
+  ])("removes the stored user before the session expires: %s", async (_, end) => {
+    const s = await sessionAt(60, async () => Promise.reject(new Error("invalid_grant")));
+    end(s);
+    await settle();
+    expect(s.steps).toEqual(["removeUser, expired=false"]);
+    expect(s.m.sessionExpired()).toBe(true);
+  });
+
+  it("the purge leaves the query cache empty once the session has expired", async () => {
+    const s = await sessionAt(60, async () => ({}));
+    const client = new QueryClient();
+    client.setQueryData(["bundle"], { units: ["S01"] });
+    client.setQueryData(["year", "AREA_A/S01"], [1, 2, 3]);
+    const stop = s.m.purgeOnExpiry(client);
+    expect(client.getQueryCache().getAll()).toHaveLength(2);
+    s.expired();
+    await settle();
+    expect(client.getQueryCache().getAll()).toEqual([]);
+    stop();
+  });
+
+  it("signing out purges the page before it goes to the identity provider, and still names whom it signs out", async () => {
+    const s = await sessionAt(60, async () => ({}));
+    const client = new QueryClient();
+    client.setQueryData(["bundle"], { units: ["S01"] });
+    const stop = s.m.purgeOnExpiry(client);
+    let cached = -1;
+    s.m.subscribeExpired(() => void (cached = client.getQueryCache().getAll().length));
+    await s.session.signOut();
+    expect(s.steps).toEqual(["removeUser, expired=false", 'signoutRedirect {"id_token_hint":"i"}, expired=true']);
+    expect(cached).toBe(0);
+    expect(client.getQueryCache().getAll()).toEqual([]);
+    stop();
   });
 });

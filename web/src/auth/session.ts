@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { UserManager, WebStorageStateStore, type UserManagerSettings } from "oidc-client-ts";
 import { setTokenProvider } from "@/data/api";
 import { atOrigin } from "@/lib/origin";
@@ -107,6 +108,18 @@ export const sessionExpired = () => expired !== null;
 export const getExpired = () => expired;
 
 /**
+ * Purges what the page fetched under a session once it ends (ASVS 5.0 V14.3.1): in-flight requests are cancelled and the query cache is emptied, as TanStack Query's docs
+ * give for logout, without waiting for the server. Returns the unsubscribe; the app runs it once, under its QueryClientProvider.
+ */
+export function purgeOnExpiry(client: Pick<QueryClient, "cancelQueries" | "clear">) {
+  return subscribeExpired(() => {
+    if (!expired) return;
+    void client.cancelQueries();
+    client.clear();
+  });
+}
+
+/**
  * What the redirect to the identity provider carries: where to return to, and the language the person is reading the page in (`ui_locales`, which the provider uses for
  * its own sign-in page). The language is the page's own: ?lang= in the address, Japanese when there is none. It is a display hint and decides nothing about access.
  */
@@ -175,15 +188,18 @@ export function createSession(
       },
     });
   };
+  // The one end of a session: the stored user, with its refresh token, leaves the tab's storage first, and then the session lapses, which purges the page (purgeOnExpiry).
+  const end = () => {
+    refreshable = false;
+    return manager.removeUser().then(lapse, lapse);
+  };
   // Before each expiry: renew for a member who has given input within the inactivity timeout; otherwise end the session here, so background renewal never
   // defeats the identity provider's own idle timeout.
   manager.events.addAccessTokenExpiring(() => {
-    if (idleForMs() > idleLimitS * 1000) {
-      refreshable = false;
-      void manager.removeUser().then(lapse, lapse);
-    } else if (refreshable) manager.signinSilent().catch(lapse);
+    if (idleForMs() > idleLimitS * 1000) void end();
+    else if (refreshable) manager.signinSilent().catch(end);
   });
-  manager.events.addAccessTokenExpired(lapse);
+  manager.events.addAccessTokenExpired(() => void end());
   const session: Session = {
     async start(returnTo) {
       const returning = window.location.pathname === "/oidc/callback";
@@ -209,9 +225,12 @@ export function createSession(
       window.history.replaceState(null, "", "/");
       await manager.signinRedirect(signinArgs("/", search));
     },
+    // The page is purged before it leaves, so a redirect that never leaves (the provider cannot be reached) leaves nothing of the session behind. The ID token is read
+    // first: the provider's end-session request still names whom it signs out.
     async signOut() {
-      hold(null);
-      await manager.signoutRedirect();
+      const user = await manager.getUser();
+      await end();
+      await manager.signoutRedirect({ id_token_hint: user?.id_token });
     },
   };
   return session;

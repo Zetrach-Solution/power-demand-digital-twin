@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { PUBLISHED_COPY } from "virtual:published-copy";
@@ -88,13 +88,13 @@ function Gate() {
   const lang = langFromSearch(search);
   // The page's words are the published copy the build carries (issue #323). The served copy (GET /v1/copy) neither removes, adds nor overrides a row: an override needs a copy
   // stamp that the served load does not record yet (the Validator's ruling of 2026-11-17), so a served row can never hide an element or bring back an older wording.
-  const i18n = useMemo(
-    () => (kn.data !== undefined ? createI18n(PUBLISHED_COPY, kn.data, lang) : null),
-    // The instance is built once per data load; the language changes through changeLanguage in the shell.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [kn.data],
-  );
-  if (kn.isError) return <p className="p-4 text-sm">{BUILD_TIME_COPY[lang]}</p>; // the one row embedded at build time: the page's figures did not load
+  // The instance is built once per data load; the language changes through changeLanguage in the shell. It outlives the load: once a session ends the query cache is
+  // purged and a refetch without a token can fail, and the page must keep its words, so the top bar still says the session has expired and offers to sign in again.
+  const [built, setBuilt] = useState<{ data: unknown; i18n: ReturnType<typeof createI18n> } | null>(null);
+  if (kn.data !== undefined && kn.data !== built?.data)
+    setBuilt({ data: kn.data, i18n: createI18n(PUBLISHED_COPY, kn.data, lang) });
+  const i18n = built?.i18n ?? null;
+  if (kn.isError && !i18n) return <p className="p-4 text-sm">{BUILD_TIME_COPY[lang]}</p>; // the one row embedded at build time: the page's figures did not load
   // A canvas page paints its frame before the copy arrives (no word, no number); every other page keeps its plain wait.
   if (!i18n) return pathname.startsWith("/__slots") ? <p className="p-4 text-sm text-mute">…</p> : <FrameSkeleton />;
   return (

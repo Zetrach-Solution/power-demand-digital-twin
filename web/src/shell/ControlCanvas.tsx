@@ -1,4 +1,13 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import { sessionExpired, subscribeExpired } from "@/auth/session";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
 import { langFromSearch } from "@/i18n";
@@ -88,6 +97,9 @@ export function ControlCanvas({
     setDrawer(false);
     onClose();
   };
+  // Once the session has ended the map, the inspector, the scope bar and the toolbar are unmounted: the top bar keeps the notice and "Sign in again" (#1665), and nothing of
+  // the session stays behind it.
+  const ended = useSyncExternalStore(subscribeExpired, sessionExpired);
   // The time panel: its own height, so the map keeps the rest. On a desktop it sits under the map only (the inspector beside it spans the whole height); on a tablet, under the whole canvas.
   // On a desktop of a normal height the time card floats over the map's foot while nothing is selected, and the map takes the whole height between the bars; the first selection opens it as
   // the time dock with the selection's year, docked under the map (#349). In a short window and on a tablet it is a panel of its own.
@@ -109,7 +121,7 @@ export function ControlCanvas({
       <ToolbarContext.Provider
         value={
           // On a phone there is no toolbar: the layer cells are the sheet's KPI row, and the details are the sheet itself.
-          phone ? null : (
+          phone || ended ? null : (
             <>
               {toolbar}
               <DetailsButton open={drawer} onClick={() => setDrawer((d) => !d)} />
@@ -121,56 +133,58 @@ export function ControlCanvas({
           <ControlFrame
             theme={theme}
             topBar={<ControlTopBar title={title} map />}
-            scopeBar={phone ? undefined : scopeBar}
+            scopeBar={phone || ended ? undefined : scopeBar}
             rail={<Rail items={items} label={t("Shell, navigation, label")} search={qs} more={more} />}
             main={
-              <div className="flex h-full min-h-0 flex-col">
-                <div className="min-h-0 flex-1">
-                  <InspectorDock
-                    map={<FloatingTime time={floating ? time : null}>{map}</FloatingTime>}
-                    inspector={
-                      <div className="flex min-h-0 flex-col sm:h-full">
-                        {inspector}
-                        {/* Under 1100 the status bar is not drawn: the sheet or the drawer carries the claim once. */}
-                        {band !== "desktop" && (
-                          <div className="shrink-0 px-3 py-2 text-[11px] text-mute" data-testid="sheet-claim">
-                            <StatusClaim />
-                          </div>
-                        )}
-                        {/* The page's own map control sits under the sheet's tab body on a phone: the head is the Designer's order (KPI rows, time row, selection head, tabs) and holds nothing else. */}
-                        {phone && sheetControls}
-                      </div>
-                    }
-                    labels={{
-                      resize: tw("Inspector, splitter"),
-                      collapse: tw("Inspector, collapse"),
-                      expand: tw("Inspector, expand"),
-                      close: tw("Inspector, close"),
-                      sheet: tw("Inspector, sheet"),
-                    }}
-                    open={drawer}
-                    onClose={close}
-                    page={page}
-                    selectionKey={selectionKey}
-                    peekKey={peekKey}
-                    mapFooter={band === "desktop" ? timePanel : undefined}
-                    sheetHead={
-                      phone
-                        ? ({ timeOpen, toggleTime }) => (
-                            <>
-                              {sheetKpi}
-                              {sheetScreen}
-                              {time && <PhoneTimeRow expanded={timeOpen} onToggle={toggleTime} />}
-                              {/* The row above carries play and the hour, so the panel under it leaves out its own (Designer, Zetrach-Solution/power-grid-dt-history#1538 follow-up). */}
-                              {timeOpen && <TimeInSheet.Provider value={true}>{time}</TimeInSheet.Provider>}
-                            </>
-                          )
-                        : undefined
-                    }
-                  />
+              !ended && (
+                <div className="flex h-full min-h-0 flex-col">
+                  <div className="min-h-0 flex-1">
+                    <InspectorDock
+                      map={<FloatingTime time={floating ? time : null}>{map}</FloatingTime>}
+                      inspector={
+                        <div className="flex min-h-0 flex-col sm:h-full">
+                          {inspector}
+                          {/* Under 1100 the status bar is not drawn: the sheet or the drawer carries the claim once. */}
+                          {band !== "desktop" && (
+                            <div className="shrink-0 px-3 py-2 text-[11px] text-mute" data-testid="sheet-claim">
+                              <StatusClaim />
+                            </div>
+                          )}
+                          {/* The page's own map control sits under the sheet's tab body on a phone: the head is the Designer's order (KPI rows, time row, selection head, tabs) and holds nothing else. */}
+                          {phone && sheetControls}
+                        </div>
+                      }
+                      labels={{
+                        resize: tw("Inspector, splitter"),
+                        collapse: tw("Inspector, collapse"),
+                        expand: tw("Inspector, expand"),
+                        close: tw("Inspector, close"),
+                        sheet: tw("Inspector, sheet"),
+                      }}
+                      open={drawer}
+                      onClose={close}
+                      page={page}
+                      selectionKey={selectionKey}
+                      peekKey={peekKey}
+                      mapFooter={band === "desktop" ? timePanel : undefined}
+                      sheetHead={
+                        phone
+                          ? ({ timeOpen, toggleTime }) => (
+                              <>
+                                {sheetKpi}
+                                {sheetScreen}
+                                {time && <PhoneTimeRow expanded={timeOpen} onToggle={toggleTime} />}
+                                {/* The row above carries play and the hour, so the panel under it leaves out its own (Designer, Zetrach-Solution/power-grid-dt-history#1538 follow-up). */}
+                                {timeOpen && <TimeInSheet.Provider value={true}>{time}</TimeInSheet.Provider>}
+                              </>
+                            )
+                          : undefined
+                      }
+                    />
+                  </div>
+                  {band === "tablet" && timePanel}
                 </div>
-                {band === "tablet" && timePanel}
-              </div>
+              )
             }
             statusBar={statusBar}
           />

@@ -57,13 +57,19 @@ const desktopOnly = (project: string) =>
 test("an idle tab lapses at the inactivity limit, and renews no more after it", async ({ page }, info) => {
   desktopOnly(info.project.name);
   const refreshes = await stubProvider(page);
-  await page.goto("/map?lang=en");
+  await page.goto("/map?layer=headroom&lang=en&st=AREA_A%2FS01");
   await expect(page.getByTestId("map-region")).toBeVisible();
+  await expect(page.getByTestId("inspector-name")).toBeVisible();
   await startRenewableSession(page);
   await expect(page.getByTestId("signed-in")).toBeVisible();
 
   await expect(page.getByTestId("session-expired")).toBeVisible({ timeout: 12_000 });
   await expect(page.getByTestId("signed-in")).toHaveCount(0);
+  // What the session fetched goes with it (ASVS 5.0 V14.3.1): no data view stays mounted behind the notice, and the stored sign-in is removed.
+  for (const id of ["inspector-frame", "inspector-name", "map-region"])
+    await expect(page.getByTestId(id), id).toHaveCount(0);
+  await expect(page.getByTestId("frame-main")).toBeEmpty();
+  expect(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("oidc.user:")))).toEqual([]);
   const after = refreshes.length;
   await page.waitForTimeout(4_000);
   expect(refreshes.length, "no renewal after the session lapsed").toBe(after);
