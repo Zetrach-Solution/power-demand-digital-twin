@@ -665,7 +665,8 @@ first. The rows live here, not in a file of their own, because the tab is part o
   on the reverse-flow side) is above the substation's operating capacity, "What-if, capacity, forward" or "What-if,
   capacity, reverse" (`{total}` and `{capacity}`, each in MW) stands under the parts above Run, and again above a
   succeeded run's result, read against that run's parts. A notice, never a blocker: Run still runs. It names no other
-  substation and no size to choose (decision 0044). The printed report leaves it out.
+  substation and no size to choose (decision 0044). The printed report leaves it out. The rows are keyed by the side
+  of the margin, "forward" and "reverse", as the month-hour rows are.
 
 | Key | EN |
 |---|---|
