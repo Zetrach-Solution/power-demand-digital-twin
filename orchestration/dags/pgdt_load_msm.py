@@ -1,4 +1,5 @@
-"""pgdt_load_msm: JMA MSM-GPV files held from the RISH archive, loaded into public_data.msm_weather on the cadence the catalogue records (issue #743).
+"""pgdt_load_msm: JMA MSM-GPV files held from the RISH archive, loaded into public_data.msm_weather on the cadence the catalogue records (issue #743),
+then the year's potential PV built from them (#1522).
 
 Loader: dt/ingest/etl_msm_gpv.py --fiscal-year N, as it runs by hand: April to March of N, from the held GRIB2 files only, and rows already loaded
 are kept. N is the year of the release event that started the run, else the Param `fiscal_year` of a manual run; with none the loader skips
@@ -10,9 +11,12 @@ instead, and a fiscal year whose every initial time is held (the `held` rule, et
 source.msm, which starts a run that is due whatever the cadence. Landing the year's files is all a person does; a manual run with a year
 stays the fallback.
 
-The family, its loader and its table are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
+Then pv_potential: dt/foundation/pv_potential.py --apply --fiscal-year N, the same N, writes the year into the estimates schema's pv_regional_gen
+when it has no rows, leaves an equal year and fails on a differing one. It is derived from the weather, so `due` judges the weather's cadence alone.
+
+The family, its loaders and their tables are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
 15:00 Tokyo time, `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the
-loader, in the pool pgdt_warehouse_write and only while the database lock is FREE. The loader task declares its table as an asset outlet.
+loaders, in the pool pgdt_warehouse_write and only while the database lock is FREE. Each loader task declares its tables as asset outlets.
 """
 
 import pathlib

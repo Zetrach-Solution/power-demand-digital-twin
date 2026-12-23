@@ -190,8 +190,9 @@ repository, it is recorded as absent (see **Provenance gaps**).
 
 **The PV series is the zero-fit one.** It is built from FIT capacity, MSM weather
 and fixed JIS parameters. Its generator,
-`dt/foundation/compute_pv_regional_fy2024.py`, was brought into the repository from
-the pre-migration archive (PR [Zetrach-Solution/power-grid-dt-history#37](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/37), IWA-83). Its check mode reproduces the table byte
+`dt/foundation/pv_potential.py`, was brought into the repository from
+the pre-migration archive (PR [Zetrach-Solution/power-grid-dt-history#37](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/37), IWA-83) and builds one fiscal year per run
+(#1522), as the msm family's Airflow task after the weather. Its check mode reproduces the table byte
 for byte, and it reads no truth or examiner statistic; the archive's version also printed an
 accuracy report against area supply-demand, which is left out. Do not confuse it
 with the pv1 series, `lab_data.pv1_totalgen_regional`, whose monthly factor is
@@ -271,7 +272,7 @@ issue, is not a regression while it still fails, and clears only when a promoted
 
 | invariant | what fails | open finding |
 |---|---|---|
-| `pv_shapes_differ` | Estimated PV has one hourly shape across every substation of a utility area: one area-summed curve (`dt/foundation/compute_pv_regional_fy2024.py`) allocated by capacity (`dt/engine/estimate/v6_5/engine.py`), so every pair of substations in an area correlates at 1 | the area-wide PV shape (decision 0082, Context 1); its issue is the one the baseline run's tag `known_failure_pv_shapes_differ` names |
+| `pv_shapes_differ` | Estimated PV has one hourly shape across every substation of a utility area: one area-summed curve (`dt/foundation/pv_potential.py`) allocated by capacity (`dt/engine/estimate/v6_5/engine.py`), so every pair of substations in an area correlates at 1 | the area-wide PV shape (decision 0082, Context 1); its issue is the one the baseline run's tag `known_failure_pv_shapes_differ` names |
 
 `pv_peak_within_capacity` and `capacity_columns_described` are expected to pass; the pin step refuses a baseline with a failure that names
 no issue, so any other failure is added here with its issue when the baseline is pinned.

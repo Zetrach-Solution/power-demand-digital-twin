@@ -236,7 +236,7 @@ groups:
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_jepx}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(111600), labels: {dag_id: pgdt_load_mesh}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_meti}}
-      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(100800), labels: {dag_id: pgdt_load_msm}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(104400), labels: {dag_id: pgdt_load_msm}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(93600), labels: {dag_id: pgdt_load_municipal_stats}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(97200), labels: {dag_id: pgdt_load_plateau}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(104400), labels: {dag_id: pgdt_load_pop_census}}

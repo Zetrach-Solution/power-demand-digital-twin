@@ -144,7 +144,7 @@ def test_every_table_a_loader_family_writes_has_a_dbt_cadence_the_module_reads(m
     import pgdt_loaders
 
     declared = _dbt_cadences()
-    tables = [t for family in pgdt_loaders.FAMILIES.values() for t in family.tables]
+    tables = [t for family in pgdt_loaders.FAMILIES.values() for t in family.source_tables]
     assert tables
     missing = sorted(t for t in tables if declared.get(t) is None)
     assert not missing, missing

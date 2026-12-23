@@ -288,7 +288,7 @@ models:
         data_type: double precision
 
   - name: substation_load_area_pv_potential
-    description: "The substation load engine's input area_pv_potential: the hourly potential PV output of each utility area in every fiscal year the generator's table holds, from weather and the certified capacity, before curtailment (dt/foundation/compute_pv_regional_fy2024.py, which reproduces the table it reads). The export binds one year."
+    description: "The substation load engine's input area_pv_potential: the hourly potential PV output of each utility area in every fiscal year the generator's table holds, from weather and the certified capacity, before curtailment (dt/foundation/pv_potential.py, which builds one fiscal year per run and reproduces the table it reads). The export binds one year."
     config:
       meta:
         sensitivity: null

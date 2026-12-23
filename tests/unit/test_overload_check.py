@@ -68,7 +68,7 @@ def test_a_missing_source_fails_and_says_where_it_belongs(tmp_path, capsys):
 
 def test_the_typed_ratios_are_imported_not_copied():
     txt = pathlib.Path(oc.__file__).read_text(encoding="utf-8")
-    assert "from dt.foundation.compute_pv_regional_fy2024 import OVERLOAD" in txt
+    assert "from dt.foundation.pv_potential import OVERLOAD" in txt
     assert "OVERLOAD = {" not in txt
 
 

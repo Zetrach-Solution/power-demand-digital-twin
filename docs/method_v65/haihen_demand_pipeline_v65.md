@@ -134,7 +134,7 @@ So no 0-or-1 call is made: the probability itself multiplies capacity, as an exp
 
 That needs an hourly PV series for every substation. The estimate uses the zero-fit
 series, `lab_data.pv_regional_gen`. It is built from FIT capacity by municipality, MSM
-weather and fixed JIS parameters by `dt/foundation/compute_pv_regional_fy2024.py`, and
+weather and fixed JIS parameters by `dt/foundation/pv_potential.py`, and
 it reads no truth and no examiner statistic. A second series, pv1
 (`lab_data.pv1_totalgen_regional`, from `dt/foundation/pv1_national.py`), fits its
 monthly factor on area supply-demand. The map's PV layer uses pv1. The estimate does
@@ -143,7 +143,7 @@ the appendix.
 
 ### PV generation: the zero-fit series
 
-Canonical code: `dt/foundation/compute_pv_regional_fy2024.py` (its check mode
+Canonical code: `dt/foundation/pv_potential.py` (its check mode
 reproduces the table byte for byte). The rest of this section describes how the
 zero-fit series is allocated to individual substations. pv1's own construction,
 including the monthly fit against area supply-demand, is moved to the appendix so it

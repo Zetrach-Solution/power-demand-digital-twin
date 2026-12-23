@@ -285,14 +285,14 @@ loaders and the tables each writes are declared once, in `orchestration/pgdt_loa
 Every one looks daily at 15:00 Tokyo time, with catch-up, so a day Airflow missed is looked at later, and runs by hand when
 triggered:
 
-1. `due`: whether this run loads. `dt/ingest/cadence.py` reads `metadata.table_catalog.update_freq` of the family's tables and
+1. `due`: whether this run loads. `dt/ingest/cadence.py` reads `metadata.table_catalog.update_freq` of the tables the family loads from its files (not of a table a task derives from them) and
    the run's day in Tokyo time from its run id. A manual run always loads. A scheduled run loads on the days the cadence names
    (`daily`; `monthly`, the 1st; `quarterly`, 1 January, April, July and October; `yearly in <Month>`, the 1st of that month) and
    is skipped (exit 99) on the others; `irregular` and `once` never load by the clock. It is red when a table has no catalogue row,
    a word outside those, or the family's tables disagree. The cadence is written in the catalogue alone (`db/migrate_076_loader_cadence.sql`):
    to change when a family loads, change the catalogue row, not a DAG;
 2. the loaders, in order. Each first asks `dt.db.lock --status` for FREE and is red otherwise, then runs the loader module as it
-   runs by hand (`ALLOW_DB_WRITE=1` on the command of the three whose write needs it). Each declares the tables it writes as
+   runs by hand (`ALLOW_DB_WRITE=1` on the command of those whose write needs it). Each declares the tables it writes as
    asset outlets and its family's published files as its inlet, so **Assets** in the UI shows source, loader DAG, table and
    `pgdt_dbt`.
 
@@ -320,7 +320,7 @@ loader ran by hand; none was in a DAG, a workflow, a host task or the Makefile.
 | `ingest_meti_fy2024.py --fiscal-year N` | `public_data.meti_demand_stats` | `pgdt_load_meti` | monthly |
 | `ingest_egc_voltage.py --load --fiscal-year N` | `public_data.area_demand_by_voltage` | `pgdt_load_egc` | monthly |
 | `ingest_census_mesh_national.py`, `ingest_econ_mesh_national.py`, `ingest_climate_mesh_national.py` | `public_data.census_mesh_1km`, `econ_census_mesh_1km`, `climate_mesh_1km` | `pgdt_load_mesh`; the census and climate tables start `pgdt_dbt` | once |
-| `etl_msm_gpv.py --fiscal-year N` | `public_data.msm_weather` | `pgdt_load_msm` | irregular |
+| `etl_msm_gpv.py --fiscal-year N`; then `dt/foundation/pv_potential.py`, its `main` with `--apply --fiscal-year N` (derived from the weather: adds a year with no rows, leaves an equal one, fails on a differing one) | `public_data.msm_weather`; the estimates schema's `pv_regional_gen` | `pgdt_load_msm` | irregular (`due` judges the weather's; the PV task follows it) |
 | `ingest_chugoku_syscapa.py`, `ingest_tepco_yosochoryu.py`, `ingest_kansai_official_roster.py` (without `apply`) | `public_data.chugoku_syscapa`, `haihen_capacity`, `tepco_yosochoryu_ss`, `tepco_yosochoryu_line`, `official_haihen_roster` | `pgdt_load_registers` | irregular |
 | `ingest_official_syscapa.py --apply` | the seven `public_data.<area>_syscapa` | by hand: the project lead's, with an acknowledgement a person gives | |
 | `ingest_chugoku_capacity.py` | Chugoku's rows of `public_data.haihen_capacity` | by hand: a second writer of the rows `ingest_chugoku_syscapa.py` writes | |
@@ -353,7 +353,11 @@ bash -c '. ~/pgdt/repo/orchestration/wsl/airflow_env.sh && airflow dags trigger 
 .venv/bin/python -m dt.ingest.ingest_flow_measured_fy2024 --fiscal-year 2024 CHUBU
 .venv/bin/python -m dt.ingest.ingest_meti_fy2024 --fiscal-year 2024
 .venv/bin/python -m dt.ingest.etl_msm_gpv --fiscal-year 2024
+.venv/bin/python -c 'import sys; from dt.foundation.pv_potential import main; sys.exit(main())' --fiscal-year 2024   # check mode: writes nothing
 ```
+
+Replacing a stored PV year that differs from its rebuild is a person's decision, outside the DAG: no task passes anything that would
+let `pv_potential` overwrite one.
 
 ### Write-Audit-Publish, `pgdt_load_flow`
 

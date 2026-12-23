@@ -9,7 +9,7 @@ provider sends them to Marquez as datasets (RUNBOOK, "Lineage on ESI (Marquez)")
 YAML does not declare.
 
 **A family's DAG**, every day at CLOCK (15:00 Tokyo time) and by hand, from the clone at the release tag the deploy put it at (no task moves it):
-1. **due**: whether this run loads, from the publication cadence the catalogue records for the tables the family writes
+1. **due**: whether this run loads, from the publication cadence the catalogue records for the tables the family loads from its files
    (`metadata.table_catalog.update_freq`, read by dt/ingest/cadence.py; migrate_076 wrote the words). A manual run always loads; a scheduled run
    loads on the days its cadence names and is skipped (exit 99) on the others; it is red when the cadence cannot be judged. No cadence is typed in a
    DAG file or here: the DAG looks every day, and the catalogue says which days load.
@@ -89,7 +89,8 @@ class Loader:
     """One loader: `run` is pgdt_pins.call's (a module that is an entry point, or pkg.mod:name), `args` what makes it write, `writes` the tables it
     replaces or adds rows to (its asset outlets; the side records metadata.raw_ingestion, source_catalog and canonical.correction_log are not
     listed), `gated` whether its write needs ALLOW_DB_WRITE=1, `minutes` its time limit. `fiscal_year`: it loads the one year
-    `--fiscal-year N` names; `utilities`: the utilities it loads, named after that (its module's REGIONS)."""
+    `--fiscal-year N` names; `utilities`: the utilities it loads, named after that (its module's REGIONS). `derived`: it builds its tables from
+    what the family's other loaders wrote, not from published files, so it runs on their cadence and `due` judges only theirs (#1522)."""
 
     task_id: str
     run: str
@@ -99,6 +100,7 @@ class Loader:
     gated: bool = False
     fiscal_year: bool = False
     utilities: tuple[str, ...] = ()
+    derived: bool = False
 
 
 @dataclass(frozen=True)
@@ -120,6 +122,13 @@ class Family:
     @property
     def tables(self):
         return tuple(dict.fromkeys(t for loader in self.loaders for t in loader.writes))
+
+    @property
+    def source_tables(self):
+        """The tables loaded from the family's published files: the ones whose catalogue cadence `due` judges (a derived table follows them)."""
+        return tuple(
+            dict.fromkeys(t for loader in self.loaders if not loader.derived for t in loader.writes)
+        )
 
     @property
     def yearly(self):
@@ -421,6 +430,18 @@ FAMILIES = {
                     ("public_data.msm_weather",),
                     fiscal_year=True,
                 ),
+                # The year's potential PV, a partition of pv_regional_gen built from the weather above (#1522): it adds a year with no
+                # rows, leaves an equal year as it is and fails on a differing one, so a scheduled run never replaces a stored year.
+                Loader(
+                    "pv_potential",
+                    "dt.foundation.pv_potential:main",
+                    60,
+                    ("estimates.pv_regional_gen",),
+                    args="--apply",
+                    gated=True,
+                    fiscal_year=True,
+                    derived=True,
+                ),
             ),
             on_release=True,  # its `held` rule: a year whose every initial time is held (dt/ingest/etl_msm_gpv.py held_years)
         ),
@@ -663,8 +684,8 @@ def _bash(task_id, body, minutes, skip=None, pool=None):
 
 
 def due_task(family):
-    """The keyword arguments of `due`: dt/ingest/cadence.py for the family's tables and this run's id; exit 99 skips the loaders."""
-    tables = " ".join(family.tables)
+    """The keyword arguments of `due`: dt/ingest/cadence.py for the family's source tables and this run's id; exit 99 skips the loaders."""
+    tables = " ".join(family.source_tables)
     return _bash(
         "due",
         call(CADENCE, f'--run-id "${{AIRFLOW_CTX_DAG_RUN_ID:-}}" {tables}'),
