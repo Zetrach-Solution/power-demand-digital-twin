@@ -22,7 +22,8 @@ from dt.api import disclose  # noqa: E402
 SPEC = api.contract()
 # a value each named string parameter's schema accepts, for the repeat
 GOOD = {"key": Z1, "area": "AREA_A", "areas": "AREA_A", "run_id": "r1", "q": "a", "subject": "s", "check_id": "c", "dataset": "d", "vars": "net",
-        "units": "AQ", "build": "0" * 12, "buildHash": "0" * 12, "filters": "f", "page_token": "t", "cursor": "c"}
+        "units": "AQ", "build": "0" * 12, "buildHash": "0" * 12, "filters": "f", "page_token": "t", "cursor": "c",
+        "compare": "00000000-0000-0000-0000-000000000006"}
 PATH_GOOD = {"key": Z1, "run_id": "00000000-0000-0000-0000-000000000001", "lens": "municipality", "buildHash": "0" * 12}
 
 

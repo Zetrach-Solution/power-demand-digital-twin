@@ -49,6 +49,7 @@ from dt import disclosure
 from dt.api import app as api
 from dt.api import scenario_export
 from dt.api.body import loads_unique, read_bounded
+from dt.api.scenario_export import same_base_case
 from dt.api.store import QuotaSpent
 from pddt_scenarios.base_case import OPERATING_MARGIN
 from pddt_scenarios.spec import (
@@ -72,6 +73,10 @@ UNAVAILABLE = {"code": "unavailable", "message": "unavailable"}
 INVALID = {"code": "invalid", "message": "the body is not a valid scenario spec"}
 QUOTA = {"code": "quota", "message": "the organisation has its quota of runs queued or running"}
 NOT_READY = {"code": "not_ready", "message": "the run has not succeeded; poll its status route"}
+DIFFERENT_BASE_CASE = {
+    "code": "different_base_case",
+    "message": "the runs name different base cases, so they are not set side by side",
+}
 NOT_SERVED = {
     "code": "not_served",
     "message": "the run's hours are not served: it holds more stations than the serving bound",
@@ -517,11 +522,17 @@ def add_routes(
         "/v1/scenarios/runs/{run_id}/export", **export_route
     )  # per-station KPIs, no hourly value: the KPI route's grain, as a file
     def scenario_run_export(
-        request: Request, run_id: str, format: str | None = None, lang: str | None = None
+        request: Request,
+        run_id: str,
+        format: str | None = None,
+        lang: str | None = None,
+        compare: str | None = None,
     ) -> Any:
         """A succeeded run's base, scenario and change per station as one CSV or GeoJSON file (dt/api/scenario_export.py), recorded with
-        dt.disclosure.release once it exists. The KPI route's 403, 404, 409 `not_ready` and 503; 400 for any other parameter, a repeat, or a format or
-        lang outside csv|geojson and en|ja."""
+        dt.disclosure.release once it exists. With `compare`, another succeeded run of the organisation on the same base case: the two side by side
+        as one CSV (`scenario_export.render_compare`, #1767), 409 `different_base_case` on another base case. The KPI route's 403, 404 (either run),
+        409 `not_ready` (either run) and 503; 400 for any other parameter, a repeat, a format or lang outside csv|geojson and en|ja, or `compare`
+        with GeoJSON."""
         organisation, name = request.scope.get("organisation"), request.scope.get("audience_name")
         if not isinstance(organisation, str) or not organisation:
             return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
@@ -531,57 +542,89 @@ def add_routes(
             request.query_params.get("format", "csv"),
             request.query_params.get("lang", "en"),
         )
-        try:
+        other = request.query_params.get("compare")
+
+        def read(rid: str) -> tuple[dict[str, Any], list[dict[str, Any]], Any] | None:
+            """(the status row, every KPI row, the spec once succeeded) of a run, or None for the one 404."""
             rows: list[dict[str, Any]] = []
             after = ("", "")
             while True:  # keyset pages of KPI_LIMIT_MAX until a short one
-                found = runs().kpis(organisation, run_id, KPI_LIMIT_MAX, after)
+                found = runs().kpis(organisation, rid, KPI_LIMIT_MAX, after)
                 if found is None:
-                    return run_not_found(request)
+                    return None
                 rows += found[1]
                 if len(found[1]) < KPI_LIMIT_MAX:
                     break
                 after = (found[1][-1]["station_id"], found[1][-1]["kpi"])
             if found[0]["status"] != "succeeded":
-                return JSONResponse(
-                    status_code=409, content={**NOT_READY, "status": found[0]["status"]}
-                )
-            spec = runs().spec(organisation, run_id)
+                return found[0], rows, None
+            spec = runs().spec(organisation, rid)
+            return found[0], rows, (json.loads(spec) if isinstance(spec, str | bytes) else spec)
+
+        try:
+            asked = [read(r) for r in (run_id, *([] if other is None else [other]))]
         except Exception as e:  # as the KPI route
             log.warning("the scenario run export is unavailable: %s", type(e).__name__)
             return JSONResponse(status_code=503, content=UNAVAILABLE)
-        digest, view = found[0]["spec_hash"], request.scope["audience_view"]
+        held = [r for r in asked if r is not None]
+        if len(held) < len(asked):
+            return run_not_found(request)
+        waiting = [r[0]["status"] for r in held if r[0]["status"] != "succeeded"]
+        if waiting:
+            return JSONResponse(status_code=409, content={**NOT_READY, "status": waiting[0]})
+        (row, rows, spec), *second = held
+        sides = [
+            {
+                "spec": s or {},
+                "digest": r["spec_hash"],
+                "kpis": k,
+                "base_case": base_case_of(s or {}),
+            }
+            for r, k, s in held
+        ]
+        if second and not scenario_export.same_base_case(
+            sides[0]["base_case"], sides[1]["base_case"]
+        ):
+            return JSONResponse(status_code=409, content=DIFFERENT_BASE_CASE)
+        digest, view = row["spec_hash"], request.scope["audience_view"]
         if disclosure.audit_problem() is not None or not disclosure.evaluate(
             name, "station_summary", evidence_class="estimated", labelled=True
         ):  # no delivery that cannot be recorded or that the rules refuse
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         try:
-            spec = json.loads(spec) if isinstance(spec, str | bytes) else spec
-            keys = sorted({r["station_id"] for r in rows})
+            keys = sorted({r["station_id"] for s in sides for r in s["kpis"]})
             register = store.station_list("keys", None, None, None, fmt == "geojson", view, keys)
             run = register["run"] if isinstance(register, dict) else store.run(None, view)
             built = register["built"] if isinstance(register, dict) else store.built_on(run, view)
             if not built:
                 raise RuntimeError("no build date: the file cannot carry its data date")
+            wanted = scenario_export.COMPARE_COPY_KEYS if second else scenario_export.COPY_KEYS
             copy = {
                 k.partition(".")[2]: texts[lang]
-                for k, texts in store.copy_rows(run, scenario_export.COPY_KEYS, view).items()
+                for k, texts in store.copy_rows(run, wanted, view).items()
                 if lang in texts
             }
-            body, count = scenario_export.render(
-                fmt,
-                copy,
-                spec or {},
-                built=built,
-                digest=digest,
-                kpi_rows=rows,
-                register=register["rows"] if isinstance(register, dict) else [],
-            )
+            listed = register["rows"] if isinstance(register, dict) else []
+            if second:
+                body, count = scenario_export.render_compare(
+                    copy, sides[0], sides[1], built=built, register=listed
+                )
+                what = f"scenario comparison export csv: organisation {organisation}, specs {digest} and {sides[1]['digest']}"
+            else:
+                body, count = scenario_export.render(
+                    fmt,
+                    copy,
+                    spec or {},
+                    built=built,
+                    digest=digest,
+                    kpi_rows=rows,
+                    register=listed,
+                )
+                what = f"scenario result export {fmt}: organisation {organisation}, spec {digest}"
             disclosure.release(
                 name,
                 "station_summary",
-                what=f"scenario result export {fmt}: organisation {organisation}, spec {digest}, {count} rows, "
-                f"sha256 {hashlib.sha256(body).hexdigest()}",
+                what=f"{what}, {count} rows, sha256 {hashlib.sha256(body).hexdigest()}",
                 actor=request.scope.get("subject") or "api",
                 evidence_class="estimated",
                 labelled=True,
@@ -589,12 +632,17 @@ def add_routes(
         except Exception as e:  # an incomplete build (no date, a copy row missing) or an audit that cannot be written: no file
             log.warning("the scenario run export is unavailable: %s", type(e).__name__)
             return JSONResponse(status_code=503, content=UNAVAILABLE)
+        file = scenario_export.file_name(
+            spec or {},
+            built,
+            digest,
+            fmt,
+            *(("whatif_compare", sides[1]["digest"]) if second else ()),
+        )
         return Response(
             content=body,
             media_type="text/csv; charset=utf-8" if fmt == "csv" else "application/geo+json",
-            headers={
-                "Content-Disposition": f'attachment; filename="{scenario_export.file_name(spec or {}, built, digest, fmt)}"'
-            },
+            headers={"Content-Disposition": f'attachment; filename="{file}"'},
         )
 
     hourly_export_route = api.route(
@@ -748,19 +796,6 @@ def base_case_of(row: dict[str, Any]) -> dict[str, Any] | None:
     found = row.get("base_case")
     found = json.loads(found) if isinstance(found, str | bytes) else found
     return found if isinstance(found, dict) else None
-
-
-def same_base_case(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
-    """The web's `sameBaseCase` (web/src/regions/whatif/compare.ts): one model, alias (champion when none is written) and weather year; a missing one
-    is not the same."""
-    if not a or not b:
-        return False
-
-    def key(c: dict[str, Any]) -> tuple[Any, ...]:
-        alias = c.get("alias")
-        return (c.get("model_name"), "champion" if alias is None else alias, c.get("weather_year"))
-
-    return key(a) == key(b)
 
 
 def page_token_of(row: dict[str, Any]) -> str:
