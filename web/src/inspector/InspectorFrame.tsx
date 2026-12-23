@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { PlaceName } from "@/components/PlaceName";
 import { StationSwatch } from "@/components/TimeDockChart";
 import { KeyCapLine, SelectionSkeleton } from "@/inspector/SelectionSkeleton";
 import { HeadroomDisplayRegion } from "@/regions/headroom/HeadroomDisplay";
@@ -64,7 +65,7 @@ export function InspectorFrame({
             )}
             {/* The name is what tells a member they have the right station: a long one wraps, never cut by an ellipsis. */}
             <h2 className="break-words text-lg font-semibold leading-[22px]" data-testid="inspector-name">
-              {name}
+              {unit || place ? <PlaceName text={name} /> : name}
             </h2>
           </div>
           {closable && (
@@ -182,7 +183,7 @@ function HeadroomTabs({ controls }: { controls: ReactNode }) {
                       >
                         {/* The station's colour: its ring on the map. */}
                         <StationSwatch place={place} />
-                        {u?.name ?? k}
+                        <PlaceName text={u?.name ?? k} />
                       </button>
                       <button
                         className="inline-flex h-7 w-7 items-center justify-center text-mute hover:text-ink"

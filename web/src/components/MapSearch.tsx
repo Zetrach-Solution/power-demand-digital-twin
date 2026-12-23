@@ -1,6 +1,7 @@
 import { Search } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PlaceName } from "@/components/PlaceName";
 import { useBundle } from "@/data/hooks";
 import { useBand } from "@/shell/band";
 import type { Unit } from "@/data/types";
@@ -175,7 +176,7 @@ export function MapSearch({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => pickTown(o.municipality.units)}
             >
-              <span className="whitespace-normal break-words">{o.municipality.name}</span>
+              <PlaceName className="whitespace-normal break-words" text={o.municipality.name} />
             </li>
           ) : (
             <li
@@ -193,7 +194,7 @@ export function MapSearch({
               onClick={() => pick(o.hit.unit)}
             >
               {/* The name wraps: two names that share a long prefix must read differently before the pick. The place line may stay one line; the inspector shows it in full. */}
-              <span className="whitespace-normal break-words">{o.hit.unit.name}</span>
+              <PlaceName className="whitespace-normal break-words" text={o.hit.unit.name} />
               <span className="truncate text-[11px] text-mute">{place(o.hit.unit)}</span>
               {notOnMap?.(o.hit.unit) && tagged && (
                 <span className="truncate text-[11px] text-mute" data-testid="map-search-not-on-map">
