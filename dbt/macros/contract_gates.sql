@@ -1,9 +1,8 @@
-{#- PENDING for the data tests that take over a contract (tests/contracts/, E29). A contract of governance/check_contracts.py passes as PENDING
-    while the migration that builds what it reads is not applied, and bites from then on. A dbt test of the same predicate must do the same, or it
-    fails on every database the migration has not reached yet (a fresh copy, a rehearsal) where the contract passes.
+{#- PENDING for the data tests that take over a contract (tests/contracts/, E29). Such a test passes as PENDING while the migration that builds
+    what it reads is not applied, and bites from then on; otherwise it fails on every database the migration has not reached yet (a fresh copy, a rehearsal).
 
-    The contract asks metadata.schema_migrations; a dbt test cannot, because dbt_runner (the dev and prod targets) has no grant on metadata, and a read
-    outside source() is a read the source check and the lineage do not see. So the gate asks the catalogue instead, through dbt's own
+    The record of applied migrations is Flyway's schema history; a dbt test cannot read it, because dbt_runner (the dev and prod targets) has no grant on
+    metadata, and a read outside source() is a read the source check and the lineage do not see. So the gate asks the catalogue instead, through dbt's own
     adapter.get_relation, which needs no grant on the table: are the relations the migration created there?
       * every one is there: the test runs (the body of the call block);
       * none is there: the migration is not applied, so the test returns no row and passes, and the log says PENDING;

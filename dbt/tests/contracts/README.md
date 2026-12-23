@@ -31,7 +31,7 @@ nothing (a tolerance relative to the national total would hide a planted 5 kW). 
 The raw-area border loss (`raw_area_border_loss`) and the capacity moved by class (`grid.pv_rollup_movement`) are diagnostics, not predicates: the
 report test requires the border loss's row, and no test bounds either.
 
-- **PENDING** is told by the catalogue, not by `metadata.schema_migrations`, which `dbt_runner` cannot read: the tests ask whether the four
+- **PENDING** is told by the catalogue, not by the migration history (Flyway's schema history), which `dbt_runner` cannot read: the tests ask whether the four
   relations migrate_031 created (`grid.pv_capacity_cell`, `grid.substation_pv_area_weighted`, `grid.pv_rollup_report`,
   `grid.pv_rollup_movement`) exist, through `adapter.get_relation`. All four there: the tests run. None: PENDING. Some: the tests fail and name
   the missing ones.

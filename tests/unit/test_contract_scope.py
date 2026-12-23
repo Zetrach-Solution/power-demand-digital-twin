@@ -93,7 +93,7 @@ def test_a_cut_state_contract_says_it_is_state_and_where_it_runs_and_the_count_d
 
 def test_the_values_the_cut_sections_hand_on_are_defined_outside_them():
     header = SRC[:SRC.index("# C1 ")]
-    assert "_m028 = q(" in header and "_PENDING = " in header and "_fy" not in header.split("print(", 1)[1]
+    assert "\ndef q(sql, params=None):" in header and "\ndef check(name, ok, detail=" in header and "_fy" not in header.split("print(", 1)[1]
     assert "import flow_year as _fy" in SRC[SRC.index("# C1 "):SRC.index("# C14 ")]
 
 

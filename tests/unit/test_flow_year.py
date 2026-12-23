@@ -117,7 +117,13 @@ def test_c1_and_c33_use_this_judgement_and_fail_on_it():
     assert "_fy.bad(_year_problems, _fy.C1_NAMES)" in c1 and "and not _c1_years" in c1
     c33 = CC[CC.index("# C33 "):CC.index("# C34 ")]
     assert "_fy.bad(_year_problems, _fy.C33_NAMES)" in c33 and "_ok33" in c33
-    assert re.search(r"_ok33 = .*?and not \(_m041 and _fy\.bad\(_year_problems, _fy\.C33_NAMES\)\)", c33, re.S)
+    assert re.search(r"_ok33 = .*?and not _fy\.bad\(_year_problems, _fy\.C33_NAMES\)\n", c33, re.S)
+
+
+def test_c1_and_c33_judge_the_years_on_every_run_and_never_ask_which_migrations_are_applied():
+    # Flyway's history, baselined at 072, records 028, 029 and 041 as applied on every target: no branch of the runner may skip the years for a missing migration
+    assert "schema_migrations" not in CC and "PENDING" not in CC[CC.index("# C1 "):CC.index("# C42 ")]
+    assert "\n_year_problems = _fy.judge(" in CC                         # at the top level, not under an if
 
 
 def test_the_loaded_years_are_read_with_the_views_year_so_spill_rows_count():
@@ -127,11 +133,6 @@ def test_the_loaded_years_are_read_with_the_views_year_so_spill_rows_count():
     assert '_KY = _sql.SQL("CASE WHEN {_KY_SPILL} THEN 2024 ELSE fiscal_year END").format(_KY_SPILL=_KY_SPILL)' in block   # one text, composed (#345)
     assert "jisseki_local00_line_2024_09.csv" in block                   # the Kyushu correction is the one the views apply
     assert "_KY =" not in CC[CC.index("# C33 "):]                        # one definition, not two that can drift
-
-
-def test_the_pending_part_says_so_instead_of_passing_silently():
-    assert "PENDING" in CC[CC.index("_PENDING_041 ="):CC.index("_PENDING_041 =") + 200]
-    assert CC.count("_PENDING_041") >= 4                                  # C1 and C33 both print it while migrate_041 is not applied
 
 
 # the migration -----------------------------------------------------------------------------------

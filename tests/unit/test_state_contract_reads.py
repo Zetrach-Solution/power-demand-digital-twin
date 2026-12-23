@@ -41,14 +41,14 @@ def test_no_state_contract_counts_distinct_values():
 def test_c1_reads_the_view_once_for_three_contracts_and_copies_none_of_its_rules():
     assert SECTIONS["C1"].count("q(_input_read(") == 1
     read, _ky = _builder()
-    sql = read(True, True)
+    sql = read()
     assert sql.count(VIEW) == 1                                                     # the view itself, read once
     for rule in ("flow_truth_year", "NOT EXISTS", "is_lt_truth"):                    # its exclusions stay in the view: a copy here would check the ledger against itself
         assert rule not in sql, rule
     assert "SELECT utility, fiscal_year, equipment_id FROM public_data.flow_estimation_input GROUP BY 1, 2, 3" in sql      # one group per area, year and device, one hash
-    # the view is named in the state sections only there and in C1's branch for a warehouse without the ledger (before migrate_028)
-    assert sum(t.count(VIEW) for t in STATE.values()) == 2
-    assert SECTIONS["C1"].count('q("SELECT count(*) FROM public_data.flow_estimation_input WHERE is_lt_truth")') == 1
+    # the view is named in the state sections only there: C1's flag branch for a warehouse without the ledger is gone with migrate_028's gate (#1761)
+    assert sum(t.count(VIEW) for t in STATE.values()) == 1
+    assert "is_lt_truth" not in "\n".join(line for line in SECTIONS["C1"].split("\n") if not line.lstrip().startswith("#"))
 
 
 def test_c1_measured_years_come_from_a_skip_scan_with_the_spill_rule_not_from_every_row():
@@ -62,7 +62,7 @@ def test_c1_measured_years_come_from_a_skip_scan_with_the_spill_rule_not_from_ev
 
 def test_the_read_counts_no_hour_because_c2_left_the_runner_for_dbt():
     """C2's FY2024 fill rate was the one part of the read that counted rows under their hour. It is the dbt test c02_*.sql now (#492), so the read groups devices alone."""
-    sql = _builder()[0](True, True)
+    sql = _builder()[0]()
     assert "'fill'" not in sql and "LATERAL" not in sql and "per = " not in sql and "i.ts" not in sql
     assert "C2" not in SECTIONS and (REPO / "dbt" / "tests" / "contracts" / "c02_fy2024_fill_rate_is_at_least_99_5_in_ten_areas.sql").is_file()
 
@@ -71,22 +71,25 @@ def test_c33_leak_is_members_in_the_read_that_are_measured_devices():
     c33 = SECTIONS["C33"]
     assert VIEW not in c33 and '_leak = str(_input_n["leak"])' in c33
     read, ky = _builder()
-    sql = read(True, False)
+    sql = read()
     assert "SELECT 'leak'" in sql and f"AND {ky} = g.fiscal_year" in sql and "FROM public_data.flow_measured k WHERE k.utility = g.utility" in sql
 
 
 def test_c34_reach_is_held_devices_in_the_read():
     c34 = SECTIONS["C34"]
     assert VIEW not in c34 and '_h_reach = str(_input_n["hold"])' in c34
-    assert "JOIN public_data.flow_input_hold h USING (utility, fiscal_year, equipment_id)" in _builder()[0](False, True)
+    assert "JOIN public_data.flow_input_hold h USING (utility, fiscal_year, equipment_id)" in _builder()[0]()
 
 
-def test_the_read_names_only_the_tables_that_exist():
+def test_the_read_holds_every_part_on_every_run():
+    """Every target is past 028 and 041 (#1761): the read asks no catalogue whether the ledger or the hold table exists, and always holds all four parts."""
     read, _ky = _builder()
-    bare = read(False, False)
-    assert "flow_truth_membership" not in bare and "flow_input_hold" not in bare and "'member'" not in bare and "'hold'" not in bare
-    assert "flow_truth_membership" in read(True, False) and "flow_input_hold" not in read(True, False)
-    assert "flow_input_hold" in read(False, True) and "flow_truth_membership" not in read(False, True)
+    sql = read()
+    for part in ("SELECT 'year'::text", "SELECT 'member'", "SELECT 'leak'", "SELECT 'hold'"):
+        assert part in sql, part
+    assert "to_regclass" not in sql
+    for cid, text in STATE.items():                                                 # C42's probe of its own residual table is not a migration gate and stays
+        assert "to_regclass" not in text and "schema_migrations" not in text, cid
 
 
 def test_a_cut_that_keeps_c33_or_c34_keeps_the_read():

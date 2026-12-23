@@ -96,18 +96,19 @@ def _rendered(expr, ns):
     return eval(compile(ast.Expression(expr), "check_contracts.py", "eval"), ns).as_string()
 
 
-@pytest.mark.parametrize("member,hold", [(True, True), (True, False), (False, True), (False, False)])
-def test_contracts_input_read_is_the_same_text(member, hold):
-    assert _contracts_ns()["_input_read"](member, hold) == old_input_read(member, hold)
+def test_contracts_input_read_is_the_same_text():
+    """Every target is past 028 and 041 (#1761), so the read always holds the member, leak and hold parts: the old builder's text with both tables present."""
+    assert _contracts_ns()["_input_read"]() == old_input_read(True, True)
 
 
 def test_contracts_loaded_years_and_c33_flag_read_are_the_same_text():
     ns = _contracts_ns()
     loaded = next(n.value for n in ast.walk(TREE) if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "_loaded" for t in n.targets))
-    assert _rendered(loaded, ns) == OLD_LOADED
+    # changed on purpose (#1761): both reads left an `if` on a migration (`if _m041:`, `if _m028:`), so each of their lines is four spaces shallower
+    assert _rendered(loaded, ns) == OLD_LOADED.replace("\n    ", "\n")
     c33 = [n.args[0] for n in ast.walk(TREE) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "q" and n.args
            and isinstance(n.args[0], ast.Call) and getattr(n.args[0].func, "attr", "") == "format" and "WITH f AS" in ast.unparse(n.args[0])]
-    assert len(c33) == 1 and _rendered(c33[0], ns) == OLD_C33_FLAG
+    assert len(c33) == 1 and _rendered(c33[0], ns) == OLD_C33_FLAG.replace("\n    ", "\n")
 
 
 # ── governance/check_flow_sources.py: the source id, utility and year (identical text) ──────────────────────────────────────────────
