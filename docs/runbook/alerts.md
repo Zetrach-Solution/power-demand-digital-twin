@@ -73,13 +73,14 @@ issue.
 
 ### Meaning
 
-The production members' API spends its 30-day error budget at 14.4 times the sustainable rate: its 5xx ratio is over 14.4 times the
-budget of objective 1 (RUNBOOK.md, "Service levels") over both 1 hour and 5 minutes, with at least 20 requests in the hour. `/healthz`
-and the exports are left out.
+The production members' API burns the error budget of objective 1 (RUNBOOK.md, "Service levels") fast: its 5xx ratio is over 14.4
+times the budget over both 1 hour and 5 minutes, or over 6 times the budget over both 6 hours and 30 minutes, with at least 20
+requests in the longer window. That is 2 % of the 30-day budget spent in an hour, or 5 % in six hours. The short window makes the
+alert resolve soon after the errors stop. `/healthz` and the exports are left out.
 
 ### Impact
 
-A `page` of `grid`, service the API's job. Members get errors; at this rate the month's budget is gone in about two days.
+A `page` of `grid`, service the API's job. Members get errors; at these rates the month's budget is gone in two to five days.
 
 ### Diagnosis
 
@@ -91,20 +92,67 @@ pgdt-prd-api` as `pgdt-prd`.
 Restore the service first: restart the unit or roll back the last promotion (RUNBOOK.md, "Promoting to the members' site"). Then
 record the cause and the fix in the issue.
 
-## PgdtMembersApiSlow
+## PgdtMembersApiErrorBudgetSlowBurn
 
 ### Meaning
 
-The production members' API's p95 request duration has been over 250 ms for 15 minutes (objective 2 of RUNBOOK.md, "Service levels").
+The production members' API burns the error budget of objective 1 slowly but steadily: its 5xx ratio is over the budget itself over
+both 3 days and 6 hours, with at least 20 requests in the 3 days. That is 10 % of the 30-day budget spent in three days, and the
+whole of it within the month if nothing changes. `/healthz` and the exports are left out.
 
 ### Impact
 
-A `ticket` of `grid`, service the API's job. Members wait; the 30-day good-request ratio
-(`pgdt:members_api_latency_good:ratio_30d`) falls.
+A `ticket` of `grid`, service the API's job. A small share of members' requests fails, too few to page.
 
 ### Diagnosis
 
-The members' API dashboard of Grafana shows the p95 by route. Otherwise: not yet recorded.
+The members' API dashboard of Grafana shows the error ratio by route; widen its time range to the 3 days. The API's journal names the
+errors: `journalctl --user -u pgdt-prd-api` as `pgdt-prd`.
+
+### Mitigation
+
+Find the route or the input that fails and fix its cause through a pull request that names the issue.
+
+## PgdtMembersApiLatencyBudgetFastBurn
+
+### Meaning
+
+The production members' API burns the latency budget of objective 2 (RUNBOOK.md, "Service levels") fast: its share of requests slower
+than 250 ms is over 14.4 times the budget over both 1 hour and 5 minutes, or over 6 times the budget over both 6 hours and 30 minutes,
+with at least 20 requests in the longer window. That is 2 % of the 30-day budget spent in an hour, or 5 % in six hours. `/healthz` and
+the exports are left out.
+
+### Impact
+
+A `page` of `grid`, service the API's job. Most members' requests are slow; the 30-day good-request ratio
+(`pgdt:members_api_latency_good:ratio_30d`) falls towards its objective within days.
+
+### Diagnosis
+
+The members' API dashboard of Grafana shows the p95 by route. A slow database or a saturated host slows every route; one slow route
+points at its own query. The API's journal: `journalctl --user -u pgdt-prd-api` as `pgdt-prd`.
+
+### Mitigation
+
+Restore the service first: restart the unit or roll back the last promotion (RUNBOOK.md, "Promoting to the members' site"). Then
+record the cause and the fix in the issue.
+
+## PgdtMembersApiLatencyBudgetSlowBurn
+
+### Meaning
+
+The production members' API burns the latency budget of objective 2 slowly but steadily: its share of requests slower than 250 ms is
+over the budget itself over both 3 days and 6 hours, with at least 20 requests in the 3 days. That is 10 % of the 30-day budget spent in
+three days. `/healthz` and the exports are left out.
+
+### Impact
+
+A `ticket` of `grid`, service the API's job. Members wait more often than objective 2 allows; the 30-day good-request ratio
+(`pgdt:members_api_latency_good:ratio_30d`) drifts down.
+
+### Diagnosis
+
+The members' API dashboard of Grafana shows the p95 by route; widen its time range to the 3 days. Otherwise: not yet recorded.
 
 ### Mitigation
 
