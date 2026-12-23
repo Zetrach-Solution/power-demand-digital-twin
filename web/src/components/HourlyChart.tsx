@@ -3,6 +3,7 @@ import { EChartBox } from "@/components/EChartBox";
 import type { Lang } from "@/data/types";
 import { hourlySeriesOption, PLOT, valueRange } from "@/lib/hourlySeriesOption";
 import type { ChartSeries } from "@/lib/seriesColours";
+import { hourParts, nf } from "@/lib/time";
 
 interface Props {
   series: ChartSeries[];
@@ -52,6 +53,9 @@ export function HourlyChart({
     return () => watch.disconnect();
   }, [plotAspect]);
   const plotH = `${height - PLOT.top - PLOT.bottom}px`;
+  // A figure and its unit joined by a no-break space; a missing value is a dash, never 0.
+  const figure = (v: number | undefined) =>
+    v !== undefined && Number.isFinite(v) ? `${nf(v, lang, 1, true)}\xa0${unit}` : "—";
   return (
     <div ref={root} className="relative" data-series={series.map((s) => s.key).join(",")}>
       <EChartBox
@@ -86,6 +90,12 @@ export function HourlyChart({
           data-testid={testId ? `${testId}-reference` : undefined}
         />
       )}
+      {/* The figures the chart draws, as text beside the named image (WCAG 2.2 SC 1.1.1), as the duration chart does: one item per hour of the window. */}
+      <ul className="sr-only" data-testid={testId ? `${testId}-values` : undefined}>
+        {Array.from({ length: to - from + 1 }, (_, i) => from + i).map((h) => (
+          <li key={h}>{`${hourParts(h, lang).hh}:00: ${series.map((s) => figure(s.values[h])).join(", ")}`}</li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -12,13 +12,21 @@ const LABEL = "Chart, the test day";
 
 const render = (lang: "en" | "ja") =>
   renderToStaticMarkup(
-    <HourlyChart series={series} domain={[24, 47]} cursor={30} label={LABEL} testId="day-chart" lang={lang} unit="MW" />,
+    <HourlyChart
+      series={series}
+      domain={[24, 47]}
+      cursor={30}
+      label={LABEL}
+      testId="day-chart"
+      lang={lang}
+      unit="MW"
+    />,
   );
 
 const items = (html: string) => {
   const list = /<ul class="sr-only" data-testid="day-chart-values">(.*?)<\/ul>/.exec(html);
   expect(list).not.toBeNull();
-  return [...list![1].matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1]);
+  return [...(list?.[1] ?? "").matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1] ?? "");
 };
 
 describe("the hourly chart", () => {
