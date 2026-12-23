@@ -21,7 +21,9 @@ from collections.abc import Mapping
 from typing import TextIO
 
 LEVEL_ENV = "PGDT_LOG_LEVEL"
-REQUEST_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("pgdt_request_id", default=None)
+REQUEST_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "pgdt_request_id", default=None
+)
 
 
 class JsonFormatter(logging.Formatter):

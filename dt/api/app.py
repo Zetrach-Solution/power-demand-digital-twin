@@ -113,7 +113,8 @@ SECURITY_HEADERS = (
     (b"x-content-type-options", b"nosniff"),
 )
 SECURITY_HEADER_NAMES = frozenset(k for k, _ in SECURITY_HEADERS)
-REQUEST_ID_HEADER = b"x-request-id"  # the request's id, made here; a route's or a client's value is never passed on
+# the request's id, made here; a route's or a client's value is never passed on
+REQUEST_ID_HEADER = b"x-request-id"
 DOWNLOAD_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(csv|geojson|parquet|zip)")
 
 
@@ -446,7 +447,8 @@ class DisclosureMiddleware:
             scope["type"] != "http"
         ):  # lifespan passes through. No websocket route exists; a future one must be logged and disclosed before it is added (test_no_route_is_a_websocket)
             return await self.app(scope, receive, send)
-        request_id = str(uuid.uuid4())  # never read from a header: a caller must not choose its own audit key
+        # never read from a header: a caller must not choose its own audit key
+        request_id = str(uuid.uuid4())
         scope["request_id"] = request_id
         token = REQUEST_ID.set(request_id)
         try:
