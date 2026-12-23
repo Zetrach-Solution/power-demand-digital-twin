@@ -419,20 +419,16 @@ def test_the_review_stops_unless_the_files_api_listed_every_changed_file():
     assert "no size cap" not in text and "no file is hidden" not in text
 
 
-def test_only_web_package_lock_the_c4_drawio_files_and_the_pv_parity_weather_are_marked_generated():
+def test_only_web_package_lock_and_the_c4_drawio_files_are_marked_generated():
     # The lock is the dependency truth (the review of PR #811): the small locks stay in the review as diffs, and web/package-lock.json alone, too
     # large for the API's diff, is left out of it and summarised instead. The C4 .drawio files are generated too (#907): a required test holds
-    # each to a fresh render of docs/architecture/model.yaml. The PV parity fixture's weather (#1522) is too large for the API's patch: a required
-    # test builds from it and must reproduce the reviewed expected.csv's recorded hash, so it cannot carry unreviewed content. Nothing else may be marked.
+    # each to a fresh render of docs/architecture/model.yaml, so nothing else may be marked.
     tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
     out = subprocess.run(["git", "check-attr", "-z", "--stdin", "linguist-generated"], cwd=ROOT, input=tracked, capture_output=True, check=True).stdout
     fields = out.decode("utf-8").split("\0")
     marked = {fields[i] for i in range(0, len(fields) - 2, 3) if fields[i + 2] in ("set", "true")}
     drawio = {f for f in marked if f.startswith("docs/architecture/diagrams/") and f.endswith(".drawio")}
-    weather = "tests/fixtures/pv_potential_fy2024/weather.csv"
-    assert drawio and marked == {"web/package-lock.json", weather} | drawio, marked
-    parity = (ROOT / "tests" / "unit" / "test_compute_pv_regional.py").read_text(encoding="utf-8")
-    assert '"pv_potential_fy2024"' in parity and '_text("weather.csv")' in parity and "EXPECTED_SHA = " in parity
+    assert drawio and marked == {"web/package-lock.json"} | drawio, marked
     for small in ("requirements_lock.txt", "dbt/uv.lock", "dbt/package-lock.yml"):
         assert small in tracked.decode("utf-8").split("\0") and small not in marked
 

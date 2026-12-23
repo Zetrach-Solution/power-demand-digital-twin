@@ -6,12 +6,15 @@ that file's own `rebuild()` and `canonical_csv()`, with its database reader repl
 code changed (#1522, step 1). `tests/unit/test_compute_pv_regional.py` builds FY2024 from the same inputs and requires the
 same bytes.
 
+The weather the output was recorded from (MSM weather, `public_data.msm_weather`, on the 1st and the 15th of each month of
+FY2024) is not a file here: it follows a short formula, and `_fy2024_weather()` in that test generates the same rows, so every
+input stays in the reviewed diff.
+
 | file | what it stands for |
 |---|---|
 | `capacity.csv` | the FIT capacity by municipality and size band (`pv1_fit_muni_capacity`), in the query's order |
 | `centroids.csv` | the municipal centroids (`canonical.admin_city_simplified`) |
 | `sites.csv` | the MSM weather points (`public_data.msm_site`), in the query's order |
-| `weather.csv` | MSM weather on the 1st and the 15th of each month of FY2024 (`public_data.msm_weather`) |
 | `expected.csv` | the canonical CSV: utility, hour, MW to one decimal, ordered by area and hour |
 
 The inputs exercise the prefecture fallback (a municipality with no centroid), the county strip (a name with a county), and the

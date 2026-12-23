@@ -172,8 +172,24 @@ def _text(name):
     return pd.read_csv(FIXTURE / name, dtype=str)
 
 
+# The fixture's FY2024 weather, generated here so that every input stays in the reviewed diff (#1522). Each weather point has a
+# temperature offset (K) and an hourly GHI step (W/m2); each month has a temperature offset (K). Every point has weather on the
+# 1st and the 15th of each month: the temperature rises 0.35 K an hour from 274.55 K plus both offsets, and the GHI is a triangle
+# peaking at noon, 0.5 above step x hours from sunrise, zero at night. These are the rows the recorded expected.csv was built from.
+WX_POINTS = {"101": (0.0, 100.7), "102": (0.4, 97.3), "103": (0.8, 99.0), "1101": (0.0, 97.3), "1102": (0.4, 99.0), "1103": (0.8, 100.7)}
+WX_MONTHS = {4: 0, 5: 2, 6: 4, 7: 6, 8: 8, 9: 6, 10: 4, 11: 2, 12: 0, 1: -6, 2: -4, 3: -2}
+
+
 def _fy2024_weather():
-    return _text("weather.csv")
+    rows = []
+    for month, dt_month in WX_MONTHS.items():
+        for cite, (dt_point, step) in WX_POINTS.items():
+            for day in (1, 15):
+                for hour in range(24):
+                    sun = max(0, 6 - abs(hour - 12))
+                    rows.append((cite, f"{2024 + (month < 4)}-{month:02d}-{day:02d} {hour:02d}:00:00",
+                                 f"{274.55 + dt_point + dt_month + 0.35 * hour:.2f}", f"{step * sun + 0.5 if sun else 0.0:.1f}"))
+    return pd.DataFrame(rows, columns=["cite", "dt", "tmp_k", "dswrf"])
 
 
 def _weather(fiscal_year, full=False):
