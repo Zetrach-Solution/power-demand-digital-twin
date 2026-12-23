@@ -846,11 +846,11 @@ def c4(d, sid, x, y, w, h, name, tag, desc=None, kind="cont", cyl=False, hl=Fals
             "retire": P_RED}[kind]
     tc = {"ghost": GREY, "infra": NAVY, "comp": NAVY, "new": NAVY, "retire": NAVY}.get(kind, WHITE)
     sc = {"ghost": GREY, "infra": SLATE, "comp": "#2F4A66", "new": SLATE, "retire": SLATE}.get(kind, C4_TAG)
-    lab = [P(name, 13, True, tc, strike=kind == "retire"), P(tag, 10, False, sc)]
+    label = [P(name, 13, True, tc, strike=kind == "retire"), P(tag, 10, False, sc)]
     if desc:
-        lab.append(P(desc, 11, False, tc, gap=2))
+        label.append(P(desc, 11, False, tc, gap=2))
     if caption:
-        lab.append(P(caption, 10, False, sc, gap=1))
+        label.append(P(caption, 10, False, sc, gap=1))
     stroke = {"cont": "#3A78B5", "sys": "#0E5AA7", "ext": "#7F7F7F", "ghost": GREY, "infra": NODE,
               "comp": "#5D82A8", "new": HL, "retire": RED}[kind]
     sw, dash = 1, ("5 4" if kind == "ghost" else NEW_DASH if kind == "new" else None)
@@ -859,8 +859,8 @@ def c4(d, sid, x, y, w, h, name, tag, desc=None, kind="cont", cyl=False, hl=Fals
     if hl:
         stroke, sw = HL, 3
     if cyl:
-        return d.db(sid, x, y, w, h, lab, fill=fill, stroke=stroke, sw=sw, dash=dash, pad=pad)
-    return d.box(sid, x, y, w, h, lab, fill=fill, stroke=stroke, sw=sw, dash=dash, pad=pad, arc=8)
+        return d.db(sid, x, y, w, h, label, fill=fill, stroke=stroke, sw=sw, dash=dash, pad=pad)
+    return d.box(sid, x, y, w, h, label, fill=fill, stroke=stroke, sw=sw, dash=dash, pad=pad, arc=8)
 
 
 def person(d, sid, x, y, w, h, name, desc, tag="[Person]"):
@@ -878,10 +878,10 @@ def rel(d, src, tgt, pts, verb, proto, at=None, maxw=150, color=C4_EDGE, dash=No
     e = d.edge(src, tgt, pts, color=color, sw=sw, dash=dash, **kw)
     if at is not None and verb:
         lines = wrap(verb, 10, False, maxw)
-        lab = [P(t, 10, False, "#2B3640") for t in lines] + ([P(proto, 10, False, SLATE)] if proto else [])
-        wd = max(tw(p.text, 10) for p in lab) + 8
-        hh = len(lab) * 12.5 + 4
-        lb = d.text(d.nid("r"), at[0] - wd / 2, at[1] - hh / 2, wd, hh, lab, bg=WHITE, pad=2)
+        label = [P(t, 10, False, "#2B3640") for t in lines] + ([P(proto, 10, False, SLATE)] if proto else [])
+        wd = max(tw(p.text, 10) for p in label) + 8
+        hh = len(label) * 12.5 + 4
+        lb = d.text(d.nid("r"), at[0] - wd / 2, at[1] - hh / 2, wd, hh, label, bg=WHITE, pad=2)
         lb.owner = e.id
     return e
 
@@ -1290,10 +1290,10 @@ CLS = {"public": ("#E3F1E6", "#3C8D50", "Public"), "internal": ("#E3EDF8", "#2E6
 
 def dset(d, sid, x, y, w, h, name, sub, cls, cyl=True, caption=None):
     fill, stroke, _ = CLS[cls]
-    lab = [P(name, 13, True, NAVY), P(sub, 11, False, SLATE)] + ([P(caption, 10, False, SLATE, gap=1)] if caption else [])
+    label = [P(name, 13, True, NAVY), P(sub, 11, False, SLATE)] + ([P(caption, 10, False, SLATE, gap=1)] if caption else [])
     if cyl:
-        return d.db(sid, x, y, w, h, lab, fill=fill, stroke=stroke, sw=1.75, pad=6)
-    return d.box(sid, x, y, w, h, lab, fill=fill, stroke=stroke, sw=1.75, pad=6, arc=8)
+        return d.db(sid, x, y, w, h, label, fill=fill, stroke=stroke, sw=1.75, pad=6)
+    return d.box(sid, x, y, w, h, label, fill=fill, stroke=stroke, sw=1.75, pad=6, arc=8)
 
 
 def egress(d, cx, cy, n):

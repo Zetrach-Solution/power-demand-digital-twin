@@ -1485,17 +1485,15 @@ names:
        decide: "project lead: a pgdt-db-stack folder, or the jobs checkout; the compose file of this repository is the source of truth"}
     - {name: db/init/06_tables_lab_data.sql, kind: file, target: db/init/06_tables_estimates.sql, stage: 3, note: "init runs only on an empty volume"}
     # code, text and outbound identity
-    - {name: "lab (a local variable meaning label)", kind: identifier, target: label, stage: 1}
+    - {name: "lab (a local variable meaning label)", kind: identifier, target: label, stage: 1,
+       note: "its one live file is the guarded dt/training/p0_phantom_lf.py, renamed in that file's next claims-approved change"}
     - {name: "the User-Agent strings naming the laboratory (dt/ingest)", kind: outbound identity, ratchet: false,
        target: "PGDT-data-engineer/1.0 with a contact address", stage: 2,
        note: "stage 2: the three fetchers send USER_AGENT of dt/ingest/polite_http.py, which names the project and its repository"}
     - {name: "the warehouse container's name in the Healthchecks description of watchdog-databases (infra/terraform/healthchecks)", kind: text,
        target: "the warehouse database", stage: 2, ratchet: false, note: "the description is synced to Healthchecks: it now names pgdt-db"}
-    - {name: '"Signed-in members and the lab"', kind: member-facing copy, target: open, stage: 1,
-       decide: "a glossary term first, then its own copy pull request (served text; the pinned copy counts move)"}
-    - {name: "the lab, the lab database, lab schemas, lab stack (prose)", kind: prose, target: "the warehouse database, the warehouse schemas, the database stack", stage: 1}
-    - {name: dt/calib, kind: package, target: dt/training, stage: 1, ratchet: false,
-       note: "the project lead's ruling of 2026-12-18: the model interface says fit and predict, and this package is the fit step (#1255); the Airflow task id station_levels keeps its name, because it names its output and Airflow keys task history by task_id"}
+    - {name: "the lab, the lab database, lab schemas, lab stack (prose)", kind: prose, target: "the warehouse database, the warehouse schemas, the database stack", stage: 1,
+       note: "its remaining hit is governance/start_lab_stack.ps1, which changes only in stage 2"}
   unchanged:
     names:
       - {name: "the host's Windows account domain", kind: host, why: "not PGDT's (the ruling)"}

@@ -217,13 +217,13 @@ def prefecture_of(label, is_total, prefs):
 def check_a_against_b(a_rows, b_rows, gross=None):
     """Each prefecture's Table A value against the sum of its Table B rows (whose labels start with the prefecture's
     name), for every measure, quantity and band. Returns (comparisons, discrepancies); refuses a gross one."""
-    a = {(lab, m, q, b): v for lab, tot, m, q, b, _, v in a_rows if not tot}
+    a = {(label, m, q, b): v for label, tot, m, q, b, _, v in a_rows if not tot}
     prefs = sorted({k[0] for k in a}, key=lambda p: (-len(p), p))
     sums, found = {}, []
-    for lab, tot, m, q, b, _, v in b_rows:
+    for label, tot, m, q, b, _, v in b_rows:
         if tot:
             continue
-        pref = prefecture_of(lab, tot, prefs)
+        pref = prefecture_of(label, tot, prefs)
         sums[(pref, m, q, b)] = sums.get((pref, m, q, b), 0.0) + v
     for k, v in a.items():
         _compare("a_vs_b", "/".join(k), k[2], v, sums.get(k, 0.0), found, gross)

@@ -209,8 +209,8 @@ def parse_labeled(fp, enc="cp932", rows=None):
         return []
     hdr = {}
     for i in range(hi, di):
-        lab = clean(rows[i][0])
-        hdr[lab] = rows[i]
+        label = clean(rows[i][0])
+        hdr[label] = rows[i]
 
     def find(*keys):
         for k, v in hdr.items():

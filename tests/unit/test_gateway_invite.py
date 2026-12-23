@@ -187,7 +187,7 @@ def _run_with_fakes(tmp_path, *args, gw=None):
 
 @pytest.mark.skipif(not BASH, reason="no bash")
 def test_the_service_account_secret_arrives_in_the_environment_and_nowhere_else(tmp_path):
-    r, logs = _run_with_fakes(tmp_path, "someone@lab.example", "internal", "Given", "Family")
+    r, logs = _run_with_fakes(tmp_path, "someone@example.org", "internal", "Given", "Family")
     assert r.returncode == 0, r.stderr
     argv = (logs / "argv").read_text(encoding="utf-8")
     envpw = "".join(p.read_text(encoding="utf-8") for p in logs.glob("envpw.*"))
@@ -203,17 +203,17 @@ def test_without_the_secret_file_nothing_is_called(tmp_path):
     env, logs = _fake_env(tmp_path)
     _prove_only_the_fakes_are_reachable(env)
     no_var = {k: v for k, v in env.items() if k != "KEYCLOAK_OPS_SECRET_FILE"}
-    r = subprocess.run([BASH, "invite.sh", "someone@lab.example", "internal", "Given", "Family"], capture_output=True, text=True, cwd=GW, env=no_var, timeout=60)
+    r = subprocess.run([BASH, "invite.sh", "someone@example.org", "internal", "Given", "Family"], capture_output=True, text=True, cwd=GW, env=no_var, timeout=60)
     assert r.returncode != 0 and "KEYCLOAK_OPS_SECRET_FILE" in r.stderr and not (logs / "argv").exists()
     empty = tmp_path / "empty.secret"
     empty.write_text("", encoding="utf-8")
-    r = subprocess.run([BASH, "invite.sh", "someone@lab.example", "internal", "Given", "Family"], capture_output=True, text=True, cwd=GW, env={**env, "KEYCLOAK_OPS_SECRET_FILE": empty.as_posix()}, timeout=60)
+    r = subprocess.run([BASH, "invite.sh", "someone@example.org", "internal", "Given", "Family"], capture_output=True, text=True, cwd=GW, env={**env, "KEYCLOAK_OPS_SECRET_FILE": empty.as_posix()}, timeout=60)
     assert r.returncode == 6 and "missing or empty" in r.stderr and not (logs / "argv").exists()
 
 
 @pytest.mark.skipif(not BASH, reason="no bash")
 def test_the_one_time_password_is_not_an_argument_either(tmp_path):
-    r, logs = _run_with_fakes(tmp_path, "someone@lab.example", "internal", "Given", "Family")
+    r, logs = _run_with_fakes(tmp_path, "someone@example.org", "internal", "Given", "Family")
     assert r.returncode == 0, r.stderr
     shown = re.search(r"one-time password \(shown once\): (\S+)", r.stdout).group(1)
     assert shown not in (logs / "argv").read_text(encoding="utf-8")                                # not in any kcadm argument
@@ -235,7 +235,7 @@ def test_the_argument_tests_bite_on_the_old_form(tmp_path):
     m.mkdir()
     (m / "invite.sh").write_text(old, encoding="utf-8", newline="\n")
     (m / "compose.yaml").write_text("", encoding="utf-8")
-    r, logs = _run_with_fakes(tmp_path, "someone@lab.example", "internal", "Given", "Family", gw=m)
+    r, logs = _run_with_fakes(tmp_path, "someone@example.org", "internal", "Given", "Family", gw=m)
     assert SENTINEL in (logs / "argv").read_text(encoding="utf-8")
 
 
@@ -275,13 +275,13 @@ def test_run_with_fakes_runs_the_guard_before_it_starts_the_script(tmp_path, mon
     monkeypatch.setattr(sys.modules[__name__], "_prove_only_the_fakes_are_reachable", refuse)
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: started.append(a) or pytest.fail("invite.sh was started after the guard refused"))
     with pytest.raises(AssertionError, match="guard refused"):
-        _run_with_fakes(tmp_path, "someone@lab.example", "internal", "Given", "Family")
+        _run_with_fakes(tmp_path, "someone@example.org", "internal", "Given", "Family")
     assert started == []
 
 
 @pytest.mark.skipif(not BASH, reason="no bash")
 def test_the_one_time_password_is_only_in_the_request_body_and_the_final_line(tmp_path):
-    r, logs = _run_with_fakes(tmp_path, "someone@lab.example", "internal", "Given", "Family")
+    r, logs = _run_with_fakes(tmp_path, "someone@example.org", "internal", "Given", "Family")
     assert r.returncode == 0, r.stderr
     shown = re.search(r"one-time password \(shown once\): (\S+)", r.stdout).group(1)
     assert shown not in r.stderr
@@ -296,7 +296,7 @@ def test_the_one_time_password_is_24_url_safe_characters_and_differs_between_run
     for name in ("first", "second"):
         d = tmp_path / name
         d.mkdir()
-        r, _ = _run_with_fakes(d, "someone@lab.example", "internal", "Given", "Family")
+        r, _ = _run_with_fakes(d, "someone@example.org", "internal", "Given", "Family")
         assert r.returncode == 0, r.stderr
         shown.append(re.search(r"one-time password \(shown once\): (\S+)", r.stdout).group(1))
     assert all(re.fullmatch(r"[A-Za-z0-9_-]{24}", s) for s in shown), shown

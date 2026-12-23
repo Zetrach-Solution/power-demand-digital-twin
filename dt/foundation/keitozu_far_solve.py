@@ -38,9 +38,9 @@ if not LABELS.exists():
         f"[input] required input missing: {LABELS}\n  Not in Git (the private data root): "
         "restore it with python governance/data_manifest.py --restore-private"
     )
-lab = pd.read_csv(LABELS)
-lab = lab[lab.score >= 0.6].copy()
-print(f"labels {len(lab)} ({lab.pdf.nunique()} documents)")
+labels = pd.read_csv(LABELS)
+labels = labels[labels.score >= 0.6].copy()
+print(f"labels {len(labels)} ({labels.pdf.nunique()} documents)")
 
 # ── vocabulary ──
 ros = qdf("SELECT name FROM canonical.haihen_roster WHERE utility='TEPCO'", ["nm"])
@@ -96,7 +96,7 @@ def best_match(t, vocab, thr=0.75):
 
 
 recs = []
-for _, r in lab.iterrows():
+for _, r in labels.iterrows():
     raw = str(r.text)
     if NOISE.search(raw):
         continue
@@ -135,7 +135,7 @@ un["fbase"] = un.far.map(lambda x: norm2(str(x)))
 # To detect an off-roster station by itself: the raw OCR labels are also matched against the far-name stems
 far_vocab = set(un.fbase) - {""}
 self_recs = []
-for _, r in lab.iterrows():
+for _, r in labels.iterrows():
     t = norm2(re.sub(r"[（(].*?[)）]", "", str(r.text)))  # cjk-ok: data
     if len(t) < 2 or "線" in t:  # cjk-ok: data
         continue

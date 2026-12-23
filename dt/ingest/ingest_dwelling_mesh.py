@@ -137,15 +137,15 @@ COMMENT ON TABLE public_data.census_dwelling_mesh_1km IS
         if "世帯" not in txt[:3000]:  # cjk-ok: data
             txt = raw.decode("utf-8-sig", "replace")
         rd = list(csv.reader(io.StringIO(txt)))
-        lab = [clean(x) for x in rd[1]]
+        labels = [clean(x) for x in rd[1]]
         try:
-            i_det = lab.index("一戸建世帯数")  # cjk-ok: data
+            i_det = labels.index("一戸建世帯数")  # cjk-ok: data
         except ValueError:
             print(
-                f"  [{code}] column name mismatch; dwelling-type candidates={[x for x in lab if '戸建' in x or '世帯' in x][:6]}"  # cjk-ok: data
+                f"  [{code}] column name mismatch; dwelling-type candidates={[x for x in labels if '戸建' in x or '世帯' in x][:6]}"  # cjk-ok: data
             )
             sys.exit(1)
-        i_tot = lab.index("世帯総数") if "世帯総数" in lab else None  # cjk-ok: data
+        i_tot = labels.index("世帯総数") if "世帯総数" in labels else None  # cjk-ok: data
         agg = defaultdict(lambda: [0, 0])  # mesh_1km -> [detached, total]
         for row in rd[2:]:
             if not row or not row[0].isdigit() or len(row[0]) != 10:

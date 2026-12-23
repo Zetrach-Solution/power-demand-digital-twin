@@ -332,7 +332,7 @@ def test_a_pull_request_job_that_selects_the_svc_deploy_runner_is_refused(tmp_pa
     """, id="a matrix list of labels"),
     pytest.param("""\
         a:
-          runs-on: {group: lab, labels: [deploy]}
+          runs-on: {group: deploy-pool, labels: [deploy]}
           steps: [{run: echo hi}]
     """, id="a runner group's labels"),
 ])
