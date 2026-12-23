@@ -331,7 +331,7 @@ function PropertiesSection() {
                 {rows.map((r) => (
                   <tbody key={r.id} className="border-t border-line" data-testid={`property-${r.id}`}>
                     <tr>
-                      <th scope="colgroup" colSpan={columns.length} className="px-1.5 pt-1.5 font-normal text-mute">
+                      <th scope="rowgroup" colSpan={columns.length} className="px-1.5 pt-1.5 font-normal text-mute">
                         {r.label}
                       </th>
                     </tr>

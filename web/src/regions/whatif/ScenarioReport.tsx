@@ -127,7 +127,7 @@ function Section({ s, lang }: { s: ReportSection; lang: Lang }) {
             return (
               <tbody key={head}>
                 <tr>
-                  <th scope="colgroup" colSpan={4} className="pt-0.5 font-medium">
+                  <th scope="rowgroup" colSpan={4} className="pt-0.5 font-medium">
                     {`${t("What-if, part", { n: nf(position + 1, lang, 0) })} ${t(KIND_ROW[type])}`}
                   </th>
                 </tr>

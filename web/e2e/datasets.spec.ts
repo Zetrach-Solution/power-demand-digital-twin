@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "./base";
 import { createFixtureData } from "../src/data/fixture";
 import { leakedIdentifier } from "../src/data/identifierGuard";
+import { sizeLabel } from "../src/lib/datasets";
 import { SERVED_COPY } from "../src/data/strings.served";
 
 // The Data page v3, slice 1 (#351): one table of the datasets the catalogue route lists, grouped, with a search, group chips, a format switch and one download per row; a phone list.
@@ -153,7 +154,9 @@ test("a row's button saves the dataset's file in the chosen format, byte for byt
   const csv = register.files.find((f) => f.format === "csv")!;
   const button = buttonOf(page, phone, "station_register");
   // The button's name says what it saves, in which format and how large, before the press.
-  await expect(button).toHaveAccessibleName(new RegExp(`CSV.*${(csv.bytes / 1e3).toPrecision(3)}`));
+  await expect(button).toHaveAccessibleName(
+    new RegExp(`CSV.*${sizeLabel(csv.bytes, "en").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+  );
   const [file] = await Promise.all([page.waitForEvent("download"), button.click()]);
   expect(file.suggestedFilename()).toBe("pgdt_station_register_2026-10-20.csv");
   const bytes = readFileSync((await file.path())!);

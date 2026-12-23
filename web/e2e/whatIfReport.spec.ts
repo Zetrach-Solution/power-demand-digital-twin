@@ -76,7 +76,7 @@ for (const lang of ["en", "ja"] as const)
     await expect(report).toContainText(rows["What-if, report"]!);
     for (const id of ["parts", "kpis", "limiting", "monthhour", "sources", "caveat"])
       await expect(report.getByTestId(`whatif-report-${id}`)).toBeVisible();
-    await expect(report.getByTestId("whatif-report-kpis").locator("th[scope=colgroup]")).toHaveCount(PARTS_MAX);
+    await expect(report.getByTestId("whatif-report-kpis").locator("th[scope=rowgroup]")).toHaveCount(PARTS_MAX);
     await expect(report).not.toContainText(/rank|best|top \d/i);
     // The printed page as a picture and as the file, kept with the run for review.
     const png = info.outputPath(`scenario-report-${lang}.png`);
