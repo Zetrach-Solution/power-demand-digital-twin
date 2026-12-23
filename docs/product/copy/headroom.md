@@ -654,6 +654,12 @@ first. The rows live here, not in a file of their own, because the tab is part o
   duration table, when a profile has a curtailed hour), "What-if, report, sources" and "What-if, report, caveat",
   each with the tab's own rows. A section with no input is left out, never shown as zero. Every page carries "What-if,
   report, footer" (`{built}`, the data date). One run at one substation: no verdict, no order.
+- **Result scope** ([#1875](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1875)): one line
+  directly above a succeeded run's result table, and above a comparison's, names the substation, the area, the weather
+  year and the data date, joined as the page's language joins a list, then "What-if, scope, out of" (`{hours}`, the
+  number of hours of the served year's series, counted and never written). The printed report's header adds "What-if,
+  scope, hours" with "What-if, scope, hours, value". A run on an earlier build, or a comparison with one, gives no
+  hour basis: the refreshed line says why.
 
 | Key | EN |
 |---|---|
@@ -860,6 +866,9 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, report, area | Utility area |
 | What-if, report, printed | Printed on |
 | What-if, report, name | Scenario name |
+| What-if, scope, hours | Hour basis |
+| What-if, scope, hours, value | {hours} hours of the weather year |
+| What-if, scope, out of | Every count of hours is out of the {hours} hours of the weather year. |
 | What-if, rename | Rename |
 | What-if, rename, field | Scenario name (up to {max} characters) |
 | What-if, rename, save | Save |
@@ -1090,6 +1099,9 @@ JA UI copy:
 | What-if, report, area | エリア |
 | What-if, report, printed | 印刷日 |
 | What-if, report, name | 試算名 |
+| What-if, scope, hours | 時間数の母数 |
+| What-if, scope, hours, value | 気象年の{hours}時間 |
+| What-if, scope, out of | 時間数はいずれも、気象年の{hours}時間に対する値です。 |
 | What-if, rename | 名前を変更 |
 | What-if, rename, field | 試算名({max}文字まで) |
 | What-if, rename, save | 保存 |

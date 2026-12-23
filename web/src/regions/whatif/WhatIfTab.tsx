@@ -2,11 +2,26 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
-import { useBuild, useHeadroom, useMyScenarioRuns, useScenarioHourly, useScenarioRun } from "@/data/hooks";
+import {
+  useBuild,
+  useBundle,
+  useHeadroom,
+  useMyScenarioRuns,
+  useScenarioHourly,
+  useScenarioRun,
+  useYear,
+} from "@/data/hooks";
 import { ApiError } from "@/data/api";
 import { gridData } from "@/data/index";
 import { SCENARIO_RUNS, notServed, scenarioRunKey } from "@/data/scenario";
-import type { HeadroomKind, Lang, ScenarioRunListed, ScenarioSpec, StationExportFormat } from "@/data/types";
+import type {
+  HeadroomKind,
+  Lang,
+  ScenarioBaseCase,
+  ScenarioRunListed,
+  ScenarioSpec,
+  StationExportFormat,
+} from "@/data/types";
 import { button } from "@/lib/controlStyles";
 import { cn } from "@/lib/utils";
 import { downloadFile } from "@/lib/export";
@@ -51,7 +66,9 @@ import {
   projectsAt,
   refreshedLine,
   refusalRow,
+  resultScope,
   sameBaseCase,
+  scopeLine,
   shownParts,
   specOf,
   tickable,
@@ -360,7 +377,17 @@ export function WhatIfTab() {
         </p>
       )}
       {comparing && (
-        <CompareRunsView first={pair[0]!} second={pair[1]!} station={focus} lang={lang} onEnd={endCompare} />
+        <CompareRunsView
+          first={pair[0]!}
+          second={pair[1]!}
+          station={focus}
+          served={base.data}
+          lang={lang}
+          onEnd={endCompare}
+        />
+      )}
+      {!comparing && status === "succeeded" && rows.length > 0 && run.data && (
+        <ScopeLine runs={[run.data]} station={focus} served={base.data} lang={lang} />
       )}
       {!comparing && status === "succeeded" && rows.length > 0 && <Compare rows={rows} lang={lang} />}
       {!comparing && status === "succeeded" && own.length > 0 && <PartResults rows={own} mods={shown} lang={lang} />}
@@ -907,6 +934,43 @@ function RenameRun({ run }: { run: ScenarioRunListed }) {
   );
 }
 
+/**
+ * The result's scope (#1875), directly above its table: the substation, its area, the weather year and the data date, then what the hour counts are out of
+ * when every run shown is on the served base case (`resultScope`, the printed header's own rows). One run, or two compared, at one substation.
+ */
+function ScopeLine({
+  runs,
+  station,
+  served,
+  lang,
+}: {
+  runs: Parameters<typeof resultScope>[0]["runs"];
+  station: string;
+  served: ScenarioBaseCase | undefined;
+  lang: Lang;
+}) {
+  const { t } = useTranslation("headroom");
+  const bundle = useBundle();
+  const year = useYear(station);
+  const built = useBuild();
+  const unit = bundle.data?.units.find((u) => u.key === station);
+  const area = unit ? (bundle.data?.areaNames[unit.area]?.[lang] ?? unit.area) : undefined;
+  const scope = resultScope(
+    { station, name: unit?.name, area, runs, builtAt: built.data?.builtAt, served, series: year.data?.net },
+    t,
+    lang,
+  );
+  return (
+    <p className="text-xs text-mute" data-testid="whatif-scope">
+      {scopeLine(scope, t, lang).map((s, i) => (
+        <span key={i} className="block">
+          {s}
+        </span>
+      ))}
+    </p>
+  );
+}
+
 function Compare({ rows, lang }: { rows: CompareRow[]; lang: Lang }) {
   const { t } = useTranslation("headroom");
   const { figure, change } = figuresOf(t, lang);
@@ -945,12 +1009,14 @@ function CompareRunsView({
   first,
   second,
   station,
+  served,
   lang,
   onEnd,
 }: {
   first: ScenarioRunListed;
   second: ScenarioRunListed;
   station: string;
+  served: ScenarioBaseCase | undefined;
   lang: Lang;
   onEnd: () => void;
 }) {
@@ -1023,6 +1089,7 @@ function CompareRunsView({
       ) : (
         <p data-testid="whatif-compare-different">{t("What-if, compare, different base case")}</p>
       )}
+      {rows && rows.length > 0 && <ScopeLine runs={[first, second]} station={station} served={served} lang={lang} />}
       {rows && rows.length > 0 && (
         // A table wider than the tab scrolls sideways: the scrolling region takes the keyboard focus, so it can be scrolled without a pointer (WCAG 2.1.1).
         <div
