@@ -1470,7 +1470,7 @@ components:
       type: object
       required: [values]
       properties:
-        values: {type: array, items: {type: number}, minItems: 1, maxItems: 8760, description: "Hourly values in MW: the fiscal year's hours for the whole year, or the window's hours (to - from + 1) when from and to are given."}
+        values: {type: array, items: {type: number}, minItems: 1, maxItems: 8784, description: "Hourly values in MW: the fiscal year's hours for the whole year, or the window's hours (to - from + 1) when from and to are given."}
         from: {type: integer, description: "The first hour, present when a window was asked for."}
         runId: {type: string, description: "Internal only: absent from a member response, at every depth."}
     StationStatistics:
