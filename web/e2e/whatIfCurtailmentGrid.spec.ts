@@ -39,7 +39,7 @@ for (const lang of ["en", "ja"] as const)
     const view = page.getByTestId("whatif-curtail");
     await expect(view).toHaveAttribute("data-side", "load");
     await expect(view.getByRole("heading")).toHaveText(rows["What-if, curtailment grid"]!);
-    if (lang === "ja") await expect(view.getByRole("heading")).toHaveText(/[぀-ヿ一-鿿]/);
+    if (lang === "ja") await expect(view.getByRole("heading")).toHaveText(/[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]/u);
     const table = view.locator("table");
     await expect(table.locator("caption")).toHaveText(
       rows["What-if, curtailment grid, caption"]!.replace(
