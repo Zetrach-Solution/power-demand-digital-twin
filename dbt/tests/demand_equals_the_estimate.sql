@@ -7,7 +7,7 @@
 --   missing      an hour of the estimate's week with no row in canonical.demand: the projection was not run after the last persist, or stopped part way;
 --   differs      a row in both whose value differs at 0.01 MW, the rounding of the drift metric this replaces (dt/validate/drift_metric.py, retired with the
 --                static explorer). Two engine keys can bridge to one station and the projection keeps one of them, so a row differs only if it equals neither.
--- The champion runs are the model champion_run's, the warehouse's reading of lab_data.champion, the pointer sync_canonical.py projects from (#1715): a promotion
+-- The champion runs are the model champion_run's, the warehouse's reading of the champion table, the pointer sync_canonical.py projects from (#1715): a promotion
 -- moves both together, and no run id is named here.
 -- The week of each run is read from canonical.demand itself, its first and last hour, and not typed here: the calendar lives in sync_canonical.py alone.
 -- Engine key to register station: the master rows of the bridge, the smallest register identifier for a key, as sync_canonical.py does.

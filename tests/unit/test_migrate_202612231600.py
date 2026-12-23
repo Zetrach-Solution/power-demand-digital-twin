@@ -3,7 +3,8 @@ what needs no database.
 
 The database side is not run here: Flyway's apply on the warehouse of record proves the migration, and the deploy's `dbt build` the model. These
 tests keep the file tied to what dbt/grants.yml says (the view's table, columns and filter), keep the refusal, the lock timeout and the preconditions
-first, grant the view to the layer role alone, keep lab_data.champion itself out of dbt's reach, and keep the closing RESET ROLE last.
+first, grant the view to the layer role alone, keep the champion table itself out of dbt's reach, and keep the closing RESET ROLE last. The table's
+schema is dt/db's ESTIMATES_SCHEMA, named once (a retired spelling: docs/architecture/model.yaml, `names`).
 """
 
 import pathlib
@@ -11,7 +12,10 @@ import re
 
 import yaml
 
+from dt.db.client import ESTIMATES_SCHEMA
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
+CHAMPION = f"{ESTIMATES_SCHEMA}.champion"
 
 ID = "202612231600"
 FILE = REPO / "db" / f"migrate_{ID}_champion_dbt_read.sql"
@@ -44,11 +48,11 @@ def test_the_committed_file_is_lf_and_names_its_reversal():
 
 def test_grants_yml_declares_the_view_under_the_migration_and_nothing_else():
     assert GRANTS["select_by_migration"][ID] == [VIEW]
-    assert GRANTS["views_by_migration"][ID] == {VIEW: {"from": "lab_data.champion", "columns": ["utility", "run_id", "promoted_at"],
+    assert GRANTS["views_by_migration"][ID] == {VIEW: {"from": CHAMPION, "columns": ["utility", "run_id", "promoted_at"],
                                                        "where": "retired_at IS NULL"}}
     for key in ("usage_by_migration", "policies_by_migration"):
         assert ID not in (GRANTS.get(key) or {}), key
-    assert "lab_data.champion" not in GRANTS["select"] and not any("lab_data.champion" in r for r in GRANTS["select_by_migration"].values())
+    assert CHAMPION not in GRANTS["select"] and not any(CHAMPION in r for r in GRANTS["select_by_migration"].values())
 
 
 def test_the_refusal_comes_first_then_the_lock_timeout_then_the_preconditions():

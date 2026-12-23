@@ -1,6 +1,6 @@
 version: 2
 
-# The one champion pointer in the warehouse (#1715, parent #1101): each area's current run as dt/registry/runs.py records it in lab_data.champion, read
+# The one champion pointer in the warehouse (#1715, parent #1101): each area's current run as dt/registry/runs.py records it in the champion table, read
 # through canonical.v_champion_run (migrate_202612231600). The relationships test holds the two warehouse pointers equal: an area's champion is a
 # published run of the run register. The areas are conf/run/fy2024.yaml's regions; tests/unit/test_dbt_project.py holds the list equal to them.
 models:
@@ -29,7 +29,7 @@ models:
               arguments:
                 values: [TEPCO, KANSAI, CHUBU, TOHOKU, KYUSHU, CHUGOKU, HOKKAIDO, HOKURIKU, SHIKOKU, OKINAWA]
       - name: run_id
-        description: "The area's champion run, a run of lab_data.estimation_run."
+        description: "The area's champion run, a run of the run register."
         data_type: text
         data_tests:
           - not_null
