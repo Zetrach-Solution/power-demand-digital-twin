@@ -100,7 +100,7 @@ for (const lang of ["en", "ja"] as const) {
     const seen = async (row: typeof mine) =>
       row
         .getByTestId("station-name")
-        .locator("span:not([data-testid])")
+        .locator("span:not([aria-hidden])")
         .first()
         .evaluate((e) => ({ text: e.textContent, wide: e.scrollWidth <= e.clientWidth + 1 }));
     const [a, b] = [await seen(mine), await seen(other)];
