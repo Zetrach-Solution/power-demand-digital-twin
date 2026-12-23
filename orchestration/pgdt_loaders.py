@@ -48,7 +48,8 @@ loaders whose write is gated by it (`gated`), and of no other.
 - dt/ingest/ingest_landuse_mesh_national.py and ingest_dwelling_mesh.py: superseded by dt/grid/rebuild_mesh_1km.py; the land-use loader's own
   docstring says it must not run again (it would double the counts).
 - dt/ingest/ingest_area_jukyu.py and ingest_matsuo_capacity.py: a person names the file, and the area, on each run (the area files with
-  their fiscal year, which alone the run replaces).
+  their fiscal year, which alone the run replaces; or the areas alone, which take their twelve held monthly files of the year). The area
+  family waits for one catalogue cadence of its two tables, which `due` needs (#1666).
 - The fetchers (fetch_flow_sources.py, fetch_flow_fy2024.py) write files, not the warehouse; db/flyway/migrate.py, db/e13_freeze.py,
   db/tuning.py and db/dev_database.py change the server, not public data; db/pub/ writes the publication database.
 """

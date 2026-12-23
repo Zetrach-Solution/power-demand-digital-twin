@@ -107,7 +107,7 @@ def test_the_area_load_stops_before_its_delete_when_a_named_file_is_absent(monke
     gone = str(tmp_path / "tepco_area-2023.csv")
     year = ["--fiscal-year", "2023"]
     for argv, said in (([str(script), *year, "tepco", gone], gone), ([str(script), *year, "tepco", gone], df.RESTORE_COMMAND),
-                       ([str(script), *year, "tepco"], "at least one CSV")):
+                       ([str(script), *year, "tepco"], "lacks 2023-04")):   # no file named: the year's held months, none held
         monkeypatch.setattr(sys, "argv", argv)
         with pytest.raises(SystemExit) as e:
             runpy.run_path(str(script), run_name="__main__")
