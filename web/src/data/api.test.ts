@@ -12,7 +12,8 @@ const BASE = "http://127.0.0.1:18960";
 const rounded = (a: Float32Array) => Array.from(a, (v) => (Number.isNaN(v) ? null : Math.round(v * 1e4) / 1e4));
 
 describe("the download name", () => {
-  const named = (value: string) => nameOf(new Response("", { headers: { "content-disposition": value } }), "fallback.csv");
+  const named = (value: string) =>
+    nameOf(new Response("", { headers: { "content-disposition": value } }), "fallback.csv");
   it("keeps a name that passes the API's rule", () => {
     expect(named('attachment; filename="pddt_whatif_A_1_2026-10-22_h3.csv"')).toBe("pddt_whatif_A_1_2026-10-22_h3.csv");
   });

@@ -385,7 +385,7 @@ def test_only_app_py_builds_a_content_disposition_so_every_file_name_passes_one_
     assert builders == ["dt/api/app.py"]
 
 
-@pytest.mark.parametrize("name", ["../../etc/passwd.csv", "a\r\nSet-Cookie: x=1.csv", "a\nb.csv", 'a".csv', "a;b=c.csv", "東京.csv", "東京_A.csv", ".csv",
+@pytest.mark.parametrize("name", ["../../etc/passwd.csv", "a\r\nSet-Cookie: x=1.csv", "a\nb.csv", 'a".csv', "a;b=c.csv", "\N{CJK UNIFIED IDEOGRAPH-6771}\N{CJK UNIFIED IDEOGRAPH-4EAC}.csv", "\N{CJK UNIFIED IDEOGRAPH-6771}\N{CJK UNIFIED IDEOGRAPH-4EAC}_A.csv", ".csv",
                                   "x" * 300 + ".csv", "x.html", "", "a\\b.csv", "a\x00.csv", "pgdt_list_list_2026-10-22.geojson"])
 def test_the_attachment_rule_refuses_a_hostile_name_or_makes_it_a_plain_ascii_one(name):
     try:
@@ -401,7 +401,7 @@ def test_the_attachment_rule_refuses_a_hostile_name_or_makes_it_a_plain_ascii_on
 def test_the_attachment_rule_keeps_a_good_name_byte_for_byte_and_refuses_the_rest():
     assert api.attachment("pddt_whatif_A_1_2026-10-22_h3.csv") == {"Content-Disposition": 'attachment; filename="pddt_whatif_A_1_2026-10-22_h3.csv"'}
     assert api.attachment("../../etc/passwd.csv") == {"Content-Disposition": 'attachment; filename="etc_passwd.csv"'}
-    for bad in (".csv", "", "x" * 300 + ".csv", "x.html", "東京.csv"):
+    for bad in (".csv", "", "x" * 300 + ".csv", "x.html", "\N{CJK UNIFIED IDEOGRAPH-6771}\N{CJK UNIFIED IDEOGRAPH-4EAC}.csv"):
         with pytest.raises(ValueError):
             api.attachment(bad)
 
