@@ -573,6 +573,21 @@ def test_the_inventory_doc_has_one_line_per_row_with_its_page_and_freshness(reg_
             assert f"warn after {t['freshness']['warn_after']['count']} days" in line, relation
 
 
+def test_the_personal_data_inventory_has_one_line_per_classified_column_with_the_api_writes_read_from_the_store(reg_fresh):
+    """The doc block personal_data_inventory (#1780): one line per declared column of a class other than `none`, and the SQL constants of
+    dt/api/store.py that write it, read from their text rather than typed."""
+    reg, fresh = reg_fresh
+    block = cf.docs_text(reg, fresh).split("{% docs personal_data_inventory %}")[1].split("{% enddocs %}")[0]
+    lines = [line for line in block.splitlines() if line.startswith("| ")][1:]
+    rows = cf.personal_data()
+    assert len(lines) == len(rows) and {r[2] for r in rows} == {"pseudonymous_id", "member_text"}
+    assert ("scenario.scenario_run", "subject", "pseudonymous_id") in rows and ("metadata.access_log", "subject", "pseudonymous_id") in rows
+    writes = cf.api_writes()
+    assert writes[("scenario.scenario_run", "subject")] == ["SCENARIO_INSERT"] and writes[("metadata.access_log", "subject")] == ["INSERT_LOG"]
+    assert writes[("scenario.scenario_run", "display_name")] == ["SCENARIO_RENAME"]
+    assert "| scenario.scenario_run | display_name | member_text | dt/api/store.py SCENARIO_RENAME |" in lines
+
+
 def test_a_pipe_in_a_fact_is_escaped_so_it_cannot_add_a_column(reg_fresh):
     """The planted case: a publisher name that holds the table separator must stay one cell. Without the escape the row has an extra column."""
     reg, fresh = reg_fresh

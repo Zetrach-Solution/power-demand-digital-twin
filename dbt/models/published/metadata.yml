@@ -80,7 +80,7 @@ sources:
         config: {meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}}    # pgdt_pub's catalogue holds its row
         columns:
           - {name: run_id, data_type: uuid, description: "The run's identifier, the run key of the scenario lake's results.", config: {meta: {personal_data: none}}}
-          - {name: spec_hash, data_type: text, description: "The SHA-256 of the spec's canonical JSON.", config: {meta: {personal_data: none, notes: "A hash of the spec: it names the spec, not a person."}}}
+          - {name: spec_hash, data_type: text, description: "The spec's SHA-256 hash, over its canonical JSON.", config: {meta: {personal_data: none, notes: "A hash of the spec: it names the spec, not a person."}}}
           - {name: spec_json, data_type: jsonb, description: "The spec as the member submitted it, as canonical JSON (RFC 8785).", config: {meta: {personal_data: member_text}}}
           - {name: organisation, data_type: text, description: "The verified token's organisation.", config: {meta: {personal_data: none, notes: "An organisation's identifier, not a person's."}}}
           - {name: subject, data_type: text, description: "The token's sub claim, a pseudonym of the member who submitted the run.", config: {meta: {personal_data: pseudonymous_id}}}

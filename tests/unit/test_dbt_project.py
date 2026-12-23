@@ -687,13 +687,84 @@ def test_the_published_datasets_are_sources_of_schema_pub_that_no_model_reads_an
         assert set(doc) == {"version", "sources"}, path.name                                   # sources only: no model, macro or exposure here
         for src in doc["sources"]:
             assert src["name"] == "pgdt_pub" and src["meta"] == {"served_from": "pgdt_pub"}, path.name
-            assert src["schema"] == "pub" or (path.name, src["schema"]) == ("metadata.yml", "metadata"), path.name   # metadata: the API's build and check tables
+            # metadata.yml: the API's build and check tables, and pgdt_pub's member tables, declared to be classified (#1780)
+            assert src["schema"] == "pub" or (path.name, src["schema"]) in {("metadata.yml", s) for s in ("metadata", "scenario", "tenancy")}, path.name
             assert "database" not in src, path.name                                             # dbt-postgres refuses another database in docs generate
             for t in src["tables"]:
                 assert "data_tests" not in t and "tests" not in t, path.name
                 assert all("data_tests" not in c and "tests" not in c for c in t.get("columns") or []), path.name
     for f in list((DBT / "models").glob("*.sql")) + list((DBT / "tests").glob("*.sql")):
         assert "pgdt_pub" not in f.read_text(encoding="utf-8"), f.name
+
+
+# The tables of pgdt_pub that hold a member's data (#1780), declared in models/published/metadata.yml to classify their columns; no model reads them.
+MEMBER_TABLES = ("metadata.access_log", "scenario.scenario_run", "tenancy.tenant")
+SERVED_SCHEMAS = ("pub", "pub_internal")
+
+
+def _personal_data_classes():
+    return yaml.safe_load(_text("dbt_project.yml"))["vars"]["personal_data_classes"]
+
+
+def _declared_tables():
+    """[(file, schema.table, the table's entry, is it a model, does it carry meta.dataset)] of every source table and model under models/. A model's
+    schema is its config.schema, else its target's (pub for models/pub_build/, var pub_target), else none of pgdt_pub's."""
+    out = []
+    for path in sorted((DBT / "models").rglob("*.yml")):
+        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for s in doc.get("sources") or []:
+            for t in s.get("tables") or []:
+                dataset = "dataset" in {**(t.get("meta") or {}), **((t.get("config") or {}).get("meta") or {})}
+                out.append((path.name, f"{s.get('schema') or s['name']}.{t['name']}", t, False, dataset))
+        for m in doc.get("models") or []:
+            default = "pub" if "pub_build" in path.parts else ""
+            schema = (m.get("config") or {}).get("schema") or default
+            dataset = "dataset" in {**(m.get("meta") or {}), **((m.get("config") or {}).get("meta") or {})}
+            out.append((path.name, f"{schema}.{m['name']}", m, True, dataset))
+    return out
+
+
+def _class(column):
+    return ((column.get("config") or {}).get("meta") or {}).get("personal_data")
+
+
+def test_every_personal_data_class_is_in_the_one_vocabulary_and_every_column_of_the_member_tables_carries_one():
+    """Column-level classification (#1780): a column's config.meta.personal_data names a class of var personal_data_classes, each described, and
+    `none` among them. Every column of pgdt_pub's member tables carries one, with its data_type and description; a `none` that could be doubted
+    (an organisation's id or name) says why in notes. Each member table carries the five catalogue facts as null (pgdt_pub's catalogue holds its row)."""
+    classes = _personal_data_classes()
+    assert set(classes) == {"pseudonymous_id", "member_text", "none"} and all(str(v).strip() for v in classes.values())
+    tables = _declared_tables()
+    bad = [(f, rel, c["name"], _class(c)) for f, rel, t, _, _ in tables for c in t.get("columns") or [] if _class(c) is not None and _class(c) not in classes]
+    assert not bad, bad
+    member = {rel: t for f, rel, t, is_model, _ in tables if f == "metadata.yml" and not is_model and rel in MEMBER_TABLES}
+    assert set(member) == set(MEMBER_TABLES)
+    for rel, t in member.items():
+        assert t["config"]["meta"] == dict.fromkeys(CATALOGUE_FACTS), rel
+        assert t["columns"], rel
+        for c in t["columns"]:
+            assert _class(c) in classes and c.get("data_type") and c["description"].strip(), (rel, c["name"])
+            if c["name"] in ("organisation", "tenant_id", "name"):
+                assert _class(c) == "none" and c["config"]["meta"]["notes"].strip(), (rel, c["name"])
+    assert _class(next(c for c in member["scenario.scenario_run"]["columns"] if c["name"] == "subject")) == "pseudonymous_id"
+    assert _class(next(c for c in member["metadata.access_log"]["columns"] if c["name"] == "subject")) == "pseudonymous_id"
+
+
+def test_no_model_or_test_reads_a_member_table():
+    """The member tables are declared to be classified, never read: no SQL or Python under dbt/models or dbt/tests calls source() on one."""
+    code = "\n".join(p.read_text(encoding="utf-8") for d in ("models", "tests", "macros") for p in (DBT / d).rglob("*") if p.suffix in (".sql", ".py"))
+    for rel in MEMBER_TABLES:
+        table = rel.split(".")[1]
+        assert not re.search(rf"""source\(\s*['"]pgdt_pub['"]\s*,\s*['"]{table}['"]""", code), rel
+
+
+def test_no_served_table_or_dataset_declares_a_column_of_a_personal_data_class():
+    """Data minimisation (#1780): no relation of a served schema of pgdt_pub (pub, pub_internal), as a source or as a model of models/pub_build/,
+    and no relation that carries meta.dataset, declares a column whose class is not `none`."""
+    served = [(f, rel, t) for f, rel, t, _, dataset in _declared_tables() if dataset or rel.split(".")[0] in SERVED_SCHEMAS]
+    assert any(rel.startswith("pub.") for _, rel, _ in served) and any(rel.startswith("pub_internal.") for _, rel, _ in served)
+    bad = [(f, rel, c["name"], _class(c)) for f, rel, t in served for c in t.get("columns") or [] if _class(c) not in (None, "none")]
+    assert not bad, bad
 
 
 def test_the_published_dataset_descriptions_carry_no_typed_count():
