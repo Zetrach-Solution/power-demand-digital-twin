@@ -78,7 +78,7 @@ def test_each_concern_hook_runs_in_every_stage_and_excludes_exactly_its_concerns
     assert h["language"] in ("pygrep", "fail") and "stages" not in h and "always_run" not in h and "pass_filenames" not in h, h
     cid = next(cid for cid, c in SCANNED.items() if hid in _hook_ids(c))
     entries = _entries(SCANNED[cid])
-    alts = _alternatives(h["exclude"])
+    alts = _alternatives(h["exclude"]) if "exclude" in h else []    # no exclude: the hook reads every file it matches
     for alt in alts:
         if alt in FIXED or any(re.fullmatch(alt, p) for p in entries):
             continue
@@ -92,7 +92,7 @@ def test_each_concern_hook_runs_in_every_stage_and_excludes_exactly_its_concerns
     for p in entries:
         probe = p + "probe.py" if p.endswith("/") else p
         if re.search(h["files"], probe):
-            assert re.search(h["exclude"], probe), f"{hid}: {p} is an entry of {cid} and the hook reads it"
+            assert "exclude" in h and re.search(h["exclude"], probe), f"{hid}: {p} is an entry of {cid} and the hook reads it"
 
 
 # ---------------------------------------------------------------- the planted faults, run by pre-commit
@@ -166,7 +166,6 @@ CASES = {
     "concern-map-front-end-files": [
         ("tools/vendor/maplibre-gl.css", "x\n", True),
         ("tools/leaflet.min.js", "x\n", True),
-        ("output/vendor/maplibre-gl.js", "x\n", False),
         ("docs/slides/deck.js", "x\n", False),
     ],
 }

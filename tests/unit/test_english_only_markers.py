@@ -231,7 +231,7 @@ MARKED = {
     "web/src/regions/headroom/NoValueDemand.test.tsx": 14,
 }
 
-LISTED = listed(ENGLISH, 5)
+LISTED = listed(ENGLISH, 4)
 
 
 def test_the_table_names_exactly_the_listed_files():

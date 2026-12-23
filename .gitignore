@@ -28,8 +28,8 @@ output/tier_notes.json
 # the grid export's per-station hourly files (about 330 MB, internal): never tracked
 output/hourly_fy2024/
 
-# Tracked on purpose (the migration audit of 2026-07-28): the inputs a clone needs to run, and until they leave the vendored map
-# libraries in output/vendor/, which nothing reads (NOTICE carries their licences). Contract C16b (governance/data_files.py) lists them.
+# Tracked on purpose (the migration audit of 2026-07-28): the inputs a clone needs to run. Contract C16b (governance/data_files.py)
+# lists them.
 
 # ★2026-07-30 生データの集約にともなう規則の変更
 #   上の規約(実行に要る入力はリポジトリに入れる)は当時 data/ が 42MB だったから成り立っていた。
