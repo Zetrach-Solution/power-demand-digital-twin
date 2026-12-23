@@ -20,11 +20,14 @@ import {
   type Status,
   windowRange,
 } from "@/lib/stationGrid";
+import { returnFocusTo } from "@/lib/returnFocus";
+import { useModal } from "@/lib/useModal";
 import { longDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { nf } from "@/lib/time";
 import { StationExport } from "@/components/StationExport";
 import { HeadroomDisplayRegion } from "@/regions/headroom/HeadroomDisplay";
+import { useBand } from "@/shell/band";
 import { useGrid } from "@/state/store";
 import { DataTabs, dataPanel } from "./DataTabs";
 
@@ -79,6 +82,8 @@ export default function DataModule() {
     return [...pairs].flatMap(([m, areas]) => [...areas].map((a): [string, string] => [m, a]));
   }, [rows]);
   const [drawer, setDrawer] = useState<string | null>(null);
+  // What had the focus when the drawer opened (the row's name button or the phone card): the focus goes back to it when the drawer closes.
+  const opener = useRef<HTMLElement | null>(null);
   // The rows ticked for the map. The map receives them only when the person chooses Show on map; they are kept in the store so that Back from the map finds them still ticked.
   const tickedKeys = useGrid((s) => s.ticked);
   const ticked = useMemo<ReadonlySet<string>>(() => new Set(tickedKeys), [tickedKeys]);
@@ -99,8 +104,20 @@ export default function DataModule() {
     ),
   ].sort();
   const open = (key: string) => {
+    const at = document.activeElement;
+    // A click on a row's cell leaves the focus on <body>: there is no opener then, and the list takes the focus back.
+    opener.current = at instanceof HTMLElement && at !== document.body && !at.closest("[data-grid-drawer]") ? at : null;
     useGrid.getState().select(key);
     setDrawer(key);
+  };
+  const closeDrawer = () => {
+    // The list shown (the table at tablet and desktop, the cards on a phone) when the opener has scrolled out of the window and left the document; never <body>.
+    const list = [...document.querySelectorAll<HTMLElement>("[data-drawer-return]")].find(
+      (e) => e.getClientRects().length > 0,
+    );
+    returnFocusTo(opener.current, list)?.focus();
+    opener.current = null;
+    setDrawer(null);
   };
   const filterLabels = [
     ...state.areas.map(areaName),
@@ -308,30 +325,80 @@ export default function DataModule() {
         )}
       </div>
       {drawer && (
-        <aside
-          className="fixed inset-y-0 right-0 z-30 flex w-full max-w-md flex-col overflow-y-auto border-l border-line bg-surface shadow-float"
-          data-testid="grid-drawer"
-        >
-          {has("Grid, drawer, close") && (
-            <button
-              type="button"
-              className="min-h-11 shrink-0 self-end px-4 text-sm font-medium underline-offset-2 hover:underline"
-              onClick={() => setDrawer(null)}
-              data-testid="grid-drawer-close"
-            >
-              {t("Grid, drawer, close")}
-            </button>
-          )}
-          <h2 className="px-4 text-lg font-semibold leading-[22px]" data-testid="grid-drawer-name">
-            {units?.find((u) => u.key === drawer)?.name ?? drawer}
-          </h2>
-          <div className="px-4">
-            <StationExport station={drawer} label="Export, button, substation" testid="station-export-card" />
-          </div>
-          <HeadroomDisplayRegion />
-        </aside>
+        <StationDrawer
+          station={drawer}
+          name={units?.find((u) => u.key === drawer)?.name ?? drawer}
+          t={t}
+          has={has}
+          onClose={closeDrawer}
+        />
       )}
     </div>
+  );
+}
+
+/**
+ * A station's drawer, as a dialog named by its heading (the WAI-ARIA APG Dialog pattern, made responsive; WCAG 2.2 SC 2.4.3, 2.4.11 and 4.1.2). On a phone it covers the list, so it
+ * is modal there: `useModal` makes the page behind inert, wraps Tab, focuses Close and closes on Escape. At tablet and desktop it is non-modal: the list beside it stays live (a click
+ * on another row switches the station), and this component's own effect moves the focus in, on every station, and closes on an Escape from inside it. The export panel's own
+ * Escape (a capture listener that stops it) closes only the panel, so a second Escape closes the drawer.
+ */
+function StationDrawer({
+  station,
+  name,
+  t,
+  has,
+  onClose,
+}: {
+  station: string;
+  name: string;
+  t: T;
+  has: (k: string) => boolean;
+  onClose: () => void;
+}) {
+  const phone = useBand() === "phone";
+  const [root, setRoot] = useState<HTMLElement | null>(null);
+  const close = useModal(phone ? root : null, onClose);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (phone || !root) return;
+    (closeButton.current ?? root).focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && e.target instanceof Node && root.contains(e.target)) close();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [phone, root, close, station]);
+  return (
+    <section
+      ref={setRoot}
+      role="dialog"
+      aria-modal={phone ? "true" : undefined}
+      aria-labelledby="grid-drawer-name"
+      tabIndex={-1}
+      className="fixed inset-y-0 right-0 z-30 flex w-full max-w-md flex-col overflow-y-auto border-l border-line bg-surface shadow-float"
+      data-grid-drawer=""
+      data-testid="grid-drawer"
+    >
+      {has("Grid, drawer, close") && (
+        <button
+          ref={closeButton}
+          type="button"
+          className="min-h-11 shrink-0 self-end px-4 text-sm font-medium underline-offset-2 hover:underline"
+          onClick={close}
+          data-testid="grid-drawer-close"
+        >
+          {t("Grid, drawer, close")}
+        </button>
+      )}
+      <h2 id="grid-drawer-name" className="px-4 text-lg font-semibold leading-[22px]" data-testid="grid-drawer-name">
+        {name}
+      </h2>
+      <div className="px-4">
+        <StationExport station={station} label="Export, button, substation" testid="station-export-card" />
+      </div>
+      <HeadroomDisplayRegion />
+    </section>
   );
 }
 
@@ -615,6 +682,8 @@ export function Table({
       ref={box}
       className="min-h-0 flex-1 overflow-auto rounded-card border border-line"
       onScroll={(e) => setTop(e.currentTarget.scrollTop)}
+      tabIndex={-1}
+      data-drawer-return=""
       data-testid="grid-scroll"
     >
       <table
@@ -818,6 +887,8 @@ function CardList({
       ref={box}
       className="min-h-0 flex-1 overflow-auto md:hidden"
       onScroll={(e) => setTop(e.currentTarget.scrollTop)}
+      tabIndex={-1}
+      data-drawer-return=""
       data-testid="grid-cards-scroll"
     >
       <ul data-testid="grid-cards" aria-rowcount={total}>
