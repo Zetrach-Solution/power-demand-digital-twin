@@ -660,6 +660,12 @@ first. The rows live here, not in a file of their own, because the tab is part o
   number of hours of the served year's series, counted and never written). The printed report's header adds "What-if,
   scope, hours" with "What-if, scope, hours, value". A run on an earlier build, or a comparison with one, gives no
   hour basis: the refreshed line says why.
+- **Size above the operating capacity** ([#1886](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1886)):
+  when the parts' total on one side (a load's size and a store's power on the load side, a PV's size and a store's power
+  on the reverse-flow side) is above the substation's operating capacity, "What-if, capacity, load" or "What-if,
+  capacity, reverse" (`{total}` and `{capacity}`, each in MW) stands under the parts above Run, and again above a
+  succeeded run's result, read against that run's parts. A notice, never a blocker: Run still runs. It names no other
+  substation and no size to choose (decision 0044). The printed report leaves it out.
 
 | Key | EN |
 |---|---|
@@ -869,6 +875,8 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, scope, hours | Hour basis |
 | What-if, scope, hours, value | {hours} hours of the weather year |
 | What-if, scope, out of | Every count of hours is out of the {hours} hours of the weather year. |
+| What-if, capacity, load | The project's total on the load side, {total}, is above this substation's operating capacity, {capacity}, the capacity its headroom is read against. |
+| What-if, capacity, reverse | The project's total on the reverse-flow side, {total}, is above this substation's operating capacity, {capacity}, the capacity its headroom is read against. |
 | What-if, rename | Rename |
 | What-if, rename, field | Scenario name (up to {max} characters) |
 | What-if, rename, save | Save |
@@ -1102,6 +1110,8 @@ JA UI copy:
 | What-if, scope, hours | 時間数の母数 |
 | What-if, scope, hours, value | 気象年の{hours}時間 |
 | What-if, scope, out of | 時間数はいずれも、気象年の{hours}時間に対する値です。 |
+| What-if, capacity, load | 需要側の事業の合計{total}は、この配変の運用容量{capacity}を上回っています。接続余地の目安は、この運用容量をもとに求めています。 |
+| What-if, capacity, reverse | 逆潮流側の事業の合計{total}は、この配変の運用容量{capacity}を上回っています。接続余地の目安は、この運用容量をもとに求めています。 |
 | What-if, rename | 名前を変更 |
 | What-if, rename, field | 試算名({max}文字まで) |
 | What-if, rename, save | 保存 |
