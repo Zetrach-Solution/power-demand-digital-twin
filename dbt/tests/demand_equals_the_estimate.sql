@@ -7,13 +7,13 @@
 --   missing      an hour of the estimate's week with no row in canonical.demand: the projection was not run after the last persist, or stopped part way;
 --   differs      a row in both whose value differs at 0.01 MW, the rounding of the drift metric this replaces (dt/validate/drift_metric.py, retired with the
 --                static explorer). Two engine keys can bridge to one station and the projection keeps one of them, so a row differs only if it equals neither.
--- The champion runs are named by the rule the station_features model uses: stage2_pvaware_fy2024_ and the area in lower case, the areas of conf/run/fy2024.yaml.
+-- The champion runs are the model champion_run's, the warehouse's reading of the champion table, the pointer sync_canonical.py projects from (#1715): a promotion
+-- moves both together, and no run id is named here.
 -- The week of each run is read from canonical.demand itself, its first and last hour, and not typed here: the calendar lives in sync_canonical.py alone.
 -- Engine key to register station: the master rows of the bridge, the smallest register identifier for a key, as sync_canonical.py does.
 -- It reads canonical.demand through the view without the tier (migrate_065).
 with champion as (
-    select utility, 'stage2_pvaware_fy2024_' || lower(utility) as run_id
-    from (values ('TEPCO'), ('KANSAI'), ('CHUBU'), ('TOHOKU'), ('KYUSHU'), ('CHUGOKU'), ('HOKKAIDO'), ('HOKURIKU'), ('SHIKOKU'), ('OKINAWA')) as u(utility)
+    select utility, run_id from {{ ref('champion_run') }}
 ),
 cd as (
     select node_id, run_id, ts, demand_mw

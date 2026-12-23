@@ -142,6 +142,8 @@ select_by_migration:
     - public_data.tokyo_circuit_connections
   "202612222200":                                 # ANRE's FIT/FIP area tables (#1548): the source of the model fit_pv_installed_capacity and of the source's freshness check
     - public_data.fit_area_pv
+  "202612231600":
+    - canonical.v_champion_run                    # the view below over lab_data.champion, the current rows, three columns: the model champion_run, the warehouse's one champion pointer (#1715)
 
 # Views a later migration creates for the role, keyed by its number. The bridge validation.station_key_map holds the register's master keys AND the
 # answer key's own keys (kind = 'truth'); dbt_runner may read only the master rows, and only these three columns, through a security_barrier view that
@@ -196,6 +198,12 @@ views_by_migration:
     canonical.v_pv_curtailment:
       from: public_data.pv_curtailment_fy2024
       columns: [utility, ts, pv_curtail_mw]
+  "202612231600":             # each area's champion run, the current rows of the champion table: what dt/registry/runs.py writes and sync_canonical.py projects from.
+                              # Not the reason, who promoted it or the decision cited. dbt_runner gets nothing on lab_data.champion itself
+    canonical.v_champion_run:
+      from: lab_data.champion
+      columns: [utility, run_id, promoted_at]
+      where: "retired_at IS NULL"
 
 # The schemas it owns and may create in, one per target of profiles.yml. Nothing else is writable. Migration 030 reads `owns_schema`
 # (the dev target's, dbt_dev); the prod target's schema rides migration 061, which creates it the same way (owned by the role, nothing for PUBLIC).
