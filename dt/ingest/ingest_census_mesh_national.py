@@ -146,14 +146,14 @@ COMMENT ON TABLE public_data.census_mesh_1km IS
         if "人口" not in txt[:2000]:  # cjk-ok: data
             txt = raw.decode("utf-8-sig", "replace")
         rd = list(csv.reader(io.StringIO(txt)))
-        lab = [clean(x) for x in rd[1]]
+        labels = [clean(x) for x in rd[1]]
         try:
-            i_pop = lab.index("人口(総数)")  # cjk-ok: data
-            i_hh = lab.index("世帯総数")  # cjk-ok: data
+            i_pop = labels.index("人口(総数)")  # cjk-ok: data
+            i_hh = labels.index("世帯総数")  # cjk-ok: data
         except ValueError:
             print(
                 # cjk-ok-begin: data
-                f"  [{code}] column names do not match: {lab[:6]} ... household candidates={[x for x in lab if '世帯' in x][:3]}"
+                f"  [{code}] column names do not match: {labels[:6]} ... household candidates={[x for x in labels if '世帯' in x][:3]}"
                 # cjk-ok-end
             )
             sys.exit(1)

@@ -183,7 +183,7 @@ class _Out(io.StringIO):
 
 def test_print_key_writes_the_key_read_env_reads_once_and_never_to_a_terminal(tmp_path):
     """--print-key (the off-site copy check of pgdt-svc, #486) hands `7zz t` the key the backup encrypted with: read_env's, on one line."""
-    env_file = tmp_path / "lab.env"
+    env_file = tmp_path / "host.env"
     env_file.write_bytes(b"\xef\xbb\xbfBACKUP_ENCRYPT_PASSWORD = old\r\nBACKUP_ENCRYPT_PASSWORD =  " + KEY.encode() + b"  \r\n")
     out = _Out()
     w.print_key(env_file, out)

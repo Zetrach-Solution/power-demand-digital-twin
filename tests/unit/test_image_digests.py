@@ -278,8 +278,8 @@ class FakeBundle:
     def build_images(self, tag, glyphs, names=None, labels=None):
         for n in names:
             self.built.append(n)
-            lab = dict(labels) if self.labels_ok else {}
-            self.docker.images[f"{n}:{tag}"] = {"Id": digest_of(n + tag), "RepoDigests": [f"{n}@{digest_of(n + tag)}"], "Config": {"Labels": lab}}
+            image_labels = dict(labels) if self.labels_ok else {}
+            self.docker.images[f"{n}:{tag}"] = {"Id": digest_of(n + tag), "RepoDigests": [f"{n}@{digest_of(n + tag)}"], "Config": {"Labels": image_labels}}
 
 
 def grype_report(*found):

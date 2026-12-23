@@ -574,7 +574,7 @@ export interface paths {
          *     extension; no run id is in the file, its name or a header. Every delivery is recorded by the disclosure audit with the run id and the SHA-256. HEAD answers the headers
          *     from the file's record, Content-Length included, and records no delivery. 503 until the deployment has switched the downloads on (a manifest, an export folder, a kept
          *     audit location and `dataset_export.max_concurrent` in the disclosure policy), when the run cannot give the file, or with code `busy` while that many files are being
-         *     sent. Signed-in members and the lab.
+         *     sent. Signed-in members and the internal audience.
          */
         get: operations["getDatasetFile"];
         put?: never;
@@ -601,7 +601,7 @@ export interface paths {
          *     variable, the substation and row counts, the substations left out and why (no series of their own), the
          *     caveat and the terms. Estimates only; measured flows are not in this file. Grain station_hourly: every substation with a series goes in, whatever its capacity;
          *     one without a series is counted as left out. Every request is recorded by the disclosure audit. 503 until the deployment has
-         *     switched the export on (a kept audit location and a size limit); 413 above the size limit. Signed-in members and the lab; UTF-8 with a byte order mark.
+         *     switched the export on (a kept audit location and a size limit); 413 above the size limit. Signed-in members and the internal audience; UTF-8 with a byte order mark.
          */
         get: operations["getSeriesExport"];
         put?: never;
@@ -629,7 +629,7 @@ export interface paths {
          *     count, caveat, terms) and has a byte order mark. GeoJSON is a FeatureCollection whose features carry the same properties and the service area (a Polygon or MultiPolygon, the point
          *     for a unit that has none, null for an unplaced one), with the header block in a top-level `pgdt` member. The file name is `pgdt_list_<scope>_<build date>.csv` or `.geojson`.
          *     Grain station_summary. Every file made is recorded by the disclosure audit. 503 until the deployment has switched it on (a kept audit location), or when the build lacks the
-         *     file's copy rows; 413 above the size limit; 409 for a list from an earlier build. Signed-in members and the lab.
+         *     file's copy rows; 413 above the size limit; 409 for a list from an earlier build. Signed-in members and the internal audience.
          */
         get: operations["getStationListExport"];
         put?: never;

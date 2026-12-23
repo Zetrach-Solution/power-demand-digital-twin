@@ -799,7 +799,7 @@ def _run_svc_open_test(tmp_path, env_bytes, archives=True, key_file=True):
     (fake / "7zz").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{seen}/args"\ncat > "{seen}/stdin"\n[ "$(cat "{seen}/stdin")" = "s3cret key" ]\n',
                               encoding="utf-8")
     (fake / "7zz").chmod(0o755)
-    env_file = tmp_path / "lab.env"
+    env_file = tmp_path / "host.env"
     env_file.write_bytes(env_bytes)
     if archives:
         for stamp in ("20261212_020000", "20261213_020000"):
@@ -849,7 +849,7 @@ def test_the_svc_off_site_copy_check_hands_7zip_the_key_read_env_reads(tmp_path,
 
     r, seen = _run_svc_open_test(tmp_path, DISAGREED[case])
     assert r.returncode == 0, r.stderr
-    assert (seen / "stdin").read_text() == archive_warehouse.read_env(tmp_path / "lab.env")[archive_warehouse.KEY_NAME] + "\n" == "s3cret key\n"
+    assert (seen / "stdin").read_text() == archive_warehouse.read_env(tmp_path / "host.env")[archive_warehouse.KEY_NAME] + "\n" == "s3cret key\n"
 
 
 def test_the_prd_check_results_restore_check_its_own_database_then_load_its_rows_and_the_landing_folder_in_order():

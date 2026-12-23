@@ -81,8 +81,8 @@ def test_fields_of_stores_plain_arrays_that_load_without_pickle(tmp_path):
 
 def test_labels_are_compared_before_their_values():
     order = list(e.FIELDS)
-    for lab, val in (("R_cols", "R"), ("cov_index", "cov"), ("cov_cols", "cov"), ("lev_index", "lev")):
-        assert order.index(lab) < order.index(val)
+    for label, val in (("R_cols", "R"), ("cov_index", "cov"), ("cov_cols", "cov"), ("lev_index", "lev")):
+        assert order.index(label) < order.index(val)
 
 
 def test_intermediates_are_compared_by_label_not_by_row_order():

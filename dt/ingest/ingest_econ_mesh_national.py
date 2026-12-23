@@ -122,10 +122,10 @@ COMMENT ON TABLE public_data.econ_census_mesh_1km IS
         if "従業" not in txt[:3000] and "全産業" not in txt[:3000]:  # cjk-ok: data
             txt = raw.decode("cp932", "replace")
         rd = list(csv.reader(io.StringIO(txt)))
-        lab = [clean(x) for x in rd[1]]
+        labels = [clean(x) for x in rd[1]]
         # header check (against schema drift)
-        if not ("全産業" in lab[C_EMP] and "製造" in lab[C_MANU]):  # cjk-ok: data
-            print(f"  [{code}] column mismatch emp={lab[C_EMP]} manu={lab[C_MANU]}")
+        if not ("全産業" in labels[C_EMP] and "製造" in labels[C_MANU]):  # cjk-ok: data
+            print(f"  [{code}] column mismatch emp={labels[C_EMP]} manu={labels[C_MANU]}")
             sys.exit(1)
 
         def nv(x):

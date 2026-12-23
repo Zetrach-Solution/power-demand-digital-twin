@@ -24,11 +24,11 @@ TRANSFERRED = (40.0, 6.0, 1.0, 2.0, 1.0, 1.0, 1.0)         # lt10, ge10, its fiv
 def _sheet(i, labels, tweak=None):
     vals = NEW if f.SHEETS[i][0] != "installed_transferred" else TRANSFERRED
     rows = [r for r in HEADER]
-    for lab in labels:
+    for label in labels:
         v = list(vals)
         if tweak:
-            v = tweak(i, lab, v)
-        rows.append((lab, *v))
+            v = tweak(i, label, v)
+        rows.append((label, *v))
     totals = [sum(r[1 + k] if isinstance(r[1 + k], float) and r[1 + k] == r[1 + k] else 0.0 for r in rows[5:])
               for k in range(len(vals))]
     rows.append((f.TOTAL_LABEL, *totals))
@@ -85,12 +85,12 @@ def test_area_rows_must_be_unique_end_in_the_total_and_number_as_expected(small)
 def test_a_cell_that_is_not_a_non_negative_number_is_refused(small):
     for bad in (None, "-", -1.0, math.nan, True):
         with pytest.raises(f.Refused, match="not a non-negative number"):
-            f.parse(_book(small, tweak=lambda i, lab, v: [bad] + v[1:] if lab == "PrefB" else v), "A", header_sha=TEST_SHA)  # noqa: B023  (the closure runs in this iteration)
+            f.parse(_book(small, tweak=lambda i, label, v: [bad] + v[1:] if label == "PrefB" else v), "A", header_sha=TEST_SHA)  # noqa: B023  (the closure runs in this iteration)
 
 
 def test_the_sources_own_rounding_is_recorded_and_a_gross_difference_refused(small):
     def bands_off(by):
-        return lambda i, lab, v: v[:2] + [v[2] + by] + v[3:] if lab == "PrefB" and i == 2 else v
+        return lambda i, label, v: v[:2] + [v[2] + by] + v[3:] if label == "PrefB" and i == 2 else v
     rows, found = f.parse(_book(small, tweak=bands_off(1.0)), "A", header_sha=TEST_SHA)
     assert [(c, q, e, g) for c, _, q, e, g in found] == [("bands", "capacity_kw", 61.0, 60.0), ("bands", "capacity_kw", 181.0, 180.0)]
     assert [r[6] for r in rows if r[0] == "PrefB" and r[2] == "installed_new" and r[3] == "capacity_kw" and r[4] == "ge10kw"] == [61.0]
@@ -109,8 +109,8 @@ def test_table_a_is_checked_against_the_sum_of_its_municipalities(small):
     a, _ = f.parse(_book(small), "A", header_sha=TEST_SHA)
     munis = ["PrefAx", "PrefAy", "PrefBx", "PrefCx"]
 
-    def halve(i, lab, v):
-        return [x / 2 for x in v] if lab.startswith("PrefA") else v
+    def halve(i, label, v):
+        return [x / 2 for x in v] if label.startswith("PrefA") else v
     b, _ = f.parse(_book(munis, tweak=halve), "B", header_sha=TEST_SHA)
     n, found = f.check_a_against_b(a, b)
     assert n == 3 * (4 * 8 + 2 * 7) and found == []
