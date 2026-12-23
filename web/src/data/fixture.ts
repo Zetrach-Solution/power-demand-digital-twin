@@ -566,7 +566,11 @@ const ONE_AT_A_TIME: [string, readonly (number | string)[], (m: Modification, p:
   [
     "profile",
     ["other"],
-    (m) => (m.type === "add_load" ? { ...m, profile: m.profile === "demand" ? "flat" : "demand" } : m),
+    // A custom profile has no other (pddt_scenarios.engine._profile): the part is not moved, so it gives no row.
+    (m) =>
+      m.type === "add_load" && m.profile !== "custom"
+        ? { ...m, profile: m.profile === "demand" ? "flat" : "demand" }
+        : m,
   ],
   [
     "non_firm",
