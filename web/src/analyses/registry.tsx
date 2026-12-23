@@ -2,6 +2,7 @@ import { useMemo, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { CurveChart } from "@/components/CurveChart";
 import { HeatMap } from "@/components/HeatMap";
+import { useBundle } from "@/data/hooks";
 import type { Lang } from "@/data/types";
 import { sampleCurve } from "@/lib/curveOption";
 import { dailyProfile, windowDuration } from "@/lib/derivedViews";
@@ -131,7 +132,13 @@ function DurationCurveView({ rows, window, lang, label }: AnalysisProps) {
   );
 }
 
-function profileChart(rows: AnalysisRow[], from: number, to: number) {
+/** A number and its unit stay on one line: a no-break space between them. */
+const NBSP = String.fromCharCode(0xa0);
+
+/** An hour of the day as the profile's x labels write it. */
+const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
+
+function profileChart(rows: AnalysisRow[], from: number, to: number, lang: Lang, nameOf: (key: string) => string) {
   let lo = Infinity;
   let hi = -Infinity;
   const take = (v: number) => {
@@ -158,18 +165,33 @@ function profileChart(rows: AnalysisRow[], from: number, to: number) {
     lit.p.p90.forEach(take);
   }
   const r = range(Number.isFinite(lo) ? lo : 0, Number.isFinite(hi) ? hi : 0);
+  // The drawn values as text beside the chart (WCAG 2.2 SC 1.1.1): every station's means, the highlighted station's first and with its band. An hour with no value is a dash, never 0.
+  const mw = (v: number) => (Number.isFinite(v) ? `${nf(v, lang, 1, true)}${NBSP}${MW}` : "—");
+  const values = (lit ? [lit, ...profiles.filter((x) => x !== lit)] : profiles).map(({ r: row, p }) => ({
+    key: row.key,
+    name: nameOf(row.key),
+    items: Array.from(p.mean, (m, h) => {
+      const band = row === lit?.r && Number.isFinite(m) ? ` (${nf(p.p10[h]!, lang, 1, true)}–${mw(p.p90[h]!)})` : "";
+      return `${hh(h)}: ${mw(m)}${band}`;
+    }),
+  }));
   return {
     lines,
+    values,
     band: lit ? { lo: Array.from(lit.p.p10), hi: Array.from(lit.p.p90), token: stationToken(lit.r.place) } : undefined,
     range: r,
     yTicks: labelledTicks(r[0], r[1]),
-    xLabels: new Map([0, 6, 12, 18].map((h) => [h, `${String(h).padStart(2, "0")}:00`])),
+    xLabels: new Map([0, 6, 12, 18].map((h) => [h, hh(h)])),
   };
 }
 
 function DailyProfileView({ rows, window, cursor, lang, label }: AnalysisProps) {
   const [from, to] = window;
-  const chart = useMemo(() => profileChart(rows, from, to), [rows, from, to]);
+  const units = useBundle().data?.units;
+  const chart = useMemo(
+    () => profileChart(rows, from, to, lang, (key) => units?.find((u) => u.key === key)?.name ?? key),
+    [rows, from, to, lang, units],
+  );
   return (
     <CurveChart
       {...chart}

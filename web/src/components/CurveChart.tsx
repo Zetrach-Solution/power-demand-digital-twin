@@ -28,6 +28,8 @@ interface Props extends Omit<CurveInput, "colours" | "resolve" | "marks"> {
   /** Where a vertical line marks the time cursor along the horizontal axis (0 to 1): the cursor's hour of the day on the daily profile. */
   cursorAt?: number;
   cursorTestId?: string;
+  /** What the chart draws, as text beside the named image (WCAG 2.2 SC 1.1.1): one list per station, named by the station, one item per point. */
+  values?: { key: string; name: string; items: string[] }[];
 }
 
 /**
@@ -45,6 +47,7 @@ export function CurveChart({
   marks = [],
   cursorAt,
   cursorTestId,
+  values = [],
   ...input
 }: Props) {
   const { range, xUnit } = input;
@@ -129,6 +132,13 @@ export function CurveChart({
           ))}
         </ul>
       )}
+      {values.map((v) => (
+        <ul key={v.key} className="sr-only" aria-label={v.name} data-testid={`${testId}-values`} data-station={v.key}>
+          {v.items.map((s, i) => (
+            <li key={i}>{s}</li>
+          ))}
+        </ul>
+      ))}
     </div>
   );
 }
