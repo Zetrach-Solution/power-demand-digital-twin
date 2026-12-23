@@ -451,3 +451,28 @@ Compare the DAG list of the Airflow UI with the files of `orchestration/dags/`. 
 ### Mitigation
 
 Deploy main, or change git; never the host by hand.
+
+## PgdtSourceStale
+
+### Meaning
+
+dbt source freshness holds a source past its error threshold, and the period named is missing for the utility named: the first
+missing month or fiscal year of a completeness source, or `loaded-<YYYYMMDD>` with utility `ALL` for a source dated by its load time.
+`pgdt_verify`'s task `source_freshness` sends the gauge each night the gap lasts (`dt/publish/freshness_rows.py --report-sources`);
+the thresholds are the rule at the top of `dbt/models/sources_inputs.yml`.
+
+### Impact
+
+A `ticket` of `data-platform`, one issue per source, its body listing every utility and period behind. The data the source feeds is
+older than its cadence allows in those areas. The DAG run stays green, so a pipeline failure of `pgdt_verify` still opens its own issue.
+
+### Diagnosis
+
+The log of the task `source_freshness` names each partition it reported (`stale: pgdt.source_stale....`); dbt's own verdicts are in
+`$PGDT_DAG_STATE_DIR/dbt/sources.json`. Whether the utility publishes the period is the release watcher's (`pgdt_release_check`) and
+the source's inventory row (`published_through`) says what was last checked by hand.
+
+### Mitigation
+
+Load the missing period: the source's loader DAG, or a fetcher for a utility that has none. A load ends the alert: the next night
+sends no gauge, and the series expires a day after the last one. Never edit a freshness threshold or a `loaded_at_query` to quiet it.
