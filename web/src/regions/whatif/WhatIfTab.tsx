@@ -23,7 +23,6 @@ import {
   HEADROOM_KINDS,
   KINDS,
   KIND_ROW,
-  DISPATCHES,
   NEW_PART,
   PARTS_MAX,
   SHARE,
@@ -34,6 +33,7 @@ import {
   compareRunParts,
   compareRuns,
   connectionRowsOf,
+  dispatchesOf,
   fieldsOf,
   figuresOf,
   flagsKept,
@@ -275,6 +275,7 @@ export function WhatIfTab() {
             id={`${id}-${i}`}
             position={i}
             part={p}
+            dispatches={dispatchesOf(parts, i)}
             combined={combined}
             tried={tried}
             lang={lang}
@@ -403,6 +404,7 @@ function PartFields({
   id,
   position,
   part,
+  dispatches,
   combined,
   tried,
   lang,
@@ -412,6 +414,8 @@ function PartFields({
   id: string;
   position: number;
   part: Part;
+  /** The dispatch modes offered (`dispatchesOf`): capture only after an added PV. */
+  dispatches: Dispatch[];
   combined: boolean;
   tried: boolean;
   lang: Lang;
@@ -489,7 +493,7 @@ function PartFields({
             onChange={(e) => onChange({ dispatch: e.target.value as Dispatch })}
             data-testid="whatif-dispatch"
           >
-            {DISPATCHES.map((d) => (
+            {dispatches.map((d) => (
               <option key={d} value={d}>
                 {t(DISPATCH_ROW[d])}
               </option>

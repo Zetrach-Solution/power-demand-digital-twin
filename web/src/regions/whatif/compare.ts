@@ -36,7 +36,17 @@ export const LOAD_CURTAILED = "load_curtailed_energy_kwh";
 /** An added PV's or added load's storage-backed firm size (pddt_scenarios.engine.STORAGE_BACKED, #1809): only a run with storage has it. A connection row. */
 export const STORAGE_BACKED = "storage_backed_firm_size_kw";
 
-type Kpi = (typeof KPIS)[number];
+/**
+ * A capture store's own KPIs (#1846, pddt_scenarios.d3_added_storage in its `capture` mode): the curtailed PV energy it charges in kWh and that energy's
+ * share of the curtailed PV, a fraction. Part rows only, after the storage KPIs: a capture store always follows an added PV, so its run is combined.
+ * A run without them has no row, never a zero.
+ */
+export const CAPTURE_KPIS = ["captured_energy_kwh", "captured_share"] as const;
+
+type RowKpi = (typeof KPIS)[number];
+type Kpi = RowKpi | (typeof CAPTURE_KPIS)[number];
+/** The part rows' KPIs in the order shown: the tab's, then a capture store's. */
+const PART_ORDER: readonly Kpi[] = [...KPIS, ...CAPTURE_KPIS];
 type Modification = NonNullable<ScenarioSpec["modifications"]>[number];
 type Kind = Modification["type"];
 type Connection = Extract<Modification, { type: "add_load" }>["connection"];
@@ -134,11 +144,14 @@ export function connectionKpis(l: LoadConnection): { kpi: ConnectionKpi; value: 
   return all.flatMap(([kpi, value]) => (value === null ? [] : [{ kpi, value }]));
 }
 
-/** A part's own KPIs a combined project shows: the flow KPIs are the scenario's, one connection's, so a part's own flow KPIs are not drawn. */
-export const PART_KPIS: readonly Kpi[] = KPIS.slice(3);
+/**
+ * A part's own KPIs a combined project shows: the flow KPIs are the scenario's, one connection's, so a part's own flow KPIs are not drawn. A capture store's
+ * (`CAPTURE_KPIS`) come last.
+ */
+export const PART_KPIS: readonly Kpi[] = PART_ORDER.slice(3);
 
 export interface CompareRow {
-  kpi: Kpi;
+  kpi: RowKpi;
   base: number | null;
   scenario: number;
 }
@@ -190,7 +203,7 @@ export function partRows(rows: ScenarioKpiRow[], station: string): PartRow[] {
   if (!combined) return [];
   return own
     .flatMap((o) => (PART_KPIS.includes(o.kpi as Kpi) ? [{ ...o, kpi: o.kpi as Kpi }] : []))
-    .sort((a, b) => a.position - b.position || KPIS.indexOf(a.kpi) - KPIS.indexOf(b.kpi))
+    .sort((a, b) => a.position - b.position || PART_ORDER.indexOf(a.kpi) - PART_ORDER.indexOf(b.kpi))
     .map(({ position, type, kpi, value }) => ({ position, type, kpi, scenario: value }));
 }
 
@@ -259,7 +272,10 @@ export function compareRunParts(first: ComparedRun, second: ComparedRun, station
   const b = new Map(partRows(second.kpis, station).map((p) => [key(p), p]));
   return [...new Map([...a, ...b]).values()]
     .sort(
-      (p, q) => p.position - q.position || p.type.localeCompare(q.type) || KPIS.indexOf(p.kpi) - KPIS.indexOf(q.kpi),
+      (p, q) =>
+        p.position - q.position ||
+        p.type.localeCompare(q.type) ||
+        PART_ORDER.indexOf(p.kpi) - PART_ORDER.indexOf(q.kpi),
     )
     .map(({ position, type, kpi }) => {
       const x = a.get(key({ position, type, kpi }))?.scenario ?? null;

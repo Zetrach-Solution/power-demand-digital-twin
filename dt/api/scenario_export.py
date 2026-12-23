@@ -10,7 +10,8 @@ it and the change, as CSV or GeoJSON. The downloadable screening result of a hos
     A KPI with no base has an empty `without_project` and `change`, never zero.
   * A combined project's part rows follow the station's KPIs, `kpi` `part<n>.<kpi>` (n counted from 1, the order entered) and `kpi_label` the
     "What-if, file, part" row, with `with_project` alone; in GeoJSON they are the properties `part<n>.<kpi>`. A run of one part has none, so its
-    file is as it was.
+    file is as it was. A capture store's (#1846) are its storage rows, then the curtailed PV energy it captured and that energy's share of the
+    curtailed PV (a fraction, as every share in the file), `CAPTURE_KPIS`; a run without them has no such row.
   * Each added load's connection rows (#1694) come last, as the tab's `loadConnectionsOf` reads them (`connection_rows`): its firm size and, when
     flexible, the hours, energy and share curtailed, named and labelled as part rows with a "What-if, flexible" row for the KPI's. An added
     PV's are its firm size (#1801), labelled "What-if, pv, firm size", then the hours it is curtailed and the share of its annual energy
@@ -62,8 +63,11 @@ KPIS = (
     "charged_energy_kwh",
     "discharged_energy_kwh",
 )  # the tab's KPIS, in its order
+# A capture store's own KPIs (#1846), the tab's CAPTURE_KPIS: part rows only, after the storage KPIs; a run without them has no row, never a zero.
+CAPTURE_KPIS = ("captured_energy_kwh", "captured_share")
+PART_ORDER = (*KPIS, *CAPTURE_KPIS)
 # A part's own KPIs a combined project shows: the flow KPIs are the scenario's, one connection's.
-PART_KPIS = KPIS[3:]
+PART_KPIS = PART_ORDER[3:]
 KIND_ROW = {
     "add_load": "What-if, kind, demand",
     "add_storage": "What-if, kind, storage",
@@ -99,7 +103,7 @@ HEADROOM_ROWS = (
     "What-if, caveat",
     "What-if, unit, power",
     *KIND_ROW.values(),
-    *(f"What-if, kpi, {k}" for k in KPIS),
+    *(f"What-if, kpi, {k}" for k in PART_ORDER),
     "What-if, connection",
     *CONNECTION_ROW.values(),
     "What-if, connection, share",
@@ -203,7 +207,7 @@ def part_rows(rows: Sequence[Mapping[str, Any]], station: str) -> list[dict[str,
     kept = [o for o in own if o[2] in PART_KPIS and o[3] is not None]
     return [
         {"position": p, "type": t, "kpi": k, "scenario": v}
-        for p, t, k, v in sorted(kept, key=lambda o: (o[0], KPIS.index(o[2])))
+        for p, t, k, v in sorted(kept, key=lambda o: (o[0], PART_ORDER.index(o[2])))
     ]
 
 
@@ -259,7 +263,7 @@ def compare_run_parts(
     def by(run: Mapping[str, Any]) -> dict[tuple[Any, ...], Mapping[str, Any]]:
         return {(p["position"], p["type"], p["kpi"]): p for p in part_rows(run["kpis"], station)}
 
-    return _side_by_side(by(first), by(second), lambda k: (k[0], k[1], KPIS.index(k[2])))
+    return _side_by_side(by(first), by(second), lambda k: (k[0], k[1], PART_ORDER.index(k[2])))
 
 
 def _connection(m: Mapping[str, Any]) -> str:
@@ -566,4 +570,4 @@ def _part_kpi(p: Mapping[str, Any]) -> str:
 def _part_order(name: str) -> tuple[int, int]:
     """A part column's place: by part, then the tab's KPI order with the connection figures after it."""
     part, _, kpi = name.partition(".")
-    return int(part[4:]), (*KPIS, *CONNECTION_ORDER).index(kpi)
+    return int(part[4:]), (*PART_ORDER, *CONNECTION_ORDER).index(kpi)

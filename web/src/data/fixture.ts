@@ -397,7 +397,8 @@ function storageAt(mods: Modification[]) {
   const kw = new Array<number>(HOURS).fill(0);
   const soc_kwh = new Array<number>(HOURS).fill(0);
   for (const m of mods) {
-    if (m.type !== "add_storage") continue;
+    // A capture store (#1846) has nothing to capture where the fixture curtails no added PV: it neither charges nor discharges.
+    if (m.type !== "add_storage" || m.dispatch === "capture") continue;
     const full = m.power_kw * m.duration_h * m.round_trip_efficiency;
     for (let h = 0; h < HOURS; h++) {
       const k = h % 24;
@@ -453,8 +454,11 @@ function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
         : []),
     ];
   }
-  const charged = m.power_kw * m.duration_h * 365;
+  // A capture store (#1846) charges only from curtailed PV, none from the grid; the fixture curtails no added PV, so it captures and discharges nothing.
+  const capture = m.dispatch === "capture";
+  const charged = capture ? 0 : m.power_kw * m.duration_h * 365;
   return [
+    ...(capture ? [row("captured_energy_kwh", 0), row("captured_share", 0)] : []),
     row("charged_energy_kwh", charged),
     row("curtailed_energy_kwh", 0),
     row("discharged_energy_kwh", charged * m.round_trip_efficiency),

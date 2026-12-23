@@ -93,7 +93,13 @@ export type Values = Record<Field, string>;
 export type Profile = "flat" | "demand";
 /** Added storage's dispatch modes, as the API names them; the first is its default. */
 export type Dispatch = Extract<Modification, { type: "add_storage" }>["dispatch"];
-export const DISPATCHES: [Dispatch, ...Dispatch[]] = ["reverse_flow", "peak_shave"];
+export const DISPATCHES: [Dispatch, ...Dispatch[]] = ["reverse_flow", "peak_shave", "capture"];
+/**
+ * The dispatch modes the form offers the storage part at `index`: `capture` (#1846) only where an added PV comes before it, as the spec refuses a capture
+ * store with no add_pv before it.
+ */
+export const dispatchesOf = (parts: Pick<Part, "kind">[], index: number): Dispatch[] =>
+  parts.slice(0, index).some((p) => p.kind === "add_pv") ? DISPATCHES : DISPATCHES.filter((d) => d !== "capture");
 /** Added load's connections, as the API names them; the first, firm, is its default. */
 export type Connection = Extract<Modification, { type: "add_load" }>["connection"];
 export const CONNECTIONS: [Connection, ...Connection[]] = ["firm", "flexible"];
@@ -765,6 +771,7 @@ const PROFILE_ROW = { flat: "What-if, profile, flat", demand: "What-if, profile,
 export const DISPATCH_ROW: Record<Dispatch, string> = {
   reverse_flow: "What-if, dispatch, reverse flow",
   peak_shave: "What-if, dispatch, peak shave",
+  capture: "What-if, dispatch, capture",
 };
 export const CONNECTION_ROW: Record<Connection, string> = {
   firm: "What-if, connection, firm",
@@ -870,12 +877,15 @@ export const assumptionsText = (rows: Assumption[]) =>
   rows.map((r) => `${r.label}: ${r.value}${r.unit ? ` ${r.unit}` : ""}${r.source ? ` (${r.source})` : ""}`).join("\n");
 
 const ENERGY = /_kwh$/;
+const SHARE_KPI = /_share$/;
 
-/** A KPI's value with its unit, and a change with its sign. */
+/** A KPI's value with its unit, and a change with its sign; a share (a capture store's `captured_share`, #1846) in percent. */
 export function figuresOf(t: TFunction, lang: Lang) {
   const unit = (kpi: string) => t(ENERGY.test(kpi) ? "What-if, unit, energy" : "What-if, unit, hours");
-  const figure = (v: number, kpi: string) => `${nf(v, lang, 0)} ${unit(kpi)}`;
-  const change = (v: number, kpi: string) => `${nf(v, lang, 0, false, true)} ${unit(kpi)}`;
+  const figure = (v: number, kpi: string) =>
+    SHARE_KPI.test(kpi) ? `${nf(v * 100, lang, 1)}%` : `${nf(v, lang, 0)} ${unit(kpi)}`;
+  const change = (v: number, kpi: string) =>
+    SHARE_KPI.test(kpi) ? `${nf(v * 100, lang, 1, false, true)}%` : `${nf(v, lang, 0, false, true)} ${unit(kpi)}`;
   return { figure, change };
 }
 
@@ -1003,6 +1013,7 @@ export function reportOf(input: ReportInput, t: TFunction, lang: Lang): ReportSe
 }
 
 export {
+  CAPTURE_KPIS,
   CONNECTION_KPI_ROW,
   KPIS,
   LOAD_CURTAILED,
