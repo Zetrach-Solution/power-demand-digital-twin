@@ -263,6 +263,11 @@ def answers():
                                           (scenarios.DONE, "B/1", [scenarios.ORG]), (scenarios.DONE, "A/1", [])):                   # 404, 403
             got = call(app, f"/v1/scenarios/runs/{run_id}/stations/{key}/hourly", headers=scenarios.bearer(organisation, audience=audience))
             out.append(("/v1/scenarios/runs/{run_id}/stations/{key}/hourly", audience, got["status"], json.loads(got["body"])))
+        screen = scenarios.screen_app(scenarios.FakeRuns())
+        for run_id, organisation, query in ((scenarios.DONE, [scenarios.ORG], "order=reverse_flow_hours"), (scenarios.MINE, [scenarios.ORG], ""),   # 200, 409
+                                            (scenarios.THEIRS, [scenarios.ORG], ""), (scenarios.DONE, [], ""), (scenarios.DONE, [scenarios.ORG], "order=x")):  # 404, 403, 400
+            got = call(screen, f"/v1/scenarios/runs/{run_id}/stations", headers=scenarios.bearer(organisation, audience=audience), query=query)
+            out.append(("/v1/scenarios/runs/{run_id}/stations", audience, got["status"], json.loads(got["body"])))
         for sealed, organisation in ((scenarios.SealedStore(), [scenarios.ORG]), (scenarios.SealedStore(), []), (scenarios.SealedStore(None), [scenarios.ORG])):  # 200, 403, 503
             got = call(api.create_app(sealed, resolve=scenarios.RESOLVE), "/v1/scenarios/base-case", headers=scenarios.bearer(organisation, audience=audience))
             out.append(("/v1/scenarios/base-case", audience, got["status"], json.loads(got["body"])))

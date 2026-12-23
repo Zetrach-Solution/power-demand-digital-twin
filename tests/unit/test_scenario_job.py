@@ -214,6 +214,41 @@ def test_a_queued_run_goes_through_plan_every_area_and_succeed(
     ]
 
 
+def _screened(
+    spec: ScenarioSpec, catalog: SqlCatalog, client: MlflowClient
+) -> dict[str, dict[str, float]]:
+    """Each station's KPIs of one run of `spec` taken through plan, every area and succeed."""
+    store, source = MemoryRuns(), Synthetic()
+    run_id = store.add(spec)
+    for a in job.plan(run_id, store=store, catalog=catalog, source=source, client=client):
+        job.run_area(run_id, a, store=store, catalog=catalog, source=source, client=client)
+    job.succeed(run_id, store=store, catalog=catalog, client=client)
+    return {d.station_id: dict(d.kpis) for d in lake.read_result(catalog, spec_hash(spec), run_id)}
+
+
+@pytest.mark.parametrize("stations", [["kanto-1", "kyushu-2"], ["kanto-1", "kanto-3", "kyushu-2"]])
+def test_each_station_of_a_multi_site_screening_gets_the_kpis_of_its_own_one_station_run(
+    catalog: SqlCatalog, client: MlflowClient, stations: list[str]
+):
+    """Multi-site screening (#1940): the What-if form submits one project's parts, in the same order, at every station of one spec. Each station is
+    run on its own base case alone (`station_spec`), so its KPIs are the ones a run of the project at that station alone gets, whatever the others."""
+    parts = [
+        {"type": "add_pv", "size_kw": 120},
+        {"type": "add_storage", "power_kw": 50, "duration_h": 2},
+    ]
+
+    def at(*where: str) -> ScenarioSpec:
+        mods = [{**p, "station_id": s} for s in where for p in parts]
+        return ScenarioSpec.model_validate(
+            {"base_case": {"model_name": "m", "weather_year": 2024}, "modifications": mods}
+        )
+
+    together = _screened(at(*stations), catalog, client)
+    assert sorted(together) == sorted(stations)
+    for s in stations:
+        assert together[s] == _screened(at(s), catalog, client)[s], s
+
+
 def test_the_kpi_snapshot_is_the_one_the_last_hourly_snapshot_names_and_none_without_one(
     catalog: SqlCatalog,
     client: MlflowClient,

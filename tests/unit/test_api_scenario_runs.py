@@ -949,6 +949,99 @@ def test_the_export_route_declares_its_reads_the_station_lists_and_the_organisat
                                    api.READS_ORGANISATION_KEY: ["scenario.scenario_run", "scenario.scenario_result_kpi"]}
 
 
+# ---- a multi-site screening's stations: GET /v1/scenarios/runs/{run_id}/stations (#1940) ---------------------------------------------------------
+STATIONS_PATH = "/v1/scenarios/runs/{run_id}/stations"
+# A/1 and B/1 tie on overload hours; A/3 has no base and no reverse flow; A/2 is not counted; Z/9 is a key the register does not hold.
+SCREEN_KPIS = [{"station_id": s, "kpi": k, "value": v} for s, k, v in (
+    ("A/1", "overload_hours_base", 2.0), ("A/1", "overload_hours", 5.0), ("A/1", "reverse_flow_hours", 1.0), ("A/1", "reverse_flow_hours_base", 1.0),
+    ("B/1", "overload_hours_base", 1.0), ("B/1", "overload_hours", 5.0), ("B/1", "reverse_flow_hours", 0.0), ("A/3", "overload_hours", 3.0),
+    ("A/2", "overload_hours", 0.0), ("Z/9", "overload_hours", 1.0))]
+COUNTED = {"B/1": True, "A/1": True, "A/3": True, "A/2": False}
+
+
+class ScreenDb(ExportDb):
+    """The result file's fake publication database, its register rows with the counted flag."""
+
+    def __call__(self, view, sql, params=()):
+        rows = super().__call__(view, sql, params)
+        if "s.station_key = ANY(%s)" in sql:
+            assert "s.rank_eligible_member" in sql
+            rows = [{**r, "rank_eligible_member": COUNTED[r["station_key"]]} for r in rows]
+        return rows
+
+
+def screen_app(runs):
+    """The app over `runs`, DONE's KPIs being SCREEN_KPIS, and a register that says which stations are counted."""
+    runs.kpi_rows[DONE] = SCREEN_KPIS
+    return api.create_app(pubstore.PubStore(ScreenDb(), "0.4.1"), resolve=RESOLVE, scenario_runs=lambda: runs)
+
+
+def screened(app, run_id=DONE, query="", **claims):
+    got = call(app, STATIONS_PATH.format(run_id=run_id), headers=bearer(**({"organization": [ORG]} | claims)), query=query)
+    return got["status"], json.loads(got["body"]) if got["body"] else None
+
+
+def test_counted_stations_come_first_by_the_kpi_ties_by_key_and_each_kpi_is_paired_as_the_file_pairs_it():
+    status, body = screened(screen_app(FakeRuns()))
+    assert status == 200 and (body["run_id"], body["spec_hash"], body["order"]) == (DONE, "h3", "overload_hours")
+    assert [(s["station_id"], s["counted"]) for s in body["stations"]] == [("A/3", True), ("A/1", True), ("B/1", True), ("A/2", False), ("Z/9", False)]
+    a1 = body["stations"][1]["kpis"]
+    assert a1["overload_hours"] == {"base": 2.0, "scenario": 5.0, "change": 3.0} and a1["reverse_flow_hours"] == {"base": 1.0, "scenario": 1.0, "change": 0.0}
+    assert a1["curtailed_energy_kwh"] == {"base": None, "scenario": None, "change": None}            # none served: null, never zero
+    assert body["stations"][0]["kpis"]["overload_hours"] == {"base": None, "scenario": 3.0, "change": None}
+    # by another KPI: a counted station without it after the counted ones with it, the stations not counted still last
+    _, body = screened(screen_app(FakeRuns()), query="order=reverse_flow_hours")
+    assert body["order"] == "reverse_flow_hours" and [s["station_id"] for s in body["stations"]] == ["B/1", "A/1", "A/3", "A/2", "Z/9"]
+
+
+def test_a_station_not_counted_comes_last_with_its_reason_and_a_key_the_register_lacks_has_none():
+    _, body = screened(screen_app(FakeRuns()))
+    assert [(s["station_id"], s["reason"]) for s in body["stations"] if not s["counted"]] == [("A/2", "negative-demand"), ("Z/9", None)]
+    assert all(s["reason"] is None for s in body["stations"] if s["counted"])                         # A/1's flag is served only when not counted
+
+
+def test_another_organisations_run_is_the_unknown_runs_one_404_and_a_run_not_succeeded_is_409_not_ready():
+    app = screen_app(FakeRuns())
+    answers = [call(app, STATIONS_PATH.format(run_id=r), headers=bearer(organization=[ORG])) for r in (THEIRS_DONE, UNKNOWN, "not-a-uuid")]
+    assert {a["status"] for a in answers} == {404} and len({answered(a) for a in answers}) == 1
+    assert answers[0]["body"] == get(make_app(), UNKNOWN)["body"]
+    assert screened(app, MINE) == (409, {**NOT_READY_BODY, "status": "running"})
+
+
+@pytest.mark.parametrize("query", ["order=added_energy_kwh", "order=x", "order=overload_hours&order=overload_hours", "limit=5", "lang=en"])
+def test_an_unknown_order_another_parameter_or_a_repeat_is_the_fixed_400_and_the_store_is_never_asked(query):
+    runs = FakeRuns()
+    assert screened(screen_app(runs), query=query) == (400, {"code": "bad-request", "message": "invalid request"}) and runs.calls == []
+
+
+def test_the_stations_need_one_organisation_an_unusable_store_is_503_and_the_route_declares_the_kpi_grain():
+    runs = FakeRuns()
+    assert screened(screen_app(runs), organization=[])[0] == 403 and runs.calls == []
+    app = api.create_app(FixtureStore(), resolve=RESOLVE, scenario_runs=lambda: pubstore.ScenarioRuns(env={}))
+    assert screened(app) == (503, {"code": "unavailable", "message": "unavailable"})
+    route = next(r for r in make_app().routes if getattr(r, "path", "") == STATIONS_PATH)
+    assert route.openapi_extra == {api.GRAIN_KEY: "station_summary", api.READS_KEY: scenarios.STATIONS_READS,
+                                   api.READS_ORGANISATION_KEY: ["scenario.scenario_result_kpi"]}
+
+
+def test_a_multi_site_runs_connection_rows_count_each_stations_own_parts_as_the_engine_runs_them():
+    mods = [{"type": "add_load", "station_id": s, "size_kw": 10.0} for s in ("A/1", "B/1")]
+    rows = [{"station_id": s, "kpi": "firm_size_kw", "value": 7.0} for s in ("A/1", "B/1")]
+    found = [(s, c["position"]) for s in ("A/1", "B/1") for c in scenario_export.connection_rows(rows, s, mods)]
+    assert found == [("A/1", 0), ("B/1", 0)]
+
+
+def test_the_screening_bound_is_the_hourly_serving_bound_and_the_custom_profiles_one_spec_carries():
+    """The form's bounds (#1940), declared once in the contract: the stations a project is screened at, each still served its hours, and the custom
+    load profiles a spec carries."""
+    import yaml
+
+    from pddt_scenarios.limits import CUSTOM_PROFILES_MAX
+    bound = api.contract()["paths"]["/v1/scenarios/runs"]["post"]["x-screening"]
+    lake = yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["lake_target"]
+    assert bound == {"stations_max": lake["hourly_stations_max"], "custom_profiles_max": CUSTOM_PROFILES_MAX}
+
+
 # ---- two runs side by side as a file: the export with compare (#1767) --------------------------------------------------------------------------
 SECOND = str(uuid.UUID(int=6))
 SECOND_KPIS = [{"station_id": s, "kpi": k, "value": v} for s, k, v in (

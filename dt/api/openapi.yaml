@@ -692,6 +692,10 @@ paths:
     post:
       tags: [scenarios]
       operationId: submitScenarioRun
+      # The What-if form's multi-site screening bounds (#1940), one JSON line that web/scripts/scenario-bounds.mjs reads: the stations one project is
+      # screened at, the hourly serving bound (dbt var lake_target.hourly_stations_max), and the custom load profiles one spec carries
+      # (pddt_scenarios.limits.CUSTOM_PROFILES_MAX). The spec's own bounds and the 422 stay the authority; tests/unit/test_api_contract.py holds both.
+      x-screening: {"stations_max": 10, "custom_profiles_max": 8}
       summary: Submit a scenario spec as a run of the caller's organisation.
       description: |
         The write half of the Async Request-Reply pattern (decision 0081 points 3, 5.3 and 6), and the one route that is not GET. The body is a scenario
@@ -789,6 +793,32 @@ paths:
         - {name: cursor, in: query, schema: {type: string, maxLength: 512, pattern: "^[A-Za-z0-9_-]+$"}, description: "The `next` of the previous page, as it was given: base64url of a station id (at most 64 characters) and a KPI name."}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRunKpis"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409":
+          description: the run has not succeeded
+          content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRunNotReady"}}}
+        "503": {$ref: "#/components/responses/Error"}
+  /v1/scenarios/runs/{run_id}/stations:
+    get:
+      tags: [scenarios]
+      operationId: getScenarioRunStations
+      summary: A succeeded run's stations, counted substations first, ordered by a constraint KPI.
+      description: |
+        Multi-site screening (#1940): one project screened at several substations in one run, each on its own base case, read back as one row per
+        station. `counted` is whether the substation is among the counted substations (the register's `rank_eligible_member`); `reason` is its flag's
+        code when it is not, null otherwise, and null for a key the register does not hold, which is not counted. Each of the four constraint KPIs is the
+        KPI route's base, scenario and change, paired as the result file pairs them; null where the run serves none. Counted substations come first, by
+        the scenario value of `order` ascending, a station without one after them, ties by key in byte order; then the substations not counted, by key.
+        The ranking is the server's: a client never orders the rows. A screening delta, never a verdict. The organisation, the 403, the one 404, the 409
+        `not_ready` and the 503 are the KPI route's; any other parameter, a repeat or an `order` outside the four is the one fixed 400. Declared grain
+        station_summary.
+      parameters:
+        - {$ref: "#/components/parameters/ScenarioRunId"}
+        - {name: order, in: query, required: false, schema: {$ref: "#/components/schemas/ScenarioScreenKpi"}}
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRunStations"}}}}
         "400": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
@@ -1325,6 +1355,42 @@ components:
         limit: {type: integer}
         truncated: {type: boolean, description: True when the run has more rows after this page.}
         next: {type: [string, "null"], description: "The cursor of the next page; null on the last."}
+    ScenarioScreenKpi: {type: string, enum: [overload_hours, overload_energy_kwh, reverse_flow_hours, curtailed_energy_kwh], default: overload_hours, description: "A constraint KPI a multi-site screening is ordered by."}
+    ScenarioScreenedValue:
+      type: object
+      additionalProperties: false
+      required: [base, scenario, change]
+      properties:
+        base: {type: [number, "null"], description: "Without the project; null where the run serves no base."}
+        scenario: {type: [number, "null"], description: "With the project; null where the run serves none."}
+        change: {type: [number, "null"], description: "The scenario less the base; null where either is."}
+    ScenarioRunStations:
+      type: object
+      additionalProperties: false
+      required: [run_id, spec_hash, order, stations]
+      properties:
+        run_id: {type: string, format: uuid}
+        spec_hash: {type: string, description: "The run's scenario version, the hash of its specification."}
+        order: {$ref: "#/components/schemas/ScenarioScreenKpi"}
+        stations:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [station_id, counted, reason, kpis]
+            properties:
+              station_id: {type: string, description: "The register key."}
+              counted: {type: boolean, description: "Among the counted substations (rank_eligible_member)."}
+              reason: {type: [string, "null"], description: "Why it is not counted, as the bundle's flagReason code; null when counted or not given."}
+              kpis:
+                type: object
+                additionalProperties: false
+                required: [overload_hours, overload_energy_kwh, reverse_flow_hours, curtailed_energy_kwh]
+                properties:
+                  overload_hours: {$ref: "#/components/schemas/ScenarioScreenedValue"}
+                  overload_energy_kwh: {$ref: "#/components/schemas/ScenarioScreenedValue"}
+                  reverse_flow_hours: {$ref: "#/components/schemas/ScenarioScreenedValue"}
+                  curtailed_energy_kwh: {$ref: "#/components/schemas/ScenarioScreenedValue"}
     ScenarioRunNotReady:
       type: object
       additionalProperties: false
