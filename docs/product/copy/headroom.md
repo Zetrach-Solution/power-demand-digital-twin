@@ -675,6 +675,16 @@ first. The rows live here, not in a file of their own, because the tab is part o
   succeeded run's result, read against that run's parts. A notice, never a blocker: Run still runs. It names no other
   substation and no size to choose (decision 0044). The printed report leaves it out. The rows are keyed by the side
   of the margin, "forward" and "reverse", as the month-hour rows are.
+- **Multi-site screening** ([#1940](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1940), glossary):
+  "What-if, sites" labels a search over the substations that adds each as a removable chip ("What-if, sites, remove",
+  `{name}`), "What-if, sites, hint" under it (`{more}`, the bound less the inspector's station, from the API) and
+  "What-if, sites, full" (`{max}`) once it is reached. Run screens the same parts at every station. While the custom
+  profiles would pass the API's bound, "What-if, submit, profiles" (`{max}`, `{n}`) sits under Run. A run of more than
+  one station shows "What-if, sites, table" above the result: a select "What-if, sites, order" offering the four
+  "What-if, kpi" rows of the constraint KPIs, the scope line "What-if, sites, scope" (`{counted}`, `{n}`) and, when
+  some are not counted, "What-if, sites, scope, rest" (`{rest}`), the columns "What-if, sites, substation" and the
+  "What-if, column" rows, each row not counted with grid-web's "notCounted" reason, and "What-if, sites, caveat" beside
+  it. The order is the API's, never the page's. No row says fits, suitable, best, recommended, candidate or passes.
 
 | Key | EN |
 |---|---|
@@ -902,6 +912,17 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, scope, out of | Every count of hours is out of the {hours} hours of the weather year. |
 | What-if, capacity, forward | The project's total on the load side, {total}, is above this substation's operating capacity, {capacity}, the capacity its headroom is read against. |
 | What-if, capacity, reverse | The project's total on the reverse-flow side, {total}, is above this substation's operating capacity, {capacity}, the capacity its headroom is read against. |
+| What-if, sites | Also screen at |
+| What-if, sites, hint | Up to {more} more substations. The same parts run at each, on its own estimated year. |
+| What-if, sites, remove | Remove {name} |
+| What-if, sites, full | One run screens at most {max} substations. Remove one to add another. |
+| What-if, submit, profiles | One run carries at most {max} own load profiles, and this one would carry {n}: screen at fewer substations or choose another profile. |
+| What-if, sites, table | Substations screened |
+| What-if, sites, order | Order by, with the project |
+| What-if, sites, substation | Substation |
+| What-if, sites, scope | {counted} of the {n} substations screened are counted substations. They come first, the lowest value with the project first. |
+| What-if, sites, scope, rest | The {rest} not counted follow, each with its reason. |
+| What-if, sites, caveat | Thermal screening only: each substation's flow against its operating margin, with no N-1 contingency and no voltage check. The order is one of screening figures, not of where a project can connect. |
 | What-if, rename | Rename |
 | What-if, rename, field | Scenario name (up to {max} characters) |
 | What-if, rename, save | Save |
@@ -1153,6 +1174,17 @@ JA UI copy:
 | What-if, scope, out of | 時間数はいずれも、気象年の{hours}時間に対する値です。 |
 | What-if, capacity, forward | 需要側の事業の合計{total}は、この配変の運用容量{capacity}を上回っています。接続余地の目安は、この運用容量をもとに求めています。 |
 | What-if, capacity, reverse | 逆潮流側の事業の合計{total}は、この配変の運用容量{capacity}を上回っています。接続余地の目安は、この運用容量をもとに求めています。 |
+| What-if, sites | ほかの配変でも試算 |
+| What-if, sites, hint | さらに{more}か所まで加えられます。同じ要素を、それぞれの配変の推計の1年間で試算します。 |
+| What-if, sites, remove | {name}を外す |
+| What-if, sites, full | 1件の試算で扱える配変は{max}か所までです。別の配変を加えるには、1か所外してください。 |
+| What-if, submit, profiles | 1件の試算に含められる持ち込みの負荷の形は{max}件までで、この試算では{n}件になります。配変を減らすか、別の負荷の形を選んでください。 |
+| What-if, sites, table | 試算した配変 |
+| What-if, sites, order | 並べる基準(事業あり) |
+| What-if, sites, substation | 配変 |
+| What-if, sites, scope | 試算した{n}か所のうち{counted}か所が集計対象の配変で、事業ありの値が小さいものから先に並べています。 |
+| What-if, sites, scope, rest | 集計対象でない{rest}か所は、それぞれの理由とともにその後に並べています。 |
+| What-if, sites, caveat | 熱的な制約だけを見たスクリーニングです。各配変の潮流を運用マージンと比べたもので、N-1も電圧も確かめていません。並びはスクリーニングの値の順であり、事業がどこに接続できるかを示すものではありません。 |
 | What-if, rename | 名前を変更 |
 | What-if, rename, field | 試算名({max}文字まで) |
 | What-if, rename, save | 保存 |
