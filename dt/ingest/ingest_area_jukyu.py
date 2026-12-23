@@ -25,6 +25,11 @@ link's URL with the month replaced in the file name, so the newest month is read
 templated page that links no file of its area, is named and the other pages go on; the exit is non-zero when a page failed or a file was
 refused. The other five utilities have no page here: TEPCO's answers HTTP 403 to an automated read; Chubu and Chugoku build their month
 selectors in script, so the markup holds no anchor; Kansai's page lists no file; Kyushu's page holds the old quarterly series, up to FY2023.
+Schema drift (#1865): each file's layout (Layout: the anchor columns, whether the PV and curtailment columns are found, the unit, the slot
+and the Kyushu slot-end label) is compared with the last accepted one. At landing, a month whose layout differs from its utility's newest
+held month before it is refused by name and writes nothing; at load, an area's year whose months do not share one layout exits before any
+database call. A change is accepted in a pull request: confirm that the parser reads the new layout, then add (utility, YYYYMM) with the
+reason to ACCEPTED_LAYOUT_CHANGES; that month is compared with nothing earlier and becomes the baseline.
 Usage: python ingest_area_jukyu.py --fetch
        python ingest_area_jukyu.py --fiscal-year N <area_name> <csv...>
        (e.g. python ingest_area_jukyu.py --fiscal-year 2025 tepco data/_area_jukyu/tepco_area-2025.csv)
@@ -36,6 +41,8 @@ import io
 import pathlib
 import re
 import sys
+from collections import Counter
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
 
 _R = pathlib.Path(__file__).resolve()
@@ -143,6 +150,46 @@ def _number(s, mult):
         return ""
 
 
+@dataclass(frozen=True)
+class Layout:
+    """A file's layout as the parser reads it. The encoding is recorded and never compared: a move to UTF-8 is harmless."""
+
+    anchor: str  # "DATE,TIME" or "DATE_TIME"
+    pv: bool
+    curtailment: bool
+    multiplier: float  # 1.0 (MW) or 10.0 (10 MW)
+    # the most common step between consecutive rows; None with fewer than two rows
+    slot_minutes: int | None
+    slot_end: bool  # TIME labels the slot end (Kyushu, 24:00)
+    encoding: str = field(default="cp932", compare=False)
+
+
+# The layout changes accepted in a merged pull request, {(utility as public_data.pv_curtailment names it, "YYYYMM"): reason}: the month
+# is compared with nothing earlier, at landing and at load, and becomes the baseline.
+ACCEPTED_LAYOUT_CHANGES: dict[tuple[str, str], str] = {}
+
+_UNITS = {1.0: "MW", 10.0: "10 MW"}
+
+
+def drift(old, new):
+    """The compared fields of Layout that differ between `old` and `new`, in words; a slot of None compares equal to any."""
+    out = []
+    if old.anchor != new.anchor:
+        out.append(f"anchor changed from {old.anchor} to {new.anchor}")
+    for word, a, b in (("PV", old.pv, new.pv), ("curtailment", old.curtailment, new.curtailment)):
+        if a != b:
+            out.append(f"{word} column {'lost' if a else 'gained'}")
+    if old.multiplier != new.multiplier:
+        out.append(
+            f"unit changed from {_UNITS.get(old.multiplier, old.multiplier)} to {_UNITS.get(new.multiplier, new.multiplier)}"
+        )
+    if None not in (old.slot_minutes, new.slot_minutes) and old.slot_minutes != new.slot_minutes:
+        out.append(f"slot changed from {old.slot_minutes} to {new.slot_minutes} minutes")
+    if old.slot_end != new.slot_end:
+        out.append(f"time label changed to the slot {'end' if new.slot_end else 'start'}")
+    return out
+
+
 def parse(path):
     """(ts, demand MW, PV MW or "", curtailment MW or "") rows of one file, ts the interval start in Japan time; the
     curtailment is None on every row of a file with no curtailment column."""
@@ -151,15 +198,22 @@ def parse(path):
 
 def parse_bytes(body):
     """parse() of a file's bytes, as fetched."""
-    out = _parse_text(body.decode("cp932", errors="replace"))
+    return read_bytes(body)[0]
+
+
+def read_bytes(body):
+    """(rows, Layout) of a file's bytes: the rows of parse(), and the layout they were read with (None when no header is found)."""
+    out, layout = _parse_text(body.decode("cp932", errors="replace"), "cp932")
     if not out:
         # Since the FY2024 guideline revision some utilities publish UTF-8 (Tokyo). Retry as UTF-8 only when cp932
         # gave no rows (no effect on the existing layouts).
-        out = _parse_text(body.decode("utf-8-sig", errors="replace"))
-    return out
+        utf8 = _parse_text(body.decode("utf-8-sig", errors="replace"), "utf-8")
+        if utf8[0] or layout is None:
+            out, layout = utf8
+    return out, layout
 
 
-def _parse_text(raw):
+def _parse_text(raw, encoding):
     head = raw[:200]
     mult = (
         10.0 if ("万kWh" in head or "万ｋW" in head or "万kW" in head) else 1.0  # cjk-ok: data
@@ -181,7 +235,7 @@ def _parse_text(raw):
                 dt_single = has_dt_one and not has_dt_pair
                 break
     if hi is None:
-        return []
+        return [], None
     hdr = rows[hi]
     joined = _merge_headers(rows, hi)
     dem = _find_demand_col(joined)
@@ -241,7 +295,19 @@ def _parse_text(raw):
             default=timedelta(minutes=30),
         )
         out = [(ts - step, dm, pvv, cut) for ts, dm, pvv, cut in out]
-    return [(ts.strftime("%Y-%m-%d %H:%M:%S"), dm, pvv, cut) for ts, dm, pvv, cut in out]
+    steps = Counter(
+        int((b[0] - a[0]).total_seconds() // 60) for a, b in zip(out, out[1:], strict=False)
+    )
+    layout = Layout(
+        anchor="DATE_TIME" if dt_single else "DATE,TIME",
+        pv=pv is not None,
+        curtailment=cur is not None,
+        multiplier=mult,
+        slot_minutes=steps.most_common(1)[0][0] if steps else None,
+        slot_end=has_end_label,
+        encoding=encoding,
+    )
+    return [(ts.strftime("%Y-%m-%d %H:%M:%S"), dm, pvv, cut) for ts, dm, pvv, cut in out], layout
 
 
 # The ts columns are timestamptz and the files' times are Japan time: the script sets the zone, so the year's bounds and
@@ -385,6 +451,19 @@ def _month_refusal(rows, ym):
     return f"holds rows of {', '.join(other)}, not only {ym[:4]}-{ym[4:]}" if other else None
 
 
+def _baseline(held, code, ym):
+    """(YYYYMM, Layout) of the newest held month of area `code` before `ym` whose file the parser reads, or (None, None)."""
+    for hym, hc in sorted(held, reverse=True):
+        if hc == code and hym < ym:
+            try:
+                rows, layout = read_bytes(held[(hym, hc)].read_bytes())
+            except OSError:
+                continue
+            if rows:
+                return hym, layout
+    return None, None
+
+
 def fetch(folder=FOLDER, client=None, now=None, listing=None):
     """Land every month each page of LISTINGS links that has ended (before the current month, Tokyo time) and `folder` does not hold,
     under its published name and with its retrieval record beside it, one request at a time through the polite client. A held month is
@@ -428,9 +507,17 @@ def fetch(folder=FOLDER, client=None, now=None, listing=None):
             except (RuntimeError, OSError) as e:
                 refused.append(f"{path.name}: {e}")
                 continue
-            if why := _month_refusal(parse_bytes(body), ym):
+            rows, layout = read_bytes(body)
+            if why := _month_refusal(rows, ym):
                 refused.append(f"{path.name}: {url} {why}; nothing written")
                 continue
+            if (utility(name), ym) not in ACCEPTED_LAYOUT_CHANGES:
+                base_ym, base = _baseline(held, code, ym)
+                if base is not None and (changed := drift(base, layout)):
+                    refused.append(
+                        f"{path.name}: layout changed from the held {base_ym}: {', '.join(changed)}; nothing written"
+                    )
+                    continue
             record = {
                 "utility": name,
                 "yyyymm": ym,
@@ -442,6 +529,7 @@ def fetch(folder=FOLDER, client=None, now=None, listing=None):
                 "last_modified": headers.get("last-modified"),
                 "etag": headers.get("etag"),
                 "method": FETCH_METHOD,
+                "layout": asdict(layout),
             }
             if there := [p.name for p in (path, path.with_suffix(".json")) if p.exists()]:
                 refused.append(f"{path.name}: {', '.join(there)} exists; nothing overwritten")
@@ -452,6 +540,7 @@ def fetch(folder=FOLDER, client=None, now=None, listing=None):
             with open(path.with_suffix(".json"), "x", encoding="utf-8") as fh:
                 json.dump(record, fh, ensure_ascii=False, indent=2)
             landed.append(path)
+            held[(ym, code)] = path  # a month landed in this run is a baseline of the later ones
     return landed, refused, failed, ignored
 
 
@@ -560,10 +649,16 @@ def main(argv=None, folder=FOLDER, listing=None, read=None, client=None, now=Non
     if args.fiscal_year is None or not args.names:
         p.error("the arguments --fiscal-year and AREA are required to load")
     fy = args.fiscal_year
-    plan = [
-        (area, in_year([r for f in files for r in (read or parse)(f)], fy))
-        for area, files in _plan(fy, args.names, folder, listing)
-    ]
+    plan, drifted = [], []
+    for area, files in _plan(fy, args.names, folder, listing):
+        rows, changed = _read_year(area, files, read)
+        plan.append((area, in_year(rows, fy)))
+        drifted += changed
+    if drifted:
+        sys.exit(
+            f"[input] FY{fy}: the months do not share one layout: {'; '.join(drifted)}; nothing loaded. "
+            "Accept a change in ACCEPTED_LAYOUT_CHANGES once the parser reads it"
+        )
     empty = [area for area, rows in plan if not rows]
     if empty:
         sys.exit(
@@ -572,6 +667,27 @@ def main(argv=None, folder=FOLDER, listing=None, read=None, client=None, now=Non
     for area, rows in plan:
         _load(area, fy, rows)
     return 0
+
+
+def _read_year(area, files, read):
+    """(rows, drift) of one area's files: every file's rows, and each file whose layout differs from the year's first file (or the
+    newest accepted month before it), named with the fields. A `read` the tests pass gives rows alone, so no layout is compared."""
+    rows, base, drifted = [], None, []
+    for f in files:
+        if read:
+            rows += read(f)
+            continue
+        got, layout = read_bytes(pathlib.Path(f).read_bytes())
+        rows += got
+        name = pathlib.Path(f).name
+        m = PUBLISHED.fullmatch(name)
+        if layout is None:
+            continue
+        if base is None or (m and (utility(area), m.group(1)) in ACCEPTED_LAYOUT_CHANGES):
+            base = (name, layout)
+        elif changed := drift(base[1], layout):
+            drifted.append(f"{area} {name} differs from {base[0]}: {', '.join(changed)}")
+    return rows, drifted
 
 
 def _load(area, fy, rows):
