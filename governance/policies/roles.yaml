@@ -221,6 +221,8 @@ paths:
   tests/fixtures/area_supply_pages/:      {owner: data_engineer, tier: routine}   # hand-made listing pages of the --fetch tests of tests/unit/test_ingest_area_jukyu.py (#1755)
   tests/unit/test_egc_fetch.py:           {owner: data_engineer, tier: routine}   # tests dt/ingest/ingest_egc_voltage.py's --fetch landing (#1784)
   tests/fixtures/egc_report_page.html:    {owner: data_engineer, tier: routine}   # the hand-made EGC report page of tests/unit/test_egc_fetch.py (#1784)
+  tests/unit/test_jepx_fetch.py:          {owner: data_engineer, tier: routine}   # tests dt/ingest/jepx_spot.py's --fetch landing (#1796)
+  tests/fixtures/jepx_spot_page.html:     {owner: data_engineer, tier: routine}   # the hand-made JEPX spot page of tests/unit/test_jepx_fetch.py (#1796)
   tests/fixtures/fit_portal_summary.html: {owner: data_engineer, tier: routine}   # the FIT portal's area-table anchors of tests/unit/test_fit_area_tables.py (#1734)
   tests/fixtures/scenario_compare_cases.json: {owner: platform, tier: light}   # the KPI pairing cases dt/api/scenario_export.py and the What-if tab are both held to (#1467)
   tests/fixtures/substation_load_fy2024/: {owner: estimation, tier: full}   # the engine's FY2024 golden output and export hashes, recorded before the year became a parameter (#1510): a changed hash moves the estimate

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Spot market data (hand-made fixture of tests/unit/test_jepx_fetch.py)</title></head>
+<body>
+<h1>Spot market summary</h1>
+<p>A hand-made page in the shape of the publisher's download forms: one form per fiscal year, posting the folder and the file name.</p>
+<form action="/_download.php" method="post">
+  <input type="hidden" name="dir" value="spot_summary">
+  <input type="hidden" name="file" value="spot_summary_2026.csv">
+  <button type="submit">FY2026</button>
+</form>
+<form action="/_download.php" method="post">
+  <input type="hidden" name="dir" value="spot_summary">
+  <input type="hidden" name="file" value="spot_summary_2025.csv">
+  <button type="submit">FY2025</button>
+</form>
+<form action="/_download.php" method="post">
+  <input type="hidden" name="dir" value="spot_summary">
+  <input type="hidden" name="file" value="spot_summary_2024.csv">
+  <button type="submit">FY2024</button>
+</form>
+<form action="/_download.php" method="post">
+  <input type="hidden" name="dir" value="spot_summary">
+  <input type="hidden" name="file" value="spot_summary_2023.csv">
+  <button type="submit">FY2023</button>
+</form>
+</body>
+</html>
