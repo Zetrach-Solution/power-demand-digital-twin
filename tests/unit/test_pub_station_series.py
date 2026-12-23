@@ -427,7 +427,7 @@ def test_the_runbook_builds_the_series_in_step_4_and_the_build_records_rollback_
     for step in ("2", "4"):
         assert "PGDT_PUB_EXPORT=" in steps[step] and "PGDT_PUB_TIER_NOTES=" in steps[step], step
     assert "stg_pub__station_series" in steps["2"] and "load_station" not in steps["5"]
-    record = (REPO / "db" / "pub" / "load_build_record.py").read_text(encoding="utf-8")
+    record = (REPO / "db" / "pub" / "seal_run.py").read_text(encoding="utf-8")           # the run's discard (--discard)
     order = ["DELETE FROM pub.station_rank ", "DELETE FROM pub_internal.station_rank_strict ", "DELETE FROM pub.station_typical ", "DELETE FROM pub.station_mean ",
              "DELETE FROM pub.station_series ", "DELETE FROM pub.lens_frame ", "DELETE FROM metadata.build_info "]
     assert [record.index(d) for d in order] == sorted(record.index(d) for d in order)

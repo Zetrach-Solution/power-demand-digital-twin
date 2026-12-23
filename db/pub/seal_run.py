@@ -5,6 +5,14 @@
     ALLOW_DB_WRITE=1 python db/pub/seal_run.py --run-id R --acceptance acceptance_R.json --apply    # writes the seal, then reads it back and checks the API would now resolve the run
     ALLOW_DB_WRITE=1 python db/pub/seal_run.py --run-id R --rollback --reason "why, with the PRs"   # removes the seal: the run is out of service again (the only way to unseal)
     ALLOW_DB_WRITE=1 python db/pub/seal_run.py --run-id R --acceptance acceptance_R.json --apply --reason "why, with the PRs"   # sealing again: the reason is required
+    ALLOW_DB_WRITE=1 python db/pub/seal_run.py --run-id R --discard                        # an unsealed run only: removes its build record and its dbt-built rows
+
+--discard is the run's removal before it is sealed, by the table owner in an Operator slot: pub_build_w deletes none of the rows dbt builds. It is refused
+for a sealed run, and while any other table of pub or pub_internal holds rows of the run; it then deletes, in one transaction, the run's headroom
+(pub.station_headroom, pub.headroom_load, pub.headroom_flags), its ranks (pub.station_rank, pub_internal.station_rank_strict), its typical days
+(pub.station_typical), its series (pub.station_mean, pub.station_series), its lenses (pub.lens_frame, pub.lens_unit), its findings (pub.finding,
+pub_internal.finding), its frames (pub.frames), its service areas (pub.service_area), its areas (pub.area), its definitions (metadata.build_definition)
+and its record (metadata.build_info), which dbt's step tag:pub_record writes again.
 
 The seal history: a rollback needs `--reason`, and writes, in the same transaction as the removal, a build definition `seal_history_<n>` that says when (UTC) and why; sealing a run
 that has a history needs `--reason` too and records it the same way. So a run that was reopened shows it for good, with its reasons and the pull requests, in the run's own record.
@@ -80,6 +88,32 @@ def definitions_missing(name, run):
     return [n for n in REQUIRED_DEFINITIONS if n not in have]
 
 
+TAB = chr(9)
+
+
+def discard(name, run):
+    """Remove an unsealed run's build record and every row dbt built for it, in one transaction; refused while another table holds rows of the run."""
+    tables = [t.split(TAB) for t in apply_pub.psql(name, "SELECT table_schema || chr(9) || table_name FROM information_schema.columns WHERE column_name = 'run_id'"
+                                                      " AND table_schema IN ('pub', 'pub_internal') AND table_name NOT IN ('area', 'service_area', 'frames', 'finding', 'lens_frame', 'lens_unit',"
+                                                      " 'station_rank', 'station_rank_strict', 'station_typical', 'station_mean', 'station_series', 'station_headroom', 'headroom_load',"
+                                                      " 'headroom_flags') ORDER BY 1").splitlines() if t]
+    busy = [f"{s}.{t}" for s, t in tables if apply_pub.psql(name, db.bind(db.sql.SQL("SELECT count(*) FROM {} WHERE run_id = %s").format(db.sql.Identifier(s, t)), [run])).strip() != "0"]
+    if busy:
+        sys.exit("refusing the discard: other tables hold rows for this run (" + ", ".join(busy) + "). Remove those first, in the reverse of the load order; this discard then removes the record, the run's headroom (pub.station_headroom, pub.headroom_load, pub.headroom_flags), its areas (pub.area), its service areas (pub.service_area), its frames (pub.frames), its findings (pub.finding, pub_internal.finding), its lenses (pub.lens_frame, pub.lens_unit), its ranks (pub.station_rank, pub_internal.station_rank_strict), its typical days (pub.station_typical) and its series (pub.station_mean, pub.station_series).")
+    apply_pub.psql(name, data=db.bind("BEGIN;\nDELETE FROM pub.station_headroom WHERE run_id = %(run)s;\nDELETE FROM pub.headroom_load WHERE run_id = %(run)s;\n"
+                                      "DELETE FROM pub.headroom_flags WHERE run_id = %(run)s;\n"
+                                      "DELETE FROM pub.station_rank WHERE run_id = %(run)s;\nDELETE FROM pub_internal.station_rank_strict WHERE run_id = %(run)s;\n"
+                                      "DELETE FROM pub.station_typical WHERE run_id = %(run)s;\nDELETE FROM pub.station_mean WHERE run_id = %(run)s;\n"
+                                      "DELETE FROM pub.station_series WHERE run_id = %(run)s;\nDELETE FROM pub.lens_frame WHERE run_id = %(run)s;\nDELETE FROM pub.lens_unit WHERE run_id = %(run)s;\nDELETE FROM pub.finding WHERE run_id = %(run)s;\n"
+                                      "DELETE FROM pub_internal.finding WHERE run_id = %(run)s;\nDELETE FROM pub.frames WHERE run_id = %(run)s;\nDELETE FROM pub.service_area WHERE run_id = %(run)s;\n"
+                                      "DELETE FROM pub.area WHERE run_id = %(run)s;\nDELETE FROM metadata.build_definition WHERE run_id = %(run)s;\nDELETE FROM metadata.build_info WHERE run_id = %(run)s;\nCOMMIT;\n", {"run": run}).encode())
+    print(f"run {run}: the build record, the run's headroom, ranks, typical days, series, means, areas, service areas, frames, findings and lenses removed "
+          "(pub.station_headroom, pub.headroom_load, pub.headroom_flags, pub.station_rank, "
+          "pub_internal.station_rank_strict, pub.station_typical, pub.station_mean, pub.station_series, build_info, build_definition, pub.area, pub.service_area, pub.frames, "
+          "pub.finding, pub_internal.finding, pub.lens_frame, pub.lens_unit)")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--run-id", required=True)
@@ -93,12 +127,16 @@ def main(argv=None):
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true")
     mode.add_argument("--rollback", action="store_true")
+    mode.add_argument("--discard", action="store_true", help="an unsealed run only: remove its build record and every row dbt built for it")
     args = ap.parse_args(argv)
     run = args.run_id
     if not seal.RUN_ID.fullmatch(run):
         sys.exit(f"refusing run id {run!r}: letters, digits, dot, underscore and hyphen only, 1 to 64 characters")
-    if (args.apply or args.rollback) and os.environ.get("ALLOW_DB_WRITE") != "1":
+    if (args.apply or args.rollback or args.discard) and os.environ.get("ALLOW_DB_WRITE") != "1":
         sys.exit("refusing to write to the publication database. Set ALLOW_DB_WRITE=1 to opt in (in an Operator slot).")
+    if args.discard:
+        apply_pub.refuse_if_sealed(args.run_id)
+        return discard(apply_pub.container(), run)
     name = apply_pub.container()
     if args.rollback:
         if not sealed(name, run):

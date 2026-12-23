@@ -5,7 +5,7 @@ interpolation, for recorded-looking run ids. The old builders are copied below f
 the test names the change:
 - a hand-joined `IN ('a', 'b')` list is now `= ANY('{a,b}')` (make_snapshot's privileges and discovery, restore_drill's table list);
 - a table name read from the catalogue is now a quoted identifier, `"pub"."station"` for pub.station (make_snapshot's fingerprints, other-run counts and
-  COPY, restore_drill's row count, load_build_record's rollback guard).
+  COPY, restore_drill's row count, the run's discard guard in seal_run).
 Those statements are the ones the pull request lists for the Lead's level-2 and level-3 proof. No database."""
 import io
 import pathlib
@@ -19,16 +19,14 @@ sys.path.insert(0, str(ROOT / "db" / "pub"))
 import apply_pub  # noqa: E402
 import archive_pub  # noqa: E402
 import hash_fill1 as hf  # noqa: E402
-import load_build_record as lbr  # noqa: E402
 import make_snapshot as ms  # noqa: E402
 import restore_drill as rd  # noqa: E402
+import seal_run  # noqa: E402
 
 from dt.core import seal  # noqa: E402
 from dt.db import bind  # noqa: E402
-from dt.publish import build_record as br  # noqa: E402
 
 PUB_RUNS = ["grid-0.5.2_fy2024", "fill1.2026-12-01"]
-SHA, H64 = "0123456789abcdef0123456789abcdef01234567", "ab" * 32
 
 
 def quoted(table):
@@ -146,30 +144,12 @@ def test_the_drill_lists_its_tables_with_an_array_and_counts_a_quoted_table(monk
     assert seen == [old.replace(in_list(rd.SCHEMAS), any_of(rd.SCHEMAS)), f"SELECT count(*) FROM {quoted('pub.station')}"]
 
 
-# ---- db/pub/load_build_record.py -----------------------------------------------------------------------------------------------------------------
-def old_build_readback(run_id):
-    tab = "chr(9)"
-    return (f"SELECT 'info' || {tab} || concat_ws({tab}, run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256) FROM metadata.build_info"
-            f" WHERE run_id = '{run_id}';\n")
-
-
+# ---- db/pub/seal_run.py --discard (the build record's rollback, moved; the record itself is dbt's, pub_build_info) --------------------------------
 @pytest.mark.parametrize("run", PUB_RUNS)
-def test_the_build_record_load_is_the_old_text(run, pub):
-    # the loader writes metadata.build_info alone: the definitions' COPY, their upsert and their read-back are dbt's (stg_pub__build_values, #1791)
-    info = br.info(run, SHA, "national_estimate.3", H64, H64)
-    ic = ("run_id", "main_sha", "estimate_version", "tier_notes_sha256", "key_numbers_sha256")
-    for commit in (False, True):
-        assert lbr.script(info, commit) == (
-            "BEGIN;\nSET LOCAL statement_timeout = '5min';\n"
-            f"INSERT INTO metadata.build_info ({', '.join(ic)}, built_at) VALUES ("
-            + ", ".join("'" + info[c] + "'" for c in ic) + ", now()) ON CONFLICT (run_id) DO NOTHING;\n"
-            + old_build_readback(run) + ("COMMIT;\n" if commit else "ROLLBACK;\n"))
-    assert lbr.readback_sql(run) == old_build_readback(run)
-    p = pub("", "pub\tstation\n", "0", "")
-    lbr.existing_info("pgdt_pub", run)
-    lbr.main(["--run-id", run, "--rollback"])
-    assert p.sql[0] == f"SELECT concat_ws(chr(9), run_id, main_sha, estimate_version, tier_notes_sha256, key_numbers_sha256) FROM metadata.build_info WHERE run_id = '{run}'"
-    assert p.sql[2] == f"SELECT count(*) FROM {quoted('pub.station')} WHERE run_id = '{run}'"
+def test_the_runs_discard_is_the_old_text(run, pub):
+    p = pub("pub\tstation\n", "0", "")
+    assert seal_run.main(["--run-id", run, "--discard"]) == 0
+    assert p.sql[1] == f"SELECT count(*) FROM {quoted('pub.station')} WHERE run_id = '{run}'"
     assert p.data == [f"BEGIN;\nDELETE FROM pub.station_headroom WHERE run_id = '{run}';\nDELETE FROM pub.headroom_load WHERE run_id = '{run}';\n"  # the retired
                       f"DELETE FROM pub.headroom_flags WHERE run_id = '{run}';\n"                                                           # headroom loader's (#1671)
                       f"DELETE FROM pub.station_rank WHERE run_id = '{run}';\nDELETE FROM pub_internal.station_rank_strict WHERE run_id = '{run}';\n"   # the

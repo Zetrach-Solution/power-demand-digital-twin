@@ -76,9 +76,10 @@ vars:
   # stg_pub__station_rank, findings_file and disclose_file (the findings, #1605) to stg_pub__finding, and hourly_export_file, service_areas_file,
   # lens_geometry_file and lens_file (the municipality and prefecture lenses, #1609) to stg_pub__lens, and headroom_file (the served headroom's map
   # definitions, #1671) to stg_pub__headroom, and build_record_file, hourly_export_file and estimate_changelog_file (the run's build values, named
-  # choices and estimate run ids, #1791) to stg_pub__build_values, as config values.
+  # choices and estimate run ids, #1791) to stg_pub__build_values, and build_record_file and key_number_file (the run's build record) to
+  # stg_pub__build_info, as config values. `record_tag` marks the build record's models (pub_build_info), which the guard builds alone, before the run.
   # `internal_schema` and `metadata_schema` are the other schemas of pgdt_pub a model of models/pub_build/ may write (pub_station_internal, #1524; pub_build_definition, #1557).
-  pub_target: {database: pgdt_pub, schema: pub, internal_schema: pub_internal, login: pub_build_w, command: build, tag: pub_build,
+  pub_target: {database: pgdt_pub, schema: pub, internal_schema: pub_internal, login: pub_build_w, command: build, tag: pub_build, record_tag: pub_record,
                run_id_var: PGDT_PUB_RUN_ID, run_id_pattern: "^[A-Za-z0-9_.-]{1,64}$", seal_name: run_sealed, key_number_file: ../docs/key_numbers.json,
                copy_dir: ../docs/product/copy, station_search_file: ../dt/publish/station_search.py,
                station_roster_file: ../dt/publish/station_roster.py, register_municipality_file: ../dt/publish/register_municipality.py,

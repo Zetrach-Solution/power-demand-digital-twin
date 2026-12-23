@@ -2976,7 +2976,7 @@ stay; removing them deletes the lake and is a one-way door.
 
 **Not here**: the lake's backups and monitoring (decision 0060 asks for both), and moving the development account's lake.
 
-## Building pub.key_number, pub.product_copy, the station roster, pub.area, the series, the legend scale, the typical days, the service areas, the frames, the ranks, the findings, the lenses, the headroom and the build definitions with dbt (#1439, #1483, #1504, #1524, #1549, #1557, #1569, #1580, #1591, #1598, #1605, #1609, #1613, #1671, #1791)
+## Building pub.key_number, pub.product_copy, the station roster, pub.area, the series, the legend scale, the typical days, the service areas, the frames, the ranks, the findings, the lenses, the headroom, the build definitions and the build record with dbt (#1439, #1483, #1504, #1524, #1549, #1557, #1569, #1580, #1591, #1598, #1605, #1609, #1613, #1671, #1791, #1395)
 
 dbt's target `pub` (`dbt/profiles.yml`) builds the publication database's read models of `dbt/models/pub_build/`, `pub.key_number`,
 `pub.product_copy`, `pub.station`, `pub_internal.station_internal`, `pub.area`, the run's `legend_scale_mw`, `service_area_*`, `frames_*`, `lens_*` and `headroom_*` rows of
@@ -2989,25 +2989,31 @@ to `pub.station.primary_kv` by `migrate_pub_202612221500_station_primary_kv_buil
 areas by `migrate_pub_202612230300_service_area_build.sql`, to the frames by `migrate_pub_202612230400_frames_build.sql`, to the ranks by
 `migrate_pub_202612230500_station_rank_build.sql`, to the findings by `migrate_pub_202612230600_finding_build.sql`, to the lenses by
 `migrate_pub_202612230800_lens_build.sql`, to the series by `migrate_pub_202612230900_station_series_build.sql` and to the headroom by
-`migrate_pub_202612231301_headroom_build.sql`). `dbt/macros/guards.sql` refuses any command but
+`migrate_pub_202612231301_headroom_build.sql`, and to the build record by `migrate_pub_202612232330_build_info_build.sql`). `dbt/macros/guards.sql` refuses any command but
 `dbt build`, `--full-refresh`, a node not tagged `pub_build`, another login, a run missing from `metadata.build_info` and a sealed run.
 The database holds the last two on its own: each table's trigger `<table>_build_refuses_sealed_run` refuses `pub_build_w`'s insert, delete
 or update in a sealed run, and its insert into an unrecorded one, whatever client holds the DSN.
-It is the only fill of the nineteen tables: their Python loaders are retired, and `load_build_record.py` writes `metadata.build_info` alone
-(the champion's commit and version and the two file digests). The build values' stage, `stg_pub__build_values` (#1791), is a Python model over
+It is the only fill of the twenty tables: their Python loaders are retired. The run's record, `metadata.build_info`, is dbt's first step (tag
+`pub_record`, step 4): `stg_pub__build_info` is a Python model over `dt/publish/build_record.py` (`info`, `file_sha256`) applied to the champion's
+commit and version, the one JSON line `python -m dt model-registry resolve --provenance` prints (`PGDT_PUB_CHAMPION`; MLflow is read there alone), the
+tier file (`PGDT_PUB_TIER_NOTES`, its bytes) and `docs/key_numbers.json` (CRLF read as LF), and `pub_build_info` merges its row on `run_id`, inserting a
+run not recorded and leaving a recorded one as it is; `pub_build_info_is_the_stage` stops the step when the recorded row is not the stage's (a run id
+names one build). The stage stops on a missing or malformed champion file, a commit that is not a full hash, a digest that is not 64 hex characters and
+a version that is not a plain name. The guard runs the record without a record of the run, and refuses it beside any other model that writes pgdt_pub:
+it is its own step, before the run's build. The build values' stage, `stg_pub__build_values` (#1791), is a Python model over
 `dt/publish/build_record.py` (`parse_values`, `NAMED`, `definitions`) applied to the Operator's output of `db/pub/build_values.sql`
 (`PGDT_PUB_BUILD_VALUES`) and `docs/changelog/estimate.md`: the run's counts, its named choices and its estimate run ids. It stops the build on a run
 without its record, a line that is not a build value, a repeated name, a non-zero exit code in the capture footer, a clash with a named
 definition and a claim naming an estimate tag. Step 5's findings read their three definitions from it, and step 6's `pub_build_definition` records
 its rows; `stg_pub__build_values_stops` stops step 6 on a definition of the run that no stage gives (not the seal's `run_sealed` nor the retired
-`station_primary_kv_*`), which the build record's rollback alone removes (below). The headroom's stage, `stg_pub__headroom`, is a Python model that reads the run's rows of the Iceberg table
+`station_primary_kv_*`), which the run's discard alone removes (below). The headroom's stage, `stg_pub__headroom`, is a Python model that reads the run's rows of the Iceberg table
 `scenario.base_case_headroom` (the lake, which the pub target attaches read-only with the lake target's PyIceberg settings), written by `scenario_run`
 with `base_run` ("The headroom of a build"), and lays them out as the three tables' rows; the map's scale and gridlines come from
 `dt/publish/headroom.py`'s `map_definitions`, recorded by `pub_build_definition`. `pub_station_headroom`, `pub_headroom_load` and `pub_headroom_flags`
 merge them on their tables' keys, deleting none. The stage stops the build on a run without its record, no lake rows for the run (trigger
 `scenario_run` with `base_run` first), a lake `model_version` other than the build's `estimate_version`, stations other than the run's `pub.station`,
 a station without one row per kind, and a map scale the rule refuses; `stg_pub__headroom_stops` checks the flag rows and each duration curve's length
-and a row of the run's tables the stage does not hold, which the build record's rollback alone removes (below), and `pub_headroom_is_the_stage` the md5
+and a row of the run's tables the stage does not hold, which the run's discard alone removes (below), and `pub_headroom_is_the_stage` the md5
 of each served row's text. All of it is step 6, with the build definitions (tag `pub_after_headroom`). The series' stage, `stg_pub__station_series`, is a Python model over `dt/publish/station_series.py` (`plan`)
 applied to the run's hourly export of `dt/publish/hourly_export.py` (`PGDT_PUB_EXPORT`, each file checked against the manifest's size and sha256)
 and its tier file (`PGDT_PUB_TIER_NOTES`, read as bytes); `pub_station_series` merges one row per station whose card draws a line on
@@ -3015,26 +3021,26 @@ and its tier file (`PGDT_PUB_TIER_NOTES`, read as bytes); `pub_station_series` m
 `pub.station`, so step 4 builds the series after the roster, and step 5's models read the served series. The stage stops the build on a run
 without its record, a tier file whose sha256 is not the manifest's, a roster that is not the tier file's stations and every stop of the rule (a file
 missing from the manifest, of the wrong size or sha256, or holding a value that is not finite); `stg_pub__station_series_stops` checks each run's
-length and a station of the run's tables the stage does not hold, which the build record's rollback alone removes (below), and
+length and a station of the run's tables the stage does not hold, which the run's discard alone removes (below), and
 `pub_station_series_is_the_stage` the served md5 of the three runs and both means. The lenses' stage, `stg_pub__lens`, is a Python model over `dt/publish/lens.py` (`prepare`) applied to the run's two
 lens files of `dt/publish/lens_inputs.py` (`PGDT_PUB_LENS_INPUTS` and `PGDT_PUB_LENS_GEOMETRY`, read as bytes; `lens_inputs_sha256` is the inputs
 file's own hash), its `pub.station` as the register and its `pub.station_series`; `pub_lens_unit` merges one row per unit of each lens on
 `(run_id, lens, unit_index)` and `pub_lens_frame` one frame per lens and variable, deleting none, and the definitions, `stg_pub__lens_definition`, are
 recorded with the legend scale. The stage stops the build on a run without its record, a series of a station not in the run's `pub.station` and every
 stop of the rule (a prefecture code with no name among them); `stg_pub__lens_stops` checks each lens's `unit_index` and `unit_key`, the six frames and
-their length, and a unit of the run's `pub.lens_unit` the stage does not hold, which the build record's rollback alone removes (below), and
+their length, and a unit of the run's `pub.lens_unit` the stage does not hold, which the run's discard alone removes (below), and
 `pub_lens_is_the_stage` the served units, the geometry as JSON, and the frames' md5. All of it is step 5. The findings' stage, `stg_pub__finding`, is a Python model over `dt/publish/findings.py` (`opening_finding`,
 `peak_finder`, `share_below_zero`) applied to the run's `pub.station` and `pub_internal.station_internal` (the area and both sets), its `pub.area`
 order, the net of its `pub.station_series` and its three named definitions from `stg_pub__build_values`; `pub_finding` and `pub_finding_internal`
 merge the three bodies of each set on `(run_id, key)`, deleting none. The stage stops the build on a run without its record, no area, a missing or
 malformed definition, a strict station outside the member set, a member station with no series, and a member body holding a key only the strict side
 may carry (`dt/api/disclose.py`'s `MEMBER_HIDDEN` among them); `stg_pub__finding_stops` checks that each table holds exactly the three keys and that
-no member body holds such a key at any depth, a stray key being removed by the build record's rollback alone (below), and `pub_finding_is_the_stage`
+no member body holds such a key at any depth, a stray key being removed by the run's discard alone (below), and `pub_finding_is_the_stage`
 the served bodies as JSON values. All of it is step 5. The ranks' stage, `stg_pub__station_rank`, is a Python model over `dt/publish/station_rank.py` (`plan`) applied
 to the run's `pub.station` and `pub_internal.station_internal` (the area and both sets) and the net of its `pub.station_series`; `pub_station_rank`
 and `pub_station_rank_strict` merge one row per station of each set, deleting none. The stage stops the build on a strict station outside the member
 set, a member station with no series, and ranks that differ from a direct count at 48 fixed hours; `stg_pub__station_rank_stops` checks each rank's
-length and a station of the run's tables outside its set, which only the build record's rollback removes (below), and `pub_station_rank_is_the_stage` the
+length and a station of the run's tables outside its set, which only the run's discard removes (below), and `pub_station_rank_is_the_stage` the
 served md5. All of it is step 5. The frames' stage, `stg_pub__frames`, is a Python model over `dt/publish/station_frames.py` (`build`,
 `blank_columns`) applied to the run's served `pub.service_area` in `frame_col` order and its `pub.station_series`; `pub_frames` merges one row per
 variable (net, pv, demand), deleting none, and its definitions, `stg_pub__frames_definition`, are recorded with the legend scale. The stage stops the
@@ -3046,16 +3052,16 @@ runs with it in step 6 (tag `pub_after_headroom`). The service areas' stage, `st
 (`parse_input`, `build`) applied to the export of `db/pub/service_area_input.sql` (`PGDT_PUB_SERVICE_AREA_INPUT`) in its line order; `pub_service_area`
 merges one row per register station, a unit with no geometry as the JSON value null, deleting none. `stg_pub__service_area_stops` stops the build when
 the stage's stations are not the run's `pub.station`, when `frame_col` is not 0 to n-1, and on a station of the run's `pub.service_area` the stage
-does not hold, which the build record's rollback alone removes (below); `pub_service_area_is_the_stage` compares
+does not hold, which the run's discard alone removes (below); `pub_service_area_is_the_stage` compares
 the served rows with the stage, the geometry as JSON. The rule's definitions, `stg_pub__service_area_definition`, are recorded with the legend scale
 in step 5. The areas' stage, `stg_pub__area`, is a Python model over `dt/publish/area_lines.py` (`area_rows`);
 `pub_area` merges the ten areas into the run's rows, deleting none, and the roster's stops test reads that model. `pub_build_w` holds no
 DELETE on `pub.area`, so an area of the run that the stage does not hold (a stray: `stg_pub__area_stops` stops the build) is removed by the
 run's rollback alone, by the Operator in an Operator slot (`ALLOW_DB_WRITE=1`) and only for an unsealed run: the other tables' rollbacks in
-the reverse of the load order, then `ALLOW_DB_WRITE=1 python db/pub/load_build_record.py --run-id <run> --rollback`, which deletes the run's
+the reverse of the load order, then `ALLOW_DB_WRITE=1 python db/pub/seal_run.py --run-id <run> --discard`, which deletes the run's
 `pub.station_headroom`, `pub.headroom_load` and `pub.headroom_flags` rows first, then its
 `pub.station_rank`, `pub_internal.station_rank_strict`, `pub.station_typical`, `pub.station_mean` and `pub.station_series` rows, then its
-`pub.lens_frame`, `pub.lens_unit`, `pub.finding`, `pub_internal.finding`, `pub.frames`, `pub.service_area` and `pub.area` rows, in one transaction with `metadata.build_info` and `metadata.build_definition`. Then the record is loaded again (`--apply`) and the run built by steps 4 to 6. The copy's stage, `stg_pub__product_text`, is a Python
+`pub.lens_frame`, `pub.lens_unit`, `pub.finding`, `pub_internal.finding`, `pub.frames`, `pub.service_area` and `pub.area` rows, in one transaction with `metadata.build_info` and `metadata.build_definition`. Then the record is built again (step 4's `tag:pub_record`) and the run built by steps 4 to 6. The copy's stage, `stg_pub__product_text`, is a Python
 model over the one reader (`dt/publish/product_text.py`) and reads the copy order from git, so it runs in a full clone whose HEAD is on
 `origin/main` with `docs/product/copy` committed. The roster's stage, `stg_pub__station_roster`, is a Python model over
 `dt/publish/station_roster.py` and `register_municipality.py`; it reads the facts export of `db/pub/station_roster_input.sql`
@@ -3071,7 +3077,7 @@ in-memory stages again. The merge inserts the row and never
 overwrites one, and `pub_build_definition_is_the_stage` stops the build when the run records another value. The typical days are written by
 dbt's `pub_station_typical` in step 5 too: its stage, `stg_pub__station_typical`, is a Python model over `dt/publish/station_typical.py` and
 `dt/publish/hourly_export.py` applied to the run's `pub.station_series`; the merge updates a row's three arrays or inserts it and deletes none.
-`stg_pub__station_typical_stops` stops the build on a station of the run's table without a series, which only the build record's rollback
+`stg_pub__station_typical_stops` stops the build on a station of the run's table without a series, which only the run's discard
 (above, which deletes the run's ranks and typical days before its series) removes. No unsealed run is built by it until steps 1 to 3
 have run clean for each table. The Operator's steps, once per table, in this order:
 
@@ -3096,17 +3102,23 @@ cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD="$(cat <pub_build_w's DSN file>)" PGDT_PU
 #    each station's md5(net || gross || pv) and both means; the headroom's three tables row
 #    by row, reals as real and each duration curve's md5, and headroom_map_scale_mw and headroom_gridlines_mw; scenario_run with base_run first
 #    writes that run to the lake if it lacks it). All must match before dbt builds an unsealed run.
-# 4. each run after that, after the build record (load_build_record.py) and before the seal; it builds
-#    the run's ten areas (pub_area) before the roster that reads them, and the service areas and the series and means (pub_station_series,
+# 4. each run after that, before the seal. First the run's build record, its own step (tag pub_record): the champion's commit and version
+#    from the registry (in a slot with the MLflow settings, from the repository's root), then pub_build_info with its test. Then the run: its
+#    ten areas (pub_area) before the roster that reads them, and the service areas and the series and means (pub_station_series,
 #    pub_station_mean, from the hourly export) after the roster; the legend scale, the typical days, the frames, the ranks, the findings
 #    and the lenses read the series (step 5), the headroom and the build definitions the lake (step 6):
+.venv/bin/python -m dt model-registry resolve --provenance > <the run's champion.json>
+cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> PGDT_PUB_CHAMPION=<the run's champion.json> \
+  PGDT_PUB_TIER_NOTES=<the run's tier_notes.json> \
+  PYICEBERG_CATALOG__DEFAULT__URI=<the lake's catalog> PYICEBERG_CATALOG__DEFAULT__CREDENTIAL=<the lake's client id:secret> \
+  .venv/bin/dbt build --target pub --select tag:pub_record
 cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> \
   PGDT_PUB_PRIMARY_KV_INPUT=<the run's station_primary_kv_input.jsonl> PGDT_PUB_ROSTER_INPUT=<the run's station_roster_input.jsonl> \
   PGDT_PUB_TIER_NOTES=<the run's tier_notes.json> PGDT_PUB_MUNICIPALITY=<the run's register_municipality.json> \
   PGDT_PUB_SERVICE_AREA_INPUT=<the run's service_area_input.jsonl> \
   PGDT_PUB_LENS_INPUTS=<the run's lens_inputs.json> PGDT_PUB_LENS_GEOMETRY=<the run's lens_geometry.json> PGDT_PUB_EXPORT=<the run's hourly export folder> \
   PYICEBERG_CATALOG__DEFAULT__URI=<the lake's catalog> PYICEBERG_CATALOG__DEFAULT__CREDENTIAL=<the lake's client id:secret> \
-  .venv/bin/dbt build --target pub --select tag:pub_build --exclude tag:pub_after_series tag:pub_after_headroom
+  .venv/bin/dbt build --target pub --select tag:pub_build --exclude tag:pub_after_series tag:pub_after_headroom tag:pub_record
 # 5. each run, after step 4 (which builds the series) and before the seal: the run's legend scale, typical days, frames (stg_pub__frames, pub_frames),
 #    ranks (stg_pub__station_rank, pub_station_rank, pub_station_rank_strict), findings (stg_pub__finding, pub_finding, pub_finding_internal)
 #    and lenses (stg_pub__lens, pub_lens_unit, pub_lens_frame), from its series and the two lens files of dt/publish/lens_inputs.py (the service

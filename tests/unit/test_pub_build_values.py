@@ -318,12 +318,13 @@ def test_the_stops_test_runs_in_step_6_and_the_model_and_the_served_test_read_th
         assert "ref('stg_pub__build_values')" in path.read_text(encoding="utf-8"), path.name
 
 
-# ---- the loader keeps build_info alone, and the runbook ----------------------------------------------------------------------------------------
+# ---- the definitions are dbt's alone (the record is too, tests/unit/test_build_record.py), and the runbook -------------------------------------
 
-def test_the_loader_writes_no_definition_and_the_runbook_hands_the_values_to_dbt():
-    record = (REPO / "db" / "pub" / "load_build_record.py").read_text(encoding="utf-8")
-    assert "--values" not in record and "--changelog" not in record and "OTHER_LOADERS" not in record and "existing_definitions" not in record
-    assert "INSERT INTO metadata.build_definition" not in record and "COPY" not in record and "DELETE FROM metadata.build_definition" in record  # the rollback's
+def test_no_loader_writes_a_definition_and_the_runbook_hands_the_values_to_dbt():
+    assert not list((REPO / "db" / "pub").glob("load_build*.py"))
+    discard = (REPO / "db" / "pub" / "seal_run.py").read_text(encoding="utf-8")
+    assert "DELETE FROM metadata.build_definition WHERE run_id = %(run)s;" in discard                                       # the run's discard
+    assert "COPY" not in discard and "INSERT INTO metadata.build_definition (run_id, name, value, unit) SELECT" in discard  # the seal history alone
     text = (REPO / "RUNBOOK.md").read_text(encoding="utf-8")
     section = text[text.index("## Building pub.key_number"):text.index("## Warehouse of record on ESI")]
     assert "--values" not in text

@@ -26,11 +26,12 @@ COLUMNS = ["storage_kw", "storage_soc_kwh"]
 
 
 def test_the_version_is_the_newest_of_both_databases_and_flyway_takes_it():
-    assert apply_pub.version_of(FILE) == "pub_202612232100" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
+    # a later migration's pull request bounds this to the versions below its own: pub_202612232330 (#1395) came after it
+    assert apply_pub.version_of(FILE) == "pub_202612232100" == [v for v in (apply_pub.version_of(p) for p in apply_pub.files()) if v < "pub_202612232330"][-1]
     versions = [int(v) for p in REPO.joinpath("db").rglob("migrate_*.sql") for v in re.findall(r"(?<!\d)(2026\d{8})(?!\d)", p.name)]
     assert versions.count(202612232100) == 1 and max(v for v in versions if v < 202612232100) == 202612232000   # migrate_202612232000, the newest on main when it was written
     above = [p.name for p in migrate.files_above_baseline("pub")]
-    assert above[-1] == FILE.name and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
+    assert [n for n in above if n < "migrate_pub_202612232330"][-1] == FILE.name and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
 
 
 def test_it_runs_only_in_pgdt_pub_after_the_curtailment_columns_once():

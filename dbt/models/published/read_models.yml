@@ -13,7 +13,7 @@ sources:
       served_from: pgdt_pub
     tables:
       - name: area
-        description: "The utility areas of a run, with their names in English and Japanese and their order from north to south. Written with the build record (db/pub/load_build_record.py)."
+        description: "The utility areas of a run, with their names in English and Japanese and their order from north to south. Written by dbt (target pub, pub_area)."
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the row was built from."}
           - {name: utility, data_type: text, description: "The utility area, as an upper-case code."}

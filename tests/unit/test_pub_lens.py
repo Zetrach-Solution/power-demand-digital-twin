@@ -513,7 +513,7 @@ def test_the_runbook_builds_the_lenses_in_step_5_from_the_two_files_and_the_buil
     for step in ("2", "4", "5"):
         assert "PGDT_PUB_LENS_INPUTS=" in steps[step] and "PGDT_PUB_LENS_GEOMETRY=" in steps[step], step
     assert "stg_pub__lens" in section[section.index("# 5. each run"):]
-    record = (REPO / "db" / "pub" / "load_build_record.py").read_text(encoding="utf-8")
+    record = (REPO / "db" / "pub" / "seal_run.py").read_text(encoding="utf-8")           # the run's discard (--discard)
     assert "'lens_frame', 'lens_unit'," in record                                                 # the series' tables follow (#1613)
     stops = (DBT / "tests" / "pub_build" / "stg_pub__build_values_stops.sql").read_text(encoding="utf-8")
     assert "ref('stg_pub__lens_definition')" in stops                                              # the lens_* rows are a stage's, not strays (#1791)

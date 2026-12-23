@@ -1,7 +1,7 @@
 -- The stops of the findings that read the run's tables (#1605): one row per problem. The stage raises on every other stop of dt/publish/findings.py.
 --   * the stage, the run's pub.finding and the run's pub_internal.finding each hold other keys than exactly opening_finding, peak_finder and
 --     share_below_zero. The merge deletes nothing (pub_build_w holds no DELETE on either), so a stray key would stay, served; the remedy is the run's
---     rollback by the Operator (load_build_record.py --rollback removes the run's findings with its record), then the build run again;
+--     rollback by the Operator (seal_run.py --discard removes the run's findings with its record), then the build run again;
 --   * a member body, staged or served, holds at any depth a key `reason`, or one containing strict or tier: a key only the strict side may carry.
 {{ config(tags=['pub_after_series']) }}
 {%- set run_id = env_var(var('pub_target').run_id_var, '') %}

@@ -3,7 +3,7 @@
 --   * per lens, unit_index is not 0 to n-1, each once, or a unit_key is held twice: the frames' columns are the units by unit_index;
 --   * the stage's frames are not exactly the two lenses by net, pv and demand, or a frame's length is not 2 bytes x 8,760 hours x the lens's n units;
 --   * a unit of the run's pub.lens_unit that the stage does not hold, by lens and unit_index: the merge deletes nothing (pub_build_w holds no DELETE on
---     pub.lens_unit), so it would stay, served (a stray). The remedy is the run's rollback by the Operator (load_build_record.py --rollback deletes the
+--     pub.lens_unit), so it would stay, served (a stray). The remedy is the run's discard by the Operator (seal_run.py --discard deletes the
 --     run's lens rows with its record, after the later tables' rollbacks), then the run built again.
 -- The run's units are read from the attached table itself, not through the model, so this test runs before the models are built.
 {{ config(tags=['pub_after_series']) }}

@@ -2,7 +2,7 @@
 -- gives. A name is a writer's when a stage of pub_build_definition holds it (the build values, the legend scale, the service areas, the member frames,
 -- the lenses or the headroom map), when it is the seal's (var pub_target.seal_name), or when it starts with station_primary_kv_, the prefix the
 -- retired primary-voltage loader wrote into sealed runs. The merge deletes nothing (pub_build_w holds no DELETE on the table), so a definition left from
--- an earlier build would stay, served; the remedy is the run's rollback by the Operator (load_build_record.py --rollback), then the build run again.
+-- an earlier build would stay, served; the remedy is the run's discard by the Operator (seal_run.py --discard), then the build run again.
 {{ config(tags=['pub_after_headroom']) }}
 {%- set pub = var('pub_target') %}
 {%- set run_id = env_var(pub.run_id_var, '') %}

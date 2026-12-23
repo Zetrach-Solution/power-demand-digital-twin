@@ -389,8 +389,8 @@ def test_the_runbook_builds_the_ranks_in_step_5_and_the_build_records_rollback_r
     section = text[text.index("## Building pub.key_number"):text.index("## Warehouse of record on ESI")]
     assert "pub_station_rank_strict" in section and "stg_pub__station_rank_stops" in section and MIGRATION.name in section and "load_station_rank" not in text
     assert "stg_pub__station_rank" in section[section.index("# 5. each run"):]
-    record = (REPO / "db" / "pub" / "load_build_record.py").read_text(encoding="utf-8")         # the series' loader is retired too (#1613): the record's
-    assert "'station_rank', 'station_rank_strict'" in record                                    # rollback removes the ranks, off its busy scan, first
+    record = (REPO / "db" / "pub" / "seal_run.py").read_text(encoding="utf-8")                  # the series' loader is retired too (#1613): the run's
+    assert "'station_rank', 'station_rank_strict'" in record                                    # discard removes the ranks, off its busy scan, first
     assert record.index("DELETE FROM pub.station_rank ") < record.index("DELETE FROM pub_internal.station_rank_strict ") < record.index("DELETE FROM pub.station_series ")
 
 
