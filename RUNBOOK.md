@@ -270,7 +270,6 @@ examples only (`<profile>` is that account's user profile folder, `<user>` its n
 | `DT_KEYCLOAK_BACKUP_DIR` | `D:\backup\keycloak` (backups by hand before a gateway change) | `/mnt/d/backup/keycloak_wsl` (no nightly writer since its WSL timer retired on 2026-12-21; its archives are kept) |
 | `DT_WATCHDOG_DIR` | `D:\backup\watchdog` | |
 | `PGDT_RELEASE_DIR` | `D:/pgdt_release` | |
-| `PGDT_REHEARSAL_DIR` | `D:/pgdt_rehearsal` | |
 | `PGDT_PRIVATE_STORE` | not set: the main checkout's own private data root is the source every store is filled from | not set yet; on ESI `pgdt-svc`: `~/pgdt/private_store` ("The private store on ESI") |
 | `PGDT_DAG_STATE_DIR` | | `/mnt/c/Users/<user>/Workspace/DSDE/PGDT_state` |
 | `PGDT_DBT_PASSWORD_FILE` | | `/mnt/c/Users/<user>/Workspace/Secrets/dbt_runner_password.txt` |
@@ -493,33 +492,7 @@ ends it before the Airflow database backup's 03:15.
 
 ## The lab_database restore drill (2026-11-24)
 
-A backup that has not been restored is a file you hope is a backup. This is the procedure that restores the newest nightly archive of `lab_database` into a throwaway, measures it, and counts what came back. It reads the archive and, for the final comparison, runs `count(*)` on the live database; it writes nothing to the live database (`pgdt-db`) or to any volume of its.
-
-**Status, 2026-11-24: this drill has not yet produced a valid restore time.** Two attempts failed on the place the data directory lived, not on the archive (below). **No earlier measurement is quoted here as current:** the database has grown since the last one (live `lab_database` is 117 GB and 231 million `flow_measured` rows), so an older figure says nothing about today's.
-
-**The procedure, as run** (bash; the rules of `db/rehearsal/lib.sh` hold: a throwaway is named `pgdt_...`, labelled `pgdt.throwaway=true`, has no network, and only a labelled throwaway is ever stopped or removed):
-
-```bash
-. db/rehearsal/lib.sh
-ARCH=$(ls -1 /d/backup/lab_database_wsl/lab_database_*.7z | sort | tail -n 1)      # the newest nightly archive (the retired WSL timer's folder)
-# 1. open it; the key is BACKUP_ENCRYPT_PASSWORD in the lab_database .env (never printed, never in a file of this repository)
-"/c/Program Files/7-Zip/7z.exe" x -p"$KEY" -o"$(cygpath -w $STAGE)" -y "$(cygpath -w $ARCH)"   # STAGE on D:, removed at the end
-# 2. a throwaway with the live database's own image (postgis + h3), its data directory on D:
-REH_DATA_DIR=D:/pgdt_rehearsal/pgdt_drill_lab reh_start pgdt_drill_lab <the image pgdt-db runs>; reh_wait pgdt_drill_lab 120
-reh_cp "$STAGE"/lab_database_*.dump pgdt_drill_lab:/tmp/r.dump
-reh_cp "$STAGE"/lab_database_*.globals.sql pgdt_drill_lab:/tmp/r.globals.sql
-# 3. the roles first: without them pg_restore fails every GRANT, owner change and policy that names a role (#357)
-reh_exec pgdt_drill_lab psql -U postgres -d postgres -X -f /tmp/r.globals.sql    # one error is expected: role "postgres" already exists
-#    a globals file made before migrate_202612210000 brings back the NDA tier's group role it retires (#728); see "The restore order" below
-# 4. then the restore; the owners come back with the roles, so there is no --no-owner. An archive made before 2026-12-10 still holds
-#    the schema proprietary: add --exclude-schema=proprietary ("Off-site copy (OneDrive)")
-reh_exec pgdt_drill_lab pg_restore -U postgres -d lab_database -j 4 /tmp/r.dump
-# 5. the roles carried the policies: 14 on the two tables, and no restore error says a role does not exist
-#    select count(*) from pg_policies where schemaname = 'lab_data' and tablename in ('substation_master', 'estimation_run');   -- 14
-# 6. count every table on both sides (read only on the live side) and compare
-#    select table_schema||'.'||table_name, count(*) ... from information_schema.tables, through query_to_xml, on the throwaway and on pgdt-db
-# 7. remove the throwaway and its folders: reh_dispose pgdt_drill_lab D:/pgdt_rehearsal/pgdt_drill_lab; rm -rf "$STAGE"
-```
+A backup that has not been restored is a file you hope is a backup. The warehouse's drill of record is pgBackRest's weekly point-in-time restore, the unit `pgdt-restore-drill` ([Point-in-time recovery of the warehouse (pgBackRest)](#point-in-time-recovery-of-the-warehouse-pgbackrest-2026-12-06)): `db/pub/restore_drill.py` restores into a labelled throwaway, checks it and removes it. The small stores have restic's `conf/deploy/restic/drill.sh` on their timers ("restic for the small stores"). A restore of a nightly 7-Zip archive by hand takes the order below.
 
 **The restore order, on any host.** (1) Open the archive: it holds `<db>_<stamp>.dump` and `<db>_<stamp>.globals.sql`.
 (2) In a fresh server, run the `.globals.sql` file with `psql` as the superuser, connected to `postgres`; the only error it
@@ -537,7 +510,12 @@ come back with the cluster, so it has no roles step, and its drill checks the po
 take the same order it must copy the `.globals.sql` in, run it before `pg_restore`, drop `--no-owner`, and fail unless the
 policy count is 14 and no error line names a missing role ([#357](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/357)).
 
-Record per run: the archive (name, size, written time), the time of each step (open, container, copy-in, restore, count), the exit code of `pg_restore` and its error lines, the restored size, and per-table counts against the live database. The archive is from 02:00 and the live database can have changed since: a difference in a table that the engine or a load writes to is explained by that, a difference in a table nothing writes to is a finding.
+```bash
+# steps (2) and (3) in a fresh server, from the opened archive's two files
+psql -U postgres -d postgres -X -f <db>_<stamp>.globals.sql     # the roles first; the one expected error: the bootstrap superuser exists
+createdb -U postgres <db>
+pg_restore -U postgres -d <db> -j 4 <db>_<stamp>.dump             # the owners come back with the roles
+```
 
 **Attempt 1, full restore (12:16 JST; run 10:35 to 12:17).** The archive (2.37 GB, written 02:06) opened in 33 s (a 2.84 GB dump), the container was ready in 60 s, the dump copied in 106 s. `pg_restore -j 4` ran 98 minutes (5,855 s) and ended with 15 error lines: `COPY` into `flow_measured_tepco_fy2024`, `flow_measured_chubu_fy2024`, `flow_measured_tepco_fy2023` and `flow_measured_kansai_fy2022` failed with `could not extend file ... FileFallocate(): Input/output error`, and the server closed the connection. The throwaway had about 37 GB on disk. Not a valid restore time.
 
