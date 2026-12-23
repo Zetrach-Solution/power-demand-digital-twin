@@ -66,5 +66,4 @@ tests/fixtures/pv_potential_fy2024/weather.csv linguist-generated
 
 # A vendored standard is pinned by the SHA-256 its README gives, and the OWASP ASVS CSV is published with CRLF line ends:
 # no end-of-line conversion at checkout or commit, so its bytes match the hash on every host (docs/security/vendor/README.md).
-# It is too large for the API's patch, so the AI review lists it instead of reading it, as for the PV weather fixture above.
-docs/security/vendor/*.csv -text linguist-generated
+docs/security/vendor/*.csv -text
