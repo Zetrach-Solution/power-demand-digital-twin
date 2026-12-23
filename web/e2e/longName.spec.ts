@@ -42,10 +42,13 @@ for (const lang of ["en", "ja"] as const) {
     );
     // What the member sees of the two rows' first lines differs.
     const seen = async (row: typeof mine) =>
-      row.locator("span").first().evaluate((e) => {
-        const r = e.getBoundingClientRect();
-        return { text: e.textContent, wide: e.scrollWidth <= e.clientWidth + 1, height: r.height };
-      });
+      row
+        .locator("span")
+        .first()
+        .evaluate((e) => {
+          const r = e.getBoundingClientRect();
+          return { text: e.textContent, wide: e.scrollWidth <= e.clientWidth + 1, height: r.height };
+        });
     const [a, b] = [await seen(mine), await seen(other)];
     expect(a.wide && b.wide, "both names fit their row").toBe(true);
     expect(a.text).not.toBe(b.text);
