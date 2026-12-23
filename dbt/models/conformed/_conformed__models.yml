@@ -134,9 +134,26 @@ models:
         description: "The date the utility's capacity list states, the edition the roster's capacities were read from. Grain: one per substation. Concept: canonical roster. A date, no unit."
         data_type: date
         meta: {unit: none, grain: substation, concept: canonical roster, system_of_record: canonical.haihen_roster.doc_date}
+      - name: longitude
+        description: "The longitude of the substation's point in the register, in WGS84 degrees: the point the map and the service areas use. Null where the register has no location. Grain: one per substation. Concept: register."
+        data_type: double precision
+        meta: {unit: degree, grain: substation, concept: register, system_of_record: estimates.substation_master.lon}
+      - name: latitude
+        description: "The latitude of the substation's point in the register, in WGS84 degrees: the point the map and the service areas use. Null where the register has no location. Grain: one per substation. Concept: register."
+        data_type: double precision
+        meta: {unit: degree, grain: substation, concept: register, system_of_record: estimates.substation_master.lat}
+      - name: coordinate_source_id
+        description: "The coordinate source: the source id, in the source catalogue, of the document the substation's point was read from, the matched roster row's src_coord where that row's point is the register's within 1e-6 degrees on both axes. Null otherwise; a located substation with a null coordinate source is a coordinate_not_traced row of dim_substation_match_exception. Grain: one per substation. Concept: coordinate source (docs/GLOSSARY.md). Text, no unit."
+        data_type: text
+        meta: {unit: none, grain: substation, concept: coordinate source, system_of_record: canonical.haihen_roster.src_coord}
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('source_catalog')
+                field: source_id
 
   - name: dim_substation_match_exception
-    description: "The reviewed exception list of dim_substation's match rule: one row per case the rule cannot settle. A register distribution substation no canonical roster row names (no_roster_row); one of several roster rows that name the same register station (several_roster_rows); a roster row whose legacy_sid is empty or names no register distribution substation of its utility (roster_row_unmatched). The roster's columns of an affected substation stay null in dim_substation; the case is settled by review, never by a name join. Internal, silver."
+    description: "The reviewed exception list of dim_substation's match rule: one row per case the rule cannot settle. A register distribution substation no canonical roster row names (no_roster_row); one of several roster rows that name the same register station (several_roster_rows); a roster row whose legacy_sid is empty or names no register distribution substation of its utility (roster_row_unmatched); a register substation with a point but no coordinate source (coordinate_not_traced). The roster's columns of an affected substation stay null in dim_substation; the case is settled by review, never by a name join. Internal, silver."
     config:
       contract:
         enforced: true
@@ -171,11 +188,11 @@ models:
         data_type: text
         meta: {unit: none, grain: match exception, concept: canonical roster, system_of_record: canonical.haihen_roster.legacy_sid}
       - name: reason
-        description: "Why the match rule could not settle the case: no_roster_row, several_roster_rows or roster_row_unmatched. Grain: one per case. Concept: match exception. Text, no unit."
+        description: "Why the match rule could not settle the case: no_roster_row, several_roster_rows, roster_row_unmatched or coordinate_not_traced. Grain: one per case. Concept: match exception. Text, no unit."
         data_type: text
         meta: {unit: none, grain: match exception, concept: match exception, system_of_record: dbt_prod.dim_substation_match_exception.reason}
         data_tests:
           - not_null
           - accepted_values:
               arguments:
-                values: [no_roster_row, several_roster_rows, roster_row_unmatched]
+                values: [no_roster_row, several_roster_rows, roster_row_unmatched, coordinate_not_traced]

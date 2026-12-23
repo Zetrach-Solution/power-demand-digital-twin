@@ -1532,6 +1532,20 @@ def test_every_conformed_model_is_silver_contracted_and_each_column_names_its_un
                 assert c["name"].endswith("_mw") and meta["unit"] == "MW" and "in MW" in c["description"], where
     capacities = [c["name"] for c in entries["dim_substation"]["columns"] if c["name"].endswith("_capacity_mw")]
     assert capacities == ["operating_capacity_mw", "equipment_capacity_mw", "available_capacity_mw"]       # each concept once
+    # The location and its coordinate source (#1756): the register's point, and the source-catalogue id of the document it was read from, held
+    # to source_catalog as the capacities' source ids are; a located station without one is a coordinate_not_traced exception.
+    columns = {c["name"]: c for c in entries["dim_substation"]["columns"]}
+    assert {k: columns[k]["meta"]["system_of_record"] for k in ("longitude", "latitude", "coordinate_source_id")} == {
+        "longitude": "estimates.substation_master.lon",
+        "latitude": "estimates.substation_master.lat",
+        "coordinate_source_id": "canonical.haihen_roster.src_coord",
+    }
+    for k in ("equipment_capacity_source_id", "available_capacity_source_id", "coordinate_source_id"):
+        assert {"relationships": {"arguments": {"to": "ref('source_catalog')", "field": "source_id"}}} in columns[k]["data_tests"], k
+    reasons = next(c for c in entries["dim_substation_match_exception"]["columns"] if c["name"] == "reason")["data_tests"][1]
+    assert "coordinate_not_traced" in reasons["accepted_values"]["arguments"]["values"]
+    assert "'coordinate_not_traced'" in queries["dim_substation_match_exception"]
+    assert (DBT / "tests" / "dim_substation_every_location_is_traced_or_an_exception.sql").is_file()
 
 
 # Every copy of a conformed column outside models/conformed/, as docs/DATA_CONTRACT.md §1 ("Capacity concepts") lists it: <table>.<column> -> its

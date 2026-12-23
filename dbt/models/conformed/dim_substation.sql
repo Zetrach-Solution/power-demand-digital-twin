@@ -6,8 +6,11 @@
 -- legacy_sid. Otherwise the roster's columns stay null and dim_substation_match_exception holds the case. Never a join on names or norm2.
 -- Operating capacity is the register's (the Lead's ruling of 2026-12-18): opcap_mva, filed in MVA and read as MW, null unless positive, as
 -- dt/publish/station_roster.py reads it. Equipment and available capacity, and the list's date, are the roster's.
+-- The location is the register's point (lon, lat), the one the map and the service areas use. Its coordinate source is the matched roster row's
+-- src_coord where that row's point is the register's within 1e-6 degrees on both axes, else null; dim_substation_match_exception holds every
+-- located station without one (coordinate_not_traced).
 with register as (
-    select utility, station_id, opcap_mva
+    select utility, station_id, opcap_mva, lon, lat
     from {{ source('estimates', 'substation_master') }}
     where node_type = 'haihen'
 ),
@@ -33,7 +36,11 @@ select
     m.src_capacity::text                                                              as equipment_capacity_source_id,
     m.aki_mw::numeric                                                                 as available_capacity_mw,
     m.src_aki::text                                                                   as available_capacity_source_id,
-    m.doc_date::date                                                                  as capacity_list_date
+    m.doc_date::date                                                                  as capacity_list_date,
+    g.lon::double precision                                                           as longitude,
+    g.lat::double precision                                                           as latitude,
+    (case when abs(m.lon - g.lon) <= 1e-6 and abs(m.lat - g.lat) <= 1e-6
+          then nullif(m.src_coord, '') end)::text                                     as coordinate_source_id
 from register as g
 left join matched as m
     on m.utility = g.utility
