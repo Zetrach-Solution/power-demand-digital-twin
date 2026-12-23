@@ -81,7 +81,7 @@ const FIELD_ROW: Record<Field, string> = {
   size_kw: "What-if, size",
   power_kw: "What-if, power",
   duration_h: "What-if, duration",
-  round_trip_efficiency: "What-if, efficiency",
+  round_trip_efficiency: "What-if, efficiency, field",
   non_firm_share: "What-if, connection, share",
 };
 
@@ -547,7 +547,14 @@ function PartFields({
     // A value out of range, or text that is not a number, says so as typed; an empty one once Run has been tried.
     const shown = problem !== null && (tried || values[f] !== "" || unreadable[f] === true);
     const read = (e: { currentTarget: HTMLInputElement }) => onChange(typed(part, f, e.currentTarget));
-    const described = [hint && `${id}-${f}-hint`, shown && `${id}-${f}-range`].filter(Boolean).join(" ");
+    // Every field states its accepted range before anything is typed (#1868, WCAG 2.2 SC 3.3.2), after any hint of its own.
+    const accepts = t(b.exclusiveMinimum !== undefined ? "What-if, accepts, above" : "What-if, accepts", {
+      min: nf(b.exclusiveMinimum ?? b.minimum ?? 0, lang, 3),
+      max: nf(b.maximum ?? Number.POSITIVE_INFINITY, lang, 3),
+    });
+    const described = [hint && `${id}-${f}-hint`, `${id}-${f}-accepts`, shown && `${id}-${f}-range`]
+      .filter(Boolean)
+      .join(" ");
     return (
       <div key={f}>
         <label className="block" htmlFor={`${id}-${f}`}>
@@ -566,7 +573,7 @@ function PartFields({
           onInput={read}
           onBlur={read}
           aria-invalid={shown}
-          aria-describedby={described || undefined}
+          aria-describedby={described}
           data-testid={`whatif-${f}`}
         />
         {hint && (
@@ -574,6 +581,9 @@ function PartFields({
             {hint}
           </p>
         )}
+        <p id={`${id}-${f}-accepts`} className="mt-0.5 text-xs text-mute" data-testid="whatif-accepts">
+          {accepts}
+        </p>
         {shown && (
           <p id={`${id}-${f}-range`} className="mt-0.5 text-xs" data-testid="whatif-range">
             {t(problem.row, { min: nf(problem.min, lang, 3), max: nf(problem.max, lang, 3) })}
