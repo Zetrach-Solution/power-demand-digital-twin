@@ -502,6 +502,19 @@ def test_no_published_year_without_its_checked_date_and_every_row_says_how_it_is
             for t in s["tables"]:
                 if f"{s['name']}.{t['name']}" in rows and cf.catalogue_only(s, t):
                     assert t["config"]["meta"]["no_freshness"] == "catalogue_only: needs a grant", (s["name"], t["name"])
+    # #1397: a `completeness` pointer resolves to a block with a loaded_at_query; the area supply and the flow rows carry one
+    blocks = cf.completeness_blocks()
+    pointers = {t["config"]["meta"]["inventory"]: t["config"]["meta"]["completeness"] for _, t in cf.inventory() if "completeness" in t["config"]["meta"]}
+    assert pointers == {"flow": "public_data_coverage.input_coverage", "area_supply": "canonical_engine_inputs.v_pv_curtailment"}
+    assert set(pointers.values()) <= set(blocks) and cf.completeness_problems() == []
+    assert all("loaded_at_field" not in t for t in blocks.values())
+
+
+def test_a_completeness_pointer_without_its_block_is_refused(monkeypatch):
+    rows = [(r, {**t, "config": {**t["config"], "meta": {**t["config"]["meta"]}}}) for r, t in cf.inventory()]
+    rows[0][1]["config"]["meta"]["completeness"] = "public_data.fit_area_pv"            # a load-time block, not a loaded_at_query
+    monkeypatch.setattr(cf, "inventory", lambda: rows)
+    assert [p for p in cf.completeness_problems() if "'public_data.fit_area_pv'" in p]
 
 
 def test_the_fit_area_tables_are_read_by_dbt_with_a_freshness_threshold_and_one_inventory_row_for_the_family_and_the_publisher(reg_fresh):
@@ -572,6 +585,10 @@ def test_the_inventory_doc_has_one_line_per_row_with_its_page_and_freshness(reg_
         assert not page.startswith("http") or f"]({page})" in line, relation
         if "freshness" in t:
             assert f"warn after {t['freshness']['warn_after']['count']} days" in line, relation
+        target = t["config"]["meta"].get("completeness")
+        if target:
+            c = cf.completeness_blocks()[target]["freshness"]
+            assert (f"completeness on {target}: warn after {c['warn_after']['count']} days, error after {c['error_after']['count']}" in line), relation
 
 
 def test_the_personal_data_inventory_has_one_line_per_classified_column_with_the_api_writes_read_from_the_store(reg_fresh):

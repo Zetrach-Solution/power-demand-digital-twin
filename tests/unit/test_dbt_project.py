@@ -1925,28 +1925,47 @@ DLT_IRREGULAR = ("ksj_railway.ksj_railway_line", "ksj_railway.ksj_railway_statio
                  "ksj_station_ridership.ksj_ridership_data_code", "ksj_zoning.ksj_zoning", "ksj_zoning.ksj_zoning_youto",
                  "plateau.plateau_building_mesh500", "plateau.plateau_building_usage", "plateau.plateau_municipality")
 FRESHNESS_FEEDS = {"public_data_coverage.input_coverage": "public_data.flow_measured", "public_data.fit_area_pv": "public_data.fit_area_pv",
-                   **dict.fromkeys(DLT_IRREGULAR)}
+                   "canonical_engine_inputs.v_pv_curtailment": "public_data.pv_curtailment", **dict.fromkeys(DLT_IRREGULAR)}
+# The completeness blocks (#1397): a loaded_at_query over {{ this }}, the period after the slowest area's newest, with the cadence's thresholds.
+COMPLETENESS = {"public_data_coverage.input_coverage", "canonical_engine_inputs.v_pv_curtailment"}
+_YEAR_AFTER = "make_timestamptz((min(newest) + 2)::int, 4, 1, 0, 0, 0, 'Asia/Tokyo')"
+COMPLETENESS_SHAPE = {"monthly": "(date_trunc('month', min(newest)) + interval '2 months') at time zone 'Asia/Tokyo'",
+                      "yearly": _YEAR_AFTER, "irregular": _YEAR_AFTER}
 DLT_LOADED_AT = "to_timestamp(_dlt_load_id::double precision)"         # dlt's load id is the load's start in epoch seconds
 
 
 def _cadence(table):
-    """The cadence migrate_076 writes for `table`, `yearly in <Month>` read as yearly."""
+    """The cadence migrate_076 writes for `table`, `yearly in <Month>` read as yearly; else the update_freq the table's declaration carries."""
     sql = (REPO / "db" / "migrate_076_loader_cadence.sql").read_text(encoding="utf-8")
     schema, name = table.split(".")
     m = re.search(rf"\('{schema}',\s*'{name}',\s*'([a-z]+)", sql)
-    assert m, table
-    return m.group(1)
+    if m:
+        return m.group(1)
+    declared = [t["config"]["meta"]["update_freq"] for src in _all_sources() if src.get("schema", src["name"]) == schema
+                for t in src["tables"] if t["name"] == name]
+    assert declared and declared[0], table
+    return declared[0]
 
 
 def test_every_source_with_a_load_time_has_both_thresholds_by_the_cadence_rule():
     stamped = {}
     for src in _all_sources():
         for t in src["tables"]:
-            if "loaded_at_field" in t or "freshness" in t or "loaded_at_field" in t.get("config", {}) or "freshness" in t.get("config", {}):
+            if {"loaded_at_field", "loaded_at_query", "freshness"} & (set(t) | set(t.get("config", {}))):
                 stamped[f"{src['name']}.{t['name']}"] = t
     assert set(stamped) == set(FRESHNESS_FEEDS)                                        # a new block names its feed here, and follows the rule
     for name, t in stamped.items():
         columns = {c["name"] for c in t["columns"]}
+        assert ("loaded_at_field" in t) != ("loaded_at_query" in t), name              # one kind of time: load time or completeness, never both
+        if name in COMPLETENESS:
+            query = " ".join(t["loaded_at_query"].split())
+            cadence = _cadence(FRESHNESS_FEEDS[name])
+            assert "from {{ this }} group by utility" in query and COMPLETENESS_SHAPE[cadence] in query, name    # the period is the cadence's
+            assert not re.search(r"(19|20)\d\d|'[A-Z]{4,}'", query), name             # no year and no utility typed
+            assert {"utility", "ts" if cadence == "monthly" else "fiscal_year"} <= columns, name
+            days = PERIOD_DAYS[cadence]
+            assert t["freshness"] == {"warn_after": {"count": 2 * days, "period": "day"}, "error_after": {"count": 3 * days, "period": "day"}}, name
+            continue
         if FRESHNESS_FEEDS[name] is None:
             assert t["loaded_at_field"] == DLT_LOADED_AT and "_dlt_load_id" in columns, name
             days = PERIOD_DAYS[t["config"]["meta"]["update_freq"]]

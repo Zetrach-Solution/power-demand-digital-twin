@@ -239,7 +239,8 @@ sources:
             inventory: "flow"
             ingested_by: "pgdt_load_flow: the three loaders of FAMILIES['flow'] in orchestration/pgdt_loaders.py"
             held: "docs/key_numbers.json freshness.loaded_through_fy"
-            no_freshness: "covered by public_data_coverage.input_coverage, whose loaded_at is this view's newest ingested_at"
+            no_freshness: "a view: its completeness is checked on its coverage relation"
+            completeness: "public_data_coverage.input_coverage"
         description: "The ten utilities' published flow files, one set per utility, as the estimating side reads them. Metadata only here, with no values and no counts.\n\n{{ doc('catalogue_inputs__public_data__flow_estimation_input') }}"
         columns:
           - name: utility
@@ -470,7 +471,7 @@ sources:
                                      release: {held: "dt.ingest.ingest_area_jukyu:held_years",
                                                utilities: [HOKKAIDO, TOHOKU, TEPCO, CHUBU, HOKURIKU, KANSAI, CHUGOKU, SHIKOKU, KYUSHU, OKINAWA]}},
                  ingested_by: "pgdt_load_area_supply: dt.ingest.ingest_area_jukyu", held: "FY2024 (the curtailment rows of record)",
-                 no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+                 no_freshness: "catalogue_only: needs a grant", completeness: "canonical_engine_inputs.v_pv_curtailment", catalogue_only: true}
         description: "Each utility's PV output curtailment, from its area supply-and-demand file, every fiscal year in one table."
       - name: tepco_yosochoryu_line
         config:

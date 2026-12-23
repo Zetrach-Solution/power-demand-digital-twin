@@ -12,13 +12,18 @@ version: 2
 # does not read, declared for C43 and the generated catalogue, with no grant. The flag lives in meta alone, never in a name (#1172, #1489, #1320).
 #
 # Source freshness (#493, slice 3), the one rule. A source table that carries a load time names it as `loaded_at_field` and has a `freshness` block
-# with both thresholds; pgdt_verify's task source_freshness runs `dbt source freshness` daily (#1642). The load time is the declared coverage
-# relation's `loaded_at` (public_data_coverage.input_coverage: the newest load of the flow input, max of ingested_at), or a dlt table's own
-# `_dlt_load_id` (the load's start, in epoch seconds) as a timestamp, never a column of public_data that means something else. The thresholds
+# with both thresholds; pgdt_verify's task source_freshness runs `dbt source freshness` daily (#1642). The load time is the table's own `loaded_at`
+# or a dlt table's own `_dlt_load_id` (the load's start, in epoch seconds) as a timestamp, never a column of public_data that means something else. The thresholds
 # follow the cadence, in metadata.table_catalog.update_freq (migrate_076, or the table's own update_freq here), of the table the loader writes:
 # warn after two periods of the cadence and error after three, counted in days (daily 2 and 3, monthly 62 and 93, quarterly 184 and 276, yearly
 # 732 and 1098). `irregular` has no period, and its publishers issue one fiscal year a year, so it takes yearly's. `once` is one edition, never
 # stale: no block. A warn leaves the task green; an error makes it red.
+# The time is of one of two kinds. Load time: `loaded_at_field`, as above (public_data.fit_area_pv, the dlt tables). Completeness (#1397), for a relation of rows per area: a
+# `loaded_at_query` over {{ this }}, never both on one source, returns the moment the period after the slowest area's newest one ended, the period
+# being the cadence's. Yearly (and irregular): make_timestamptz(min(newest) + 2, 4, 1, 0, 0, 0, 'Asia/Tokyo'), newest each area's max(fiscal_year).
+# Monthly: (date_trunc('month', min(newest)) + interval '2 months') at time zone 'Asia/Tokyo', newest each area's max(ts at time zone 'Asia/Tokyo').
+# The age is then the days an ended period has been missing in some area, and the thresholds are the cadence's, as above: a period that never
+# lands turns red, and a reload of an old one moves nothing. No utility and no year is typed in a query.
 #
 # The source inventory (#1401): a table whose config.meta carries `inventory` holds the row of one public source (the fields are explained on
 # public_data.flow_estimation_input in sources.yml); a source left without a freshness block says why in `no_freshness`.
@@ -444,8 +449,10 @@ sources:
             update_freq: null
             source: "migrate_062"
         description: "The coverage of the estimation input, one row per utility and fiscal year of public_data.flow_estimation_input, under the name its readers use: a view over dbt_prod.input_coverage, the model of the same name as the prod target builds it, created by migrate_058 and repointed by migrate_062. dbt builds the rows and, since migrate_202612181610, this view too: models/reader_views/reader_input_coverage.sql, with the readers' grants. Declared so the declared-table contract (C43) sees it; no model reads it."
-        loaded_at_field: loaded_at
-        freshness:                                         # public_data.flow_measured is irregular: yearly's thresholds (the rule above)
+        loaded_at_query: >-
+          select make_timestamptz((min(newest) + 2)::int, 4, 1, 0, 0, 0, 'Asia/Tokyo')
+          from (select utility, max(fiscal_year) as newest from {{ this }} group by utility) as areas
+        freshness:                                         # completeness; public_data.flow_measured is irregular: yearly's thresholds (the rule above)
           warn_after: {count: 732, period: day}
           error_after: {count: 1098, period: day}
         columns:
@@ -838,6 +845,12 @@ sources:
             update_freq: null
             source: null
         description: "Every row of public_data.pv_curtailment, every fiscal year, with three of its columns: the curtailment and never the actual output, pv_actual_mw (decision 0006). A view the database owner holds (migrate_202612151030, its table renamed by migrate_202612231800); dbt_runner reads this view and has no access to the table itself (dbt/grants.yml, views_by_migration)."
+        loaded_at_query: >-
+          select (date_trunc('month', min(newest)) + interval '2 months') at time zone 'Asia/Tokyo'
+          from (select utility, max(ts at time zone 'Asia/Tokyo') as newest from {{ this }} group by utility) as areas
+        freshness:                                         # completeness by month; public_data.pv_curtailment is monthly (the rule above)
+          warn_after: {count: 62, period: day}
+          error_after: {count: 93, period: day}
         columns:
           - name: utility
             description: "The utility area, as an upper-case code."
