@@ -7,6 +7,10 @@ Settings from the environment, both optional for the API's start (without them t
     PGDT_AIRFLOW_API_URL               the base URL of the Airflow API server
     PGDT_AIRFLOW_API_CREDENTIALS_FILE  a file holding the service user's name and password, one per line; read on every trigger, never logged
 
+The client follows no redirect (ASVS 5.0 V15.3.2): its opener's redirect handler declines every 3xx, so the service user's token never leaves
+for the address a `Location` names, and a 3xx is a failed trigger, never a triggered one (V16.5.3). The base URL's scheme is allow-listed to
+`http` and `https` with a host, checked before the credentials file is read. The pattern is PyJWT's `PyJWKClient`.
+
 The DAG run id is the scenario run's own, `scenario__<run_id>`, so a trigger is idempotent: a second trigger of the same run is answered 409 by
 Airflow, which counts as triggered, and never starts a second DAG run.
 """
@@ -15,6 +19,7 @@ import json
 import os
 import pathlib
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -37,6 +42,16 @@ def dag_run_id(run_id: str) -> str:
     return f"scenario__{run_id}"
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Declines every redirect, so a 3xx reaches the caller as HTTPError."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def _post(url: str, body: dict[str, Any], headers: dict[str, str]) -> tuple[int, Any]:
     request = urllib.request.Request(
         url,
@@ -45,7 +60,7 @@ def _post(url: str, body: dict[str, Any], headers: dict[str, str]) -> tuple[int,
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        with _OPENER.open(request, timeout=TIMEOUT) as response:
             raw = response.read()
             return response.status, json.loads(raw) if raw else None
     except urllib.error.HTTPError as e:
@@ -67,6 +82,13 @@ class DagRuns:
         if not self.configured():
             raise TriggerFailed(f"{URL_ENV} and {CREDENTIALS_ENV} are required")
         base = self.env[URL_ENV].strip().rstrip("/")
+        try:
+            parts = urllib.parse.urlsplit(base)
+            allowed = parts.scheme in ("http", "https") and bool(parts.hostname)
+        except ValueError:  # a malformed host, such as an unclosed IPv6 bracket
+            allowed = False
+        if not allowed:
+            raise TriggerFailed(f"{URL_ENV} must be an http or https URL with a host")
         try:
             lines = (
                 pathlib.Path(self.env[CREDENTIALS_ENV].strip())
