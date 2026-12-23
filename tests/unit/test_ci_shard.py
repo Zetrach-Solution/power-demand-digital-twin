@@ -26,7 +26,8 @@ def test_the_shards_are_a_partition_of_every_test_file_pytest_collects():
     for of in (1, 2, 4, 7):
         shards = [ci_shard.files_of(i, of, files) for i in range(1, of + 1)]
         assert sorted(f for s in shards for f in s) == files                       # every file once: none lost, none twice
-    assert all(ci_shard.files_of(i, 4, files) for i in range(1, 5))                # no shard of the real suite is empty (pytest would stop: no tests collected)
+    of = len(GATES["jobs"]["unit_pytest"]["strategy"]["matrix"]["shard"])
+    assert all(ci_shard.files_of(i, of, files) for i in range(1, of + 1))          # no shard of gates.yml's is empty (pytest would stop: no tests collected)
 
 
 def test_a_files_shard_depends_on_its_path_alone():
@@ -169,17 +170,44 @@ def test_changed_from_applies_the_shard_to_the_selected_files_and_an_empty_shard
     assert _pytest(root, "--ci-shard", f"{other}/3").returncode == (0 if ci_shard.files_of(other, 3, [f"tests/unit/test_f{k}.py" for k in range(6)]) else 5)      # ... and not without it
 
 
-def test_the_one_unit_job_runs_the_reached_tests_after_one_environment_and_no_failure_hides_another():
-    unit = GATES["jobs"]["unit"]
-    assert unit["name"] == "unit tests (no database)" and "strategy" not in unit and "needs" not in unit and "outputs." not in unit["if"]
-    assert [GATES["jobs"].get(k) for k in ("unit_checks", "unit_pytest")] == [None, None]
-    assert len([s for s in unit["steps"] if s.get("uses") == "./.github/actions/setup-pgdt"]) == 1            # the environment is set up once
-    step = next(s for s in unit["steps"] if "-m pytest" in str(s.get("run", "")))
-    assert "BASE_SHA" in step["env"]   # a pull request's base, empty elsewhere: the selection (--changed-from) is for a pull request only
-    base, run = step["env"]["BASE_SHA"], step["run"].strip()
-    assert "pull_request" in base and "base.sha" in base and "''" in base
-    assert '-m pytest tests -q -n "$cpus" -p no:cacheprovider "${changed[@]}" || tests=$?' in run and "--ci-shard" not in run
+def test_the_required_check_aggregates_pre_commit_and_the_shards_each_running_the_tests_the_change_reaches():
+    """gates.yml: test sharding with a required-check aggregator (#1733). `unit_pytest` runs the suite in shards (a matrix, each `--ci-shard I/N` over the reached files),
+    `unit_checks` runs pre-commit, and `unit`, the ruleset's required check by name, passes only when every leg's result is success, whatever they concluded."""
+    jobs = GATES["jobs"]
+    shards, checks, unit = jobs["unit_pytest"], jobs["unit_checks"], jobs["unit"]
+    assert shards["strategy"]["matrix"] == {"shard": [1, 2, 3]} and shards["strategy"]["fail-fast"] is False      # every shard reports
+    assert shards["name"] == "unit tests: pytest, shard ${{ matrix.shard }} of ${{ strategy.job-total }}"
+    for leg in (shards, checks):
+        assert "needs" not in leg and "outputs." not in leg["if"] and leg["if"] == unit["if"].replace("always() && ", "")      # no path condition skips a leg
+        assert len([s for s in leg["steps"] if s.get("uses") == "./.github/actions/setup-pgdt"]) == 1                    # the environment, uv's cache keyed on the lock
+        assert leg["steps"][0]["with"]["fetch-depth"] == 0                                                                # --changed-from and the range diff the base
+    step = next(s for s in shards["steps"] if "-m pytest" in str(s.get("run", "")))
+    env, run = step["env"], step["run"].strip()
+    assert env["SHARD"] == "${{ matrix.shard }}" and env["SHARDS"] == "${{ strategy.job-total }}"
+    assert "pull_request" in env["BASE_SHA"] and "base.sha" in env["BASE_SHA"] and "merge_group.base_sha" in env["BASE_SHA"] and "''" in env["BASE_SHA"]
+    assert run.endswith('-m pytest tests -q -n "$(nproc)" -p no:cacheprovider --ci-shard "$SHARD/$SHARDS" "${changed[@]}"')
     assert 'changed=(--changed-from "$BASE_SHA")' in run and 'if [ -n "$BASE_SHA" ]' in run
+    assert not [s for s in checks["steps"] if "-m pytest" in str(s.get("run", ""))]                                      # pre-commit's leg runs no test
+    assert unit["name"] == "unit tests (no database)" and unit["needs"] == ["unit_checks", "unit_pytest"] and unit["if"].startswith("${{ always() && ")
+    assert [s.get("uses") for s in unit["steps"]] == [None]                                                               # no checkout: no code of the pull request
+    agg = unit["steps"][0]
+    assert agg["env"] == {"CHECKS": "${{ needs.unit_checks.result }}", "PYTEST": "${{ needs.unit_pytest.result }}"}
+    assert agg["run"].rstrip().endswith('[ "$CHECKS" = success ] && [ "$PYTEST" = success ]')
+
+
+@pytest.mark.parametrize("checks, pytest_result", [("success", "success"), ("failure", "success"), ("success", "failure"), ("success", "cancelled"),
+                                                   ("skipped", "success"), ("success", "skipped")])
+def test_the_aggregate_passes_only_when_every_leg_succeeded(checks, pytest_result):
+    """The aggregate's step itself, under bash -e as GitHub runs it: anything but success in a leg (failed, cancelled, skipped) fails the required check."""
+    from bash_support import usable_bash
+    bash = usable_bash()
+    if bash is None:
+        pytest.skip("no usable bash")
+    run = GATES["jobs"]["unit"]["steps"][0]["run"]
+    r = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", run], env={**os.environ, "CHECKS": checks, "PYTEST": pytest_result},
+                       capture_output=True, text=True, timeout=60)
+    assert (r.returncode == 0) == (checks == pytest_result == "success"), r.stdout + r.stderr
+    assert f"pytest, every shard of the suite: {pytest_result}" in r.stdout and ("::error::" in r.stdout) == (r.returncode != 0)
 
 
 # ---- the end-to-end shards (web/e2e/shard.ts)
