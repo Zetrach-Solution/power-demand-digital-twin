@@ -158,8 +158,9 @@ export function ControlTopBar({ title, map = false }: { title: string; map?: boo
   const { search, pathname } = useLocation();
   const navigate = useNavigate();
   const lang = langFromSearch(search);
-  const signedIn = useSyncExternalStore(subscribeSignedIn, getSignedIn);
-  const expired = useSyncExternalStore(subscribeExpired, getExpired);
+  // The third getter serves a server render (bars.test.tsx) the same snapshot.
+  const signedIn = useSyncExternalStore(subscribeSignedIn, getSignedIn, getSignedIn);
+  const expired = useSyncExternalStore(subscribeExpired, getExpired, getExpired);
   const internal = useBundle().data?.audience === "internal";
   const build = useBuild().data;
   // The one writer of the tab's title: every page passes its name here, and the title follows the route and the language (WCAG 2.2 SC 2.4.2).
@@ -176,15 +177,20 @@ export function ControlTopBar({ title, map = false }: { title: string; map?: boo
       <Mark />
       {map ? (
         <>
+          {/* The map's name is shown by the canvas only: its level-1 heading is for a screen reader alone (WCAG 2.2 SC 1.3.1, SC 2.4.6). */}
+          <h1 className="sr-only" data-testid="page-heading">
+            {tw(title)}
+          </h1>
           <Breadcrumb />
           <div className="mx-auto flex min-w-0 flex-1 items-center justify-center">
             <CommandSearch />
           </div>
         </>
       ) : (
-        <span className="truncate text-sm font-semibold" data-testid="page-title">
+        // The page's one level-1 heading, named as the tab is (technique G141): no page or region writes another.
+        <h1 className="truncate text-sm font-semibold" data-testid="page-title">
           {tw(title)}
-        </span>
+        </h1>
       )}
       {/* Internal only: a member's top bar names no release or run. The value is an English build label, so the Japanese bar leaves the line out. */}
       {internal && lang === "en" && build?.estimateVersion && (
