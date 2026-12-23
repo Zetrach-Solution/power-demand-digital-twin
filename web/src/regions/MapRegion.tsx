@@ -10,6 +10,7 @@ import { areaUnits, centreExtent, fitPoints, inNationalBox, NATIONAL_EXTENT, pla
 import { useFitPlan } from "@/lib/useFitPlan";
 import { nf } from "@/lib/time";
 import { useMapLayout } from "@/lib/useMapLayout";
+import { useStepSentence } from "@/lib/usePlace";
 import { useSlowStartPrompt } from "@/lib/useSlowStart";
 import { stationToken } from "@/lib/stationColours";
 import type { Lang, ServiceAreas } from "@/data/types";
@@ -125,6 +126,8 @@ export function MapRegion() {
     const u = units[next];
     if (u) select(u.key);
   };
+  // The keyboard step says the station and its place; the hour's value is the inspector's.
+  const sentence = useStepSentence();
 
   const foldNotes = layout.chip;
 
@@ -158,6 +161,7 @@ export function MapRegion() {
           ringColours={ringColours}
           onSelect={(i, additive) => select(i === null ? null : (units[i]?.key ?? null), additive)}
           onStep={step}
+          describe={(i) => sentence(i === null ? undefined : units[i])}
           showAreas={layers.serviceAreas}
           dots={!layers.serviceAreas}
           marked={screened?.noValues ? undefined : screened?.flags}

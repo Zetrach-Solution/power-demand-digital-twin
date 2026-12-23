@@ -155,6 +155,8 @@ interface Props {
   onSelect: (index: number | null, additive?: boolean) => void;
   /** Arrow keys on the focused map step the selection through the units. */
   onStep: (delta: 1 | -1) => void;
+  /** The sentence a screen reader hears after an arrow key or Escape on the map: the focused unit, or null once the selection is cleared (WCAG 2.2 SC 4.1.3). */
+  describe?: (focused: number | null) => string;
   /** "diverging" (net flow: blue below zero, red above) or "sequential" (headroom: pale to accent). */
   palette?: "diverging" | "sequential";
   /** Units with no value are drawn hatched, never blank and never zero: a flag per unit, in unit order. */
@@ -213,6 +215,7 @@ export function MapView({
   ringColours,
   onSelect,
   onStep,
+  describe,
   label,
   showAreas = true,
   dots = false,
@@ -303,6 +306,7 @@ export function MapView({
   // The point a pick has centred on, until the person moves the map: a re-measure (the phone's sheet grows when a station is selected) puts it back in the middle of the new size.
   const pinned = useRef<[number, number] | null>(null);
   const onSelectRef = useRef(onSelect);
+  const describeRef = useRef(describe);
   // The latest props and copy rows, stored after every render and before any effect below reads them.
   useLayoutEffect(() => {
     areaNamesRef.current = Object.fromEntries(
@@ -319,7 +323,23 @@ export function MapView({
     planRef.current = plan;
     reserveRef.current = reserve;
     onSelectRef.current = onSelect;
+    describeRef.current = describe;
   });
+
+  // A keyboard step is announced by the polite status beside the map, once the new selection has arrived (the store's update renders with the key's); a pointer click writes nothing to it.
+  const [keyed, setKeyed] = useState(0);
+  const announce = useRef(false);
+  const [stepStatus, setStepStatus] = useState("");
+  useEffect(() => {
+    if (!announce.current) return;
+    announce.current = false;
+    setStepStatus(describeRef.current?.(focused) ?? "");
+  }, [keyed, focused]);
+  const fromKey = (step: () => void) => {
+    announce.current = true;
+    step();
+    setKeyed((n) => n + 1);
+  };
 
   // The outline of the service areas fades in with the zoom (outlineAt): at national zoom about 6,000 areas a pixel or two wide would draw only the line and hide the fill.
   const [outlineShare, setOutlineShare] = useState(0);
@@ -949,15 +969,18 @@ export function MapView({
         onKeyDown={(e) => {
           if (e.key === "ArrowRight" || e.key === "ArrowDown") {
             e.preventDefault();
-            onStep(1);
+            fromKey(() => onStep(1));
           } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
             e.preventDefault();
-            onStep(-1);
+            fromKey(() => onStep(-1));
           } else if (e.key === "Escape") {
-            onSelect(null);
+            fromKey(() => onSelect(null));
           }
         }}
       />
+      <p role="status" aria-live="polite" className="sr-only" data-testid="map-step-status">
+        {stepStatus}
+      </p>
       {creditHost &&
         createPortal(
           <span className="inline-flex items-center gap-0.5 text-[11px]" data-testid="map-credit">

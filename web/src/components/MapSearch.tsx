@@ -2,11 +2,11 @@ import { Search } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PlaceName } from "@/components/PlaceName";
-import { useBundle } from "@/data/hooks";
 import { useBand } from "@/shell/band";
 import type { Unit } from "@/data/types";
 import { useToolbarBox } from "@/state/toolbarBox";
 import { cn } from "@/lib/utils";
+import { usePlace } from "@/lib/usePlace";
 import { nextActive, searchMunicipalities, searchOptions, searchUnits, type SearchOption } from "@/lib/search";
 
 /**
@@ -58,16 +58,8 @@ export function MapSearch({
   // On a phone the top bar's field is about 215 px wide, so the long placeholder is cut mid-word; a short row is used there, where the build serves one.
   const phone = useBand() === "phone";
   const shortPlaceholder = bar && phone && i18n.exists("Search, placeholder, short", { ns: "register" });
-  const areaNames = useBundle().data?.areaNames;
-  const lang = i18n.language === "ja" ? "ja" : "en";
-  // A result's second line names where the station is: the served area name (it carries the area word) and the municipality. The register key is never shown.
-  const place = (u: Unit) => {
-    const area = areaNames?.[u.area]?.[lang] ?? "";
-    if (!u.municipality) return area;
-    return i18n.exists("Search, result, place", { ns: "workbench-controls" })
-      ? t("Search, result, place", { ns: "workbench-controls", area, municipality: u.municipality })
-      : area;
-  };
+  // A result's second line names where the station is. The register key is never shown.
+  const place = usePlace();
   // The tag is drawn only where its row is served (no row, no line).
   const tagged = i18n.exists("Search, tag, not on the map", { ns: "workbench-controls" });
   const hits = searchUnits(units, text);
