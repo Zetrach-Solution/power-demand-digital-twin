@@ -149,6 +149,16 @@ export const LONG_NAMES: Record<string, string> = {
   "AREA_B/S10": "Substation Higashi-Kawaguchi Riverside Industrial Park North",
   "AREA_B/S11": "Substation Higashi-Kawaguchi Riverside Industrial Park South",
 };
+/**
+ * A unit named in Japanese, as register names are, in a Japanese-named municipality of its own (its own code, so it has no neighbours): the page tags each such name `lang="ja"`
+ * in both interface languages, so a screen reader says it with a Japanese voice (WCAG 2.2 SC 3.1.2). Every other unit keeps its English name.
+ */
+export const JAPANESE_NAME = {
+  key: "AREA_A/S14",
+  name: "新宿変電所", // cjk-ok: data
+  municipality: "新宿区", // cjk-ok: data
+  municipalityCode: "13104",
+} as const;
 
 /** The fixture's own knowledge of which estimate layer an area is on. It decides which kinds exist; since decision 0038 the tier is served to every audience. */
 const LAYER_OF_AREA: Layer[] = ["z1", "z1s", "z2"];
@@ -164,12 +174,13 @@ function makeUnits(): Unit[] {
       const noOwn = (a === 2 && i === PER_AREA - 1) || (a === 0 && i === 7);
       const negDemand = a === 1 && i === 5;
       const key = `${area}/S${String(i + 1).padStart(2, "0")}`;
+      const ja = key === JAPANESE_NAME.key;
       units.push({
         key,
-        name: LONG_NAMES[key] ?? `Substation ${"ABC"[a]}-${String(i + 1).padStart(2, "0")}`,
+        name: ja ? JAPANESE_NAME.name : (LONG_NAMES[key] ?? `Substation ${"ABC"[a]}-${String(i + 1).padStart(2, "0")}`),
         area,
-        municipality: `Town ${"ABC"[a]}${row + 1}`,
-        municipalityCode: `${20 + a}10${row}`,
+        municipality: ja ? JAPANESE_NAME.municipality : `Town ${"ABC"[a]}${row + 1}`,
+        municipalityCode: ja ? JAPANESE_NAME.municipalityCode : `${20 + a}10${row}`,
         // The unit with neither outline nor register coordinates has no label point either, as the build serves it (dt/publish/service_areas.py writes geometry, label_lon
         // and label_lat null together), so the station-dot map draws no dot and no ring for it, which is what its card says.
         centre: key === NOT_DRAWN ? null : [135 + a * 1.4 + col * 0.3, 34 + row * 0.3],
