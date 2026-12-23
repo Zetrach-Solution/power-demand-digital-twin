@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FIXTURE_YEAR } from "@/data/fixture";
 import { SERVED_COPY } from "@/data/strings.served";
 import { createI18n } from "./index";
 
@@ -8,7 +9,8 @@ const KEYS = ["No value, count", "Mark, flow exceeds capacity"] as const;
 const params = (n: number) => ({ count: n, excluded: n, total: 5968, hours: n });
 
 describe("plural copy rows", () => {
-  const en = createI18n(SERVED_COPY, {}, "en");
+  // The flow-exceeds row names the served fiscal year ({fy}): the fixture's.
+  const en = createI18n(SERVED_COPY, {}, "en", FIXTURE_YEAR.fiscalYear);
   const ja = createI18n(SERVED_COPY, {}, "ja");
   it("the served copy has the _one variants for the English rows and none for the Japanese", () => {
     for (const k of KEYS) {
