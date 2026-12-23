@@ -19,8 +19,9 @@ it and the change, as CSV or GeoJSON. The downloadable screening result of a hos
     A run from before #1840 has the PV's sizes alone. In a run with storage, the storage-backed firm size (#1809)
     follows the firm size, labelled by its "What-if, pv" or "What-if, flexible" row. A run from before #1681 (#1801 for PV) has no firm size,
     so no connection row. The header names each added load's connection after its project line.
-  * The `#` header block (the GeoJSON `pgdt` member) is copy rows only: the data date, the project as entered, the spec hash, the What-if caveat,
-    the footer caveat and the own-use terms. No estimate run id, model version, commit or build id is in the file or its name.
+  * The `#` header block (the GeoJSON `pgdt` member) is copy rows only: the data date, the project as entered, the spec hash, the run's assumptions
+    as the tab's panel words them (#1897: the weather year, the operating margin, each register source with the dates of its files), the What-if
+    caveat, the footer caveat and the own-use terms. No estimate run id, model version, commit or build id is in the file or its name.
 
 The hourly file (#1650, GET .../hourly/export, `render_hourly`) is every served station's year, one row per station and hour: the run's delta as
 stored (an added load's served part, after any curtailment), the curtailment profiles (#1704: each hour's curtailed kW of an added PV and of a
@@ -95,6 +96,14 @@ PV_ROWS = {
 SIZE_KPIS = ("firm_size_kw", "storage_backed_firm_size_kw")
 # Every connection figure in the order shown: an added load's, then the PV's own curtailment rows.
 CONNECTION_ORDER = tuple(dict.fromkeys((*CONNECTION_KPIS, *PV_ROWS)))
+# The run's assumptions the panel gives and the header did not (#1897): the weather year, the operating margin and each register source's vintage.
+WEATHER_YEAR, ESTIMATE = "What-if, assumptions, weather year", "What-if, assumptions, estimate"
+MARGIN, RULE, VINTAGE = (
+    "What-if, hourly, margin",
+    "What-if, assumptions, rule",
+    "What-if, assumptions, vintage",
+)
+ASSUMPTION_ROWS = (WEATHER_YEAR, ESTIMATE, MARGIN, RULE, VINTAGE)
 HEADROOM_ROWS = (
     "What-if, file, title",
     "What-if, file, project",
@@ -109,6 +118,7 @@ HEADROOM_ROWS = (
     "What-if, connection, share",
     *CONNECTION_KPIS.values(),
     *(r for r in PV_ROWS.values() if r not in CONNECTION_KPIS.values()),
+    *ASSUMPTION_ROWS,
 )
 WORKBENCH_ROWS = ("Footer, caveat", "Series export, terms")
 COPY_KEYS = tuple(f"headroom.{r}" for r in HEADROOM_ROWS) + tuple(
@@ -336,16 +346,56 @@ def _entered(v: Any) -> Any:
     return int(v) if isinstance(v, float) and v.is_integer() else v
 
 
+def _joined(items: Sequence[str], lang: str) -> str:
+    """Items joined as the web's `Intl.ListFormat` conjunction joins them: en-GB "A, B and C", ja-JP "A、B、C"."""
+    if lang == "ja":
+        return "、".join(items)
+    return items[0] if len(items) < 2 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def assumptions(
+    copy: Mapping[str, str],
+    base_case: Mapping[str, Any] | None,
+    margin: float,
+    sources: Sequence[Mapping[str, Any]],
+    lang: str,
+) -> list[tuple[str, str]]:
+    """The run's assumptions the header does not already carry, as the tab's `assumptionsOf` gives them and `assumptionsText` writes them
+    (`label: value (source)`), in its order: the weather year (none without one), the operating margin in percent, then one line per register
+    source (dt/api/register_sources.json's rows) in the request's language, "What-if, assumptions, vintage" where it holds dated files.
+    tests/fixtures/scenario_assumption_cases.json holds this and the tab to the same lines."""
+    out: list[tuple[str, str]] = []
+    year = (base_case or {}).get("weather_year")
+    if year is not None:
+        out.append(
+            ("weather_year", f"{sle.fill(copy[WEATHER_YEAR])}: {year} ({sle.fill(copy[ESTIMATE])})")
+        )
+    percent = math.floor(margin * 100 + 0.5)  # Intl.NumberFormat's half-expand rounding, no digits
+    out.append(("margin", f"{sle.fill(copy[MARGIN])}: {percent}% ({sle.fill(copy[RULE])})"))
+    for i, s in enumerate(sources):
+        x, dates = s[lang], list(((s.get("vintage") or {}).get(lang) or {}).values())
+        value = x["provides"]
+        if dates:
+            value = sle.fill(copy[VINTAGE], provides=value, dates=_joined(dates, lang))
+        out.append((f"source{i}", f"{x['source']}: {value} ({x['publisher']})"))
+    return out
+
+
 def header(
-    copy: Mapping[str, str], spec: Mapping[str, Any], built: str, digest: str
+    copy: Mapping[str, str],
+    spec: Mapping[str, Any],
+    built: str,
+    digest: str,
+    assumed: Sequence[tuple[str, str]] = (),
 ) -> list[tuple[str, str]]:
     """The header block, every sentence a copy row: the data date, each modification as entered (kind, station, size and unit) and an added load's
-    connection ("What-if, connection" and its value, joined as the tab's assumptions join a label and its value), the spec hash, the What-if
-    caveat, the footer caveat and the terms."""
+    connection ("What-if, connection" and its value, joined as the tab's assumptions join a label and its value), the spec hash, the run's
+    assumptions (`assumptions`), the What-if caveat, the footer caveat and the terms."""
     return [
         ("title", sle.fill(copy["What-if, file, title"], built=built)),
         *_projects(copy, spec),
         ("spec", sle.fill(copy["What-if, file, spec"], hash=digest)),
+        *assumed,
         *_closing(copy),
     ]
 
@@ -429,10 +479,11 @@ def render(
     digest: str,
     kpi_rows: Sequence[Mapping[str, Any]],
     register: Sequence[Mapping[str, Any]],
+    assumed: Sequence[tuple[str, str]] = (),
 ) -> tuple[bytes, int]:
-    """(the file's bytes, its row count). GeoJSON is one Feature per station, its geometry the station list's and its properties the CSV's columns, the
+    """(the file's bytes, its row count); `assumed` is the header's `assumptions`. GeoJSON is one Feature per station, its geometry the station list's and its properties the CSV's columns, the
     KPIs as `<kpi>.without_project`, `<kpi>.with_project` and `<kpi>.change`, and the part and connection rows as `part<n>.<kpi>`."""
-    block = header(copy, spec, built, digest)
+    block = header(copy, spec, built, digest, assumed)
     mods = spec.get("modifications") or []
     by_station: dict[str, list[Mapping[str, Any]]] = {}
     for r in kpi_rows:
@@ -466,17 +517,19 @@ def render_compare(
     *,
     built: str,
     register: Sequence[Mapping[str, Any]],
+    assumed: Sequence[tuple[str, str]] = (),
 ) -> tuple[bytes, int]:
     """(the comparison file's bytes, its row count, #1767): two runs on one base case, each {spec, digest, kpis, base_case}, as one CSV of
     COMPARE_COLUMNS. Every station either run names, in the register's order (`stations`); at each, `compare_runs`' rows, then `compare_run_parts`'
     and each added load's connection rows paired by position, as the run file has them. A value a run lacks is an empty cell, never zero; the rows
-    are never ordered by a value. The header names each run's spec hash and project lines."""
+    are never ordered by a value. The header names each run's spec hash and project lines, then the one base case's `assumptions` (`assumed`)."""
     block = [
         ("title", sle.fill(copy["What-if, file, title"], built=built)),
         ("first", sle.fill(copy[FIRST_RUN], hash=first["digest"])),
         *_projects(copy, first["spec"]),
         ("second", sle.fill(copy[SECOND_RUN], hash=second["digest"])),
         *_projects(copy, second["spec"]),
+        *assumed,
         *_closing(copy),
     ]
 
@@ -513,13 +566,14 @@ def render_hourly(
     hourly_rows: Sequence[Mapping[str, Any]],
     base: Mapping[str, Any] | None,
     register: Sequence[Mapping[str, Any]],
+    assumed: Sequence[tuple[str, str]] = (),
 ) -> tuple[bytes, int]:
     """(the hourly file's bytes, its row count): every hour of the year at every station of `hourly_rows`, in the register's order as `stations` gives
     it. The change, curtailed and storage columns are the run's as stored, a null (a run served before the curtailment profiles or the storage operating
     profile) an empty cell. `base` is {station key: the served year's net flow in MW, NaN where an hour has none} when
     the run's base case is the served one, else None: the without and with columns are then empty and the header says why (#1488). A missing hour, or
     a station without a served year, is an empty cell, never zero. Rows are made a station at a time into the station list's one CSV writer."""
-    block = header(copy, spec, built, digest)
+    block = header(copy, spec, built, digest, assumed)
     extra = [
         ("sign", sle.fill(copy["Series export, sign"])),
         ("curtailed", sle.fill(copy[CURTAILED])),

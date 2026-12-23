@@ -103,6 +103,8 @@ EXPORT_READS = [
 BASE_READS = ["metadata.build_info", "metadata.build_definition"]
 # the hourly file reads, beyond them, the served year's net flow and the newest sealed build's base case (the base-case route's seal)
 HOURLY_EXPORT_READS = [*EXPORT_READS, "pub.station_series", "metadata.build_definition"]
+# every file's header names the register's sources with their vintage (#1897), as GET /v1/register-sources serves them
+REGISTER_SOURCES = "dt/api/register_sources.json"
 log = logging.getLogger(__name__)
 
 
@@ -513,6 +515,7 @@ def add_routes(
     export_route = api.route(
         "station_summary",
         EXPORT_READS,
+        files=[REGISTER_SOURCES],
         organisation_reads=["scenario.scenario_run", "scenario.scenario_result_kpi"],
     )
     # a file: what it holds is decided in scenario_export, as the station list's is in station_list_export
@@ -605,9 +608,10 @@ def add_routes(
                 if lang in texts
             }
             listed = register["rows"] if isinstance(register, dict) else []
+            assumed = assumptions_of(copy, sides[0]["base_case"], lang)
             if second:
                 body, count = scenario_export.render_compare(
-                    copy, sides[0], sides[1], built=built, register=listed
+                    copy, sides[0], sides[1], built=built, register=listed, assumed=assumed
                 )
                 what = f"scenario comparison export csv: organisation {organisation}, specs {digest} and {sides[1]['digest']}"
             else:
@@ -619,6 +623,7 @@ def add_routes(
                     digest=digest,
                     kpi_rows=rows,
                     register=listed,
+                    assumed=assumed,
                 )
                 what = f"scenario result export {fmt}: organisation {organisation}, spec {digest}"
             disclosure.release(
@@ -648,6 +653,7 @@ def add_routes(
     hourly_export_route = api.route(
         "station_hourly",
         HOURLY_EXPORT_READS,
+        files=[REGISTER_SOURCES],
         organisation_reads=["scenario.scenario_run", "scenario.scenario_result_hourly"],
     )
     hourly_export_route["openapi_extra"][api.MEDIA_KEY] = "bytes"
@@ -710,6 +716,7 @@ def add_routes(
                 hourly_rows=rows,
                 base=base,
                 register=register["rows"] if isinstance(register, dict) else [],
+                assumed=assumptions_of(copy, base_case_of(spec), lang),
             )
             disclosure.release(
                 name,
@@ -789,6 +796,14 @@ def modifications_of(row: dict[str, Any]) -> list[Any]:
     found = row.get("modifications")
     found = json.loads(found) if isinstance(found, str | bytes) else found
     return found if isinstance(found, list) else []
+
+
+def assumptions_of(
+    copy: dict[str, str], base_case: dict[str, Any] | None, lang: str
+) -> list[tuple[str, str]]:
+    """A file's assumption lines (`scenario_export.assumptions`): the run's base case, the operating margin and the register's sources in `lang`."""
+    rows = api._register_sources()["rows"]
+    return scenario_export.assumptions(copy, base_case, OPERATING_MARGIN, rows, lang)
 
 
 def base_case_of(row: dict[str, Any]) -> dict[str, Any] | None:

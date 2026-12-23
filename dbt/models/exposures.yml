@@ -409,7 +409,7 @@ exposures:
     type: application
     description: "The read-only API route GET /v1/scenarios/runs/{run_id}/export, declared in dt/api/routes/scenarios.py. Generated from its x-reads."
     owner: {name: platform}
-    meta: {route: "/v1/scenarios/runs/{run_id}/export", reads: [pub.station, pub.area, pub.service_area, pub.headroom_load, pub.station_headroom, pub.headroom_flags, pub.product_copy, metadata.build_info]}
+    meta: {route: "/v1/scenarios/runs/{run_id}/export", reads: [pub.station, pub.area, pub.service_area, pub.headroom_load, pub.station_headroom, pub.headroom_flags, pub.product_copy, metadata.build_info], reads_files: ["dt/api/register_sources.json"]}
     depends_on:
       - "source('pgdt_pub', 'station_register')"
       - "source('pgdt_pub', 'area')"
@@ -424,7 +424,7 @@ exposures:
     type: application
     description: "The read-only API route GET /v1/scenarios/runs/{run_id}/hourly/export, declared in dt/api/routes/scenarios.py. Generated from its x-reads."
     owner: {name: platform}
-    meta: {route: "/v1/scenarios/runs/{run_id}/hourly/export", reads: [pub.station, pub.area, pub.service_area, pub.headroom_load, pub.station_headroom, pub.headroom_flags, pub.product_copy, metadata.build_info, pub.station_series, metadata.build_definition]}
+    meta: {route: "/v1/scenarios/runs/{run_id}/hourly/export", reads: [pub.station, pub.area, pub.service_area, pub.headroom_load, pub.station_headroom, pub.headroom_flags, pub.product_copy, metadata.build_info, pub.station_series, metadata.build_definition], reads_files: ["dt/api/register_sources.json"]}
     depends_on:
       - "source('pgdt_pub', 'station_register')"
       - "source('pgdt_pub', 'area')"

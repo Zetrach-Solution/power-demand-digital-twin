@@ -40,6 +40,8 @@ from dt.api import (
 from dt.api import store as pubstore  # noqa: E402
 from dt.api.routes import scenarios  # noqa: E402
 from dt.api.routes.scenarios import NOT_READY as NOT_READY_BODY  # noqa: E402
+from dt.core import disclosure_rules  # noqa: E402
+from dt.publish import product_text  # noqa: E402
 from pddt_scenarios.limits import MODIFICATIONS_MAX, RUN_COST_MAX, SPEC_JSON_BYTES_MAX  # noqa: E402
 from pddt_scenarios.spec import PUBLISHED_WEATHER_YEAR, ScenarioSpec, model_name_of, spec_hash  # noqa: E402
 
@@ -788,6 +790,25 @@ EXPORT = "/v1/scenarios/runs/{run_id}/export"
 EXPORT_KPIS = [{"station_id": s, "kpi": k, "value": v} for s, k, v in (
     ("A/1", "overload_hours_base", 2.0), ("A/1", "overload_hours", 5.0), ("A/1", "0.add_load.added_energy_kwh", 100.0),
     ("B/1", "overload_hours", 1.0), ("B/1", "overload_hours_base", 1.0), ("Z/9", "overload_hours", 3.0))]
+# The run's assumption lines (#1897): the shared vectors, and the register the export routes read in these tests, the first case's two sources.
+ASSUMPTION_CASES = json.loads((REPO / "tests" / "fixtures" / "scenario_assumption_cases.json").read_text(encoding="utf-8"))["cases"]
+EXPORT_SOURCES = {"rows": ASSUMPTION_CASES[0]["sources"]}
+
+
+def assumed(year):
+    """The header's assumption lines of an en file whose run is on `year`, the operating margin and the two sources being the first case's."""
+    assert ASSUMPTION_CASES[0]["margin"] == scenarios.OPERATING_MARGIN
+    return [f"# Weather year: {year} (the published estimate)", *("# " + w for w in ASSUMPTION_CASES[0]["want"][1:])]
+
+
+def unvintaged(text):
+    """A file's lowered text without the published vintage row's own words, "dates of the files held": its "held" is plain English, never the
+    held-back flag HIDDEN looks for. Every other word of the file is still read."""
+    words = ASSUMPTION_CASES[0]["copy"][scenario_export.VINTAGE].split("{dates}")[0].split("{provides}. ")[1].lower()
+    assert words == "dates of the files held: "
+    return text.replace(words, "")
+
+
 EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {built}.", "What-if, file, project": "Project as entered: {kind} at {station}, {size} {unit}.",
                "What-if, file, spec": "Scenario spec {hash}.", "What-if, caveat": "A screening result on an estimate.", "What-if, unit, power": "kW",
                "What-if, kind, demand": "Added load", "What-if, kind, storage": "Storage", "What-if, kind, pv": "Added PV",
@@ -795,7 +816,8 @@ EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {bu
                "What-if, connection": "Connection", "What-if, connection, firm": "Firm", "What-if, connection, flexible": "Flexible",
                "What-if, connection, share": "Non-firm share (%)", scenario_export.FIRST_RUN: "First run {hash}.", scenario_export.SECOND_RUN: "Second run {hash}.",
                **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.PART_ORDER},
-               **{row: f"label pv {k}" for k, row in scenario_export.PV_ROWS.items()}, **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()}}
+               **{row: f"label pv {k}" for k, row in scenario_export.PV_ROWS.items()}, **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()},
+               **ASSUMPTION_CASES[0]["copy"]}
 
 
 class ExportDb(ListDb):
@@ -821,8 +843,10 @@ def export_app(runs):
 
 
 @pytest.fixture
-def exported(audit):
-    """GET the export of a run with EXPORT_KPIS: (status, headers, body), with the runs and the database to look at."""
+def exported(audit, monkeypatch):
+    """GET the export of a run with EXPORT_KPIS: (status, headers, body), with the runs and the database to look at; the register's sources are
+    EXPORT_SOURCES."""
+    monkeypatch.setattr(api, "_register_sources", lambda: EXPORT_SOURCES)
     runs = FakeRuns()
     app, db = export_app(runs)
 
@@ -844,7 +868,7 @@ def test_a_succeeded_run_is_a_csv_of_base_scenario_and_change_per_station_and_kp
     lines = text[1:].split("\r\n")
     assert [line for line in lines if line.startswith("# ")] == [
         "# What-if screening result, data as of 2026-10-22.", "# Project as entered: Added load at A/1, 5000 kW.", "# Connection: Firm",
-        "# Scenario spec h3.", "# A screening result on an estimate.", "# Estimates by this project.", "# For the member's own use."]
+        "# Scenario spec h3.", *assumed(2024), "# A screening result on an estimate.", "# Estimates by this project.", "# For the member's own use."]
     rows = list(csv.reader(line for line in lines if line and not line.startswith("# ")))
     assert tuple(rows[0]) == scenario_export.COLUMNS
     # A run from before #1681 (no firm size): exactly its rows of #1467, no connection row; only the header names the connection.
@@ -869,13 +893,16 @@ def test_a_succeeded_run_is_geojson_one_feature_per_station_with_the_station_lis
     assert a1["properties"]["overload_hours.without_project"] == 2.0 and a1["properties"]["overload_hours.change"] == 3.0
     assert a1["properties"]["added_energy_kwh.without_project"] is None and a1["properties"]["added_energy_kwh.with_project"] == 100.0
     assert doc["pgdt"]["builtOn"] == "2026-10-22" and doc["pgdt"]["title"] == "What-if screening result, data as of 2026-10-22."
+    keys = list(doc["pgdt"])                                                                     # the assumptions between the spec line and the caveat
+    assert keys[keys.index("spec") + 1:keys.index("caveat")] == ["weather_year", "margin", "source0", "source1"]
+    assert ["# " + doc["pgdt"][k] for k in ("weather_year", "margin", "source0", "source1")] == assumed(2024)
     assert "3 rows" in audit()[0]["what"]
 
 
 def test_no_hidden_name_is_in_either_file_or_its_name(exported):
     for fmt in ("csv", "geojson"):
         status, headers, body = exported(query=f"format={fmt}")
-        text = (body + headers[b"content-disposition"]).decode("utf-8").lower()
+        text = unvintaged((body + headers[b"content-disposition"]).decode("utf-8").lower())
         assert status == 200 and DONE not in text and "champion" not in text      # no run id, no model reference
         for word in HIDDEN:
             assert word not in text, (fmt, word)
@@ -916,6 +943,7 @@ def test_without_an_audit_location_no_file_is_made(exported, monkeypatch):
 def test_the_export_route_declares_its_reads_the_station_lists_and_the_organisation_scoped_ones():
     route = next(r for r in make_app().routes if getattr(r, "path", "") == EXPORT)
     assert route.openapi_extra == {api.GRAIN_KEY: "station_summary", api.READS_KEY: scenarios.EXPORT_READS, api.MEDIA_KEY: "bytes",
+                                   api.READS_FILES_KEY: [scenarios.REGISTER_SOURCES],
                                    api.READS_ORGANISATION_KEY: ["scenario.scenario_run", "scenario.scenario_result_kpi"]}
 
 
@@ -968,7 +996,7 @@ def test_two_runs_on_one_base_case_are_one_csv_of_the_comparisons_rows_in_regist
     notes, rows = hourly_file(body)
     assert notes == ["# What-if screening result, data as of 2026-10-22.",
                      "# First run h3.", "# Project as entered: Added load at A/1, 5000 kW.", "# Connection: Firm",
-                     "# Second run h6.", "# Project as entered: Added load at A/1, 2000 kW.", "# Connection: Firm",
+                     "# Second run h6.", "# Project as entered: Added load at A/1, 2000 kW.", "# Connection: Firm", *assumed(2024),
                      "# A screening result on an estimate.", "# Estimates by this project.", "# For the member's own use."]
     assert tuple(rows[0]) == scenario_export.COMPARE_COLUMNS
     assert rows[1:] == [                                                                         # register order, then a key the register lacks
@@ -1047,8 +1075,9 @@ def hourly_export_app(runs):
 
 
 @pytest.fixture
-def hourly_exported(audit):
-    """GET the hourly file of a run (`hourly_export_app`): (status, headers, body)."""
+def hourly_exported(audit, monkeypatch):
+    """GET the hourly file of a run (`hourly_export_app`): (status, headers, body); the register's sources are EXPORT_SOURCES."""
+    monkeypatch.setattr(api, "_register_sources", lambda: EXPORT_SOURCES)
     runs = FakeRuns()
     app, db = hourly_export_app(runs)
 
@@ -1074,7 +1103,7 @@ def test_the_hourly_file_is_every_served_stations_year_in_register_order_with_em
     assert headers[b"content-disposition"] == b'attachment; filename="pddt_whatif_hourly_A_1_2026-10-22_h3.csv"'
     notes, rows = hourly_file(body)
     assert notes == ["# What-if screening result, data as of 2026-10-22.", "# Project as entered: Added load at A/1, 5000 kW.", "# Connection: Firm",
-                     "# Scenario spec h3.",
+                     "# Scenario spec h3.", *assumed(PUBLISHED_WEATHER_YEAR),
                      "# A screening result on an estimate.", "# Net flow is demand less PV.", "# The curtailed columns: what curtailment takes, in kW.",
                      "# The storage columns: the store's flow and what it holds.", "# Estimates by this project.", "# For the member's own use."]
     assert tuple(rows[0]) == scenario_export.HOURLY_COLUMNS and len(rows) == 1 + 3 * 8760
@@ -1124,7 +1153,7 @@ def test_the_base_case_match_is_the_webs_same_base_case(a, b, same):
 
 def test_no_hidden_name_is_in_the_hourly_file_or_its_name(hourly_exported):
     status, headers, body = hourly_exported()
-    text = (body + headers[b"content-disposition"]).decode("utf-8").lower()
+    text = unvintaged((body + headers[b"content-disposition"]).decode("utf-8").lower())
     assert status == 200 and DONE not in text and "champion" not in text and SEALED_VERSION not in text and "c0ffee" not in text
     for word in HIDDEN:
         assert word not in text, word
@@ -1180,9 +1209,25 @@ def test_an_audit_line_that_cannot_be_written_is_503_and_no_file(hourly_exported
 def test_the_hourly_export_route_declares_the_series_grain_its_reads_and_the_organisation_scoped_ones():
     route = next(r for r in make_app().routes if getattr(r, "path", "") == HOURLY_EXPORT)
     assert route.openapi_extra == {api.GRAIN_KEY: "station_hourly", api.READS_KEY: scenarios.HOURLY_EXPORT_READS, api.MEDIA_KEY: "bytes",
+                                   api.READS_FILES_KEY: [scenarios.REGISTER_SOURCES],
                                    api.READS_ORGANISATION_KEY: ["scenario.scenario_run", "scenario.scenario_result_hourly"]}
     sql = pubstore.SCENARIO_HOURLY_ALL
     assert "organisation" not in sql and "%s" in sql and "'" not in sql                 # row-level security is the only organisation filter
+
+
+@pytest.mark.parametrize("case", ASSUMPTION_CASES, ids=[c["name"] for c in ASSUMPTION_CASES])
+def test_the_assumption_lines_are_the_panels_on_the_shared_vectors(case):
+    base = None if case["weather_year"] is None else {"model_name": "m", "alias": "champion", "weather_year": case["weather_year"]}
+    got = scenario_export.assumptions(case["copy"], base, case["margin"], case["sources"], case["lang"])
+    assert [line for _, line in got] == case["want"]
+    assert len({k for k, _ in got}) == len(got) and ("weather_year" in dict(got)) is (base is not None)
+
+
+def test_every_copy_row_the_three_files_read_is_published_in_en_and_ja():
+    rows, _ = product_text.published_rows(REPO / "docs" / "product" / "copy", disclosure_rules)
+    published = {(r["key"], r["lang"]) for r in rows}
+    wanted = {*scenario_export.COPY_KEYS, *scenario_export.HOURLY_COPY_KEYS, *scenario_export.COMPARE_COPY_KEYS}
+    assert [(k, lang) for k in sorted(wanted) for lang in ("en", "ja") if (k, lang) not in published] == []
 
 
 CASES = json.loads((REPO / "tests" / "fixtures" / "scenario_compare_cases.json").read_text(encoding="utf-8"))["cases"]
