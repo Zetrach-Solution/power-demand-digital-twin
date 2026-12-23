@@ -38,6 +38,8 @@ import type {
   ScenarioKpiRow,
   ScenarioRun,
   ScenarioRunAccepted,
+  ScenarioRunStations,
+  ScenarioScreenKpi,
   ScenarioSpec,
   ServiceAreas,
   StationStatistic,
@@ -495,12 +497,53 @@ function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
  * A spec over several stations, which only the fixture's paging tests write, stays one set of rows per modification at its own station.
  */
 function specKpisOf(mods: Modification[], yearOf: (station: string) => Year): ScenarioKpiRow[] {
-  return [
-    ...runKpisOf(mods, yearOf),
-    ...sweepKpisOf(mods, yearOf),
-    ...oneAtATimeKpisOf(mods, yearOf),
-    ...hintKpisOf(mods, yearOf),
-  ];
+  // Each station on its own, with its own parts in their order, as pddt_scenarios.job.station_spec runs a spec of several (#1940).
+  return [...new Set(mods.map((m) => m.station_id))].flatMap((s) => {
+    const here = mods.filter((m) => m.station_id === s);
+    return [
+      ...runKpisOf(here, yearOf),
+      ...sweepKpisOf(here, yearOf),
+      ...oneAtATimeKpisOf(here, yearOf),
+      ...hintKpisOf(here, yearOf),
+    ];
+  });
+}
+
+/** The constraint KPIs a multi-site screening is ordered by, as the contract's ScenarioScreenKpi lists them. */
+const SCREEN_KPIS: ScenarioScreenKpi[] = [
+  "overload_hours",
+  "overload_energy_kwh",
+  "reverse_flow_hours",
+  "curtailed_energy_kwh",
+];
+
+/**
+ * A multi-site screening's stations as dt/api/scenario_export.screened orders them (#1940): counted substations first by `order`'s scenario value, one
+ * without it after them, ties by key; then those not counted, by key. The data side ranks; the page never does.
+ */
+function screenedOf(rows: ScenarioKpiRow[], units: Unit[], order: ScenarioScreenKpi) {
+  const byKey = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const stations = [...new Set(rows.map((r) => r.station_id))].sort(byKey).map((key) => {
+    const u = units.find((x) => x.key === key);
+    const counted = u?.rankingEligible ?? false;
+    const paired = new Map(compareRows(rows, key).map((c) => [c.kpi as string, c]));
+    const kpis = Object.fromEntries(
+      SCREEN_KPIS.map((k) => {
+        const base = paired.get(k)?.base ?? null;
+        const scenario = paired.get(k)?.scenario ?? null;
+        return [k, { base, scenario, change: base === null || scenario === null ? null : scenario - base }];
+      }),
+    ) as ScenarioRunStations["stations"][number]["kpis"];
+    return { station_id: key, counted, reason: counted ? null : (u?.flagReason ?? null), kpis };
+  });
+  const place = (s: (typeof stations)[number]) => {
+    const v = s.counted ? s.kpis[order].scenario : null;
+    return [s.counted ? 0 : 1, v === null ? 1 : 0, v ?? 0] as const;
+  };
+  return stations.sort((a, b) => {
+    const [x, y] = [place(a), place(b)];
+    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || byKey(a.station_id, b.station_id);
+  });
 }
 
 /** A station's net flow in MW with the parts at it: added load raises it flat, added PV lowers it by the shape of PV; storage moves no flow here. */
@@ -950,6 +993,13 @@ export function createFixtureData(
       };
     },
     getScenarioHourly: hourlyAt,
+    getScenarioStations: async (id, order) => {
+      const r = runOf(id);
+      if (r.run.status !== "succeeded")
+        throw new ApiError(409, { code: "not_ready", message: "not ready", status: r.run.status });
+      const rows = specKpisOf(r.spec.modifications ?? [], (s) => years[at(s)]!);
+      return { run_id: id, spec_hash: r.run.spec_hash, order, stations: screenedOf(rows, units, order) };
+    },
     // A stand-in for the data side's hourly file: the title row, the column row, then every hour of each station the run names, in register order; without
     // and with only on the fixture's base case, empty otherwise; the name as the route gives it.
     getScenarioRunHourlyExport: async (id, lang) => {

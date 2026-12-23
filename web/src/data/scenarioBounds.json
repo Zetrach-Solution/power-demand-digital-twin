@@ -35,5 +35,9 @@
       "maximum": 1,
       "default": 1
     }
+  },
+  "screening": {
+    "stations_max": 10,
+    "custom_profiles_max": 8
   }
 }

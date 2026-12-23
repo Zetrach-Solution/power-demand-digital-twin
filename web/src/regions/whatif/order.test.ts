@@ -48,9 +48,9 @@ describe("the fixture refuses what the API refuses", () => {
   it("throws 422 for a refused order and accepts the order moved", async () => {
     const data = createFixtureData("member");
     const base = await data.getScenarioBaseCase();
-    const refused = specOf(base, "A/1", [part("add_storage", "peak_shave"), part("add_pv")]);
+    const refused = specOf(base, ["A/1"], [part("add_storage", "peak_shave"), part("add_pv")]);
     await expect(data.submitScenario(refused)).rejects.toSatisfy((e) => e instanceof ApiError && e.status === 422);
-    const moved = specOf(base, "A/1", [part("add_pv"), part("add_storage", "peak_shave")]);
+    const moved = specOf(base, ["A/1"], [part("add_pv"), part("add_storage", "peak_shave")]);
     await expect(data.submitScenario(moved)).resolves.toMatchObject({ status: "queued" });
   });
 });

@@ -921,6 +921,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/scenarios/runs/{run_id}/stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A succeeded run's stations, counted substations first, ordered by a constraint KPI.
+         * @description Multi-site screening (#1940): one project screened at several substations in one run, each on its own base case, read back as one row per
+         *     station. `counted` is whether the substation is among the counted substations (the register's `rank_eligible_member`); `reason` is its flag's
+         *     code when it is not, null otherwise, and null for a key the register does not hold, which is not counted. Each of the four constraint KPIs is the
+         *     KPI route's base, scenario and change, paired as the result file pairs them; null where the run serves none. Counted substations come first, by
+         *     the scenario value of `order` ascending, a station without one after them, ties by key in byte order; then the substations not counted, by key.
+         *     The ranking is the server's: a client never orders the rows. A screening delta, never a verdict. The organisation, the 403, the one 404, the 409
+         *     `not_ready` and the 503 are the KPI route's; any other parameter, a repeat or an `order` outside the four is the one fixed 400. Declared grain
+         *     station_summary.
+         */
+        get: operations["getScenarioRunStations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/scenarios/runs/{run_id}/stations/{key}/hourly": {
         parameters: {
             query?: never;
@@ -1575,6 +1602,41 @@ export interface components {
             truncated: boolean;
             /** @description The cursor of the next page; null on the last. */
             next: string | null;
+        };
+        /**
+         * @description A constraint KPI a multi-site screening is ordered by.
+         * @default overload_hours
+         * @enum {string}
+         */
+        ScenarioScreenKpi: "overload_hours" | "overload_energy_kwh" | "reverse_flow_hours" | "curtailed_energy_kwh";
+        ScenarioScreenedValue: {
+            /** @description Without the project; null where the run serves no base. */
+            base: number | null;
+            /** @description With the project; null where the run serves none. */
+            scenario: number | null;
+            /** @description The scenario less the base; null where either is. */
+            change: number | null;
+        };
+        ScenarioRunStations: {
+            /** Format: uuid */
+            run_id: string;
+            /** @description The run's scenario version, the hash of its specification. */
+            spec_hash: string;
+            order: components["schemas"]["ScenarioScreenKpi"];
+            stations: {
+                /** @description The register key. */
+                station_id: string;
+                /** @description Among the counted substations (rank_eligible_member). */
+                counted: boolean;
+                /** @description Why it is not counted, as the bundle's flagReason code; null when counted or not given. */
+                reason: string | null;
+                kpis: {
+                    overload_hours: components["schemas"]["ScenarioScreenedValue"];
+                    overload_energy_kwh: components["schemas"]["ScenarioScreenedValue"];
+                    reverse_flow_hours: components["schemas"]["ScenarioScreenedValue"];
+                    curtailed_energy_kwh: components["schemas"]["ScenarioScreenedValue"];
+                };
+            }[];
         };
         ScenarioRunNotReady: {
             /** @enum {string} */
@@ -3245,6 +3307,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScenarioRunKpis"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description the run has not succeeded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunNotReady"];
+                };
+            };
+            503: components["responses"]["Error"];
+        };
+    };
+    getScenarioRunStations: {
+        parameters: {
+            query?: {
+                order?: components["schemas"]["ScenarioScreenKpi"];
+            };
+            header?: never;
+            path: {
+                /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
+                run_id: components["parameters"]["ScenarioRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunStations"];
                 };
             };
             400: components["responses"]["Error"];

@@ -14,10 +14,12 @@ const KEYS = ["minimum", "exclusiveMinimum", "maximum", "default"];
 
 export function render() {
   // The schema is the pydantic model's JSON Schema, written as one flow mapping on its own line: JSON, so no YAML reader is needed.
-  const line = readFileSync(SPEC, "utf8")
-    .split(/\r?\n/)
-    .find((l) => l.startsWith("    ScenarioSpec: {"));
+  const lines = readFileSync(SPEC, "utf8").split(/\r?\n/);
+  const line = lines.find((l) => l.startsWith("    ScenarioSpec: {"));
   if (!line) throw new Error(`${SPEC}: no one-line components.schemas.ScenarioSpec`);
+  // The multi-site screening's bounds (#1940): one JSON line on the submit operation, x-screening.
+  const screening = lines.find((l) => l.startsWith("      x-screening: {"));
+  if (!screening) throw new Error(`${SPEC}: no one-line x-screening on the submit operation`);
   const defs = JSON.parse(line.slice(line.indexOf("{")))["$defs"];
   const out = {};
   for (const name of ["AddLoad", "AddPV", "AddStorage"]) {
@@ -32,6 +34,7 @@ export function render() {
     }
     out[props.type.const] = fields;
   }
+  out.screening = JSON.parse(screening.slice(screening.indexOf("{")));
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 

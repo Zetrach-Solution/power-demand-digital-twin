@@ -3,8 +3,14 @@ import { gridData } from "./index";
 import { outlineOf, placement, type Outline } from "@/lib/geo";
 import { reachedShare } from "@/lib/reachedShare";
 import { useGrid } from "@/state/store";
-import { scenarioHourlyQuery, scenarioKpisQuery, scenarioRunQuery, scenarioRunsQuery } from "./scenario";
-import type { HeadroomKind, Scope, Variable } from "./types";
+import {
+  scenarioHourlyQuery,
+  scenarioKpisQuery,
+  scenarioRunQuery,
+  scenarioRunsQuery,
+  scenarioStationsQuery,
+} from "./scenario";
+import type { HeadroomKind, ScenarioScreenKpi, Scope, Variable } from "./types";
 
 const FOREVER = { staleTime: Infinity, gcTime: Infinity } as const;
 
@@ -99,6 +105,9 @@ export function useScenarioRun(runId: string | null) {
 /** A succeeded run's hourly delta at one station (`scenarioHourlyQuery`). */
 export const useScenarioHourly = (runId: string | null, key: string | null, succeeded: boolean) =>
   useQuery(scenarioHourlyQuery(gridData, runId, key, succeeded));
+/** A multi-site screening's stations in the API's order (`scenarioStationsQuery`, #1940). */
+export const useScenarioStations = (runId: string | null, order: ScenarioScreenKpi, on: boolean) =>
+  useQuery(scenarioStationsQuery(gridData, runId, order, on));
 /** The member's own scenario runs, newest first, a page at a time (`scenarioRunsQuery`). */
 export const useMyScenarioRuns = () => useInfiniteQuery(scenarioRunsQuery(gridData));
 export const useHeadroomSeries = (unitKey: string | null, kind: HeadroomKind) =>

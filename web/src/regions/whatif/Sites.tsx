@@ -1,0 +1,222 @@
+import { useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useBundle, useScenarioStations } from "@/data/hooks";
+import type { Lang, ScenarioScreenKpi } from "@/data/types";
+import { button } from "@/lib/controlStyles";
+import { searchUnits } from "@/lib/search";
+import { nf } from "@/lib/time";
+import { STATIONS_MAX, figuresOf, refusalRow } from "./whatIf";
+
+// Multi-site screening (#1940): the form's "Also screen at", and a run's stations as the API orders them. The order is the API's: nothing here sorts.
+
+/** The constraint KPIs the API orders a screening by (the contract's ScenarioScreenKpi), the first its default. */
+const ORDERS: ScenarioScreenKpi[] = [
+  "overload_hours",
+  "overload_energy_kwh",
+  "reverse_flow_hours",
+  "curtailed_energy_kwh",
+];
+
+/**
+ * The substations the project is also screened at, beside the inspector's: a search over the bundle's units (`searchUnits`), each pick a removable chip in the
+ * order added, at most STATIONS_MAX stations in all. Focus returns to the search once a chip is added or removed (WCAG 2.4.3).
+ */
+export function SitesField({
+  id,
+  focus,
+  sites,
+  lang,
+  onChange,
+}: {
+  id: string;
+  focus: string;
+  sites: string[];
+  lang: Lang;
+  onChange: (sites: string[]) => void;
+}) {
+  const { t } = useTranslation("headroom");
+  const units = useBundle().data?.units ?? [];
+  const [text, setText] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const shown = sites.filter((s) => s !== focus);
+  const full = shown.length + 1 >= STATIONS_MAX;
+  const hits = full ? [] : searchUnits(units, text).filter((h) => h.unit.key !== focus && !shown.includes(h.unit.key));
+  const nameOf = (key: string) => units.find((u) => u.key === key)?.name ?? key;
+  const set = (next: string[]) => {
+    onChange(next);
+    setText("");
+    // the search is drawn again when a removal leaves room: focus it once it is there
+    requestAnimationFrame(() => (input.current ?? document.getElementById(`${id}-sites-full`))?.focus());
+  };
+  return (
+    <div className="space-y-1" data-testid="whatif-sites">
+      <label className="block" htmlFor={`${id}-sites`}>
+        {t("What-if, sites")}
+      </label>
+      {shown.length > 0 && (
+        <ul className="flex flex-wrap gap-1">
+          {shown.map((key) => (
+            <li
+              key={key}
+              className="flex items-center gap-1 rounded-ctl border border-line px-2"
+              data-testid="whatif-site"
+              data-key={key}
+            >
+              {nameOf(key)}
+              <button
+                type="button"
+                className="px-1 max-desk:min-h-11"
+                aria-label={t("What-if, sites, remove", { name: nameOf(key) })}
+                onClick={() => set(shown.filter((s) => s !== key))}
+                data-testid="whatif-site-remove"
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {full ? (
+        <p id={`${id}-sites-full`} tabIndex={-1} className="text-xs text-mute" data-testid="whatif-sites-full">
+          {t("What-if, sites, full", { max: nf(STATIONS_MAX, lang, 0) })}
+        </p>
+      ) : (
+        <input
+          ref={input}
+          id={`${id}-sites`}
+          type="search"
+          autoComplete="off"
+          className="min-h-7 w-full rounded-ctl border border-line bg-surface px-2 max-desk:min-h-11"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          aria-describedby={`${id}-sites-hint`}
+          data-testid="whatif-sites-search"
+        />
+      )}
+      <p id={`${id}-sites-hint`} className="text-xs text-mute">
+        {t("What-if, sites, hint", { more: nf(STATIONS_MAX - 1, lang, 0) })}
+      </p>
+      {hits.length > 0 && (
+        <ul className="space-y-1" data-testid="whatif-sites-hits">
+          {hits.map(({ unit }) => (
+            <li key={unit.key}>
+              <button
+                type="button"
+                className={button()}
+                onClick={() => set([...shown, unit.key])}
+                data-testid="whatif-sites-hit"
+                data-key={unit.key}
+              >
+                {unit.name} · {unit.key}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A run's stations (#1940), above the result at the station shown: the API's rows in its order by the KPI chosen, which the control reads again, counted
+ * substations first and those not counted after them with their reason, the scope line and the thermal-only caveat. A row opens its substation on the same run;
+ * the row acted on keeps focus, as nothing it holds is drawn again (#1698).
+ */
+export function ScreenedStations({
+  runId,
+  focus,
+  lang,
+  onOpen,
+}: {
+  runId: string;
+  focus: string;
+  lang: Lang;
+  onOpen: (key: string) => void;
+}) {
+  const { t } = useTranslation("headroom");
+  const { t: tg, i18n } = useTranslation("grid-web");
+  const heading = useId();
+  const [order, setOrder] = useState<ScenarioScreenKpi>(ORDERS[0]!);
+  const screened = useScenarioStations(runId, order, true);
+  const units = useBundle().data?.units ?? [];
+  const { figure, change } = figuresOf(t, lang);
+  const rows = screened.data?.stations ?? [];
+  const counted = rows.filter((r) => r.counted).length;
+  const reasonOf = (code: string | null) =>
+    code && i18n.exists(`notCounted.${code}`, { ns: "grid-web" }) ? tg(`notCounted.${code}`) : tg("Card, not counted");
+  return (
+    <section className="space-y-1" aria-labelledby={heading} data-testid="whatif-screened">
+      <h4 id={heading} className="font-semibold">
+        {t("What-if, sites, table")}
+      </h4>
+      <label className="block text-xs" htmlFor={`${heading}-order`}>
+        {t("What-if, sites, order")}
+      </label>
+      <select
+        id={`${heading}-order`}
+        className="min-h-7 w-full rounded-ctl border border-line bg-surface px-2 max-desk:min-h-11"
+        value={order}
+        onChange={(e) => setOrder(e.target.value as ScenarioScreenKpi)}
+        data-testid="whatif-screened-order"
+      >
+        {ORDERS.map((k) => (
+          <option key={k} value={k}>
+            {t(`What-if, kpi, ${k}`)}
+          </option>
+        ))}
+      </select>
+      {screened.error != null && <p role="alert">{t(refusalRow(screened.error))}</p>}
+      {rows.length > 0 && (
+        <p className="text-xs text-mute" data-testid="whatif-screened-scope">
+          {t("What-if, sites, scope", { counted: nf(counted, lang, 0), n: nf(rows.length, lang, 0) })}
+          {counted < rows.length &&
+            ` ${t("What-if, sites, scope, rest", { rest: nf(rows.length - counted, lang, 0) })}`}
+        </p>
+      )}
+      {rows.length > 0 && (
+        <table className="w-full text-left text-xs" data-testid="whatif-screened-table">
+          <thead>
+            <tr>
+              <th scope="col">{t("What-if, sites, substation")}</th>
+              <th scope="col">{t("What-if, column, base")}</th>
+              <th scope="col">{t("What-if, column, scenario")}</th>
+              <th scope="col">{t("What-if, column, change")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const v = r.kpis[order];
+              return (
+                <tr
+                  key={r.station_id}
+                  data-testid="whatif-screened-row"
+                  data-key={r.station_id}
+                  data-counted={r.counted}
+                >
+                  <th scope="row" className="font-normal">
+                    <button
+                      type="button"
+                      className="text-left underline"
+                      aria-current={r.station_id === focus || undefined}
+                      onClick={() => onOpen(r.station_id)}
+                      data-testid="whatif-screened-open"
+                    >
+                      {units.find((u) => u.key === r.station_id)?.name ?? r.station_id}
+                    </button>
+                    {!r.counted && <span className="block text-mute">{reasonOf(r.reason)}</span>}
+                  </th>
+                  <td>{v.base === null ? "" : figure(v.base, order)}</td>
+                  <td>{v.scenario === null ? "" : figure(v.scenario, order)}</td>
+                  <td>{v.change === null ? "" : change(v.change, order)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      <p className="text-xs text-mute" data-testid="whatif-screened-caveat">
+        {t("What-if, sites, caveat")}
+      </p>
+    </section>
+  );
+}

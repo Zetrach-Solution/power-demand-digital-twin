@@ -35,6 +35,9 @@ import {
   projectsAt,
   refusalRow,
   shownParts,
+  stationsOf,
+  STATIONS_MAX,
+  CUSTOM_PROFILES_MAX,
   SWEEP_PERCENT,
   curveOf,
   EFFICIENCY_PERCENT,
@@ -109,7 +112,7 @@ describe("a listed run's project", () => {
     const base = { model_name: "m", alias: "champion" as const, weather_year: 2024 };
     const named = specOf(
       base,
-      "AREA_A/S01",
+      ["AREA_A/S01"],
       KINDS.map((k) => part(k)),
     ).modifications!.map(projectOf);
     expect(named).toEqual([
@@ -194,21 +197,21 @@ describe("a field the browser cannot read as a number (#1710)", () => {
 describe("the spec the tab submits", () => {
   it("names the served base case, the selected station and one modification of the chosen kind", async () => {
     const base = await createFixtureData("member").getScenarioBaseCase();
-    expect(specOf(base, "A/1", [part("add_load")])).toEqual({
+    expect(specOf(base, ["A/1"], [part("add_load")])).toEqual({
       base_case: base,
       modifications: [{ type: "add_load", station_id: "A/1", size_kw: 5000, profile: "flat" }],
     });
-    expect(specOf(base, "A/1", [part("add_storage")]).modifications).toEqual([
+    expect(specOf(base, ["A/1"], [part("add_storage")]).modifications).toEqual([
       { type: "add_storage", station_id: "A/1", power_kw: 2000, duration_h: 4, round_trip_efficiency: 0.9 },
     ]);
-    expect(specOf(base, "A/1", [part("add_pv", "demand")]).modifications).toEqual([
+    expect(specOf(base, ["A/1"], [part("add_pv", "demand")]).modifications).toEqual([
       { type: "add_pv", station_id: "A/1", size_kw: 5000 },
     ]);
   });
   it("carries a combined project's parts at the one station in the order shown, and a re-opened run gives the parts back", async () => {
     const base = await createFixtureData("member").getScenarioBaseCase();
     const parts = [part("add_pv"), part("add_storage"), part("add_load", "demand")];
-    const spec = specOf(base, "A/1", parts);
+    const spec = specOf(base, ["A/1"], parts);
     expect(spec.modifications!.map((m) => [m.type, m.station_id])).toEqual([
       ["add_pv", "A/1"],
       ["add_storage", "A/1"],
@@ -226,7 +229,7 @@ describe("the spec the tab submits", () => {
     const base = await createFixtureData("member").getScenarioBaseCase();
     expect(NEW_PART.dispatch).toBe("reverse_flow");
     const [reverse, shave] = DISPATCHES.map(
-      (d) => specOf(base, "A/1", [part("add_storage", "flat", d)]).modifications![0]!,
+      (d) => specOf(base, ["A/1"], [part("add_storage", "flat", d)]).modifications![0]!,
     );
     expect(reverse).toEqual({
       type: "add_storage",
@@ -237,7 +240,7 @@ describe("the spec the tab submits", () => {
     });
     expect(shave).toEqual({ ...reverse, dispatch: "peak_shave" });
     for (const d of DISPATCHES) {
-      const back = partOf(specOf(base, "A/1", [part("add_storage", "flat", d)]).modifications![0]!);
+      const back = partOf(specOf(base, ["A/1"], [part("add_storage", "flat", d)]).modifications![0]!);
       expect([back.kind, back.dispatch, FIELDS.add_storage.map((f) => back.values[f])]).toEqual([
         "add_storage",
         d,
@@ -249,12 +252,12 @@ describe("the spec the tab submits", () => {
     const base = await createFixtureData("member").getScenarioBaseCase();
     expect(NEW_PART.connection).toBe("firm");
     const [firm, flexible] = CONNECTIONS.map(
-      (c) => specOf(base, "A/1", [part("add_load", "demand", "reverse_flow", c)]).modifications![0]!,
+      (c) => specOf(base, ["A/1"], [part("add_load", "demand", "reverse_flow", c)]).modifications![0]!,
     );
     expect(firm).toEqual({ type: "add_load", station_id: "A/1", size_kw: 5000, profile: "demand" });
     expect(flexible).toEqual({ ...firm, connection: "flexible" });
     for (const c of CONNECTIONS) {
-      const back = partOf(specOf(base, "A/1", [part("add_load", "demand", "reverse_flow", c)]).modifications![0]!);
+      const back = partOf(specOf(base, ["A/1"], [part("add_load", "demand", "reverse_flow", c)]).modifications![0]!);
       expect([back.kind, back.profile, back.connection, back.values.size_kw]).toEqual([
         "add_load",
         "demand",
@@ -277,11 +280,11 @@ describe("the spec the tab submits", () => {
     } as Modification;
     const reopened = partOf(listed);
     expect([reopened.profile, reopened.shape_kw]).toEqual(["custom", shape_kw]);
-    expect(specOf(base, "A/1", [reopened]).modifications).toEqual([listed]);
+    expect(specOf(base, ["A/1"], [reopened]).modifications).toEqual([listed]);
     // Another profile sends no shape, as the API refuses one with it; the part keeps it, so custom can be chosen again.
     const flat = { ...reopened, profile: "flat" as const };
-    expect(specOf(base, "A/1", [flat]).modifications![0]).not.toHaveProperty("shape_kw");
-    expect(specOf(base, "A/1", [{ ...flat, profile: "custom" }]).modifications).toEqual([listed]);
+    expect(specOf(base, ["A/1"], [flat]).modifications![0]).not.toHaveProperty("shape_kw");
+    expect(specOf(base, ["A/1"], [{ ...flat, profile: "custom" }]).modifications).toEqual([listed]);
     // A part with no shape, every part the form makes, has none.
     expect(
       partOf({ type: "add_load", station_id: "A/1", size_kw: 1, profile: "flat" } as Modification),
@@ -354,7 +357,7 @@ describe("a refusal and a repeat", () => {
   });
   it("the same spec again answers the same run, which the tab shows as already run, not as an error", async () => {
     const data = createFixtureData("member");
-    const spec = specOf(await data.getScenarioBaseCase(), "A/1", [part("add_load")]);
+    const spec = specOf(await data.getScenarioBaseCase(), ["A/1"], [part("add_load")]);
     const first = await data.submitScenario(spec);
     expect(alreadyRun(first)).toBe(false);
     await data.getScenarioRun(first.run_id);
@@ -408,7 +411,7 @@ describe("the sensitivity curve (#1544)", () => {
   });
   it("comes from the fixture's run of a flat added load at every percent, never lowering the overload hours as the size rises", async () => {
     const data = createFixtureData("member");
-    const spec = specOf(await data.getScenarioBaseCase(), "AREA_A/S01", [part("add_load")]);
+    const spec = specOf(await data.getScenarioBaseCase(), ["AREA_A/S01"], [part("add_load")]);
     const { run_id } = await data.submitScenario(spec);
     for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
     const rows = (await allKpis(data, run_id))!;
@@ -477,7 +480,7 @@ describe("the efficiency sensitivity (#1785)", () => {
     const data = createFixtureData("member");
     const base = await data.getScenarioBaseCase();
     const rowsOf = async (kind: Kind) => {
-      const { run_id } = await data.submitScenario(specOf(base, "AREA_A/S01", [part(kind)]));
+      const { run_id } = await data.submitScenario(specOf(base, ["AREA_A/S01"], [part(kind)]));
       for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
       return (await allKpis(data, run_id))!;
     };
@@ -556,7 +559,7 @@ describe("the input sensitivity's tornado (#1821)", () => {
     const data = createFixtureData("member");
     const base = await data.getScenarioBaseCase();
     const rowsOf = async (parts: Part[]) => {
-      const spec = specOf(base, "AREA_A/S01", parts);
+      const spec = specOf(base, ["AREA_A/S01"], parts);
       const { run_id } = await data.submitScenario(spec);
       for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
       return { rows: (await allKpis(data, run_id))!, mods: spec.modifications ?? [] };
@@ -671,14 +674,14 @@ describe("an added load's connection figures (#1681)", () => {
     const data = createFixtureData("member");
     const base = await data.getScenarioBaseCase();
     for (const kind of ["add_pv", "add_load"] as const) {
-      const spec = specOf(base, "AREA_A/S01", [part(kind), part("add_storage")]);
+      const spec = specOf(base, ["AREA_A/S01"], [part(kind), part("add_storage")]);
       const { run_id } = await data.submitScenario(spec);
       for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
       const [one] = loadConnectionsOf((await allKpis(data, run_id))!, "AREA_A/S01", spec.modifications!);
       expect(one!.storageBackedKw).toBeGreaterThanOrEqual(one!.firmSizeKw);
       expect(one!.storageBackedKw).toBeLessThanOrEqual(BOUNDS.add_pv.size_kw.maximum);
     }
-    const spec = specOf(base, "AREA_A/S01", [part("add_pv")]);
+    const spec = specOf(base, ["AREA_A/S01"], [part("add_pv")]);
     const { run_id } = await data.submitScenario(spec);
     for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
     const [one] = loadConnectionsOf((await allKpis(data, run_id))!, "AREA_A/S01", spec.modifications!);
@@ -687,7 +690,7 @@ describe("an added load's connection figures (#1681)", () => {
   it("come from the fixture's run of a PV, its firm size within the size bound, and a load's run keeps its own table", async () => {
     const data = createFixtureData("member");
     const base = await data.getScenarioBaseCase();
-    const spec = specOf(base, "AREA_A/S01", [part("add_pv")]);
+    const spec = specOf(base, ["AREA_A/S01"], [part("add_pv")]);
     const { run_id } = await data.submitScenario(spec);
     for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
     const [one, ...rest] = loadConnectionsOf((await allKpis(data, run_id))!, "AREA_A/S01", spec.modifications!);
@@ -701,7 +704,7 @@ describe("an added load's connection figures (#1681)", () => {
     const data = createFixtureData("member");
     const base = await data.getScenarioBaseCase();
     const rowsOf = async (connection: Connection) => {
-      const spec = specOf(base, "AREA_A/S01", [part("add_load", "flat", "reverse_flow", connection)]);
+      const spec = specOf(base, ["AREA_A/S01"], [part("add_load", "flat", "reverse_flow", connection)]);
       const { run_id } = await data.submitScenario(spec);
       for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
       return { rows: (await allKpis(data, run_id))!, mods: spec.modifications! };
@@ -758,7 +761,7 @@ describe("the storage sizing hint (#1585)", () => {
   });
   it("comes from the fixture's run of a flat added load, and every hint row has its copy in both languages", async () => {
     const data = createFixtureData("member");
-    const spec = specOf(await data.getScenarioBaseCase(), "AREA_A/S01", [part("add_load")]);
+    const spec = specOf(await data.getScenarioBaseCase(), ["AREA_A/S01"], [part("add_load")]);
     const { run_id } = await data.submitScenario(spec);
     for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
     const hint = storageHintOf((await allKpis(data, run_id))!, "AREA_A/S01");
@@ -772,7 +775,7 @@ describe("the storage sizing hint (#1585)", () => {
   it("gives the fixture's flat load larger than the year's swing a shortfall", async () => {
     const data = createFixtureData("member");
     const big = { ...part("add_load"), values: { ...values, size_kw: String(boundOf("add_load", "size_kw").maximum) } };
-    const { run_id } = await data.submitScenario(specOf(await data.getScenarioBaseCase(), "AREA_A/S01", [big]));
+    const { run_id } = await data.submitScenario(specOf(await data.getScenarioBaseCase(), ["AREA_A/S01"], [big]));
     for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
     expect(storageHintOf((await allKpis(data, run_id))!, "AREA_A/S01")).toMatchObject({
       shortMwh: expect.any(Number) as number,
@@ -906,7 +909,7 @@ describe("the focus when a comparison ends", () => {
 describe("the run shown (#1726)", () => {
   it("takes its parts from the run's own status answer when the list holds no page of runs", async () => {
     const data = createFixtureData("member");
-    const spec = specOf(await data.getScenarioBaseCase(), "A/1", [part("add_pv"), part("add_load")]);
+    const spec = specOf(await data.getScenarioBaseCase(), ["A/1"], [part("add_pv"), part("add_load")]);
     const { run_id } = await data.submitScenario(spec);
     const run = await data.getScenarioRun(run_id);
     const listed: ScenarioRunListed[] = []; // "My scenarios" has not loaded the run: a reload, a later page, a colleague's run
@@ -916,11 +919,43 @@ describe("the run shown (#1726)", () => {
     expect(shownParts(null, run, "B/2")).toEqual([]); // the parts at the station shown only
   });
   it("keeps the parts submitted or re-opened, and names none before the status is read", () => {
-    const submitted = specOf({ model_name: "m", alias: "champion", weather_year: 2024 }, "A/1", [
-      part("add_pv"),
-    ]).modifications!;
-    expect(shownParts(submitted, undefined, "A/1")).toBe(submitted);
+    const submitted = specOf(
+      { model_name: "m", alias: "champion", weather_year: 2024 },
+      ["A/1"],
+      [part("add_pv")],
+    ).modifications!;
+    expect(shownParts(submitted, undefined, "A/1")).toEqual(submitted);
     expect(shownParts(null, undefined, "A/1")).toEqual([]);
+  });
+});
+
+describe("multi-site screening (#1940)", () => {
+  const base = { model_name: "m", alias: "champion" as const, weather_year: 2024 };
+  it("submits the same parts, in the same order, at every station, the inspector's first", () => {
+    const spec = specOf(base, ["A/1", "B/2", "C/3"], [part("add_pv"), part("add_storage")]);
+    expect(spec.modifications!.map((m) => [m.station_id, m.type])).toEqual(
+      ["A/1", "B/2", "C/3"].flatMap((s) => [
+        [s, "add_pv"],
+        [s, "add_storage"],
+      ]),
+    );
+    expect(stationsOf(spec.modifications)).toEqual(["A/1", "B/2", "C/3"]);
+    // each station's parts are the one-station spec's, so a re-opened run and the result read them alike
+    for (const s of ["A/1", "B/2", "C/3"])
+      expect(shownParts(spec.modifications!, undefined, s)).toEqual(
+        specOf(base, [s], [part("add_pv"), part("add_storage")]).modifications,
+      );
+  });
+  it("takes the inspector's station and at most nine more: the hourly serving bound", () => {
+    expect(STATIONS_MAX).toBe(10);
+  });
+  it("refuses more custom profiles than one spec carries before Run, at the first custom part, and the API's 422 stays the authority", () => {
+    const custom: Part = { ...part("add_load"), profile: "custom", shape_kw: [1, 2] };
+    expect(CUSTOM_PROFILES_MAX).toBe(8);
+    expect(blockers([part("add_pv"), custom], CUSTOM_PROFILES_MAX)).toEqual([]);
+    expect(blockers([part("add_pv"), custom], CUSTOM_PROFILES_MAX + 1)).toEqual([{ position: 1, profiles: 9 }]);
+    expect(blockers([custom, custom], 5)).toEqual([{ position: 0, profiles: 10 }]);
+    expect(blockers([part("add_pv")], STATIONS_MAX)).toEqual([]);
   });
 });
 
@@ -1274,7 +1309,7 @@ describe("the month-by-hour curtailment (#1713)", () => {
   it("reconciles, on the fixture's flexible load, to the station's curtailed-energy KPI", async () => {
     const data = createFixtureData("member");
     const base = await data.getScenarioBaseCase();
-    const spec = specOf(base, "AREA_A/S01", [part("add_load", "flat", "reverse_flow", "flexible")]);
+    const spec = specOf(base, ["AREA_A/S01"], [part("add_load", "flat", "reverse_flow", "flexible")]);
     const { run_id } = await data.submitScenario(spec);
     for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
     const [one] = loadConnectionsOf((await allKpis(data, run_id))!, "AREA_A/S01", spec.modifications!);
@@ -1323,7 +1358,7 @@ describe("the curtailment duration curve (#1757)", () => {
   it("reconciles, on the fixture's flexible load, to the station's curtailed hours and energy", async () => {
     const data = createFixtureData("member");
     const base = await data.getScenarioBaseCase();
-    const spec = specOf(base, "AREA_A/S01", [part("add_load", "flat", "reverse_flow", "flexible")]);
+    const spec = specOf(base, ["AREA_A/S01"], [part("add_load", "flat", "reverse_flow", "flexible")]);
     const { run_id } = await data.submitScenario(spec);
     for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
     const [one] = loadConnectionsOf((await allKpis(data, run_id))!, "AREA_A/S01", spec.modifications!);
@@ -1663,7 +1698,7 @@ describe("a flexible load's non-firm share (#1793)", () => {
   });
   it("is sent as a fraction only under 100 percent and on a flexible load, and a re-opened run gives it back", async () => {
     const base = await createFixtureData("member").getScenarioBaseCase();
-    const sent = (p: Part) => specOf(base, "A/1", [p]).modifications![0]!;
+    const sent = (p: Part) => specOf(base, ["A/1"], [p]).modifications![0]!;
     const whole = { type: "add_load", station_id: "A/1", size_kw: 5000, profile: "flat", connection: "flexible" };
     expect(sent(flexible("100"))).toEqual(whole);
     expect(sent(flexible("30"))).toEqual({ ...whole, non_firm_share: 0.3 });
@@ -1721,7 +1756,7 @@ describe("a flexible load's non-firm share (#1793)", () => {
     const data = createFixtureData("member");
     const base = await data.getScenarioBaseCase();
     const kpisOf = async (p: Part) => {
-      const { run_id } = await data.submitScenario(specOf(base, "AREA_A/S01", [p]));
+      const { run_id } = await data.submitScenario(specOf(base, ["AREA_A/S01"], [p]));
       for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
       return new Map((await allKpis(data, run_id))!.map((r) => [r.kpi, r.value]));
     };
