@@ -587,10 +587,11 @@ Engineer, 2026-11-11, by key. The export panel's rows come after Platform's expo
 - **The terms are the glossary's**: substation, utility area, municipality, operating capacity, load headroom and
   reverse-flow headroom. The two headroom columns carry the unit in the header and the statistic in one note,
   "Grid, column, headroom note", filled from `headroom.share_of_hours` as `{share}`, as in the legend. No figure
-  is typed.
+  is typed. That note, "Grid, column, operating capacity, note" and the caveat below are lines above the grid at
+  every width, never tooltips.
 - **Reused, not repeated.** The hatched no-value state reads "Legend, no value". The row's fixed caveat phrase is
-  `workbench-controls.md`'s "Card, screening", with `headroom.md`'s "Headroom, caveat, member, lead" as its
-  tooltip, so the grid and the card read one source. Search keeps "Search, no result, name, code or municipality"
+  `workbench-controls.md`'s "Card, screening"; `headroom.md`'s "Headroom, caveat, member, lead" is a line above
+  the grid, so the grid and the card read one source. Search keeps "Search, no result, name, code or municipality"
   for a search that finds nothing.
 - **`{shown}` and `{total}`** are the build's counts for the view, never typed: `{total}` is the rows the view
   serves, and `{shown}` is the rows left after the filters. `{date}` is the build date in the long form the strip and
