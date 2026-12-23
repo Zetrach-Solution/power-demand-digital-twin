@@ -91,14 +91,15 @@ locals {
     "infra/drift" = { color = "fbca04", description = "Configuration drift found by a read-only Terraform plan" }
   }
 
-  # `terraform-drift` holds the read-only secrets of the drift plan (RUNBOOK.md, "Drift detection (Terraform)"; its scheduled workflow is
-  # planned in #1318) and nothing else: the state database's SELECT-only role, a read-only App's key and the production reviewer ids.
-  environments = ["agent-job", "production", "staging", "terraform-drift"]
+  # `terraform-apply` and `terraform-drift` hold the secrets of terraform.yml's two jobs and nothing else (decision 0088; RUNBOOK.md,
+  # "Applying (pipeline)" and "Drift detection (Terraform)"): the agents App's key, the HCP Terraform token that reaches the state, and
+  # the production reviewer ids.
+  environments = ["agent-job", "production", "staging", "terraform-apply", "terraform-drift"]
 
   # The environments only main may deploy to (a deployment branch policy of one custom pattern, `main`). `agent-job` holds the agents App's key
-  # (claude_publish.yml); `production` gates promote.yml's record and deploy jobs; `terraform-drift` holds the drift plan's read credentials.
-  # The live ids of the first two policies are in imports.tf; `terraform-drift`'s is created by the apply.
-  main_only_environments = ["agent-job", "production", "terraform-drift"]
+  # (claude_publish.yml); `production` gates promote.yml's record and deploy jobs; `terraform-apply` and `terraform-drift` hold terraform.yml's
+  # credentials. The live ids of the first two policies are in imports.tf; the last two are created by the first apply.
+  main_only_environments = ["agent-job", "production", "terraform-apply", "terraform-drift"]
 }
 
 resource "github_issue_label" "this" {

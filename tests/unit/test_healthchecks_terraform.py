@@ -123,7 +123,7 @@ def test_a_check_is_deferred_by_a_variable_not_by_a_cli_flag():
 
 def test_the_provider_is_pinned_and_the_api_key_and_ping_urls_stay_secret():
     assert re.search(r'source\s+= "kristofferahl/healthchecksio"\n\s+version = "= \d+\.\d+\.\d+"', tf("versions.tf"))
-    assert 'backend "pg"' in tf("versions.tf") and "api_key = var.healthchecks_api_key" in tf("versions.tf")
+    assert 'name = "pgdt-healthchecks"' in tf("versions.tf") and "api_key = var.healthchecks_api_key" in tf("versions.tf")
     key = tf("variables.tf").split('variable "healthchecks_api_key" {', 1)[1].split("\n}\n", 1)[0]
     assert "sensitive   = true" in key and "default" not in key
     assert "sensitive   = true" in tf("outputs.tf") and "check.ping_url" in tf("outputs.tf")

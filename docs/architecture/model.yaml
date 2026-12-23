@@ -1538,6 +1538,10 @@ names:
        note: "the experiment template of decision 0082 point 6: a Copier template that `python -m dt experiment new` renders (docs/EXPERIMENTATION.md)"}
     - {name: experiments/, kind: folder,
        note: "experimentation workspaces, experiments/<issue>-<slug>/, one per experiment, on the experiment's branch only: the folder never merges to main (decision 0082 point 5)"}
+    - {name: pgdt-github-settings, kind: HCP Terraform workspace,
+       note: "the state of infra/terraform/github (decision 0088), named in its versions.tf's cloud block; created by the first terraform init, execution mode Local"}
+    - {name: pgdt-healthchecks, kind: HCP Terraform workspace,
+       note: "the state of infra/terraform/healthchecks (decision 0088), named in its versions.tf's cloud block; created by the first terraform init, execution mode Local"}
     - {name: sandbox_<issue>, kind: database schema,
        note: "an experiment's one writable schema in the dev environment, named from its issue (decision 0082 point 5); the template renders the name as the dbt variable sandbox_schema, and the schema, its role and its retention are created by later slices"}
   forbidden:

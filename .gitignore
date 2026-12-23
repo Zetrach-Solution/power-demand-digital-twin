@@ -97,3 +97,6 @@ output/tepco_goldstd/tohoku_official_roster_diff.tsv
 output/tepco_goldstd/voltage_class_officialonly.tsv
 output/tepco_goldstd/voltage_class_with_matsuo.tsv
 output/tepco_goldstd/vpri_from_flow_fy2024.tsv
+
+# Terraform working folders (provider binaries, the backend setting); the lock file .terraform.lock.hcl is committed (decision 0088)
+infra/terraform/*/.terraform/

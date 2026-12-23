@@ -8,11 +8,14 @@ terraform {
     }
   }
 
-  # The state lives in the database terraform_state on pgdt-db of pgdt-svc, the warehouse of record's server, which
-  # pgBackRest backs up (decision 0085), in a schema of its own; never on the development database pgdt-dev-db. The connection string is never in the repository: the
-  # pg backend reads PG_CONN_STR from the environment (RUNBOOK.md, "GitHub settings as code (Terraform)").
-  backend "pg" {
-    schema_name = "terraform_github"
+  # The state lives in the HCP Terraform workspace pgdt-github-settings, execution mode Local: plans and applies run where the
+  # credentials are, and HCP Terraform keeps the state, its versions and its lock (decision 0088). The organization is not in the
+  # repository: Terraform reads TF_CLOUD_ORGANIZATION, and the token TF_TOKEN_app_terraform_io (RUNBOOK.md, "GitHub settings as code
+  # (Terraform)").
+  cloud {
+    workspaces {
+      name = "pgdt-github-settings"
+    }
   }
 }
 

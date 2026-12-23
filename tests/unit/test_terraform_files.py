@@ -165,20 +165,18 @@ def _imports_tf() -> str:
     return (GH / "imports.tf").read_text(encoding="utf-8")
 
 
-def _environments_made_by_the_code() -> set[str]:
-    """The environments imports.tf leaves out of its import loop: the code creates them, so the live snapshot does not list them."""
-    m = re.search(r"setsubtract\(toset\(local\.environments\),\s*\[([^\]]*)\]\)", _imports_tf())
-    assert m, "imports.tf has no setsubtract over local.environments"
-    return set(re.findall(r'"([^"]+)"', m.group(1)))
+# terraform.yml's two environments (decision 0088): the project lead creates them, with their secrets, before the first apply (RUNBOOK.md,
+# "Applying (pipeline)"), after the live snapshot was recorded; the first apply imports them and restricts both to main.
+BEFORE_THE_FIRST_APPLY = {"terraform-apply", "terraform-drift"}
 
 
-def test_environments_match_the_snapshot_and_those_the_code_creates():
+def test_environments_match_the_snapshot_and_those_made_before_the_first_apply_and_every_one_is_imported():
     m = re.search(r"\benvironments\s*=\s*\[([^\]]*)\]", _main_tf())
     assert m
     declared = set(re.findall(r'"([^"]+)"', m.group(1)))
-    made = _environments_made_by_the_code()
-    assert not made & set(SNAP["environments"]), "an environment the code creates is live: import it instead"
-    assert declared == set(SNAP["environments"]) | made
+    assert not BEFORE_THE_FIRST_APPLY & set(SNAP["environments"])
+    assert declared == set(SNAP["environments"]) | BEFORE_THE_FIRST_APPLY
+    assert re.search(r"for_each\s*=\s*toset\(local\.environments\)\s*to\s*=\s*github_repository_environment\.this\[each\.key\]", _imports_tf())
 
 
 # ---- production guardrails as code (set by hand on 2026-12-12, declared here since) ------------------------------------------------------
@@ -205,11 +203,10 @@ def test_the_reviewer_ids_are_a_variable_with_no_default_and_no_id_is_in_a_file(
         assert not re.search(r"\b(users|teams)\s*=\s*\[\s*\d", path.read_text(encoding="utf-8")), f"{path.name}: a reviewer id typed into a file"
 
 
-def test_production_agent_job_and_terraform_drift_deploy_from_main_only():
+def test_production_agent_job_and_the_terraform_environments_deploy_from_main_only():
     main_only = set(_list_local("main_only_environments"))
-    assert main_only == {"agent-job", "production", "terraform-drift"}
-    assert main_only - _environments_made_by_the_code() <= set(SNAP["environments"])     # live ones are in the snapshot
-    assert main_only & _environments_made_by_the_code() == {"terraform-drift"}              # the code creates this one
+    assert main_only == {"agent-job", "production", "terraform-apply", "terraform-drift"}
+    assert main_only - BEFORE_THE_FIRST_APPLY <= set(SNAP["environments"])                 # live ones are in the snapshot
     env = _block(_main_tf(), 'resource "github_repository_environment" "this"')
     policy = _block(env, 'dynamic "deployment_branch_policy"')
     assert "contains(local.main_only_environments, each.key)" in policy
@@ -240,28 +237,90 @@ def test_the_first_apply_adopts_the_live_guardrails():
 
 
 
-def test_the_drift_label_and_environment_are_made_by_the_code_not_imported():
+def test_the_drift_label_is_made_by_the_code_not_imported():
     assert "infra/drift" in _block(_main_tf(), "labels = {")
     imports = _imports_tf()
     assert re.search(r'for_each\s*=\s*\{\s*for k, v in local\.labels\s*:\s*k => v if k != "infra/drift"\s*\}', imports)
-    assert re.search(r'for_each\s*=\s*setsubtract\(toset\(local\.environments\),\s*\["terraform-drift"\]\)', imports)
 
 
-READONLY_BACKEND = TF_ROOT / "readonly.tfbackend"
+WORKFLOW = ROOT / ".github" / "workflows" / "terraform.yml"
+# Each configuration's HCP Terraform workspace (decision 0088): one per configuration, so no two share a state.
+WORKSPACES = {"github": "pgdt-github-settings", "healthchecks": "pgdt-healthchecks"}
 
 
-def test_the_readonly_backend_holds_the_three_skip_flags_and_nothing_else():
-    lines = [ln for ln in READONLY_BACKEND.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
-    pairs = [re.fullmatch(r"(\w+)\s*=\s*(\S+)", ln) for ln in lines]
-    assert all(pairs), f"a line that is not `name = value`: {lines}"
-    settings = {m.group(1): m.group(2) for m in pairs if m}
-    assert len(settings) == len(lines) and settings == {"skip_schema_creation": "true", "skip_table_creation": "true", "skip_index_creation": "true"}
+def test_the_provider_lock_holds_the_pinned_provider_and_the_workflow_pins_terraform():
+    """terraform.yml runs `init -lockfile=readonly` (decision 0088): the lock and versions.tf name one provider version, and the workflow
+    installs a Terraform within versions.tf's required_version through hashicorp/setup-terraform pinned by its commit."""
+    pinned = re.search(r'version\s*=\s*"=\s*(\d+\.\d+\.\d+)"', (GH / "versions.tf").read_text(encoding="utf-8")).group(1)
+    lock = (GH / ".terraform.lock.hcl").read_text(encoding="utf-8")
+    assert re.search(r'provider "registry\.terraform\.io/integrations/github" \{\s*version\s*=\s*"' + re.escape(pinned) + '"', lock)
+    assert re.findall(r'"zh:[0-9a-f]{64}"', lock), "the lock holds the provider's package hashes"
+    wf = WORKFLOW.read_text(encoding="utf-8")
+    tf = re.search(r'^\s*TERRAFORM_VERSION:\s*"(\d+)\.(\d+)\.\d+"', wf, re.M)
+    assert tf and int(tf.group(1)) == 1 and int(tf.group(2)) >= 7, "within versions.tf's required_version, >= 1.7.0, < 2.0.0"
+    uses = re.findall(r"uses:\s*hashicorp/setup-terraform@(\S+)", wf)
+    assert len(uses) == 2 and all(re.fullmatch(r"[0-9a-f]{40}", u) for u in uses), "setup-terraform pinned by commit in both jobs"
+    assert wf.count("terraform_wrapper: false") == 2
 
 
-def test_the_state_connection_string_is_not_in_the_repository():
-    for path in [*TF_FILES, READONLY_BACKEND]:
+@pytest.mark.parametrize("name", sorted(WORKSPACES))
+def test_each_configuration_keeps_its_state_in_its_own_hcp_terraform_workspace(name):
+    """The state is in HCP Terraform (decision 0088): a cloud block naming the configuration's workspace, no other backend, and neither the
+    organization nor a token in the repository (TF_CLOUD_ORGANIZATION and TF_TOKEN_app_terraform_io come from the environment)."""
+    text = "\n".join(p.read_text(encoding="utf-8") for p in sorted((TF_ROOT / name).glob("*.tf")))
+    assert not re.search(r'^\s*backend\s+"', text, re.M), "no backend block beside the cloud block"
+    cloud = _block(text, "cloud {")
+    assert re.search(r'workspaces\s*\{\s*name\s*=\s*"' + re.escape(WORKSPACES[name]) + r'"\s*\}', cloud)
+    assert not re.search(r"^\s*(organization|token|hostname)\s*=", cloud, re.M)
+    assert sorted(p.name for p in TF_ROOT.iterdir() if p.is_dir()) == sorted(WORKSPACES), "a new configuration names its workspace here"
+    assert len(set(WORKSPACES.values())) == len(WORKSPACES)
+
+
+def test_terraform_yml_runs_on_github_hosted_runners_behind_the_gate():
+    """Both jobs run on GitHub-hosted runners (the state is in HCP Terraform, not on a host of ours); a push or the schedule runs only when
+    the repository variable TERRAFORM_APPLY_ENABLED is `true`, a dispatch always; no pull request starts a job; the drift plan never locks."""
+    import yaml
+
+    wf = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    on = wf.get("on", wf.get(True))
+    assert set(on) == {"push", "schedule", "workflow_dispatch"}
+    jobs = wf["jobs"]
+    assert {k: (j["runs-on"], j["environment"]) for k, j in jobs.items()} == {
+        "apply": ("ubuntu-latest", "terraform-apply"), "drift": ("ubuntu-latest", "terraform-drift")}
+    gate = "vars.TERRAFORM_APPLY_ENABLED == 'true'"
+    assert f"(github.event_name == 'push' && {gate})" in jobs["apply"]["if"]
+    assert f"(github.event_name == 'schedule' && {gate})" in jobs["drift"]["if"]
+    for name, job in jobs.items():
+        assert f"(github.event_name == 'workflow_dispatch' && inputs.run == '{name}')" in job["if"]
+        env = job["steps"][-1]["env"]
+        assert env["TF_TOKEN_app_terraform_io"] == "${{ secrets.TF_API_TOKEN }}"
+        assert env["TF_CLOUD_ORGANIZATION"] == "${{ vars.TF_CLOUD_ORGANIZATION }}"
+    script = (ROOT / ".github" / "scripts" / "terraform_github.sh").read_text(encoding="utf-8")
+    assert "tf plan -input=false -lock=false -detailed-exitcode" in script
+    assert script.count("tf init -input=false -lockfile=readonly") == 2
+
+
+def test_every_file_the_apply_runs_or_reads_is_code_owned():
+    """Decision 0088: the code owner's review is the apply's approval, so the workflow, every script it runs, every script those source,
+    and the configuration are in .github/CODEOWNERS. A file left out could change the apply (the destroy guard, say) with no such review."""
+    rules = [ln.split()[0].lstrip("/") for ln in (ROOT / ".github" / "CODEOWNERS").read_text(encoding="utf-8").splitlines()
+             if ln.strip() and not ln.startswith("#")]
+
+    def owned(path: str) -> bool:
+        return any(path == r or (r.endswith("/") and path.startswith(r)) for r in rules)
+
+    files = {".github/workflows/terraform.yml", "infra/terraform/github/.terraform.lock.hcl"}
+    files |= set(re.findall(r"\bbash (\.github/scripts/\S+\.sh)", WORKFLOW.read_text(encoding="utf-8")))
+    for script in sorted(f for f in files if f.endswith(".sh")):
+        files |= set(re.findall(r"^\s*(?:\.|source) (\.github/scripts/\S+\.sh)", (ROOT / script).read_text(encoding="utf-8"), re.M))
+    assert ".github/scripts/terraform_github.sh" in files and ".github/scripts/github_rest.sh" in files, files
+    assert [f for f in sorted(files) if not owned(f)] == []
+
+
+def test_no_credential_is_in_a_terraform_file():
+    for path in TF_FILES:
         text = path.read_text(encoding="utf-8")
-        assert "conn_str" not in text and "postgres://" not in text, f"{path.name}: connection string in a file (use PG_CONN_STR)"
+        assert not re.search(r'^\s*(token|api_key|organization)\s*=\s*"', text, re.M), f"{path.name}: a credential or the organization typed into a file"
 
 
 def test_main_merges_through_the_merge_queue_and_the_database_runners_fit_the_read_only_role():
