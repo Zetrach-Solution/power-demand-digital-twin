@@ -95,7 +95,7 @@ select_by_migration:
     - canonical.haihen_roster                     # the utilities' capacity lists: the capacity tables model
     - public_data.econ_census_mesh_1km            # the e-Stat economic census on the 1 km grid: the economic census cells model
     - canonical.v_pv_regional_gen                 # the view below over lab_data.pv_regional_gen: the area PV potential model
-    - canonical.v_pv_curtailment                  # the view below over public_data.pv_curtailment_fy2024, without pv_actual_mw: the area PV curtailment model
+    - canonical.v_pv_curtailment                  # the view below over public_data.pv_curtailment, without pv_actual_mw: the area PV curtailment model
   "202612152330":                                 # dlt's own tables beside public_data.national_holiday (#1173, the ingestion pilot): declared for C43; no model reads them
     - public_data._dlt_loads
     - public_data._dlt_version
@@ -196,7 +196,7 @@ views_by_migration:
       from: lab_data.pv_regional_gen
       columns: [utility, ts, pv_potential_mw, fy]
     canonical.v_pv_curtailment:
-      from: public_data.pv_curtailment_fy2024
+      from: public_data.pv_curtailment        # its name since migrate_202612231800, which renamed the table the view was made over
       columns: [utility, ts, pv_curtail_mw]
   "202612231600":             # each area's champion run, the current rows of the champion table: what dt/registry/runs.py writes and sync_canonical.py projects from.
                               # Not the reason, who promoted it or the decision cited. dbt_runner gets nothing on lab_data.champion itself

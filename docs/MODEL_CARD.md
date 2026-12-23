@@ -186,7 +186,7 @@ repository, it is recorded as absent (see **Provenance gaps**).
 | Population census and economic census, 1 km mesh | `public_data.census_mesh_1km`, `public_data.econ_census_mesh_1km`, allocated to substations by `canonical.mesh_substation_allocation` and joined through `lab_data.substation_master` | households, manufacturing and tertiary employment per substation: the shape covariates |
 | FIT-certified PV capacity | `canonical.substation_pv` (residential and commercial); `artifacts/fit/fit_regional_capacity_202409.csv` (by size class) | PV per substation, and the share of PV visible from the distribution side |
 | PV generation from weather, no fitted factor | `lab_data.pv_regional_gen` (`pv_profile()`) | the hourly PV potential per area |
-| PV curtailment, from the utilities' area supply-demand files. **The one exception to the examiner-statistic rule** (decision 0006) | `public_data.pv_curtailment_fy2024`, column `pv_curtail_mw` only (`pv_profile()`). The table's other column, `pv_actual_mw`, must never be read by the engine. The exception is recorded (decision 0006) but not yet machine-checked: no contract stops the engine reading `pv_actual_mw` | potential less curtailment gives the PV delivered |
+| PV curtailment, from the utilities' area supply-demand files. **The one exception to the examiner-statistic rule** (decision 0006) | `public_data.pv_curtailment`, column `pv_curtail_mw` only (`pv_profile()`). The table's other column, `pv_actual_mw`, must never be read by the engine. The exception is recorded (decision 0006) but not yet machine-checked: no contract stops the engine reading `pv_actual_mw` | potential less curtailment gives the PV delivered |
 
 **The PV series is the zero-fit one.** It is built from FIT capacity, MSM weather
 and fixed JIS parameters. Its generator,
@@ -352,9 +352,12 @@ Each of these affects the estimate and has no generator in this repository (IWA-
   a recorded finding, and the typed value stays as it is under the method freeze. It
   is a challenger for after the freeze (IWA-119 row 8). The check also requires the
   two typed copies to agree.
-- `public_data.pv_curtailment_fy2024`, the curtailment input of decision 0006. Its
-  producer, `analysis/pv_zerofit/extract_curtail.py`, is only in the pre-migration
-  archive.
+- The FY2024 rows of `public_data.pv_curtailment`, the curtailment input of decision
+  0006. Their producer, `analysis/pv_zerofit/extract_curtail.py`, is only in the
+  pre-migration archive. A later year is loaded by `dt/ingest/ingest_area_jukyu.py`,
+  which has not been checked against the stored FY2024 rows. Until such a check is
+  recorded and the overwrite approved, the loader writes no curtailment row of FY2024
+  (`RECORD_CURTAILMENT_YEARS`).
 
 `lab_data.pv_regional_gen`, the engine's PV series, has left this list. Its generator
 is in `dt/foundation` (PR [Zetrach-Solution/power-grid-dt-history#37](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/37)) and reproduces the table byte for byte.

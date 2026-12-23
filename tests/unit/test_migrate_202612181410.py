@@ -14,6 +14,7 @@ import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tests" / "unit"))
+from renamed_relations import forward  # noqa: E402
 from test_migrate_080 import _python_code  # noqa: E402
 
 FILE = REPO / "db" / "migrate_202612181410_engine_calibration_reads.sql"
@@ -125,7 +126,7 @@ def test_the_read_list_is_the_codes():
     for path in CLOSURE:
         read |= _relations(_python_code(path))
     read = _as_engine(read)
-    mine, theirs = _granted(SQL), _granted(M080)
+    mine, theirs = _granted(SQL), forward(_granted(M080))                                      # 080's grants under today's names
     assert read <= mine | theirs, sorted(read - mine - theirs)
     assert mine <= read and mine == {"validation.tepco_bank_fy2024_full", VIEW, "public_data.area_demand_by_voltage"}
     assert not mine & theirs                                                                   # 080's grants are asserted, not granted again

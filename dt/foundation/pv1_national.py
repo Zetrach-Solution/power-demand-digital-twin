@@ -140,14 +140,14 @@ act = pd.read_csv(
     names=["area", "ts", "act"],
 )
 # Self-contained since 2026-07-28: the archive version read curtail_fy2024.csv from a
-# session scratchpad that no longer exists. public_data.pv_curtailment_fy2024 holds the
+# session scratchpad that no longer exists. public_data.pv_curtailment holds the
 # same values, and the engine reads that table too. Half-hourly values are averaged to
 # the hour, as the CSV did.
 cth = pd.read_csv(
     io.StringIO(
         q(
             "COPY (SELECT utility, to_char(date_trunc('hour',ts),'YYYY-MM-DD HH24:00'), avg(pv_curtail_mw) "
-            "FROM public_data.pv_curtailment_fy2024 WHERE ts>='2024-04-01' AND ts<'2025-04-01' "
+            "FROM public_data.pv_curtailment WHERE ts>='2024-04-01' AND ts<'2025-04-01' "
             "GROUP BY 1,2) TO STDOUT WITH CSV"
         )
     ),

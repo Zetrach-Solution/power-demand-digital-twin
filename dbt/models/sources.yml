@@ -458,11 +458,11 @@ sources:
         config:
           meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", catalogue_only: true}
         description: "Kansai's published available-capacity roster"
-      - name: pv_curtailment_fy2024
+      - name: pv_curtailment
         config:
           meta: {sensitivity: "public", usage: null, owner: "PI", update_freq: "annual", source: "the utilities' electricity forecast pages",
-                 notes: "An input of the national pv1 rollout: the CSV's values kept as they are, nothing estimated; written by persist_pv1_inputs.py.", catalogue_only: true}
-        description: "Each utility's PV output curtailment, from its electricity forecast page."
+                 notes: "An input of the national pv1 rollout: the CSV's values kept as they are, nothing estimated; written one fiscal year and area per run by dt/ingest/ingest_area_jukyu.py.", catalogue_only: true}
+        description: "Each utility's PV output curtailment, from its area supply-and-demand file, every fiscal year in one table."
       - name: tepco_yosochoryu_line
         config:
           meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", catalogue_only: true}

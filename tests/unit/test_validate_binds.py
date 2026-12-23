@@ -366,7 +366,7 @@ def old_coverage(u, prefs, occ, H=8760.0, Y0="2024-04-01", Y1="2025-04-01"):
         f"SELECT count(DISTINCT station_id) FROM {E}.estimated_demand WHERE fiscal_year = 2024 AND utility='{u}'",
         f"""SELECT coalesce(round(avg(greatest(p.pv_potential_mw - coalesce(c.pv_curtail_mw,0),0))),0)
         FROM {E}.pv_regional_gen p
-        LEFT JOIN public_data.pv_curtailment_fy2024 c ON c.utility=p.utility AND c.ts=p.ts
+        LEFT JOIN public_data.pv_curtailment c ON c.utility=p.utility AND c.ts=p.ts
         WHERE p.utility='{u}' AND p.ts>='{Y0}' AND p.ts<'{Y1}'""",
     ]
 
@@ -477,7 +477,7 @@ def old_stage2(U):
         f"""SELECT to_char(p.ts,'YYYY-MM-DD HH24:00'),
                        greatest(p.pv_potential_mw - coalesce(c.pv_curtail_mw,0), 0)
                 FROM {E}.pv_regional_gen p
-                LEFT JOIN public_data.pv_curtailment_fy2024 c ON c.utility=p.utility AND c.ts=p.ts
+                LEFT JOIN public_data.pv_curtailment c ON c.utility=p.utility AND c.ts=p.ts
                 WHERE p.utility='{U}' AND p.ts>='2024-04-01' AND p.ts<'2025-04-01'""",
         f"""SELECT coalesce(m.station_name, m.station_id),
            sum(a.weight*coalesce(c.households,0)

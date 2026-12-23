@@ -78,7 +78,7 @@ def pv_profile(U, idx):
         """SELECT to_char(p.ts,'YYYY-MM-DD HH24:00'),
                        greatest(p.pv_potential_mw - coalesce(c.pv_curtail_mw,0), 0)
                 FROM lab_data.pv_regional_gen p
-                LEFT JOIN public_data.pv_curtailment_fy2024 c ON c.utility=p.utility AND c.ts=p.ts
+                LEFT JOIN public_data.pv_curtailment c ON c.utility=p.utility AND c.ts=p.ts
                 WHERE p.utility=%s AND p.ts>='2024-04-01' AND p.ts<'2025-04-01'""",
         ["ts", "mw"],
         ["mw"],

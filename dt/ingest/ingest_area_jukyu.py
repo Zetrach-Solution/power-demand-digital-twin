@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-"""Load each utility's area supply-and-demand record CSV (from its electricity forecast page) into
-public_data.occto_supply_demand, one schema for all.
-Hourly net demand (area demand) and PV generation actuals for all ten areas in one schema (P1).
+"""Load one fiscal year of one utility's area supply-and-demand record CSVs (from its electricity forecast page) into
+public_data.occto_supply_demand (area demand and PV output) and public_data.pv_curtailment (PV output and PV output
+curtailment), one schema for all ten areas (P1).
 The layouts differ slightly between utilities (TEPCO: a yearly area-YYYY.csv in 10 MWh units with a three-row header;
-Tohoku: a monthly eria_jukyu file in MW averages with a one-row header), but all share DATE, TIME, the area demand
-column and the PV actuals column. Headers are found by their words and the unit is detected, which absorbs the
-differences.
-Idempotent: the area_code's rows are deleted before the load. Uses no LT_true (these are published area totals: net
-demand and PV actuals).
-Usage: python ingest_area_jukyu.py <area_name> <csv...>   (e.g. python ingest_area_jukyu.py tepco data/_area_jukyu/tepco_area-2023.csv)"""
+Tohoku: a monthly eria_jukyu file in MW averages with a one-row header; others: one DATE_TIME column), but all share the
+date and time, the area demand column and the PV columns. Headers are found by their words and the unit is detected,
+which absorbs the differences.
+Year-scoped: `--fiscal-year N` is required. Only the rows of April N to March N+1 (Japan time) are kept, and one psql
+script in one transaction replaces that year's rows of this area in both tables and nothing else, so a load of FY N+1
+leaves FY N as it is. A file with no curtailment column, or a year whose curtailment rows are data of record (FY2024,
+RECORD_CURTAILMENT_YEARS), leaves public_data.pv_curtailment untouched. Uses no LT_true
+(these are published area totals). The engine reads the curtailment column alone (decision 0006).
+Usage: python ingest_area_jukyu.py --fiscal-year N <area_name> <csv...>
+       (e.g. python ingest_area_jukyu.py --fiscal-year 2025 tepco data/_area_jukyu/tepco_area-2025.csv)"""
 
+import argparse
 import csv
 import io
 import pathlib
 import re
 import sys
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 _R = pathlib.Path(__file__).resolve()
 while not (_R / "pyproject.toml").exists():
@@ -87,7 +92,44 @@ def _find_pv_col(joined):
     return None
 
 
+# The header words as escapes, so this file adds no CJK character (tests/unit/test_english_only_markers.py)
+PV = (  # "solar"
+    "\N{CJK UNIFIED IDEOGRAPH-592A}\N{CJK UNIFIED IDEOGRAPH-967D}\N{CJK UNIFIED IDEOGRAPH-5149}"
+)
+CURTAIL = (
+    "\N{CJK UNIFIED IDEOGRAPH-6291}\N{CJK UNIFIED IDEOGRAPH-5236}",
+    "\N{CJK UNIFIED IDEOGRAPH-5236}\N{CJK UNIFIED IDEOGRAPH-5FA1}",
+)  # "curtailment", "control"
+# "wind": its curtailment column is not the PV one
+WIND = "\N{CJK UNIFIED IDEOGRAPH-98A8}\N{CJK UNIFIED IDEOGRAPH-529B}"
+
+
+def _find_curtail_col(joined, pv):
+    """The PV curtailment column: one whose header names PV and curtailment; failing that (Kansai layout, the parent
+    header PV over the left child alone), the column right of the PV column when its header names curtailment."""
+    for i, j in enumerate(joined):
+        if PV in j and any(s in j for s in CURTAIL):
+            return i
+    if pv is not None and pv + 1 < len(joined):
+        j = joined[pv + 1]
+        if any(s in j for s in CURTAIL) and WIND not in j:
+            return pv + 1
+    return None
+
+
+def _number(s, mult):
+    s = str(s).replace(",", "").strip()
+    if s in _NULLS:
+        return ""
+    try:
+        return f"{float(s) * mult:.1f}"
+    except ValueError:
+        return ""
+
+
 def parse(path):
+    """(ts, demand MW, PV MW or "", curtailment MW or "") rows of one file, ts the interval start in Japan time; the
+    curtailment is None on every row of a file with no curtailment column."""
     out = _parse_text(open(path, encoding="cp932", errors="replace").read())
     if not out:
         # Since the FY2024 guideline revision some utilities publish UTF-8 (Tokyo). Retry as UTF-8 only when cp932
@@ -123,6 +165,7 @@ def _parse_text(raw):
     joined = _merge_headers(rows, hi)
     dem = _find_demand_col(joined)
     pv = _find_pv_col(joined)
+    cur = _find_curtail_col(joined, pv)
     if dt_single:
         di = next(i for i, c in enumerate(hdr) if str(c).strip().upper() == "DATE_TIME")
         ti = di
@@ -167,45 +210,106 @@ def _parse_text(raw):
             dm = float(str(r[dem]).replace(",", "")) * mult
         except Exception:
             continue
-        pvv = ""
-        if pv is not None and pv < len(r):
-            s = str(r[pv]).replace(",", "").strip()
-            if s not in _NULLS:
-                try:
-                    pvv = f"{float(s) * mult:.1f}"
-                except Exception:
-                    pvv = ""
-        out.append((ts, f"{dm:.1f}", pvv))
+        pvv = _number(r[pv], mult) if pv is not None and pv < len(r) else ""
+        cut = None if cur is None else (_number(r[cur], mult) if cur < len(r) else "")
+        out.append((ts, f"{dm:.1f}", pvv, cut))
     # The Kyushu layout (slot-end labels) shifts back one slot to the slot start, matching the other utilities
     if has_end_label and len(out) >= 2:
         step = min(
             (b[0] - a[0] for a, b in zip(out, out[1:], strict=False) if b[0] > a[0]),
             default=timedelta(minutes=30),
         )
-        out = [(ts - step, dm, pvv) for ts, dm, pvv in out]
-    return [(ts.strftime("%Y-%m-%d %H:%M:%S"), dm, pvv) for ts, dm, pvv in out]
+        out = [(ts - step, dm, pvv, cut) for ts, dm, pvv, cut in out]
+    return [(ts.strftime("%Y-%m-%d %H:%M:%S"), dm, pvv, cut) for ts, dm, pvv, cut in out]
 
 
-DELETE_AREA_SQL = "DELETE FROM public_data.occto_supply_demand WHERE area_code=%s;"
+# The ts columns are timestamptz and the files' times are Japan time: the script sets the zone, so the year's bounds and
+# the copied times are read alike, whatever the server's own zone.
+DELETE_AREA_SQL = (
+    "DELETE FROM public_data.occto_supply_demand WHERE area_code=%s AND ts >= %s AND ts < %s;"
+)
+DELETE_CURTAILMENT_SQL = (
+    "DELETE FROM public_data.pv_curtailment WHERE utility=%s AND ts >= %s AND ts < %s;"
+)
+AREA_COPY_SQL = "COPY public_data.occto_supply_demand(area_code,ts,demand_mw,pv_actual_mw) FROM STDIN WITH (FORMAT text, NULL '\\N')"
+CURTAILMENT_COPY_SQL = "COPY public_data.pv_curtailment(utility,ts,pv_actual_mw,pv_curtail_mw) FROM STDIN WITH (FORMAT text, NULL '\\N')"
 
 
-def db(sql, stdin=None):
-    a = ["-v", "ON_ERROR_STOP=1", "-c", sql]
-    if stdin is None:
-        a = a[:-2] + ["-c", sql]
-    p = _db.psql(
-        a, input=stdin.encode("utf-8") if stdin else None, strict=True, capture_output=True
-    )
-    return (p.stdout + p.stderr).decode("utf-8", "replace")
+# The fiscal years whose public_data.pv_curtailment rows are data of record: written by a producer that is only in the
+# pre-migration archive, they feed the published estimate, and this parser has not been checked against them
+# (docs/MODEL_CARD.md). The loader writes no curtailment row of such a year; it may write that year's area rows.
+RECORD_CURTAILMENT_YEARS = frozenset({2024})
 
 
-if __name__ == "__main__":
-    name = sys.argv[1].lower()
-    files = sys.argv[2:]
+def utility(name):
+    """The utility as public_data.pv_curtailment names it: TEPCO for Tokyo, else the area's name in capitals."""
+    return "TEPCO" if AREA[name] == 3 else name.upper()
+
+
+def year_bounds(fy):
+    """[start, end) of fiscal year N, April N to March N+1, as dates."""
+    return date(int(fy), 4, 1), date(int(fy) + 1, 4, 1)
+
+
+def in_year(rows, fy):
+    """The rows of fiscal year N, one per interval start (a repeated start: the last file's row wins)."""
+    start, end = (d.isoformat() for d in year_bounds(fy))
+    seen = {}
+    for row in rows:
+        if start <= row[0][:10] < end:
+            seen[row[0]] = row
+    return [seen[ts] for ts in sorted(seen)]
+
+
+def _null(v):
+    return v if v else r"\N"
+
+
+def writes_curtailment(fy, rows):
+    """Whether the load writes public_data.pv_curtailment: the files have a curtailment column and the year's rows are
+    not data of record (RECORD_CURTAILMENT_YEARS)."""
+    return int(fy) not in RECORD_CURTAILMENT_YEARS and any(cut is not None for *_, cut in rows)
+
+
+def load_script(name, fy, rows):
+    """The year's replacement as one psql script in one transaction: this area's rows of fiscal year N in
+    public_data.occto_supply_demand, and in public_data.pv_curtailment when writes_curtailment holds. No other year and
+    no other area is touched."""
+    ac, util = AREA[name], utility(name)
+    start, end = (d.isoformat() for d in year_bounds(fy))
+    parts = [
+        "BEGIN;",
+        "SET LOCAL TIME ZONE 'Asia/Tokyo';",
+        _db.bind(DELETE_AREA_SQL, [ac, start, end]),
+    ]
+    parts += [
+        AREA_COPY_SQL + ";",
+        *("\t".join([str(ac), ts, dm, _null(pv)]) for ts, dm, pv, _ in rows),
+        r"\.",
+    ]
+    if writes_curtailment(fy, rows):
+        parts += [_db.bind(DELETE_CURTAILMENT_SQL, [util, start, end]), CURTAILMENT_COPY_SQL + ";"]
+        parts += [
+            *(
+                "\t".join([util, ts, _null(pv), _null(cut)])
+                for ts, _, pv, cut in rows
+                if cut is not None
+            ),
+            r"\.",
+        ]
+    return "\n".join([*parts, "COMMIT;", ""])
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    p.add_argument("--fiscal-year", type=int, required=True, help="the fiscal year, April to March")
+    p.add_argument("area", type=str.lower, choices=sorted(AREA), help="the utility area")
+    p.add_argument("files", nargs="*", help="the area's CSV files")
+    args = p.parse_args(argv)
     # The utilities' area files carry no redistribution right, so Git tracks none of them (data/_area_jukyu/ sits in the private data
-    # root). Stop before the DELETE below when a named file is absent, and name each one.
-    missing = [f for f in files if not pathlib.Path(f).exists()]
-    if not files or missing:
+    # root). Stop before any database call when a named file is absent, and name each one.
+    missing = [f for f in args.files if not pathlib.Path(f).exists()]
+    if not args.files or missing:
         sys.exit(
             "[input] "
             + (
@@ -215,30 +319,33 @@ if __name__ == "__main__":
                 else "name the area and at least one CSV file"
             )
         )
-    ac = AREA[name]
-    allrows = []
-    for f in files:
-        allrows += parse(f)
-    # drop duplicate timestamps (the last one wins)
-    seen = {}
-    for ts, dm, pv in allrows:
-        seen[ts] = (ts, dm, pv)
-    rows = list(seen.values())
-    db(_db.bind(DELETE_AREA_SQL, [ac]))
-    tsv = "\n".join("\t".join([str(ac), ts, dm, (pv if pv else r"\N")]) for ts, dm, pv in rows)
+    fy = args.fiscal_year
+    rows = in_year([r for f in args.files for r in parse(f)], fy)
+    if not rows:
+        sys.exit(
+            f"[input] {args.area}: the files hold no row of FY{fy} (April {fy} to March {fy + 1}); nothing loaded"
+        )
     out = _db.psql(
-        [
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-c",
-            "COPY public_data.occto_supply_demand(area_code,ts,demand_mw,pv_actual_mw) FROM STDIN WITH (FORMAT text, NULL '\\N')",
-        ],
-        input=(tsv + "\n").encode("utf-8"),
+        ["-v", "ON_ERROR_STOP=1"],
+        input=load_script(args.area, fy, rows).encode("utf-8"),
         strict=True,
         capture_output=True,
     )
     msg = (out.stdout + out.stderr).decode("utf-8", "replace").strip()
-    n_pv = sum(1 for _, _, pv in rows if pv)
-    print(
-        f"{name}(area {ac}): {len(rows)} rows loaded (PV not null {n_pv}) {msg.splitlines()[-1] if msg else ''}"
+    n_pv = sum(1 for r in rows if r[2])
+    n_cut = sum(1 for r in rows if r[3] is not None) if writes_curtailment(fy, rows) else 0
+    untouched = (
+        f": FY{fy} curtailment rows are data of record, public_data.pv_curtailment left as it is"
+        if fy in RECORD_CURTAILMENT_YEARS
+        else ": no curtailment column, public_data.pv_curtailment left as it is"
     )
+    print(
+        f"{args.area}(area {AREA[args.area]}) FY{fy}: {len(rows)} rows loaded (PV not null {n_pv}, curtailment rows {n_cut}"
+        + ("" if n_cut else untouched)
+        + f") {msg.splitlines()[-1] if msg else ''}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

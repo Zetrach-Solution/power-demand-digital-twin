@@ -831,7 +831,7 @@ sources:
             owner: null
             update_freq: null
             source: null
-        description: "Every row of public_data.pv_curtailment_fy2024 with three of its columns: the curtailment and never the actual output, pv_actual_mw (decision 0006). A view the database owner holds (migrate_202612151030); dbt_runner reads this view and has no access to the table itself (dbt/grants.yml, views_by_migration)."
+        description: "Every row of public_data.pv_curtailment, every fiscal year, with three of its columns: the curtailment and never the actual output, pv_actual_mw (decision 0006). A view the database owner holds (migrate_202612151030, its table renamed by migrate_202612231800); dbt_runner reads this view and has no access to the table itself (dbt/grants.yml, views_by_migration)."
         columns:
           - name: utility
             description: "The utility area, as an upper-case code."

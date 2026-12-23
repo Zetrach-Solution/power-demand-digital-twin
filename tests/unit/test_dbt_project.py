@@ -1588,9 +1588,9 @@ def test_the_curtailment_input_never_carries_the_actual_output():
     assert "source('canonical_engine_inputs', 'v_pv_curtailment')" in query and not re.search(r"\b(group by|avg|sum|date_trunc)\b", query, re.I)
     grants = yaml.safe_load(_text("grants.yml"))
     (view,) = [v for views in grants["views_by_migration"].values() for name, v in views.items() if name == "canonical.v_pv_curtailment"]
-    assert view == {"from": "public_data.pv_curtailment_fy2024", "columns": ["utility", "ts", "pv_curtail_mw"]}
+    assert view == {"from": "public_data.pv_curtailment", "columns": ["utility", "ts", "pv_curtail_mw"]}
     granted = set(grants["select"]).union(*grants["select_by_migration"].values())
-    assert "canonical.v_pv_curtailment" in granted and "public_data.pv_curtailment_fy2024" not in granted
+    assert "canonical.v_pv_curtailment" in granted and "public_data.pv_curtailment" not in granted
     declared = {t["name"]: [c["name"] for c in t["columns"]] for s in _all_sources() if s["name"] == "canonical_engine_inputs" for t in s["tables"]}
     assert declared["v_pv_curtailment"] == ["utility", "ts", "pv_curtail_mw"]
 

@@ -87,7 +87,6 @@ number or fixes a caliber that was chosen deliberately.
 | Regenerate the ten published v5R runs? | Their code is not in this repository (`governance/provenance_debt.txt`). Regenerating would move numbers that have been published. |
 | Unify the two `norm2` implementations? | They diverge on 29 names in `substation_master` and 16 in `station_key_map`, all Hokuriku. Tests pin the divergence today. Unifying changes a caliber. |
 | The map states "全10地域で誤差10%以内" ("every one of the ten areas within 10%"). <!-- cjk-ok: ja-ui --> | **This is no longer true.** After the OCCTO-derived Okinawa anchor was retired as an examiner statistic, Okinawa's capture is 126%. The sentence is hardcoded in the map and must be either corrected or removed. |
-| No generator for `lab_data.pv_regional_gen` and `public_data.pv_curtailment_fy2024`. | Same shape as item 3, but the missing piece is a data source, not a DDL. |
 | The run registry's `engine` column holds `stage2_engine.py` for all ten published runs — a filename that no longer exists (the engine moved to `dt/engine/estimate/v6_5/` in Phase 4). | Rewriting the registry rows of published runs is a history edit, not a cleanup. The structural fix is for future runs to record an engine *version identifier* rather than a filename; the ten existing rows should be annotated, not overwritten. Part of the data→engine→result registry work. |
 
 ## Cross-repository defect, reported not fixed

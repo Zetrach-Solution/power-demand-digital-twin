@@ -47,7 +47,8 @@ loaders whose write is gated by it (`gated`), and of no other.
   both scheduled, the order of the two would decide the rows. Which one holds them is the data engineer's call.
 - dt/ingest/ingest_landuse_mesh_national.py and ingest_dwelling_mesh.py: superseded by dt/grid/rebuild_mesh_1km.py; the land-use loader's own
   docstring says it must not run again (it would double the counts).
-- dt/ingest/ingest_area_jukyu.py and ingest_matsuo_capacity.py: a person names the file, and the area, on each run.
+- dt/ingest/ingest_area_jukyu.py and ingest_matsuo_capacity.py: a person names the file, and the area, on each run (the area files with
+  their fiscal year, which alone the run replaces).
 - The fetchers (fetch_flow_sources.py, fetch_flow_fy2024.py) write files, not the warehouse; db/flyway/migrate.py, db/e13_freeze.py,
   db/tuning.py and db/dev_database.py change the server, not public data; db/pub/ writes the publication database.
 """
@@ -500,7 +501,7 @@ _ESTIMATE_INPUTS = (
     "public_data.census_mesh_1km",
     "public_data.econ_census_mesh_1km",
     "public_data.flow_estimation_input",
-    "public_data.pv_curtailment_fy2024",
+    "public_data.pv_curtailment",
 )
 # What the scripts the DAGs run read and write in the warehouse, by the script (or module) as the task runs it; each DAG declares them through lineage().
 SCRIPTS = {
@@ -539,7 +540,7 @@ SCRIPTS = {
             "public_data.area_demand_by_voltage",
             "public_data.meti_demand_stats",
             "public_data.occto_supply_demand",
-            "public_data.pv_curtailment_fy2024",
+            "public_data.pv_curtailment",
         ),
         writes=("canonical.correction_log", "estimates.estimation_run"),
     ),

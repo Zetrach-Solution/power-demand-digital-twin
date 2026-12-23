@@ -192,7 +192,7 @@ def build_params(utility, table):
         "shape": "hourly sector-curve regression; z2 stations take the measured shape "
                  "of their nearest measured neighbours",
         "pv": "zero-fit regional PV (lab_data.pv_regional_gen) less curtailment "
-              "(public_data.pv_curtailment_fy2024), allocated by effective capacity",
+              "(public_data.pv_curtailment), allocated by effective capacity",
         "inputs_not_read": "no measured flow or examiner statistic outside the TEPCO calibration "
                            "(the model card, docs/MODEL_CARD.md, names the inputs)",
     }
