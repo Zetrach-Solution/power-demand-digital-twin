@@ -783,7 +783,7 @@ EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {bu
                "What-if, kind, demand": "Added load", "What-if, kind, storage": "Storage", "What-if, kind, pv": "Added PV",
                "Footer, caveat": "Estimates by this project.", "Series export, terms": "For the member's own use.",
                "What-if, connection": "Connection", "What-if, connection, firm": "Firm", "What-if, connection, flexible": "Flexible",
-               scenario_export.FIRST_RUN: "First run {hash}.", scenario_export.SECOND_RUN: "Second run {hash}.",
+               "What-if, connection, share": "Non-firm share (%)", scenario_export.FIRST_RUN: "First run {hash}.", scenario_export.SECOND_RUN: "Second run {hash}.",
                **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.KPIS},
                **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()}}
 
@@ -1321,6 +1321,20 @@ def test_a_flexible_runs_hourly_file_names_its_connection_and_carries_its_curtai
     assert [float(r[8]) for r in rows[1:]] == [r["load_curtailed_kw"] for r in stored] and {r[7] for r in rows[1:]} == {"0"}
     assert [float(r[5]) + float(r[8]) for r in rows[1:]] == [5000.0] * 8760                # served plus curtailed is the load added
     assert sum(float(r[8]) for r in rows[1:]) == 14 * 365 * 1000.0                         # the run's load_curtailed_energy_kwh, hour by hour
+
+
+def test_the_header_names_a_non_firm_share_under_1_and_a_run_without_one_keeps_its_bytes():
+    load = {"type": "add_load", "station_id": "A/1", "size_kw": 5000.0, "connection": "flexible"}
+
+    def notes(spec):
+        return [line for _, line in scenario_export.header(EXPORT_COPY, spec, "2026-12-22", "h7")]
+
+    whole = notes({"modifications": [load]})
+    assert whole[2] == "Connection: Flexible"
+    assert notes({"modifications": [load | {"non_firm_share": 1.0}]}) == whole
+    partial = notes({"modifications": [load | {"non_firm_share": 0.3}]})
+    assert partial[2] == "Connection: Flexible; Non-firm share (%): 30"
+    assert partial[:2] + partial[3:] == whole[:2] + whole[3:]
 
 
 # ---- the base case: GET /v1/scenarios/base-case -------------------------------------------------------------------------------------------------

@@ -84,6 +84,7 @@ HEADROOM_ROWS = (
     *(f"What-if, kpi, {k}" for k in KPIS),
     "What-if, connection",
     *CONNECTION_ROW.values(),
+    "What-if, connection, share",
     *CONNECTION_KPIS.values(),
 )
 WORKBENCH_ROWS = ("Footer, caveat", "Series export, terms")
@@ -330,7 +331,11 @@ def _projects(copy: Mapping[str, str], spec: Mapping[str, Any]) -> list[tuple[st
         projects.append((f"project{i}", line))
         if m.get("type") == "add_load":
             label, value = copy["What-if, connection"], copy[CONNECTION_ROW[_connection(m)]]
-            projects.append((f"connection{i}", f"{sle.fill(label)}: {sle.fill(value)}"))
+            line = f"{sle.fill(label)}: {sle.fill(value)}"
+            share = m.get("non_firm_share")
+            if share is not None and float(share) < 1:  # the API leaves the default, 1, unwritten
+                line += f"; {sle.fill(copy['What-if, connection, share'])}: {float(share) * 100:g}"
+            projects.append((f"connection{i}", line))
     return projects
 
 
