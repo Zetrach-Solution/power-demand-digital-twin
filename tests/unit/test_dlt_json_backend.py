@@ -1,7 +1,8 @@
 """orjson off every production path (#1844): orjson has open advisories with no patched release. The loader tasks' environment
-(orchestration/pgdt_pins.py ENV) sets DLT_USE_JSON=simplejson, so dlt never loads it; the API never imports dlt, and the API image
-(conf/deploy/api_closure.py) does not hold orjson, so fastapi.responses' optional `import orjson` finds nothing there. The loader check runs
-in a fresh interpreter, because dlt picks its backend once, when it is imported."""
+(orchestration/pgdt_pins.py ENV) sets DLT_USE_JSON=simplejson, so dlt never loads it. The API never imports dlt: import-linter's
+`api-no-loader` contract (pyproject.toml) holds the source and tests/unit/test_api_scenario_runs.py's closure check what the API loads at run
+time. The API image (conf/deploy/api_closure.py) does not hold orjson, so fastapi.responses' optional `import orjson` finds nothing there. The
+loader check runs in a fresh interpreter, because dlt picks its backend once, when it is imported."""
 import importlib.metadata
 import importlib.util
 import os
@@ -35,10 +36,6 @@ def test_a_loader_task_runs_dlt_on_simplejson_and_never_loads_orjson():
         "assert backend is importlib.import_module('dlt.common.json._simplejson'), backend",
         **({"DLT_USE_JSON": value} if value is not None else {}),
     )
-
-
-def test_the_api_never_imports_dlt():
-    _run("import sys, dt.api.main; assert 'dlt' not in sys.modules")
 
 
 def test_the_api_image_holds_neither_dlt_nor_orjson():

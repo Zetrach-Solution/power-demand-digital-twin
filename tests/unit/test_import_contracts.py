@@ -1,7 +1,7 @@
 """The code's structure rules: import-linter's contracts of pyproject.toml (`[tool.importlinter]`, code_structure_rules, decision 0059) are kept,
 and contract C23, the layer-write rule: a module of dt/ or pipelines/ writes to a schema only where governance/policies/layering.yaml declares it.
 The contracts are db-layer and db-leaf (only dt.db reaches a database driver) and api-no-model-code (decision 0081 point 5.2: dt.api imports
-none of the scenario engine's model code, PyIceberg or MLflow, directly or through another module) and persist-engine-seam (decision 0034:
+none of the scenario engine's model code, PyIceberg or MLflow, directly or through another module), api-no-loader (#1844: dt.api imports no dlt) and persist-engine-seam (decision 0034:
 pipelines.persist_stage2_fy2024 imports no module of dt.engine.estimate); `root_packages` holds dt, pddt_scenarios and pipelines.
 
 The unit job runs this on every pull request that changes pyproject.toml, governance/policies/layering.yaml or a module of a package
