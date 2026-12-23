@@ -30,6 +30,7 @@ async function served(keys: string[], order: ScenarioScreenKpi): Promise<string[
     station_id,
     size_kw: SIZE,
     profile: "flat" as const,
+    connection: "firm" as const,
   }));
   const { run_id } = await data.submitScenario({ base_case, modifications });
   for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
