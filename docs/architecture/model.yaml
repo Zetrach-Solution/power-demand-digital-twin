@@ -481,7 +481,7 @@ relations:
   airflow_lineage: {from: airflow, to: marquez, verb: Sends run events, protocol: OpenLineage, status: parked,
                     to_be: {status: running}}
   checks_warehouse: {from: checks, to: warehouse_db, verb: "Checks contracts, goldens", protocol: "SQL, read-only"}
-  airflow_dbt: {from: airflow, to: dbt, verb: Runs dbt build, protocol: CLI, to_be: {protocol: "CLI, dbt-ol"}}
+  airflow_dbt: {from: airflow, to: dbt, verb: Runs dbt build, protocol: "CLI, dbt-ol"}
   airflow_checks: {from: airflow, to: checks, verb: Runs verify daily, protocol: process,
                    to_be: {verb: Runs the contracts daily}}
   host_jobs_ping: {from: host_jobs, to: healthchecks, verb: Pings, protocol: HTTPS}
@@ -1305,7 +1305,7 @@ concerns:
       ring: adopt
       replaces: none      # done: orchestration/lineage_datasets.py went when Airflow assets carried the lineage (decision 0049 slice 8, #1367)
       row: "none yet"
-    # The provider (pinned in its requirements file) and dbt-ol, which read one client configuration; dbt-ol's own pin joins dbt's lock (dbt/uv.lock) when it is added.
+    # The provider (pinned in its requirements file) and dbt-ol (pinned in dbt's lock, dbt/uv.lock), which read one client configuration.
     canonical:
       - {path: orchestration/wsl/airflow_lineage_requirements.txt, decision: "0082"}
       - {path: orchestration/lineage/openlineage.yml, decision: "0082"}
