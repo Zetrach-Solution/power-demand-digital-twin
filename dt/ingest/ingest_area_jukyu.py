@@ -11,8 +11,12 @@ script in one transaction replaces that year's rows of this area in both tables 
 leaves FY N as it is. A file with no curtailment column, or a year whose curtailment rows are data of record (FY2024,
 RECORD_CURTAILMENT_YEARS), leaves public_data.pv_curtailment untouched. Uses no LT_true
 (these are published area totals). The engine reads the curtailment column alone (decision 0006).
+Held files: from FY2024 on, every utility publishes one file a month, eria_jukyu_<YYYYMM>_<NN>.csv, NN the area code (AREA). Named
+with no file, a utility's twelve held files of the year are taken from data/_area_jukyu/ (`year_files`), with or without a <utility>_
+prefix; a missing month is refused, by name, before any database call. `held_years` is the release watcher's `held` rule.
 Usage: python ingest_area_jukyu.py --fiscal-year N <area_name> <csv...>
-       (e.g. python ingest_area_jukyu.py --fiscal-year 2025 tepco data/_area_jukyu/tepco_area-2025.csv)"""
+       (e.g. python ingest_area_jukyu.py --fiscal-year 2025 tepco data/_area_jukyu/tepco_area-2025.csv)
+       python ingest_area_jukyu.py --fiscal-year N <area_name...>   (each area's twelve held monthly files)"""
 
 import argparse
 import csv
@@ -261,6 +265,53 @@ def in_year(rows, fy):
     return [seen[ts] for ts in sorted(seen)]
 
 
+FOLDER = _R / "data" / "_area_jukyu"
+# A published monthly file's name, eria_jukyu_<YYYYMM>_<NN>.csv, as held: verbatim or after a <utility>_ prefix
+PUBLISHED = re.compile(r"(?:[a-z]+_)?eria_jukyu_(\d{6})_(\d{2})\.csv")
+AREA_CODES = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)  # the codes of AREA, 01 to 10
+
+
+def fiscal_months(fy):
+    """The twelve months of fiscal year N, April N to March N+1, as YYYYMM."""
+    fy = int(fy)
+    return [f"{fy + (m < 4)}{m:02d}" for m in (*range(4, 13), *range(1, 4))]
+
+
+def _list(folder):
+    return list(folder.iterdir()) if folder.is_dir() else []
+
+
+def _held(folder, listing):
+    """{(YYYYMM, area code): path} of the published monthly files the folder holds."""
+    out = {}
+    for f in (listing or _list)(pathlib.Path(folder)):
+        if m := PUBLISHED.fullmatch(pathlib.Path(f).name):
+            out[(m.group(1), int(m.group(2)))] = pathlib.Path(f)
+    return out
+
+
+def year_files(fy, name, folder=FOLDER, listing=None):
+    """(files, missing months) of one area's fiscal year N in `folder`: its held monthly files, April to March, and the months
+    (YYYY-MM) it lacks."""
+    held, ac = _held(folder, listing), AREA[name]
+    files = [held[(ym, ac)] for ym in fiscal_months(fy) if (ym, ac) in held]
+    missing = [f"{ym[:4]}-{ym[4:]}" for ym in fiscal_months(fy) if (ym, ac) not in held]
+    return files, missing
+
+
+def held_years(folder=FOLDER, listing=None):
+    """The fiscal years N, ascending, for which every area 01 to 10 has its twelve monthly files in `folder`: the release watcher's
+    `held` rule for the area supply-demand records (dt/ingest/release_check.py). `listing(folder)` lists the folder's files (the tests
+    pass their own); the listing is flat, so a year held in a subfolder is not reported."""
+    held = _held(folder, listing)
+    years = {int(ym[:4]) - (int(ym[4:]) < 4) for ym, _ in held}
+    return [
+        fy
+        for fy in sorted(years)
+        if all((ym, ac) in held for ym in fiscal_months(fy) for ac in AREA_CODES)
+    ]
+
+
 def _null(v):
     return v if v else r"\N"
 
@@ -300,34 +351,65 @@ def load_script(name, fy, rows):
     return "\n".join([*parts, "COMMIT;", ""])
 
 
-def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    p.add_argument("--fiscal-year", type=int, required=True, help="the fiscal year, April to March")
-    p.add_argument("area", type=str.lower, choices=sorted(AREA), help="the utility area")
-    p.add_argument("files", nargs="*", help="the area's CSV files")
-    args = p.parse_args(argv)
+RESTORE = "restore the private data root with python governance/data_manifest.py --restore-private"
+
+
+def _plan(fy, names, folder, listing):
+    """[(area, files)] of the run: the area and the files a person named, or, when every name is an area, each area's twelve held
+    files of the year (year_files). Exits, naming what is missing, before any database call."""
+    words = [n.lower() for n in names]
+    if all(w in AREA for w in words):
+        plan, gaps = [], []
+        for area in dict.fromkeys(words):
+            files, missing = year_files(fy, area, folder, listing)
+            plan.append((area, files))
+            if missing:
+                gaps.append(f"{area} (area {AREA[area]:02d}) lacks {', '.join(missing)}")
+        if gaps:
+            sys.exit(
+                f"[input] FY{fy} is not held in {folder}: {'; '.join(gaps)}; nothing loaded. Land the months, or {RESTORE}"
+            )
+        return plan
+    if words[0] not in AREA:
+        sys.exit(f"[input] {names[0]} is not an area ({', '.join(sorted(AREA))})")
     # The utilities' area files carry no redistribution right, so Git tracks none of them (data/_area_jukyu/ sits in the private data
     # root). Stop before any database call when a named file is absent, and name each one.
-    missing = [f for f in args.files if not pathlib.Path(f).exists()]
-    if not args.files or missing:
-        sys.exit(
-            "[input] "
-            + (
-                f"required input missing: {', '.join(missing)}; restore the private data root with "
-                "python governance/data_manifest.py --restore-private"
-                if missing
-                else "name the area and at least one CSV file"
-            )
-        )
+    missing = [f for f in names[1:] if not pathlib.Path(f).exists()]
+    if missing:
+        sys.exit(f"[input] required input missing: {', '.join(missing)}; {RESTORE}")
+    return [(words[0], names[1:])]
+
+
+def main(argv=None, folder=FOLDER, listing=None, read=None):
+    """`read(path)` parses one file (parse); `listing(folder)` lists the held files (the tests pass their own)."""
+    p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    p.add_argument("--fiscal-year", type=int, required=True, help="the fiscal year, April to March")
+    p.add_argument(
+        "names",
+        nargs="+",
+        metavar="AREA [CSV...] | AREA...",
+        help="an area and its CSV files, or areas alone: each one's twelve held monthly files of the year",
+    )
+    args = p.parse_args(argv)
     fy = args.fiscal_year
-    rows = in_year([r for f in args.files for r in parse(f)], fy)
-    if not rows:
+    plan = [
+        (area, in_year([r for f in files for r in (read or parse)(f)], fy))
+        for area, files in _plan(fy, args.names, folder, listing)
+    ]
+    empty = [area for area, rows in plan if not rows]
+    if empty:
         sys.exit(
-            f"[input] {args.area}: the files hold no row of FY{fy} (April {fy} to March {fy + 1}); nothing loaded"
+            f"[input] {', '.join(empty)}: the files hold no row of FY{fy} (April {fy} to March {fy + 1}); nothing loaded"
         )
+    for area, rows in plan:
+        _load(area, fy, rows)
+    return 0
+
+
+def _load(area, fy, rows):
     out = _db.psql(
         ["-v", "ON_ERROR_STOP=1"],
-        input=load_script(args.area, fy, rows).encode("utf-8"),
+        input=load_script(area, fy, rows).encode("utf-8"),
         strict=True,
         capture_output=True,
     )
@@ -340,11 +422,10 @@ def main(argv=None):
         else ": no curtailment column, public_data.pv_curtailment left as it is"
     )
     print(
-        f"{args.area}(area {AREA[args.area]}) FY{fy}: {len(rows)} rows loaded (PV not null {n_pv}, curtailment rows {n_cut}"
+        f"{area}(area {AREA[area]}) FY{fy}: {len(rows)} rows loaded (PV not null {n_pv}, curtailment rows {n_cut}"
         + ("" if n_cut else untouched)
         + f") {msg.splitlines()[-1] if msg else ''}"
     )
-    return 0
 
 
 if __name__ == "__main__":
