@@ -35,8 +35,8 @@ for (const lang of ["en", "ja"] as const) {
     await page.goto(`/data?lang=${lang}&datasets=download-500`);
     await expect(page.getByTestId("datasets-page")).toBeVisible();
     await buttonOf(page, phone, "station_register").press("Enter");
-    await expect(
-      page.getByTestId("datasets-download-state").getByTestId("datasets-download-failed"),
-    ).toHaveText(row(lang, "Datasets, download, failed"));
+    await expect(page.getByTestId("datasets-download-state").getByTestId("datasets-download-failed")).toHaveText(
+      row(lang, "Datasets, download, failed"),
+    );
   });
 }
