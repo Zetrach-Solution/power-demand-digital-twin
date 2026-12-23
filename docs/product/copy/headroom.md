@@ -684,7 +684,10 @@ first. The rows live here, not in a file of their own, because the tab is part o
   "What-if, kpi" rows of the constraint KPIs, the scope line "What-if, sites, scope" (`{counted}`, `{n}`) and, when
   some are not counted, "What-if, sites, scope, rest" (`{rest}`), the columns "What-if, sites, substation" and the
   "What-if, column" rows, each row not counted with grid-web's "notCounted" reason, and "What-if, sites, caveat" beside
-  it. The order is the API's, never the page's. No row says fits, suitable, best, recommended, candidate or passes.
+  it. The order is the API's, never the page's. "What-if, sites, download" under the table fetches the result file with
+  the control's order, one row per substation in the table's order, its header naming the order in "What-if, file,
+  order" (`{kpi}`, the chosen "What-if, kpi" row) before the scope line and the caveat. No row says fits, suitable,
+  best, recommended, candidate or passes.
 
 | Key | EN |
 |---|---|
@@ -923,6 +926,8 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, sites, scope | {counted} of the {n} substations screened are counted substations. They come first, the lowest value with the project first. |
 | What-if, sites, scope, rest | The {rest} not counted follow, each with its reason. |
 | What-if, sites, caveat | Thermal screening only: each substation's flow against its operating margin, with no N-1 contingency and no voltage check. The order is one of screening figures, not of where a project can connect. |
+| What-if, sites, download | Download the substations screened (CSV) |
+| What-if, file, order | Substations in the order of the table: the counted substations first, by {kpi} with the project, the lowest first. |
 | What-if, rename | Rename |
 | What-if, rename, field | Scenario name (up to {max} characters) |
 | What-if, rename, save | Save |
@@ -1185,6 +1190,8 @@ JA UI copy:
 | What-if, sites, scope | 試算した{n}か所のうち{counted}か所が集計対象の配変で、事業ありの値が小さいものから先に並べています。 |
 | What-if, sites, scope, rest | 集計対象でない{rest}か所は、それぞれの理由とともにその後に並べています。 |
 | What-if, sites, caveat | 熱的な制約だけを見たスクリーニングです。各配変の潮流を運用マージンと比べたもので、N-1も電圧も確かめていません。並びはスクリーニングの値の順であり、事業がどこに接続できるかを示すものではありません。 |
+| What-if, sites, download | 試算した配変の一覧をダウンロード(CSV) |
+| What-if, file, order | 画面の表と同じ順です。集計対象の配変を先に、事業ありの{kpi}が小さいものから並べています。 |
 | What-if, rename | 名前を変更 |
 | What-if, rename, field | 試算名({max}文字まで) |
 | What-if, rename, save | 保存 |

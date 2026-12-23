@@ -825,6 +825,9 @@ EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {bu
                "What-if, connection, share": "Non-firm share (%)", scenario_export.FIRST_RUN: "First run {hash}.", scenario_export.SECOND_RUN: "Second run {hash}.",
                **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.PART_ORDER},
                **{row: f"label pv {k}" for k, row in scenario_export.PV_ROWS.items()}, **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()},
+               scenario_export.ORDER_ROW: "In the table's order, by {kpi}.", scenario_export.SCOPE: "{counted} of {n} counted.",
+               scenario_export.SCOPE_REST: "{rest} not counted follow.", scenario_export.SITES_CAVEAT: "Thermal screening only.",
+               "memberReason.noOwnSeries": "No series of its own.", "memberReason.negativeDemand": "Below zero in an hour.",
                **ASSUMPTION_CASES[0]["copy"]}
 
 
@@ -1048,6 +1051,76 @@ def test_the_screening_bound_is_the_hourly_serving_bound_and_the_custom_profiles
     assert bound == {"stations_max": lake["hourly_stations_max"], "custom_profiles_max": CUSTOM_PROFILES_MAX}
 
 
+# ---- a multi-site screening as a file: the export with order (#1957) ---------------------------------------------------------------------------
+@pytest.fixture
+def screen_exported(audit, monkeypatch):
+    """GET the export of a run with SCREEN_KPIS on the counted register: (status, headers, body), the app and the runs to look at."""
+    monkeypatch.setattr(api, "_register_sources", lambda: EXPORT_SOURCES)
+    runs = FakeRuns()
+    app = screen_app(runs)
+
+    def go(run_id=DONE, query="", **claims):
+        got = call(app, EXPORT.format(run_id=run_id), headers=bearer(**({"organization": [ORG]} | claims)), query=query)
+        return got["status"], got["headers"], got["body"]
+
+    go.runs, go.app = runs, app
+    return go
+
+
+@pytest.mark.parametrize("order", scenario_export.SCREEN_KPIS)
+def test_the_screening_files_stations_are_the_stations_routes_in_its_order(screen_exported, audit, order):
+    status, headers, body = screen_exported(query=f"order={order}&lang=en")
+    assert status == 200 and headers[b"content-type"] == b"text/csv; charset=utf-8"
+    name = f"pddt_whatif_screening_{scenario_export.SCREEN_NAME[order]}_A_1_2026-10-22_h3.csv"
+    assert headers[b"content-disposition"] == f'attachment; filename="{name}"'.encode("ascii")
+    _, rows = hourly_file(body)
+    _, served = screened(screen_exported.app, query=f"order={order}")
+    assert tuple(rows[0]) == scenario_export.SCREEN_COLUMNS and [r[1] for r in rows[1:]] == [s["station_id"] for s in served["stations"]]
+    [line] = audit()
+    assert line["what"] == (f"scenario screening export csv by {order}: organisation {ORG}, spec h3, 5 rows, "
+                            f"sha256 {hashlib.sha256(body).hexdigest()}")
+
+
+def test_the_screening_file_counts_positions_over_counted_substations_and_names_the_order_scope_and_caveat(screen_exported):
+    _, _, body = screen_exported(query="order=overload_hours")
+    notes, rows = hourly_file(body)
+    assert notes == ["# What-if screening result, data as of 2026-10-22.", "# Project as entered: Added load at A/1, 5000 kW.", "# Connection: Firm",
+                     "# Scenario spec h3.", *assumed(2024), "# In the table's order, by label overload_hours.", "# 3 of 5 counted.",
+                     "# 2 not counted follow.", "# Thermal screening only.", "# A screening result on an estimate.", "# Estimates by this project.",
+                     "# For the member's own use."]
+    empty = [""] * 3
+    assert rows[1:] == [                                    # A/3 has no base: empty, never zero; no curtailment served: empty
+        ["1", "A/3", "Unplaced", "A", "true", "", "", "3", "", *empty, *empty, *empty],
+        ["2", "A/1", "Alpha", "A", "true", "", "2", "5", "3", *empty, "1", "1", "0", *empty],
+        ["3", "B/1", "Bee", "B", "true", "", "1", "5", "4", *empty, "", "0", "", *empty],
+        ["", "A/2", "'=Aye", "A", "false", "Below zero in an hour.", "", "0", "", *empty, *empty, *empty],
+        ["", "Z/9", "", "", "false", "", "", "1", "", *empty, *empty, *empty],   # a key the register lacks: not counted, no sentence
+    ]
+    text = unvintaged((body + screen_exported(query="order=overload_hours")[1][b"content-disposition"]).decode("utf-8").lower())
+    for word in HIDDEN:                                     # the member sentence, never the flag code
+        assert word not in text, word
+
+
+def test_a_one_station_run_is_a_screening_file_of_one_row(screen_exported):
+    screen_exported.runs.kpi_rows[DONE] = [r for r in SCREEN_KPIS if r["station_id"] == "A/1"]
+    _, rows = hourly_file(screen_exported(query="order=reverse_flow_hours")[2])
+    assert [r[:2] for r in rows[1:]] == [["1", "A/1"]]
+
+
+@pytest.mark.parametrize("query", ["order=overload_hours&format=geojson", f"order=overload_hours&compare={MINE}", "order=added_energy_kwh",
+                                   "order=overload_hours&order=overload_hours"])
+def test_order_with_geojson_with_compare_or_outside_the_four_is_the_fixed_400(screen_exported, audit, query):
+    status, _, body = screen_exported(query=query)
+    assert status == 400 and screen_exported.runs.calls == [] and json.loads(body)["code"] == "bad-request" and audit() == []
+
+
+def test_the_screening_file_answers_the_one_404_and_409_not_ready_and_records_nothing(screen_exported, audit):
+    answers = [screen_exported(r, query="order=overload_hours")[::2] for r in (THEIRS_DONE, UNKNOWN)]
+    assert {a[0] for a in answers} == {404} and len(set(answers)) == 1 and json.loads(answers[0][1]) == scenarios.NOT_FOUND
+    status, _, body = screen_exported(MINE, query="order=overload_hours")
+    assert status == 409 and json.loads(body) == {**NOT_READY_BODY, "status": "running"} and audit() == []
+
+
 # ---- two runs side by side as a file: the export with compare (#1767) --------------------------------------------------------------------------
 SECOND = str(uuid.UUID(int=6))
 SECOND_KPIS = [{"station_id": s, "kpi": k, "value": v} for s, k, v in (
@@ -1072,9 +1145,11 @@ def test_the_longest_station_id_a_spec_accepts_still_names_every_scenario_file_b
     assert ScenarioSpec.model_json_schema()["$defs"]["AddLoad"]["properties"]["station_id"]["maxLength"] == len(longest)
     compared.runs.specs[DONE] = spec
     hourly_exported.runs.specs[DONE] = spec | {"base_case": SERVED_BASE}
-    got = [compared(query="format=csv&lang=en"), compared(query=f"compare={SECOND}&lang=en"), hourly_exported(query="lang=en")]
+    got = [compared(query="format=csv&lang=en"), compared(query=f"compare={SECOND}&lang=en"), hourly_exported(query="lang=en"),
+           compared(query="order=curtailed_energy_kwh")]
     stem = "A" * 31 + "_" + "B" * 32
-    want = [f"pddt_whatif_{stem}_2026-10-22_h3.csv", f"pddt_whatif_compare_{stem}_2026-10-22_h3_h6.csv", f"pddt_whatif_hourly_{stem}_2026-10-22_h3.csv"]
+    want = [f"pddt_whatif_{stem}_2026-10-22_h3.csv", f"pddt_whatif_compare_{stem}_2026-10-22_h3_h6.csv", f"pddt_whatif_hourly_{stem}_2026-10-22_h3.csv",
+            f"pddt_whatif_screening_curtailed_kwh_{stem}_2026-10-22_h3.csv"]
     for (status, headers, _), name in zip(got, want, strict=True):
         assert status == 200 and headers[b"content-disposition"] == f'attachment; filename="{name}"'.encode("ascii")
         assert api.DOWNLOAD_NAME.fullmatch(name)
@@ -1326,10 +1401,10 @@ def test_the_assumption_lines_are_the_panels_on_the_shared_vectors(case):
     assert len({k for k, _ in got}) == len(got) and ("weather_year" in dict(got)) is (base is not None)
 
 
-def test_every_copy_row_the_three_files_read_is_published_in_en_and_ja():
+def test_every_copy_row_the_four_files_read_is_published_in_en_and_ja():
     rows, _ = product_text.published_rows(REPO / "docs" / "product" / "copy", disclosure_rules)
     published = {(r["key"], r["lang"]) for r in rows}
-    wanted = {*scenario_export.COPY_KEYS, *scenario_export.HOURLY_COPY_KEYS, *scenario_export.COMPARE_COPY_KEYS}
+    wanted = {*scenario_export.COPY_KEYS, *scenario_export.HOURLY_COPY_KEYS, *scenario_export.COMPARE_COPY_KEYS, *scenario_export.SCREEN_COPY_KEYS}
     assert [(k, lang) for k in sorted(wanted) for lang in ("en", "ja") if (k, lang) not in published] == []
 
 

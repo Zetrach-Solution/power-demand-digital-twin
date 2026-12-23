@@ -31,7 +31,12 @@ and with columns are empty.
 
 The comparison file (#1767, the same route with `compare`, `render_compare`) is two runs on one base case side by side, CSV only, paired as the
 tab's scenario comparison pairs them (`compare_runs`, `compare_run_parts`): `without_project` the first run's, then `first_run`, `second_run` and
-`difference`, the second less the first. Never a ranking: the rows keep the register's and the tab's order, and no column marks a run.
+`difference`, the second less the first. The rows keep the register's and the tab's order, and no column marks a run.
+
+The screening file (#1957, the same route with `order`, `render_screening`) is a multi-site run's stations as one CSV, one row per station in the
+stations route's order (`screened`, the one place the order is made): the position among the counted substations, whether counted, the grid's
+member sentence for one not counted, and each of SCREEN_KPIS without and with the project and the change. Its header is the result file's with the
+order, the scope line and the thermal-only caveat of "Substations screened".
 
 The CSV and GeoJSON writers, the cell escaping and the geometry are the station-list export's (dt/api/station_list_export.py); nothing is copied.
 """
@@ -161,16 +166,47 @@ KW_PER_MW = 1000.0
 COMPARE_COLUMNS = (*COLUMNS[:6], "first_run", "second_run", "difference")
 FIRST_RUN, SECOND_RUN = "What-if, file, first run", "What-if, file, second run"
 COMPARE_COPY_KEYS = COPY_KEYS + (f"headroom.{FIRST_RUN}", f"headroom.{SECOND_RUN}")
+# The screening file (#1957): a multi-site run's stations as `screened` orders them, one row per station, each constraint KPI's three values.
+SCREEN_COLUMNS = (
+    "position",
+    "station_key",
+    "station_name",
+    "area",
+    "counted",
+    "note",
+    *(f"{k}_{p}" for k in SCREEN_KPIS for p in ("without_project", "with_project", "change")),
+)
+ORDER_ROW, SCOPE, SCOPE_REST, SITES_CAVEAT = (
+    "What-if, file, order",
+    "What-if, sites, scope",
+    "What-if, sites, scope, rest",
+    "What-if, sites, caveat",
+)
+SCREEN_COPY_KEYS = COPY_KEYS + tuple(
+    f"headroom.{r}" for r in (ORDER_ROW, SCOPE, SCOPE_REST, SITES_CAVEAT, *sle.REASON_ROW.values())
+)
+# The order in the file's name, short enough that the longest station id a spec accepts still fits the one attachment rule (api.DOWNLOAD_NAME).
+SCREEN_NAME = {
+    "overload_hours": "overload_h",
+    "overload_energy_kwh": "overload_kwh",
+    "reverse_flow_hours": "reverse_h",
+    "curtailed_energy_kwh": "curtailed_kwh",
+}
 
 
 def request_problem(query: Any) -> bool:
-    """True for a query the route refuses: a value outside csv|geojson and en|ja, or a comparison (`compare`) asked for as GeoJSON. A name the
-    contract does not declare and a repeat are refused before the route (the ParameterValidator, app.py)."""
+    """True for a query the route refuses: a value outside csv|geojson and en|ja, a comparison (`compare`) asked for as GeoJSON, or a screening
+    (`order`) outside SCREEN_KPIS, as GeoJSON or with `compare`. A name the contract does not declare and a repeat are refused before the route
+    (the ParameterValidator, app.py)."""
     fmt = query.get("format", "csv")
     return bool(
         fmt not in sle.FORMATS
         or query.get("lang", "en") not in sle.LANGS
         or ("compare" in query and fmt != "csv")
+        or (
+            "order" in query
+            and (query["order"] not in SCREEN_KPIS or fmt != "csv" or "compare" in query)
+        )
     )
 
 
@@ -368,8 +404,8 @@ def file_name(
     stem: str = "whatif",
     second: str | None = None,
 ) -> str:
-    """pddt_<stem>_<station>_<data date>_<spec hash[:8]>.<ext>, the stem `whatif` (the KPI file), `whatif_hourly` (the hourly file) or
-    `whatif_compare` (a comparison, its second run's hash[:8] after the first's); the station of the first modification, its characters outside
+    """pddt_<stem>_<station>_<data date>_<spec hash[:8]>.<ext>, the stem `whatif` (the KPI file), `whatif_hourly` (the hourly file),
+    `whatif_screening_<SCREEN_NAME>` (the screening file) or `whatif_compare` (a comparison, its second run's hash[:8] after the first's); the station of the first modification, its characters outside
     [A-Za-z0-9_-] as `_`."""
     mods = spec.get("modifications") or [{}]
     station = re.sub(r"[^A-Za-z0-9_-]+", "_", str(mods[0].get("station_id") or "none"))
@@ -591,6 +627,54 @@ def render_compare(
             for c in paired
         ]
     return sle.write_csv(block, COMPARE_COLUMNS, rows), len(rows)
+
+
+def render_screening(
+    copy: Mapping[str, str],
+    spec: Mapping[str, Any],
+    *,
+    built: str,
+    digest: str,
+    kpi_rows: Sequence[Mapping[str, Any]],
+    register: Sequence[Mapping[str, Any]],
+    order: str,
+    assumed: Sequence[tuple[str, str]] = (),
+) -> tuple[bytes, int]:
+    """(the screening file's bytes, its row count, #1957): one CSV row per station of SCREEN_COLUMNS, in `screened`'s order as it gives it, so the
+    file's order is the stations route's. `position` counts the counted substations from 1; one not counted has none, and its `note` is the grid's
+    member sentence (`sle.FLAG_TO_REASON`, then its "memberReason" row), never the flag code. A null is an empty cell, never zero. The header is
+    `header`'s with the order, the page's scope line and the thermal-only caveat before the closing rows."""
+    held = {r["station_key"]: r for r in register}
+    found = screened(kpi_rows, held, order)
+    counted = sum(1 for s in found if s["counted"])
+    block = header(copy, spec, built, digest, assumed)
+    extra = [
+        ("order", sle.fill(copy[ORDER_ROW], kpi=copy[f"What-if, kpi, {order}"])),
+        ("scope", sle.fill(copy[SCOPE], counted=counted, n=len(found))),
+    ]
+    if counted < len(found):
+        extra.append(("scope rest", sle.fill(copy[SCOPE_REST], rest=len(found) - counted)))
+    extra.append(("sites caveat", sle.fill(copy[SITES_CAVEAT])))
+    at = next(i for i, (k, _) in enumerate(block) if k == "caveat")
+    block[at:at] = extra
+    rows = []
+    for position, s in enumerate(found, start=1):
+        r = held.get(s["station_id"]) or {}
+        code = sle.FLAG_TO_REASON.get(s["reason"] or "")
+        note = sle.fill(copy[sle.REASON_ROW[code]]) if code else None
+        values = [s["kpis"][k][p] for k in SCREEN_KPIS for p in ("base", "scenario", "change")]
+        rows.append(
+            [
+                position if s["counted"] else None,
+                s["station_id"],
+                r.get("name"),
+                r.get("utility"),
+                s["counted"],
+                note,
+                *values,
+            ]
+        )
+    return sle.write_csv(block, SCREEN_COLUMNS, rows), len(rows)
 
 
 def render_hourly(
