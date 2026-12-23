@@ -42,6 +42,17 @@ data/flow_sources.yaml text eol=lf
 # The other lock files (requirements_lock.txt, dbt/uv.lock, dbt/package-lock.yml) are small and are reviewed as diffs: the lock is the dependency truth.
 web/package-lock.json linguist-generated
 
+# A vendored standard (docs/security/vendor/, #1456) is published text kept byte for byte, pinned by the SHA-256 its README gives. linguist-vendored
+# collapses it in GitHub's pull request view. When the API serves no patch for it (too large), the AI review leaves it out only if its SHA-256 at the
+# head equals the pin the README beside it gives for that file, and names it with its size and hash; otherwise the review stops
+# (.github/workflows/reviewer.yml). A vendored file small enough for a patch is still reviewed as a diff. The README, which holds the pins, is never
+# vendored: a change to a pin is an ordinary reviewed diff.
+docs/security/vendor/** linguist-vendored
+docs/security/vendor/README.md -linguist-vendored
+# The hand-copied map libraries in output/vendor/ (MapLibre GL JS, deck.gl) are vendored too. They have no README pin, so a change to them that
+# the API serves no patch for still stops the review; only their removal (PR #1686, after #1677) is listed as removed and not read line by line.
+output/vendor/** linguist-vendored
+
 # The C4 .drawio files are written by docs/architecture/diagrams/make_diagrams.py from docs/architecture/model.yaml, each as one long line
 # GitHub's API serves no patch for, so the AI review leaves them out. They cannot carry unreviewed content: the required unit job's
 # tests/unit/test_architecture_model.py::test_every_committed_view_is_a_render_of_the_model fails when a committed .drawio is not a fresh
