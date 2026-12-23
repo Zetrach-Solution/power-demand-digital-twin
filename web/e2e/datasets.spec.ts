@@ -55,6 +55,23 @@ for (const lang of ["en", "ja"] as const)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   });
 
+for (const lang of ["en", "ja"] as const)
+  test(`while the list loads the page shows a busy loading region under its heading, then the list replaces it: ${lang}`, async ({
+    page,
+  }, info) => {
+    const phone = info.project.name === "phone";
+    await open(page, "&datasets=slow", lang);
+    const loading = page.getByTestId("datasets-page").getByTestId("panel-loading");
+    // Never an empty area under the heading: the region says it is busy, with the loading words for a screen reader (WCAG 2.2 SC 4.1.3).
+    await expect(loading).toBeVisible();
+    await expect(loading).toHaveAttribute("aria-busy", "true");
+    await expect(loading).toHaveAttribute("role", "status");
+    await expect(loading).toContainText(row(lang, "Shell, loading", "shell"));
+    await expect(rowOf(page, phone, "station_register")).toBeVisible();
+    await expect(page.getByTestId("datasets-page").locator('[aria-busy="true"]')).toHaveCount(0);
+    await expect(loading).toHaveCount(0);
+  });
+
 test("a dataset the route adds appears with no change to the page, and one it drops disappears", async ({
   page,
 }, info) => {
