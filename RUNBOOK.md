@@ -4241,7 +4241,7 @@ store's OTLP receiver. Every firing alert goes through Alertmanager into a GitHu
 dead-man ("The outside dead-man switch"). Grafana OSS is where a person reads the store to diagnose (decision 0058 point 2): two
 dashboards, the ESI host and the members' API's golden signals and SLO, provisioned read-only from `conf/observability/dashboards/`.
 
-**A change to a rule** changes its test in `conf/observability/rules.test.yaml` too: `promtool test rules conf/observability/rules.test.yaml` (with the promtool of the pinned Prometheus release) gives every alert a firing case and a near miss (`PgdtWatchdog`, which always fires, has none) and every recorded series an expression test. The members' API burn-rate rows are tested in `conf/observability/rules.burn-rate.test.yaml`, evaluated every 5 minutes rather than every minute: their cases span up to 30 hours, and promtool evaluates every rule at each step, so a minute's step overran the test's timeout in CI.
+**A change to a rule** changes its test in `conf/observability/rules.test.yaml` too: `promtool test rules conf/observability/rules.test.yaml` (with the promtool of the pinned Prometheus release) gives every alert a firing case and a near miss (`PgdtWatchdog`, which always fires, has none) and every recorded series an expression test. The members' API burn-rate rows are tested in `conf/observability/rules.burn-rate.test.yaml`, and the day-long Airflow cases (a triggered DAG's failure, a stale DAG) in `conf/observability/rules.airflow.test.yaml`, both evaluated every 5 minutes rather than every minute: their cases span a day or more, and promtool evaluates every rule at each step, so a minute's step overran the test's timeout in CI.
 
 | unit | listens on | runs | memory |
 |---|---|---|---|

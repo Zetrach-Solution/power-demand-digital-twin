@@ -5,7 +5,8 @@
 #   service   what is affected; Alertmanager groups by it with the alert's name.
 # Every alert's runbook_url annotation is its own section of docs/runbook/alerts.md (the anchor is its name lower-cased), shown on its issue.
 # Checked by `promtool check rules` and Prometheus's rule unit tests, `promtool test rules conf/observability/rules.test.yaml` and
-# `rules.burn-rate.test.yaml` (a firing case and a near miss for every alert, an expression test for every recorded series), all run by
+# `rules.burn-rate.test.yaml` and `rules.airflow.test.yaml` (a firing case and a near miss for every alert, an expression test for every
+# recorded series), all run by
 # tests/unit/test_observability_config.py where promtool is on PATH.
 groups:
   # The ESI host, from the gateway collector's hostmetrics receiver, and every scrape target's `up`.
