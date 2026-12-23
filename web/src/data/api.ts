@@ -99,6 +99,8 @@ export function createApiData(baseUrl: string, fetchImpl?: typeof fetch): GridDa
       await need(
         client.GET("/v1/scenarios/runs", { params: { query: page_token === undefined ? {} : { page_token } } }),
       ),
+    renameScenarioRun: async (run_id, display_name) =>
+      await need(client.PATCH("/v1/scenarios/runs/{run_id}", { params: { path: { run_id } }, body: { display_name } })),
     getScenarioKpis: async (run_id, cursor) =>
       await need(
         client.GET("/v1/scenarios/runs/{run_id}/kpis", {

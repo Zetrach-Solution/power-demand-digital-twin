@@ -103,6 +103,7 @@ describe("the scenario routes over the contract mock", () => {
     expect(Object.keys(first).sort()).toEqual([
       "base_case",
       "created_at",
+      "display_name",
       "modifications",
       "run_id",
       "spec_hash",
@@ -169,6 +170,23 @@ describe("the fixture's runs", () => {
     expect((await again.listScenarioRuns()).runs.map((r) => r.run_id)).toEqual([run_id]);
     expect((await again.getScenarioRun(run_id)).run_id).toBe(run_id);
     expect((await createFixtureData("member").listScenarioRuns()).runs).toEqual([]);
+  });
+  it("take a name as the rename route does: kept across a reload, stripped, cleared when empty, refused past 80 characters (#1727)", async () => {
+    const store = new Map<string, string>();
+    const kept = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    };
+    const data = createFixtureData("member", false, kept);
+    const { run_id } = await data.submitScenario(spec(500));
+    expect((await data.renameScenarioRun(run_id, "  Storage 2 h ")).display_name).toBe("Storage 2 h");
+    const again = createFixtureData("member", false, kept);
+    expect((await again.listScenarioRuns()).runs[0]!.display_name).toBe("Storage 2 h");
+    for (const bad of ["x".repeat(81), "a\nb"])
+      await expect(again.renameScenarioRun(run_id, bad)).rejects.toMatchObject({ status: 422 });
+    expect((await again.renameScenarioRun(run_id, "x".repeat(80))).display_name).toHaveLength(80);
+    expect((await again.renameScenarioRun(run_id, " ")).display_name).toBeNull();
+    await expect(again.renameScenarioRun("no-such-run", "x")).rejects.toMatchObject({ status: 404 });
   });
 });
 
@@ -243,6 +261,7 @@ describe("useScenarioRun's queries", () => {
       updated_at: "2026-12-21T00:00:00Z",
       modifications: [],
       base_case: null,
+      display_name: null,
     });
     expect((await poll<ScenarioRun>(scenarioRunQuery(data, "r"))).delays).toEqual([]);
   });

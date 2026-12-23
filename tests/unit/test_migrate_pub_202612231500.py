@@ -26,11 +26,12 @@ COLUMNS = ["pv_curtailed_kw", "load_curtailed_kw"]
 
 
 def test_the_version_is_the_newest_of_both_databases_and_flyway_takes_it():
-    assert apply_pub.version_of(FILE) == "pub_202612231500" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
+    # a later migration's pull request bounds this to the versions below its own: pub_202612231700 (#1727) came after it
+    assert apply_pub.version_of(FILE) == "pub_202612231500" == [v for v in (apply_pub.version_of(p) for p in apply_pub.files()) if v < "pub_202612231700"][-1]
     versions = [int(v) for p in REPO.joinpath("db").rglob("migrate_*.sql") for v in re.findall(r"(?<!\d)(2026\d{8})(?!\d)", p.name)]
     assert versions.count(202612231500) == 1 and max(v for v in versions if v < 202612231500) == 202612231400   # the newest on main when it was written
     above = [p.name for p in migrate.files_above_baseline("pub")]
-    assert above[-1] == FILE.name and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
+    assert above[above.index(FILE.name) + 1] == "migrate_pub_202612231700_scenario_run_display_name.sql" and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
 
 
 def test_it_runs_only_in_pgdt_pub_after_the_hourly_table_once_without_transaction_control():

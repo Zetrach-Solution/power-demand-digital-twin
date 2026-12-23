@@ -236,7 +236,7 @@ def test_the_list_is_one_bound_select_of_the_subject_as_the_organisation_newest_
                     (store.SCENARIO_SET_ORGANISATION, (ORG,)), (store.SCENARIO_LIST_AFTER, ("sub-1", *after, 3))]
     for sql in (store.SCENARIO_LIST_FIRST, store.SCENARIO_LIST_AFTER):
         assert sql.startswith("SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
-                              "spec_json->'base_case' AS base_case FROM")                                  # the base case beside the project (#1488)
+                              "spec_json->'base_case' AS base_case, display_name FROM")                    # the base case beside the project (#1488), the name (#1727)
         assert "WHERE subject = %s" in sql and sql.endswith("ORDER BY created_at DESC, run_id DESC LIMIT %s")
         assert "organisation" not in sql and ORG not in sql and "sub-1" not in sql                       # bound; RLS bounds the organisation
         for column in ("subject,", "dag_run_id", "error", "organisation"):
@@ -246,6 +246,27 @@ def test_the_list_is_one_bound_select_of_the_subject_as_the_organisation_newest_
     for subject in ("", None):
         with pytest.raises(ValueError):
             r.list(ORG, subject, 3)
+
+
+def test_a_rename_is_one_bound_update_of_the_name_alone_of_the_subjects_own_run_and_returns_the_listed_columns():
+    mine = uuid.uuid4()
+    conn = FakeConn()
+    conn.execute = lambda sql, params=(), _execute=conn.execute: _execute(sql, params) if sql != store.SCENARIO_RENAME else (
+        conn.seen.append((sql, tuple(params), conn.in_tx)) or type("Cursor", (), {"fetchall": lambda _s: [{"run_id": params[1], "display_name": params[0]}]
+                                                                                   if params[2] == "sub-1" else []})())
+    r = runs(conn)
+    assert r.rename(ORG, "sub-1", str(mine), "Storage 2 h") == {"run_id": mine, "display_name": "Storage 2 h"} and conn.transactions == 1
+    assert r.rename(ORG, "sub-2", str(mine), None) is None                                                  # a colleague's run reads as no run
+    assert [(s, p) for s, p, in_tx in conn.seen if in_tx][:2] == [(store.SCENARIO_SET_ORGANISATION, (ORG,)), (store.SCENARIO_RENAME, ("Storage 2 h", mine, "sub-1"))]
+    for bad in ("not-a-uuid", "", "1; DROP TABLE x"):
+        assert r.rename(ORG, "sub-1", bad, "x") is None
+    assert conn.transactions == 2                                                                            # a malformed id never reaches the database
+    sql = store.SCENARIO_RENAME
+    assert sql.startswith("UPDATE scenario.scenario_run SET display_name = %s WHERE run_id = %s AND subject = %s RETURNING ")
+    assert sql.partition(" RETURNING ")[2] == store.SCENARIO_LIST_COLUMNS.removeprefix("SELECT ").partition(" FROM ")[0]   # the run as the list gives it
+    assert "organisation" not in sql and "spec_hash =" not in sql and "spec_json =" not in sql                # RLS bounds the organisation; the spec is untouched
+    with pytest.raises(ValueError):
+        r.rename(ORG, "", str(mine), "x")
 
 
 def test_no_organisation_is_refused_before_any_connection():

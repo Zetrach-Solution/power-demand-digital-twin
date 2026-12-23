@@ -252,6 +252,8 @@ export interface GridData {
   getScenarioRun(runId: string): Promise<ScenarioRun>;
   /** One page of the member's own runs, newest first (GET /v1/scenarios/runs); the next with the page token. A refusal throws an `ApiError`. */
   listScenarioRuns(pageToken?: string): Promise<ScenarioRunPage>;
+  /** Name one of the member's own runs, null or "" to clear it (PATCH /v1/scenarios/runs/{run_id}). A refusal (403, 404, 422, 503) throws an `ApiError`. */
+  renameScenarioRun(runId: string, displayName: string | null): Promise<ScenarioRun>;
   /** One page of a scenario run's KPIs. A run that has not succeeded throws an `ApiError` 409 whose body has `code` not_ready. */
   getScenarioKpis(runId: string, cursor?: string): Promise<ScenarioKpiPage>;
   /** A succeeded run's hourly delta at one station. 409 not_ready, 404 and 404 `not_served` (over the serving bound) throw an `ApiError`. */

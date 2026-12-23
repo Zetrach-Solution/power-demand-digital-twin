@@ -855,7 +855,16 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Name or rename one of the caller's own scenario runs.
+         * @description The partial update of a run (#1727; Google AIP-134) for its one member-set field, `display_name` (AIP-148), so a member tells several options at
+         *     one substation apart. The name is never part of the spec or its hash. Surrounding whitespace is stripped; an empty name, or null, clears it. A name
+         *     is at most 80 characters and holds no control character; a body that is not exactly `{"display_name": ...}` is 422. Only the run's own submitter
+         *     may name it: a colleague's run, another organisation's run, an unknown run and a run id that is not a UUID all answer the status route's one 404.
+         *     The status route's 403 and 503. Every request is recorded in the disclosure audit without the name. 200 answers the run as the status route does.
+         *     Declared grain area_hourly, the coarsest: the answer carries no station data but the stations the member entered.
+         */
+        patch: operations["updateScenarioRun"];
         trace?: never;
     };
     "/v1/scenarios/runs/{run_id}/kpis": {
@@ -1283,6 +1292,8 @@ export interface components {
             weather_year: number;
         };
         ScenarioRun: {
+            /** @description The member's name of the run (#1727, Google AIP-148), set with the update route; null until one is given. Not part of the spec or its hash. */
+            display_name: string | null;
             /** Format: uuid */
             run_id: string;
             /** @enum {string} */
@@ -1302,6 +1313,10 @@ export interface components {
             modifications: components["schemas"]["ScenarioSpec"]["modifications"];
             /** @description The base case the run's spec names, as it was submitted; null when it names none. */
             base_case: components["schemas"]["ScenarioSpec"]["$defs"]["BaseCaseRef"] | null;
+        };
+        ScenarioRunUpdate: {
+            /** @description The run's new name, 80 characters at most once surrounding whitespace is stripped; empty or null clears it. */
+            display_name: string | null;
         };
         ScenarioRunList: {
             runs: components["schemas"]["ScenarioRun"][];
@@ -3027,6 +3042,37 @@ export interface operations {
             };
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    updateScenarioRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
+                run_id: components["parameters"]["ScenarioRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScenarioRunUpdate"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRun"];
+                };
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };

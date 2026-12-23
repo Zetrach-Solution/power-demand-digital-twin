@@ -42,7 +42,7 @@ import test_api_series as series  # noqa: E402
 import test_api_station_search as search  # noqa: E402
 import test_api_store as store  # noqa: E402
 import test_service_areas as geo  # noqa: E402
-from test_api_contract import SPEC, TO_COME, WRITE_PATH  # noqa: E402
+from test_api_contract import RENAME_PATH, SPEC, TO_COME, WRITE_PATH  # noqa: E402
 from test_api_disclosure import call, resolve  # noqa: E402
 
 from dt.api import app as api  # noqa: E402
@@ -57,9 +57,10 @@ def document():
     return api.create_app(object()).openapi()
 
 
-# An operation is named by its path when it is a GET, and as "POST <path>" for the one write route (test_api_contract.WRITE_PATH), whose path also
-# has a GET (the caller's runs, #1478).
+# An operation is named by its path when it is a GET, and as "POST <path>" and "PATCH <path>" for the write routes (test_api_contract.WRITE_PATH, whose
+# path also has a GET, the caller's runs, #1478; and RENAME_PATH, the run's own, #1727).
 WRITE = f"POST {WRITE_PATH}"
+RENAME = f"PATCH {RENAME_PATH}"
 
 
 def keys(doc):
@@ -68,9 +69,9 @@ def keys(doc):
 
 
 def operation(doc, key):
-    """The operation a key names: the path's GET, or the POST of `POST <path>`."""
-    method, path = ("post", key.removeprefix("POST ")) if key.startswith("POST ") else ("get", key)
-    return doc["paths"][path][method]
+    """The operation a key names: the path's GET, or the method of `POST <path>` and `PATCH <path>`."""
+    method, _, path = key.partition(" ") if key.startswith(("POST ", "PATCH ")) else ("get", "", key)
+    return doc["paths"][path][method.lower()]
 
 
 def contract_parameters(spec, path):
@@ -278,6 +279,12 @@ def answers():
         out.append((WRITE, "partner", got["status"], json.loads(got["body"])))
         got = scenarios.post(scenarios.write_app(pathlib.Path(d), env={}), scenarios.SPEC)                          # 503
         out.append((WRITE, "partner", got["status"], json.loads(got["body"])))
+        for audience in AUDIENCES:                                                                                   # the rename (#1727): 200, 404, 422, 403
+            app = scenarios.make_app()
+            for run_id, body, organisation in ((scenarios.DONE, {"display_name": "a"}, [scenarios.ORG]), (scenarios.THEIRS, {"display_name": "a"}, [scenarios.ORG]),
+                                               (scenarios.DONE, {"display_name": "a\nb"}, [scenarios.ORG]), (scenarios.DONE, {"display_name": "a"}, [])):
+                got = scenarios.post(app, body, path=f"/v1/scenarios/runs/{run_id}", method="PATCH", organization=organisation, audience=audience)
+                out.append((RENAME, audience, got["status"], json.loads(got["body"])))
         for audience in AUDIENCES:
             app = scenarios.export_app(scenarios.FakeRuns())[0]
             for run_id in (scenarios.DONE, scenarios.MINE, scenarios.THEIRS):                                          # a file (no JSON schema to hold it to), 409, 404
@@ -345,6 +352,7 @@ def test_what_each_implemented_route_answers_a_member_and_an_internal_caller_is_
     assert {(path, status) for path, _, status, _ in seen if status == 200} >= {(p, 200) for p in keys(document()) if p not in ("/v1/service-areas", WRITE)}
     assert schema_of(SPEC, WRITE, "202") is not None and {s for p, _, s, _ in seen if p == WRITE} == {202, 403, 422, 429, 503}      # the write route answers 202
     assert {s for p, _, s, _ in seen if p == WRITE_PATH} == {200, 400, 403}                         # the list of the caller's runs (#1478)
+    assert {s for p, _, s, _ in seen if p == RENAME} == {200, 403, 404, 422}                        # the rename (#1727)
 
 
 # ---- the checks bite --------------------------------------------------------------------------------------------------------------------------

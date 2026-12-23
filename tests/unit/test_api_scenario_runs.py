@@ -72,6 +72,7 @@ class FakeRuns:
         self.specs = {DONE: EXPORT_SPEC, THEIRS_DONE: EXPORT_SPEC}
         self.hourly_rows = {DONE: {"A/1": HOURLY_ROWS}, THEIRS_DONE: {"A/1": HOURLY_ROWS}}
         self.subjects = {}  # run id: the subject that submitted it; "u1", the tokens' default, when not named
+        self.names = {}  # run id: its display name (#1727)
         self.calls = []
 
     def status(self, organisation, run_id):
@@ -84,8 +85,17 @@ class FakeRuns:
         if not row or row["organisation"] != organisation:
             return None
         spec = self.specs.get(key) or {}  # the columns SCENARIO_READ takes from spec_json, as JSON text the way the driver may hand them over
-        return {**{k: v for k, v in row.items() if k != "organisation"},
+        return {**{k: v for k, v in row.items() if k != "organisation"}, "display_name": self.names.get(key),
                 "modifications": json.dumps(spec["modifications"]) if "modifications" in spec else None, "base_case": spec.get("base_case")}
+
+    def rename(self, organisation, subject, run_id, display_name):
+        """`ScenarioRuns.rename`: the subject's own run of the organisation, named; None for any other, as the UPDATE's WHERE and RLS make it."""
+        self.calls.append((organisation, subject, run_id, display_name))
+        row = self.status(organisation, run_id)
+        if row is None or self.subjects.get(str(row["run_id"]), "u1") != subject:
+            return None
+        self.names[str(row["run_id"])] = display_name
+        return self.status(organisation, run_id)
 
     def kpis(self, organisation, run_id, limit, after=("", "")):
         """`ScenarioRuns.kpis`: the status row, and a succeeded run's rows after the keyset, in order, `limit` at most."""
@@ -123,7 +133,7 @@ class FakeRuns:
         rows = sorted((r for r in self.rows.values() if r["organisation"] == organisation and self.subjects.get(str(r["run_id"]), "u1") == subject),
                       key=lambda r: (r["created_at"], r["run_id"]), reverse=True)
         rows = [r for r in rows if after is None or (r["created_at"], r["run_id"]) < after][:limit]
-        return [{**r, "subject": subject, "dag_run_id": "scenario__x", "error": "boom",
+        return [{**r, "subject": subject, "dag_run_id": "scenario__x", "error": "boom", "display_name": self.names.get(str(r["run_id"])),
                  "modifications": (self.specs.get(str(r["run_id"])) or {}).get("modifications"),
                  "base_case": (self.specs.get(str(r["run_id"])) or {}).get("base_case")} for r in rows]
 
@@ -181,6 +191,7 @@ def test_a_member_reads_their_own_run_as_the_list_names_it_never_stored(audience
         "run_id": MINE, "status": "running", "spec_hash": "h1",
         "created_at": "2026-12-15T01:02:03.000004Z", "updated_at": "2026-12-15T01:02:03.000000Z",
         "modifications": [], "base_case": None,                      # a spec that names neither
+        "display_name": None,                                        # a run its member has not named (#1727)
     }
 
 
@@ -274,8 +285,8 @@ def test_the_store_is_made_on_the_first_request_of_this_route_and_once():
     assert get(app, MINE)["status"] == 200 and get(app, MINE)["status"] == 200 and made == [1]
 
 
-@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "PATCH"])
-def test_writing_methods_on_a_run_are_405(method):
+@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE"])
+def test_writing_methods_on_a_run_but_the_rename_are_405(method):
     runs = FakeRuns()
     got = get(make_app(runs), MINE, method=method)
     assert got["status"] == 405 and got["headers"][b"allow"] == b"GET, HEAD" and runs.calls == []
@@ -349,8 +360,85 @@ def test_check_routes_refuses_schema_scenario_outside_the_organisation_scope(ext
         api.check_routes(app)
 
 
-def test_the_methods_stay_read_only_but_the_one_write_route():
-    assert api.ALLOWED_METHODS == ("GET", "HEAD") and api.WRITE_ROUTES == frozenset({("POST", "/v1/scenarios/runs")})
+def test_the_methods_stay_read_only_but_the_two_write_routes():
+    assert api.ALLOWED_METHODS == ("GET", "HEAD")
+    assert api.WRITE_ROUTES == frozenset({("POST", "/v1/scenarios/runs"), ("PATCH", "/v1/scenarios/runs/{run_id}")})
+    assert api.is_write_route("PATCH", PATH.format(run_id=MINE)) and api.is_write_route("PATCH", "/v1/scenarios/runs/x")
+    for method, path in (("PATCH", "/v1/scenarios/runs"), ("PATCH", f"{PATH.format(run_id=MINE)}/kpis"), ("PATCH", "/v1/scenarios/runs/"),
+                         ("PUT", PATH.format(run_id=MINE)), ("POST", PATH.format(run_id=MINE)), ("PATCH", "/v1/stations/x")):
+        assert not api.is_write_route(method, path), (method, path)                      # one segment, that path, that method
+
+
+# ---- the rename: PATCH /v1/scenarios/runs/{run_id} (#1727) ---------------------------------------------------------------------------------------
+NAME = "Storage 2 h at the east bank"
+
+
+def rename(app, run_id, body, **claims):
+    got = post(app, body, path=PATH.format(run_id=run_id), method="PATCH", **claims)
+    return got["status"], json.loads(got["body"])
+
+
+def test_a_member_names_their_own_run_and_the_status_and_the_list_answer_it(audit):
+    runs = FakeRuns()
+    app = make_app(runs)
+    status, body = rename(app, DONE, {"display_name": f"  {NAME}\t"})
+    assert status == 200 and body["display_name"] == NAME and body["run_id"] == DONE                # surrounding whitespace stripped
+    assert body == json.loads(get(app, DONE)["body"]) and body in json.loads(call(app, "/v1/scenarios/runs", headers=bearer(organization=[ORG]))["body"])["runs"]
+    assert runs.calls[0] == (ORG, "u1", DONE, NAME)                                                 # the token's organisation and subject
+    assert rename(app, DONE, {"display_name": "  "}) == (200, {**body, "display_name": None})        # an empty name is stored as null
+    assert rename(app, DONE, {"display_name": None})[1]["display_name"] is None
+    assert [line["decision"] for line in audit()] == ["renamed", "cleared", "cleared"]
+    assert all(line["run_id"] == DONE and line["spec_hash"] is None for line in audit())
+    assert rename(app, DONE, {"display_name": "x" * 80})[0] == 200                                   # the column's bound, in characters
+    assert rename(app, DONE, {"display_name": (chr(0x8A66) + chr(0x7B97)) * 40})[0] == 200  # a Japanese name of 80 characters
+
+
+def test_a_run_that_is_not_the_members_own_is_the_one_404(audit):
+    runs = FakeRuns()
+    runs.subjects[MINE] = "u2"
+    app = make_app(runs)
+    answers = [rename(app, run_id, {"display_name": NAME}) for run_id in (MINE, THEIRS, UNKNOWN, "not-a-uuid")]
+    assert answers == [(404, {"code": "not-found", "message": "not found"})] * 4                    # a colleague's, another organisation's, none, malformed
+    assert runs.names == {} and [line["decision"] for line in audit()] == ["not-found"] * 3
+    assert [c[2] for c in runs.calls if len(c) == 4] == [MINE, THEIRS, UNKNOWN]                     # a malformed id: the contract's 404 before the route
+
+
+@pytest.mark.parametrize("body", [
+    {"display_name": "x" * 81}, {"display_name": "a\nb"}, {"display_name": "a\u0007"}, {"display_name": "a\u0085b"},
+    {"display_name": NAME, "spec": {}}, {}, {"name": NAME}, {"display_name": 7}, {"display_name": ["x"]}, [NAME], NAME, None,
+    b"{", b"\xff", b"{\"display_name\": \"" + b"x" * 2000 + b"\"}",
+])
+def test_a_body_that_is_not_a_valid_display_name_is_422_and_the_store_is_never_asked(body, audit):
+    runs = FakeRuns()
+    status, answer = rename(make_app(runs), DONE, body)
+    assert status == 422 and answer == {"code": "invalid", "message": "the body is not a valid display name"}
+    assert runs.calls == [] and [line["decision"] for line in audit()] == ["invalid"]
+
+
+@pytest.mark.parametrize("organization", [..., [], [ORG, OTHER]])
+def test_a_rename_without_one_organisation_is_403_and_the_store_is_never_asked(organization, audit):
+    runs = FakeRuns()
+    assert rename(make_app(runs), DONE, {"display_name": NAME}, organization=organization)[0] == 403
+    assert runs.calls == [] and [line["decision"] for line in audit()] == ["no-organisation"]
+
+
+def test_no_audit_line_holds_the_name_and_without_an_audit_location_nothing_is_written(audit, monkeypatch):
+    runs = FakeRuns()
+    app = make_app(runs)
+    for run_id, body in ((DONE, {"display_name": NAME}), (UNKNOWN, {"display_name": NAME}), (DONE, {"display_name": NAME + "\n"})):
+        rename(app, run_id, body)
+    lines = audit()
+    assert len(lines) == 3 and not [line for line in lines if "Storage" in json.dumps(line, ensure_ascii=False)]
+    monkeypatch.delenv(disclosure.AUDIT_ENV)
+    monkeypatch.setattr(disclosure, "audit_problem", lambda: "no audit location")
+    assert rename(app, DONE, {"display_name": "other"})[0] == 503 and runs.names[DONE] == NAME
+
+
+def test_the_rename_declares_its_organisation_scoped_write_and_a_store_that_fails_is_503(audit):
+    route = next(r for r in make_app().routes if getattr(r, "path", "") == PATH and "PATCH" in r.methods)
+    assert route.openapi_extra == {api.GRAIN_KEY: "area_hourly", api.READS_KEY: [], api.WRITES_ORGANISATION_KEY: ["scenario.scenario_run"]}
+    app = api.create_app(FixtureStore(), resolve=RESOLVE, scenario_runs=lambda: pubstore.ScenarioRuns(env={}))
+    assert rename(app, DONE, {"display_name": NAME})[0] == 503 and [line["decision"] for line in audit()] == ["unavailable"]
 
 
 # ---- the KPIs: GET /v1/scenarios/runs/{run_id}/kpis (#1410) --------------------------------------------------------------------------------------
@@ -520,7 +608,7 @@ def test_a_member_lists_their_own_runs_newest_first_with_the_project_and_nothing
     assert [r["run_id"] for r in body["runs"]] == [DONE, MINE]                                # the same created_at: run_id descending
     assert body["runs"][0] == {"run_id": DONE, "status": "succeeded", "spec_hash": "h3", "created_at": "2026-12-15T01:02:03.000004Z",
                                "updated_at": "2026-12-15T01:02:03.000004Z", "modifications": EXPORT_SPEC["modifications"],
-                               "base_case": EXPORT_SPEC["base_case"]}
+                               "base_case": EXPORT_SPEC["base_case"], "display_name": None}
     assert body["runs"][1]["modifications"] == [] and body["runs"][1]["base_case"] is None   # no spec held: no project, no base case, never an error
     for run in body["runs"]:
         assert "base_case" in run and not {"subject", "organisation", "dag_run_id", "error"} & set(run)

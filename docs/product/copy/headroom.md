@@ -524,6 +524,12 @@ first. The rows live here, not in a file of their own, because the tab is part o
   page's date format), its "What-if, status" row and "What-if, my scenarios, project" once per modification (`{kind}` a
   "What-if, kind" row, `{station}` and `{size}` as entered, `{unit}` "What-if, unit, power"); a row re-opens its run.
   "What-if, my scenarios, more" loads the next page; "What-if, my scenarios, none" is the list with no run.
+- **Scenario name** ([#1727](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1727)): a run's
+  name, when its member gave one, heads its row above the date line. "What-if, rename" opens a field labelled
+  "What-if, rename, field" (`{max}`, the name's limit) with "What-if, rename, save" and "What-if, rename, cancel";
+  Escape cancels and focus returns to "What-if, rename". An empty name clears it. A refused name reads "What-if,
+  rename, refused". The scenario report's header starts with "What-if, report, name" when the run has one. The name
+  is the member's own words, shown as text: never a verdict, and the list is never ordered by it.
 - **Scenario comparison** ([#1488](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1488)): a
   succeeded run of the list that names the selected substation has a "What-if, compare, select" box; ticking two
   opens "What-if, compare", the two runs side by side, never a ranking. The headroom shows once, with "What-if, share"
@@ -740,6 +746,12 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, report, substation | Substation |
 | What-if, report, area | Utility area |
 | What-if, report, printed | Printed on |
+| What-if, report, name | Scenario name |
+| What-if, rename | Rename |
+| What-if, rename, field | Scenario name (up to {max} characters) |
+| What-if, rename, save | Save |
+| What-if, rename, cancel | Cancel |
+| What-if, rename, refused | The name was not saved. Use up to {max} characters, with no line break. |
 | What-if, report, parts | The project as entered (indicative) |
 | What-if, report, kpis | The year without and with the project (indicative) |
 | What-if, report, limiting | Limiting hour (indicative) |
@@ -917,6 +929,12 @@ JA UI copy:
 | What-if, report, substation | 配変 |
 | What-if, report, area | エリア |
 | What-if, report, printed | 印刷日 |
+| What-if, report, name | 試算名 |
+| What-if, rename | 名前を変更 |
+| What-if, rename, field | 試算名({max}文字まで) |
+| What-if, rename, save | 保存 |
+| What-if, rename, cancel | キャンセル |
+| What-if, rename, refused | 名前を保存できませんでした。改行を含まない{max}文字以内で入力してください。 |
 | What-if, report, parts | 入力した事業(目安) |
 | What-if, report, kpis | 事業なしと事業ありの1年間(目安) |
 | What-if, report, limiting | 制約となる時間(目安) |
