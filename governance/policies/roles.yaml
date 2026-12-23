@@ -228,6 +228,7 @@ paths:
   tests/fixtures/fit_portal_publicinfo.html: {owner: data_engineer, tier: routine}   # the hand-made FIT portal publicinfo page of tests/unit/test_fit_setsubi_fetch.py (#1835)
   tests/fixtures/dbt_sources_freshness.json: {owner: platform, tier: light}   # dbt 1.12's sources.json of tests/unit/test_freshness_rows.py's --report-sources tests (#1816)
   tests/fixtures/scenario_compare_cases.json: {owner: platform, tier: light}   # the KPI pairing cases dt/api/scenario_export.py and the What-if tab are both held to (#1467)
+  tests/fixtures/scenario_order_cases.json:   {owner: platform, tier: light}   # the order-of-parts cases ScenarioSpec's validator and the What-if form's orderProblems are both held to (#1857)
   tests/fixtures/substation_load_fy2024/: {owner: estimation, tier: full}   # the engine's FY2024 golden output and export hashes, recorded before the year became a parameter (#1510): a changed hash moves the estimate
   tests/fixtures/pv_potential_fy2024/:    {owner: estimation, tier: full}   # the potential-PV builder's FY2024 parity inputs and output, recorded before the year became a parameter (#1522): a changed byte moves the PV input
   tests/unit/test_db_client.py:           {owner: platform, tier: light}
