@@ -6,6 +6,10 @@ and FY2025 rows of two areas: a FY2025 load replaces this area's FY2025 rows of 
 are written by code point, so this file adds no CJK character.
 """
 
+import datetime
+import hashlib
+import json
+import pathlib
 import re
 
 import duckdb
@@ -203,3 +207,148 @@ def test_a_year_the_files_do_not_hold_is_refused_before_the_database(tmp_path, m
     with pytest.raises(SystemExit) as e:
         jukyu.main(["--fiscal-year", "2023", "tohoku", str(_file(tmp_path, "tohoku.csv", ONE_ROW))])
     assert "no row of FY2023" in str(e.value.code)
+
+
+# ---- --fetch (#1755): recorded pages and synthetic CSVs through an injected client, no network ----------------------
+PAGES = pathlib.Path(__file__).resolve().parents[1] / "fixtures" / "area_supply_pages"
+NOW = datetime.datetime(
+    2026, 12, 23, 1, 0, tzinfo=datetime.UTC
+)  # 10:00 in Tokyo: December 2026 has not ended
+
+
+def _month_csv(url):
+    """A one-row-layout CSV whose rows all fall in the month the url names."""
+    ym = re.search(r"eria_jukyu_(\d{4})(\d{2})_", url).groups()
+    return (
+        f"DATE,TIME,{AREA_DEMAND},{PV}{ACTUAL}\n{int(ym[0])}/{int(ym[1])}/1,0:00,8000,0\n".encode(
+            "cp932"
+        )
+    )
+
+
+class Client:
+    def __init__(self, pages=None, body=_month_csv, fail=()):
+        self.pages = pages or {
+            u: (PAGES / f"{n}.html").read_text(encoding="utf-8") for n, u in jukyu.LISTINGS.items()
+        }
+        self.body, self.fail, self.files = body, fail, []
+
+    def get_page(self, url):
+        if url in self.fail:
+            raise RuntimeError(f"{url}: HTTP 503")
+        return self.pages[url], {}
+
+    def get(self, url):
+        self.files.append(url)
+        return self.body(url), {"etag": '"abc"', "last-modified": "Mon, 01 Dec 2026 00:00:00 GMT"}
+
+
+def _months(first, last):
+    out, (y, m) = [], (int(first[:4]), int(first[4:]))
+    while f"{y}{m:02d}" <= last:
+        out.append(f"{y}{m:02d}")
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def test_fetch_lands_every_ended_month_not_held_with_its_record_and_a_second_run_requests_nothing(
+    tmp_path,
+):
+    for name in ("hokkaido", "shikoku", "okinawa"):
+        (tmp_path / f"eria_jukyu_202504_{jukyu.AREA[name]:02d}.csv").write_bytes(b"held")
+    (tmp_path / "tohoku_eria_jukyu_202504_02.csv").write_bytes(
+        b"held"
+    )  # a prefixed copy counts as held
+    client = Client()
+    assert jukyu.main(["--fetch"], folder=tmp_path, client=client, now=NOW) == 0
+    newest = {"hokkaido": "202611", "tohoku": "202610", "shikoku": "202611", "okinawa": "202611"}
+    want = [
+        f"eria_jukyu_{ym}_{jukyu.AREA[n]:02d}.csv"
+        for n in jukyu.LISTINGS
+        for ym in _months("202505", newest[n])
+    ]
+    assert [u.rsplit("/", 1)[1] for u in client.files] == want
+    assert sorted(
+        p.name for p in tmp_path.glob("eria_jukyu_*.csv") if "_202504_" not in p.name
+    ) == sorted(want)
+    assert len(list(tmp_path.glob("*.json"))) == len(want)
+    assert not [u for u in client.files if "_202612_" in u or "_202504_" in u]
+    assert (
+        "https://www.okiden.co.jp/business-support/service/supply-and-demand/csv/eria_jukyu_202505_10.csv"
+        in client.files
+    )
+    assert (
+        "https://setsuden.nw.tohoku-epco.co.jp/common/demand/eria_jukyu_202505_02.csv"
+        in client.files
+    )
+    assert (tmp_path / "tohoku_eria_jukyu_202504_02.csv").read_bytes() == b"held"
+    assert not (tmp_path / "eria_jukyu_202504_02.csv").exists()
+    body = (tmp_path / "eria_jukyu_202606_08.csv").read_bytes()
+    record = json.loads((tmp_path / "eria_jukyu_202606_08.json").read_text(encoding="utf-8"))
+    assert record == {
+        "utility": "shikoku",
+        "yyyymm": "202606",
+        "url": "https://www.yonden.co.jp/nw/supply_demand/csv/eria_jukyu_202606_08.csv",
+        "page": jukyu.LISTINGS["shikoku"],
+        "sha256": hashlib.sha256(body).hexdigest(),
+        "size_bytes": len(body),
+        "retrieved_at": "2026-12-23T01:00:00+00:00",
+        "last_modified": "Mon, 01 Dec 2026 00:00:00 GMT",
+        "etag": '"abc"',
+        "method": "ingest_area_jukyu --fetch",
+    }
+    again = Client()
+    assert jukyu.main(["--fetch"], folder=tmp_path, client=again, now=NOW) == 0
+    assert again.files == []
+
+
+@pytest.mark.parametrize(
+    "body, said",
+    [
+        (lambda url: b"<!DOCTYPE html><html><body>moved</body></html>", "holds no row"),
+        (lambda url: _month_csv(url.replace("_202505_", "_202506_")), "holds rows of 2025-06"),
+    ],
+)
+def test_a_body_that_is_not_its_month_writes_nothing_and_is_named(tmp_path, capsys, body, said):
+    page = jukyu.LISTINGS["tohoku"]
+    pages = {u: "<html></html>" for u in jukyu.LISTINGS.values()}
+    pages[page] = '<a href="common/demand/eria_jukyu_202505_02.csv">x</a>'
+    folder = tmp_path / "area"
+    assert jukyu.main(["--fetch"], folder=folder, client=Client(pages, body), now=NOW) == 1
+    assert not list(folder.glob("*"))
+    err = capsys.readouterr().err
+    assert "eria_jukyu_202505_02.csv" in err and said in err
+
+
+def test_an_href_of_another_area_is_ignored_and_named(tmp_path, capsys):
+    pages = {u: "<html></html>" for u in jukyu.LISTINGS.values()}
+    pages[jukyu.LISTINGS["shikoku"]] = '<a href="csv/eria_jukyu_202505_07.csv">x</a>'
+    client = Client(pages)
+    folder = tmp_path / "area"
+    assert jukyu.main(["--fetch"], folder=folder, client=client, now=NOW) == 0
+    assert client.files == [] and not list(folder.glob("*"))
+    assert "eria_jukyu_202505_07.csv" in capsys.readouterr().err
+
+
+def test_a_failed_page_is_named_the_others_go_on_and_the_exit_is_non_zero(tmp_path, capsys):
+    client = Client(fail=(jukyu.LISTINGS["hokkaido"],))
+    assert jukyu.main(["--fetch"], folder=tmp_path, client=client, now=NOW) == 1
+    assert client.files and not [u for u in client.files if u.endswith("_01.csv")]
+    assert jukyu.LISTINGS["hokkaido"] in capsys.readouterr().err
+
+
+def test_a_file_already_written_is_never_overwritten(tmp_path):
+    record = tmp_path / "area" / "eria_jukyu_202505_02.json"
+    record.parent.mkdir()
+    record.write_text("{}", encoding="utf-8")  # a record with no file: neither is written
+    pages = {u: "<html></html>" for u in jukyu.LISTINGS.values()}
+    pages[jukyu.LISTINGS["tohoku"]] = '<a href="common/demand/eria_jukyu_202505_02.csv">x</a>'
+    landed, refused, failed, _ = jukyu.fetch(record.parent, Client(pages), NOW)
+    assert landed == [] and failed == [] and "nothing overwritten" in refused[0]
+    assert [p.name for p in record.parent.iterdir()] == [record.name]
+    assert record.read_text(encoding="utf-8") == "{}"
+
+
+def test_fetch_takes_no_year_and_no_area(tmp_path):
+    with pytest.raises(SystemExit):
+        jukyu.main(["--fetch", "--fiscal-year", "2025"], folder=tmp_path, client=Client(), now=NOW)

@@ -14,7 +14,14 @@ RECORD_CURTAILMENT_YEARS), leaves public_data.pv_curtailment untouched. Uses no 
 Held files: from FY2024 on, every utility publishes one file a month, eria_jukyu_<YYYYMM>_<NN>.csv, NN the area code (AREA). Named
 with no file, a utility's twelve held files of the year are taken from data/_area_jukyu/ (`year_files`), with or without a <utility>_
 prefix; a missing month is refused, by name, before any database call. `held_years` is the release watcher's `held` rule.
-Usage: python ingest_area_jukyu.py --fiscal-year N <area_name> <csv...>
+Landing (`--fetch`, #1755), which is not loading, and reads no database: the pages of LISTINGS link each month as a static anchor; every month
+that has ended (Tokyo time) and is not held is fetched through dt/ingest/polite_http.py, kept only when every row falls in its month, and
+written once under its published name with a .json retrieval record (sha256, url, page, headers). A page that fails is named and the other
+pages go on; the exit is non-zero when a page failed or a file was refused. The other six utilities have no page here: TEPCO's answers
+HTTP 403 to an automated read; Hokuriku links the current month alone; Chubu and Chugoku build their month selectors in script, so the
+markup holds no anchor; Kansai's page lists no file; Kyushu's page holds the old quarterly series, up to FY2023.
+Usage: python ingest_area_jukyu.py --fetch
+       python ingest_area_jukyu.py --fiscal-year N <area_name> <csv...>
        (e.g. python ingest_area_jukyu.py --fiscal-year 2025 tepco data/_area_jukyu/tepco_area-2025.csv)
        python ingest_area_jukyu.py --fiscal-year N <area_name...>   (each area's twelve held monthly files)"""
 
@@ -134,11 +141,16 @@ def _number(s, mult):
 def parse(path):
     """(ts, demand MW, PV MW or "", curtailment MW or "") rows of one file, ts the interval start in Japan time; the
     curtailment is None on every row of a file with no curtailment column."""
-    out = _parse_text(open(path, encoding="cp932", errors="replace").read())
+    return parse_bytes(pathlib.Path(path).read_bytes())
+
+
+def parse_bytes(body):
+    """parse() of a file's bytes, as fetched."""
+    out = _parse_text(body.decode("cp932", errors="replace"))
     if not out:
         # Since the FY2024 guideline revision some utilities publish UTF-8 (Tokyo). Retry as UTF-8 only when cp932
         # gave no rows (no effect on the existing layouts).
-        out = _parse_text(open(path, encoding="utf-8-sig", errors="replace").read())
+        out = _parse_text(body.decode("utf-8-sig", errors="replace"))
     return out
 
 
@@ -312,6 +324,119 @@ def held_years(folder=FOLDER, listing=None):
     ]
 
 
+# ---- the fetch: landing, not loading ---------------------------------------------------------
+# The pages that link every month's eria_jukyu_<YYYYMM>_<NN>.csv as a static anchor (read 2026-12-23, #1755).
+LISTINGS = {
+    "hokkaido": "https://www.hepco.co.jp/network/con_service/public_document/supply_demand_results/index.html",
+    "tohoku": "https://setsuden.nw.tohoku-epco.co.jp/download.html",
+    "shikoku": "https://www.yonden.co.jp/nw/supply_demand/data_download.html",
+    "okinawa": "https://www.okiden.co.jp/business-support/service/supply-and-demand/",
+}
+LINKED = re.compile(r"eria_jukyu_(\d{6})_(\d{2})\.csv")
+FETCH_METHOD = "ingest_area_jukyu --fetch"
+
+
+def listed(markup, page, code, foreign=None):
+    """{"YYYYMM": url} of the monthly files of area `code` the page links, each href resolved against `page`. An href of another area's
+    code, or a second file for one month, is left out and its name added to `foreign` when one is given."""
+    import urllib.parse
+
+    import lxml.html
+
+    out: dict[str, str] = {}
+    for a in lxml.html.fromstring(markup).iter("a"):
+        url = urllib.parse.urljoin(page, a.get("href") or "")
+        name = urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1]
+        if not (m := LINKED.fullmatch(name)):
+            continue
+        if int(m.group(2)) != code or out.setdefault(m.group(1), url) != url:
+            if foreign is not None:
+                foreign.append(f"{name} ({url})")
+    return out
+
+
+def _month_refusal(rows, ym):
+    if not rows:
+        return "holds no row the parser reads"
+    other = sorted({r[0][:7] for r in rows if r[0][:7].replace("-", "") != ym})
+    return f"holds rows of {', '.join(other)}, not only {ym[:4]}-{ym[4:]}" if other else None
+
+
+def fetch(folder=FOLDER, client=None, now=None, listing=None):
+    """Land every month each page of LISTINGS links that has ended (before the current month, Tokyo time) and `folder` does not hold,
+    under its published name and with its retrieval record beside it, one request at a time through the polite client. A held month is
+    never requested and no file is overwritten. A body whose rows do not all fall in its month (an HTML page, another month's CSV)
+    writes nothing. Returns (landed paths, refused files, failed pages, ignored hrefs)."""
+    import hashlib
+    import json
+    from zoneinfo import ZoneInfo
+
+    if client is None:
+        from dt.ingest.polite_http import PoliteClient
+
+        client = PoliteClient()
+    now = now or datetime.now(ZoneInfo("UTC"))
+    current = now.astimezone(ZoneInfo("Asia/Tokyo")).strftime("%Y%m")
+    folder = pathlib.Path(folder)
+    held = _held(folder, listing)
+    landed, refused, failed, ignored = [], [], [], []
+    for name, page in LISTINGS.items():
+        code = AREA[name]
+        try:
+            markup, _ = client.get_page(page)
+        except (RuntimeError, OSError) as e:
+            failed.append(f"{name}: {page}: {e}")
+            continue
+        foreign: list[str] = []
+        months = listed(markup, page, code, foreign)
+        ignored += [f"{name}: {f} is not one file of area {code:02d}" for f in foreign]
+        for ym, url in sorted(months.items()):
+            if ym >= current or (ym, code) in held:
+                continue
+            path = folder / f"eria_jukyu_{ym}_{code:02d}.csv"
+            try:
+                body, headers = client.get(url)
+            except (RuntimeError, OSError) as e:
+                refused.append(f"{path.name}: {e}")
+                continue
+            if why := _month_refusal(parse_bytes(body), ym):
+                refused.append(f"{path.name}: {url} {why}; nothing written")
+                continue
+            record = {
+                "utility": name,
+                "yyyymm": ym,
+                "url": url,
+                "page": page,
+                "sha256": hashlib.sha256(body).hexdigest(),
+                "size_bytes": len(body),
+                "retrieved_at": now.isoformat(timespec="seconds"),
+                "last_modified": headers.get("last-modified"),
+                "etag": headers.get("etag"),
+                "method": FETCH_METHOD,
+            }
+            if there := [p.name for p in (path, path.with_suffix(".json")) if p.exists()]:
+                refused.append(f"{path.name}: {', '.join(there)} exists; nothing overwritten")
+                continue
+            folder.mkdir(parents=True, exist_ok=True)
+            with open(path, "xb") as fh:  # "x": a held file is never overwritten
+                fh.write(body)
+            with open(path.with_suffix(".json"), "x", encoding="utf-8") as fh:
+                json.dump(record, fh, ensure_ascii=False, indent=2)
+            landed.append(path)
+    return landed, refused, failed, ignored
+
+
+def _fetch_main(folder, listing, client, now):
+    landed, refused, failed, ignored = fetch(folder, client, now, listing)
+    for p in landed:
+        print(f"[area-supply] landed {p.name} and its retrieval record")
+    for line in ignored:
+        print(f"[area-supply] ignored {line}", file=sys.stderr)
+    for line in refused + failed:
+        print(f"[area-supply] refused {line}", file=sys.stderr)
+    return 1 if refused or failed else 0
+
+
 def _null(v):
     return v if v else r"\N"
 
@@ -380,17 +505,31 @@ def _plan(fy, names, folder, listing):
     return [(words[0], names[1:])]
 
 
-def main(argv=None, folder=FOLDER, listing=None, read=None):
-    """`read(path)` parses one file (parse); `listing(folder)` lists the held files (the tests pass their own)."""
+def main(argv=None, folder=FOLDER, listing=None, read=None, client=None, now=None):
+    """`read(path)` parses one file (parse); `listing(folder)` lists the held files; `client` and `now` are the fetch's (the tests pass
+    their own)."""
     p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    p.add_argument("--fiscal-year", type=int, required=True, help="the fiscal year, April to March")
+    p.add_argument(
+        "--fetch",
+        action="store_true",
+        help="land the listed months data/_area_jukyu/ lacks; no database",
+    )
+    p.add_argument(
+        "--fiscal-year", type=int, help="the fiscal year, April to March (required to load)"
+    )
     p.add_argument(
         "names",
-        nargs="+",
+        nargs="*",
         metavar="AREA [CSV...] | AREA...",
         help="an area and its CSV files, or areas alone: each one's twelve held monthly files of the year",
     )
     args = p.parse_args(argv)
+    if args.fetch:
+        if args.fiscal_year is not None or args.names:
+            p.error("--fetch takes no --fiscal-year and no area: it lands files and loads nothing")
+        return _fetch_main(folder, listing, client, now)
+    if args.fiscal_year is None or not args.names:
+        p.error("the arguments --fiscal-year and AREA are required to load")
     fy = args.fiscal_year
     plan = [
         (area, in_year([r for f in files for r in (read or parse)(f)], fy))
