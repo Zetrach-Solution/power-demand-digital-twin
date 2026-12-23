@@ -9,6 +9,7 @@ config`, `promtool check rules` and `promtool test rules` run where promtool is 
 missing tool fails: the unit jobs put both on PATH (.github/actions/setup-prometheus-tools), so a green run proves the rules were tested.
 """
 import configparser
+import importlib.util
 import json
 import os
 import pathlib
@@ -40,6 +41,9 @@ PROMETHEUS = yaml.safe_load((OBS / "prometheus.yml").read_text(encoding="utf-8")
 GATEWAY = yaml.safe_load((OBS / "otelcol-gateway.yaml").read_text(encoding="utf-8"))
 AGENT = yaml.safe_load((OBS / "otelcol-agent.yaml").read_text(encoding="utf-8"))
 RULES = yaml.safe_load((OBS / "rules.yaml").read_text(encoding="utf-8"))
+_spec = importlib.util.spec_from_file_location("promote", REPO / "conf" / "deploy" / "promote.py")   # its constants: loading calls no network
+PROMOTE = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(PROMOTE)
 SIX = {"service.name", "deployment.environment.name", "pgdt.audience", "http.route", "http.request.method", "http.response.status_code"}
 LOOPBACK = re.compile(r"^127\.0\.0\.1:\d+$")
 
@@ -99,7 +103,7 @@ def test_prometheus_scrapes_only_the_loopback_and_reads_the_rules():
 
 
 def test_the_blackbox_job_probes_the_hosts_targets_through_the_exporter_on_the_loopback_every_minute():
-    """#1117: the members' site's two probes of availability_ping.py, as the blackbox exporter's http_2xx module: GET answered 200 within
+    """#1117: the members' site's two probes of availability_ping.py and the sign-in page of promote.py's probe (#1955), as the blackbox exporter's http_2xx module: GET answered 200 within
     10 s, the certificate not verified, the scrape sent to the exporter on 127.0.0.1:19115 through the store's login. The targets are a
     template with placeholders (the site's address and name are host settings), read by file_sd from beside the web config."""
     [job] = [j for j in PROMETHEUS["scrape_configs"] if j["job_name"] == "blackbox-members"]
@@ -112,9 +116,13 @@ def test_the_blackbox_job_probes_the_hosts_targets_through_the_exporter_on_the_l
     assert module["prober"] == "http" and module["timeout"] == "10s"
     assert module["http"]["valid_status_codes"] == [200] and module["http"]["tls_config"] == {"insecure_skip_verify": True}
     groups = yaml.safe_load((OBS / "blackbox.targets.template.yml").read_text(encoding="utf-8"))
-    assert [g["labels"]["probe"] for g in groups] == ["members-site", "members-api"]
-    assert [g["targets"] for g in groups] == [["https://REPLACE-site-address:8443/healthz"], ["https://REPLACE-site-address:8443/api/v1/copy"]]
+    assert [g["labels"]["probe"] for g in groups] == ["members-site", "members-api", "members-login"]
+    assert [g["targets"] for g in groups] == [[f"https://REPLACE-site-address:8443{p}"] for p in ("/healthz", *PROMOTE.PROBE_PATHS)]
+    assert PROMOTE.PROBE_PATHS[1].startswith("/auth/realms/pgdt/")                                   # #1955: the sign-in page, Keycloak's
     assert {g["labels"]["__param_hostname"] for g in groups} == {"REPLACE-members-site-host"}      # placeholders, never the host's values
+    [unseen] = [r for g in RULES["groups"] for r in g["rules"] if r.get("alert") == "PgdtMembersSiteUnseen"]
+    assert re.findall(r'absent\(probe_success\{job="blackbox-members", probe="([a-z-]+)"\}\)', unseen["expr"]) == [
+        g["labels"]["probe"] for g in groups]                                                        # one absence per probe, never one for all
 
 
 def test_the_healthchecks_scrape_is_a_template_with_placeholders_over_https():

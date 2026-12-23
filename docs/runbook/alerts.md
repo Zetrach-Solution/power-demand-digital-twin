@@ -162,8 +162,9 @@ Find the slow route and fix its cause through a pull request that names the issu
 
 ### Meaning
 
-A probe of the members' site (`/healthz` or `/api/v1/copy`, through the site, by the blackbox exporter) has not answered 200 for 5
-minutes. The summary names the probe.
+A probe of the members' site (`/healthz`, `/api/v1/copy` or the sign-in page `/auth/realms/pgdt/protocol/openid-connect/auth`, through
+the site, by the blackbox exporter) has not answered 200 for 5 minutes. The summary names the probe: `members-site`, `members-api` or
+`members-login`.
 
 ### Impact
 
@@ -171,7 +172,8 @@ A `page` of `grid`, service `members-site`. Members cannot reach the site or its
 
 ### Diagnosis
 
-The production API's journal: `journalctl --user -u pgdt-prd-api` as `pgdt-prd`. Otherwise: not yet recorded.
+The production API's journal: `journalctl --user -u pgdt-prd-api` as `pgdt-prd`. For `members-login`, Keycloak's journals:
+`journalctl --user -u pgdt-prd-keycloak` and `journalctl --user -u pgdt-prd-kcdb` as `pgdt-prd`. Otherwise: not yet recorded.
 
 ### Mitigation
 
@@ -182,7 +184,9 @@ record the cause and the fix in the issue.
 
 ### Meaning
 
-The metrics store has had no probe result of the members' site for 15 minutes (`probe_success{job="blackbox-members"}` absent).
+The metrics store has had no result of one of the members' site's probes for 15 minutes (`probe_success{job="blackbox-members"}`
+absent for that `probe`). It fires once for each missing probe, so a probe left out of the host's targets file opens its own ticket;
+the summary names the probe.
 
 ### Impact
 
@@ -192,7 +196,7 @@ no probe are not counted in objective 1.
 ### Diagnosis
 
 The probe exporter's journal: `journalctl --user -u pgdt-blackbox` as `pgdt-svc`. Check that the targets file
-`~/.config/pgdt/prometheus/blackbox.targets.yml` exists (RUNBOOK.md, "Observability on ESI (decision 0058)", "The members' site's
+`~/.config/pgdt/prometheus/blackbox.targets.yml` exists and holds every group of its template (RUNBOOK.md, "Observability on ESI (decision 0058)", "The members' site's
 probe").
 
 ### Mitigation

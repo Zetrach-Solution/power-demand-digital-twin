@@ -68,8 +68,8 @@ scrape_configs:
       password_file: client.password
     static_configs:
       - targets: ['127.0.0.1:19102']
-  # The members' site, probed by the blackbox exporter (#1117; blackbox.yml): each target of the host's blackbox.targets.yml (a missing
-  # file is no error, and PgdtMembersSiteUnseen fires) becomes the exporter's `target` parameter, and the scrape goes to the exporter on the
+  # The members' site, probed by the blackbox exporter (#1117; blackbox.yml): three probes, /healthz, the API and the sign-in page
+  # (#1955). Each target of the host's blackbox.targets.yml (a missing file is no error, and PgdtMembersSiteUnseen fires) becomes the exporter's `target` parameter, and the scrape goes to the exporter on the
   # loopback through its login. Every minute, inside the 5-minute lookback; the probe's own limit is 10 s.
   - job_name: blackbox-members
     metrics_path: /probe
