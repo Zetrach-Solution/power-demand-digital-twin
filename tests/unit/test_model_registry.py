@@ -15,6 +15,7 @@ from substation_load.config import AREAS  # noqa: E402
 
 DIGEST = "sha256:" + "ab" * 32
 SHA = "0123456789abcdef0123456789abcdef01234567"
+SNAPSHOT, MANIFEST = "5a" * 32, "6b" * 32
 TOY = textwrap.dedent(
     """
     import mlflow
@@ -49,7 +50,7 @@ def store(tmp_path, monkeypatch):
     mlflow.set_registry_uri(None)
 
 
-def log_toy(tmp_path, exp, *, git_sha=SHA):
+def log_toy(tmp_path, exp, *, git_sha=SHA, snapshot=SNAPSHOT, manifest=MANIFEST):
     code = tmp_path / "toy_model.py"
     code.write_text(TOY)
     frame = pd.DataFrame({"x": [1.0, 2.0]})
@@ -60,6 +61,9 @@ def log_toy(tmp_path, exp, *, git_sha=SHA):
         )
         if git_sha:
             mlflow.set_tag(R.GIT_TAG, git_sha)
+        for tag, value in ((R.INPUT_SNAPSHOT_TAG, snapshot), (R.MANIFEST_TAG, manifest)):
+            if value is not None:
+                mlflow.set_tag(tag, value)
     if (
         not git_sha and R.GIT_TAG in mlflow.get_run(run.info.run_id).data.tags
     ):  # MLflow tags the commit itself inside a checkout
@@ -73,6 +77,7 @@ def test_a_logged_pyfunc_is_registered_at_challenger(store):
     assert info.signature.params is not None and info.signature.outputs is not None
     v = R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
     assert v.tags["git_sha"] == SHA and v.tags["image_digest"] == DIGEST
+    assert v.tags[R.INPUT_SNAPSHOT_TAG] == SNAPSHOT and v.tags[R.MANIFEST_TAG] == MANIFEST
     model = client.get_registered_model("toy-candidates")
     assert model.tags["engine_class"] == "R"
     assert model.aliases == {"challenger": v.version} or model.aliases == {
@@ -157,6 +162,22 @@ def test_a_run_without_its_git_sha_is_refused(store):
     with pytest.raises(ValueError, match=R.GIT_TAG):
         R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
     assert client.search_registered_models() == []
+
+
+@pytest.mark.parametrize("snapshot", [None, "", "5a" * 31, "5A" * 32, "sha256:" + "5a" * 32])
+def test_a_run_without_its_input_snapshot_is_refused(store, snapshot):
+    tmp_path, exp, client = store
+    info = log_toy(tmp_path, exp, snapshot=snapshot)
+    with pytest.raises(ValueError, match=R.INPUT_SNAPSHOT_TAG):
+        R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
+    assert client.search_registered_models() == []
+
+
+def test_a_run_logged_outside_dbt_records_no_manifest(store):
+    tmp_path, exp, client = store
+    info = log_toy(tmp_path, exp, manifest=None)
+    v = R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
+    assert v.tags[R.INPUT_SNAPSHOT_TAG] == SNAPSHOT and R.MANIFEST_TAG not in v.tags
 
 
 @pytest.mark.parametrize(
@@ -283,6 +304,7 @@ def test_a_passed_matching_gate_promotes_the_challenger(store):
     assert [x.version for x in versions] == [promoted.version]
     assert promoted.source == f"models:/toy-candidates/{v.version}"
     assert promoted.tags["git_sha"] == SHA and promoted.tags["image_digest"] == DIGEST
+    assert promoted.tags[R.INPUT_SNAPSHOT_TAG] == SNAPSHOT and promoted.tags[R.MANIFEST_TAG] == MANIFEST
     assert promoted.tags[R.GATE_TAG] == R.PASSED and promoted.tags[R.GATE_RUN_TAG] == gate
     assert promoted.tags[R.PROMOTED_FROM] == f"toy-candidates/{v.version}"
     assert client.get_model_version_by_alias("toy", "champion").version == promoted.version

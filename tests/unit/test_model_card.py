@@ -20,7 +20,8 @@ KPIS = {name: float(i) / 10 + 0.07 for i, name in enumerate(H.NAMES, 1)}
 DERIVED = {"calibration_area_load_factor_recomputed": 0.413}
 INPUTS = {"s.parquet": "sha256:" + "cd" * 32, "truth/t.parquet": "sha256:" + "9a" * 32}
 OUTPUTS = {"hourly_TEPCO.parquet": {"sha256": "sha256:" + "11" * 32, "rows": 17}, "derived_TEPCO.json": {"sha256": "sha256:" + "22" * 32, "rows": None}}
-VERSION_TAGS = {"git_sha": COMMIT, "image_digest": TAGS["image_digest"]}
+VERSION_TAGS = {"git_sha": COMMIT, "image_digest": TAGS["image_digest"], "input_snapshot_sha256": "5a" * 32, "dbt_manifest_sha256": "6b" * 32}
+OLD_VERSION_TAGS = {"git_sha": COMMIT, "image_digest": TAGS["image_digest"]}
 NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?![\w.])")
 
 
@@ -43,6 +44,8 @@ def test_every_section_and_every_value_of_the_run_appears():
         assert f"| `{name}` | `{digest}` |" in text
     assert f"| input_snapshot_sha256 | `{TAGS['input_snapshot_sha256']}` |" in text and "| kpi_in_sample | `true` |" in text
     assert "in-sample: their scoring holds the calibration area, TEPCO" in text
+    for tag in ("input_snapshot_sha256", "dbt_manifest_sha256"):
+        assert f"| version_{tag} | `{VERSION_TAGS[tag]}` |" in text
     assert f"{MC.REPOSITORY}/blob/{COMMIT}/docs/MODEL_CARD.md#out-of-scope-use" in text
     assert facts["monitoring"] == {"output_tests": "passed", "output_tests_selector": "tag:estimate_outputs", "files": 2, "rows": 17}
     assert facts["evaluation"]["kpis"] == KPIS and facts["fit"] == DERIVED and json.loads(json.dumps(facts)) == facts
@@ -56,6 +59,12 @@ def test_a_kpi_the_run_lacks_is_shown_absent_never_zero():
     assert "## Fit\n\nThe quantities" in text and "\nnot recorded\n" in text  # no derived quantity: absent, not an empty table
     out_of_sample = MC.render(run(tags={**TAGS, "kpi_in_sample": "false"}), VERSION_TAGS)[0]
     assert "in-sample" not in out_of_sample.replace("kpi_in_sample", "")
+
+
+def test_a_version_registered_before_its_data_was_recorded_reads_not_recorded():
+    text, facts = MC.render(run(), OLD_VERSION_TAGS, OUTPUTS)
+    for tag in ("input_snapshot_sha256", "dbt_manifest_sha256"):
+        assert f"| version_{tag} | not recorded |" in text and facts["data"][f"version_{tag}"] is None
 
 
 @pytest.mark.parametrize("outputs", [OUTPUTS, None])

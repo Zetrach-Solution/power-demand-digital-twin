@@ -214,6 +214,20 @@ def test_the_version_is_at_challenger_with_its_signature_and_tags(store, known):
     assert ALIASES_AT_ONBOARDING[known.version][R.CHALLENGER] == int(known.version)
 
 
+def test_the_fit_run_and_the_version_record_the_data_it_was_fitted_from(store, known):
+    client, folder, _, paths, _ = store
+    version = client.get_model_version(R.candidates(CH.NAME), known.version)
+    fit = client.get_run(version.run_id)
+    hashes = mlflow.artifacts.load_dict(f"{fit.info.artifact_uri}/{CH.INPUT_SNAPSHOT_FILE}")
+    from substation_load.inputs import InputLocation
+
+    known_folder = folder / "known"
+    assert hashes == CH.input_hashes(InputLocation(inputs=known_folder, truth=known_folder)) and "inputs/rows.parquet" in hashes
+    assert fit.data.tags[CH.INPUT_SNAPSHOT_TAG] == CH.snapshot_digest(hashes) == version.tags[R.INPUT_SNAPSHOT_TAG]
+    manifest = CH.manifest_digest(paths["manifest_path"])
+    assert fit.data.tags[CH.MANIFEST_TAG] == manifest == version.tags[R.MANIFEST_TAG]
+
+
 def test_champion_is_never_set_or_moved(store, known):
     client = store[0]
     assert client.get_registered_model(CH.NAME).aliases == {R.CHAMPION: 1}
@@ -423,7 +437,7 @@ def arena(tmp_path_factory):
             **paths,
         )
         first = location(folder / "first", *outputs(1.08))
-        CH.register(object(), input_location=first, git_sha=SHA, image_digest=DIGEST)
+        CH.register(object(), input_location=first, git_sha=SHA, image_digest=DIGEST, manifest_path=manifest)
         mlflow.set_tracking_uri(before)
         try:
             yield {
@@ -499,7 +513,9 @@ def promoted(arena):
         copy = client.copy_model_version(R.alias_uri(CH.NAME, R.CHALLENGER), CH.NAME)
         client.set_registered_model_alias(CH.NAME, R.CHAMPION, copy.version)
         second = location(arena["folder"] / "second", *outputs(1.05))
-        version = CH.register(object(), input_location=second, git_sha=SHA, image_digest=DIGEST)
+        version = CH.register(
+            object(), input_location=second, git_sha=SHA, image_digest=DIGEST, manifest_path=arena["paths"]["manifest_path"]
+        )
         return {"champion": str(copy.version), "challenger": str(version.version), "second": second}
     finally:
         mlflow.set_tracking_uri(before)

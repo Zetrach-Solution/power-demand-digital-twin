@@ -18,8 +18,9 @@ training pipeline registers. Promotion copies a candidate into `<engine>` (`Mlfl
 and moves `@champion` there, so the server, not only this code, refuses `@champion` to the account that registers.
 
 `register` creates the candidates model if it is missing, tagged `engine_class` (decision 0036), and a version from the model URI
-(`models:/m-...` from `log_model`, or `runs:/...`), tagged `git_sha` (the source run's `mlflow.source.git.commit`, read, never passed in)
-and `image_digest`; the verbs take the digest from the build's GHCR record (`--image-record`, `published_digest`), checked to be the
+(`models:/m-...` from `log_model`, or `runs:/...`), tagged `git_sha` (the source run's `mlflow.source.git.commit`, read, never passed in),
+`input_snapshot_sha256` and `dbt_manifest_sha256` (the data the source run was fitted from, read from its tags the same way; a run with
+no input snapshot is refused, one with no manifest hash, logged outside dbt, records none) and `image_digest`; the verbs take the digest from the build's GHCR record (`--image-record`, `published_digest`), checked to be the
 registering commit's, never typed. It is idempotent: a version already registered from the same source is returned. `register` and `set_alias` refuse
 `@champion`: only `promote` and `rollback` move it, run as the promotion service account in a release the project lead approves (decision
 0080 point 4); nothing in validation, the pipelines or orchestration calls them.
@@ -55,6 +56,9 @@ CHAMPION = "champion"
 CHALLENGER = "challenger"
 GIT_TAG = "mlflow.source.git.commit"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+# The data a run read (decision 0080 point 3): the sha256 over each input file's hash, and the dbt manifest's sha256.
+INPUT_SNAPSHOT_TAG, MANIFEST_TAG = "input_snapshot_sha256", "dbt_manifest_sha256"
+SHA256 = re.compile(r"[0-9a-f]{64}")
 ENGINE_CLASS = re.compile(r"[A-Z]")
 LOGGED = re.compile(r"models:/(m-[0-9a-f]+)")
 COPIED = re.compile(r"models:/([^/@]+)/([0-9]+)")
@@ -133,6 +137,19 @@ def _commit(client: MlflowClient, run_id: str) -> str:
     return str(git_sha)
 
 
+def _snapshot(client: MlflowClient, run_id: str) -> dict[str, str]:
+    """The source run's data tags, `input_snapshot_sha256` and, when it has one, `dbt_manifest_sha256`. ValueError without a snapshot."""
+    tags = client.get_run(run_id).data.tags
+    snapshot = tags.get(INPUT_SNAPSHOT_TAG) or ""
+    if not SHA256.fullmatch(snapshot):
+        raise ValueError(
+            f"run {run_id} {INPUT_SNAPSHOT_TAG} is {snapshot!r}: a version is registered only from a run that records its data, 64 hex"
+        )
+    return {INPUT_SNAPSHOT_TAG: snapshot} | (
+        {MANIFEST_TAG: tags[MANIFEST_TAG]} if tags.get(MANIFEST_TAG) else {}
+    )
+
+
 def published_digest(
     record_path: str | Path, git_sha: str, image: str = "pgdt-substation-load"
 ) -> str:
@@ -182,6 +199,7 @@ def register(
     client = _client(client)
     run_id, model_id = _source(client, model_uri)
     git_sha = _commit(client, run_id)
+    data = _snapshot(client, run_id)
     held = candidates(name)
     try:
         model = client.get_registered_model(held)
@@ -204,7 +222,7 @@ def register(
         model_uri,
         run_id=run_id,
         model_id=model_id,
-        tags={"git_sha": git_sha, "image_digest": image_digest},
+        tags={"git_sha": git_sha, "image_digest": image_digest, **data},
     )
     set_alias(name, alias, version.version, client=client)
     return version
