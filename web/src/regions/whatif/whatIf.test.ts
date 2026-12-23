@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "@/data/api";
 import { createFixtureData } from "@/data/fixture";
 import { allKpis } from "@/data/scenario";
+import BOUNDS from "@/data/scenarioBounds.json" with { type: "json" };
 import { SERVED_COPY } from "@/data/strings.served";
 import { HOURS, type ScenarioKpiRow, type ScenarioRunListed } from "@/data/types";
 import { windowDuration } from "@/lib/derivedViews";
@@ -54,6 +55,7 @@ import {
   DISPATCHES,
   CONNECTIONS,
   LOAD_CURTAILED,
+  connectionKpiRow,
   connectionKpis,
   connectionRowsOf,
   loadConnectionsOf,
@@ -465,7 +467,7 @@ describe("an added load's connection figures (#1681)", () => {
   const load = (connection: Connection): Modification =>
     ({ type: "add_load", station_id: "A/1", size_kw: 60, profile: "flat", connection }) as Modification;
   const pv: Modification = { type: "add_pv", station_id: "A/1", size_kw: 150 };
-  it("read each load part's own rows by position, its curtailment only when flexible, and nothing for another kind", () => {
+  it("read each load part's own rows by position, its curtailment only when flexible, and nothing for a PV of a run before its firm size", () => {
     const rows = [
       row("0.add_pv.curtailed_energy_kwh", 5),
       row("1.add_load.firm_size_kw", 50),
@@ -478,6 +480,7 @@ describe("an added load's connection figures (#1681)", () => {
     expect(loadConnectionsOf(rows, "A/1", [pv, load("flexible"), load("firm")])).toEqual([
       {
         position: 1,
+        type: "add_load",
         connection: "flexible",
         firmSizeKw: 50,
         curtailedHours: 6935,
@@ -486,6 +489,7 @@ describe("an added load's connection figures (#1681)", () => {
       },
       {
         position: 2,
+        type: "add_load",
         connection: "firm",
         firmSizeKw: 20,
         curtailedHours: null,
@@ -502,9 +506,54 @@ describe("an added load's connection figures (#1681)", () => {
       row("load_curtailed_share", 0.5),
     ];
     expect(loadConnectionsOf(bare, "A/1", [load("flexible")])).toEqual([
-      { position: 0, connection: "flexible", firmSizeKw: 0, curtailedHours: 3, curtailedKwh: 9, curtailedShare: 0.5 },
+      {
+        position: 0,
+        type: "add_load",
+        connection: "flexible",
+        firmSizeKw: 0,
+        curtailedHours: 3,
+        curtailedKwh: 9,
+        curtailedShare: 0.5,
+      },
     ]);
     expect(loadConnectionsOf([row("overload_hours", 1)], "A/1", [load("firm")])).toEqual([]);
+  });
+  it("read an added PV's firm size alone (#1801): no connection and no curtailment row, labelled by the PV's own row", () => {
+    const rows = [
+      row("0.add_pv.firm_size_kw", 30),
+      row("0.add_pv.curtailed_energy_kwh", 5),
+      row("1.add_load.firm_size_kw", 50),
+      row("load_curtailed_hours", 7),
+    ];
+    const [solar, firm] = loadConnectionsOf(rows, "A/1", [pv, load("firm")]);
+    expect(solar).toEqual({
+      position: 0,
+      type: "add_pv",
+      connection: null,
+      firmSizeKw: 30,
+      curtailedHours: null,
+      curtailedKwh: null,
+      curtailedShare: null,
+    });
+    expect(connectionKpis(solar!)).toEqual([{ kpi: "firm_size_kw", value: 30 }]);
+    expect(connectionKpiRow(solar!.type, "firm_size_kw")).toBe("What-if, pv, firm size");
+    expect(connectionKpiRow(firm!.type, "firm_size_kw")).toBe("What-if, flexible, firm size");
+    // A run of one PV reads its bare row; a run from before #1801 has none.
+    expect(loadConnectionsOf([row("firm_size_kw", 12)], "A/1", [pv])[0]!.firmSizeKw).toBe(12);
+    expect(loadConnectionsOf([row("curtailed_energy_kwh", 0)], "A/1", [pv])).toEqual([]);
+  });
+  it("come from the fixture's run of a PV, its firm size within the size bound, and a load's run keeps its own table", async () => {
+    const data = createFixtureData("member");
+    const base = await data.getScenarioBaseCase();
+    const spec = specOf(base, "AREA_A/S01", [part("add_pv")]);
+    const { run_id } = await data.submitScenario(spec);
+    for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
+    const [one, ...rest] = loadConnectionsOf((await allKpis(data, run_id))!, "AREA_A/S01", spec.modifications!);
+    expect(rest).toEqual([]);
+    expect(one!.type).toBe("add_pv");
+    expect(one!.connection).toBeNull();
+    expect(one!.firmSizeKw).toBeGreaterThanOrEqual(0);
+    expect(one!.firmSizeKw).toBeLessThanOrEqual(BOUNDS.add_pv.size_kw.maximum);
   });
   it("come from the fixture's run of a flexible load, with its curve, and a firm load's run has no curtailment", async () => {
     const data = createFixtureData("member");
@@ -758,7 +807,7 @@ describe("the compare view's rows", () => {
       want: CompareRow[];
       parts: PartRow[];
       modifications?: Modification[];
-      connections?: { position: number; connection: string; kpi: string; scenario: number }[];
+      connections?: { position: number; type: string; connection: string | null; kpi: string; scenario: number }[];
     }[];
   };
   const rowsOf = (c: (typeof cases)[number]): ScenarioKpiRow[] =>
@@ -801,6 +850,7 @@ describe("the compare view's rows", () => {
       const got = loadConnectionsOf(rowsOf(c), c.station, mods).flatMap((l) =>
         connectionKpis(l).map(({ kpi, value }) => ({
           position: l.position,
+          type: l.type,
           connection: l.connection,
           kpi,
           scenario: value,
@@ -1401,6 +1451,16 @@ describe("the scenario report (#1667)", () => {
     const [firm] = loadConnectionsOf([...single, ...own], "A/1", [load]);
     expect(connectionKpis(firm!)).toEqual([{ kpi: "firm_size_kw", value: 1500 }]);
     expect(loadConnectionsOf(single, "A/1", [load])).toEqual([]);
+  });
+  it("formats an added PV's firm size under the PV's own row, in kW, in either language (#1801)", () => {
+    for (const lang of ["en", "ja"] as const) {
+      const t = createI18n(SERVED_COPY, {}, lang).getFixedT(lang, "headroom");
+      const [solar] = loadConnectionsOf([kpi("0.add_pv.firm_size_kw", 1500)], "A/1", [pv]);
+      const rows = connectionRowsOf(solar!, t, lang);
+      expect(rows.map((r) => [r.kpi, r.label])).toEqual([["firm_size_kw", t("What-if, pv, firm size")]]);
+      expect(rows[0]!.label).not.toBe(t("What-if, flexible, firm size"));
+      expect(rows[0]!.value).toContain(t("What-if, unit, power"));
+    }
   });
   it("words no order and no verdict, and names no model, in either language", async () => {
     for (const lang of ["en", "ja"] as const) {

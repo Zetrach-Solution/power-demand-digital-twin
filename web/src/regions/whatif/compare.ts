@@ -41,10 +41,12 @@ type Connection = Extract<Modification, { type: "add_load" }>["connection"];
 /**
  * One added load's connection figures in a succeeded run (#1681), as pddt_scenarios.d2_added_load names them: its position in the order entered (from 0),
  * its connection, its firm size in kW, and with a flexible connection the hours, energy in kWh and share of its energy curtailed (null for a firm one).
+ * An added PV (#1801, pddt_scenarios.d1_added_pv) has its firm size alone: no connection (null) and no curtailment rows.
  */
 export interface LoadConnection {
   position: number;
-  connection: Connection;
+  type: "add_load" | "add_pv";
+  connection: Connection | null;
   firmSizeKw: number;
   curtailedHours: number | null;
   curtailedKwh: number | null;
@@ -52,9 +54,9 @@ export interface LoadConnection {
 }
 
 /**
- * The added loads' connection figures at the station, in the order entered: each part's own `<position>.add_load.<kpi>` rows, or for a run of one part the
- * bare rows the fixture serves. A part without a firm size (a run from before #1681) has none. dt/api/scenario_export.connection_rows is its twin in the
- * result file (tests/fixtures/scenario_compare_cases.json).
+ * The added loads' and added PVs' firm-size and connection figures at the station, in the order entered: each part's own `<position>.<type>.<kpi>` rows,
+ * or for a run of one part the bare rows the fixture serves. A part without a firm size (a run from before #1681, or #1801 for PV) has none.
+ * dt/api/scenario_export.connection_rows is its twin in the result file (tests/fixtures/scenario_compare_cases.json).
  */
 export function loadConnectionsOf(
   rows: ScenarioKpiRow[],
@@ -64,16 +66,17 @@ export function loadConnectionsOf(
   const at = new Map(rows.filter((r) => r.station_id === station).map((r) => [r.kpi, r.value]));
   const one = modifications.length === 1;
   return modifications.flatMap((m, position) => {
-    if (m.type !== "add_load" || m.station_id !== station) return [];
-    const kpi = (k: string) => at.get(`${position}.add_load.${k}`) ?? (one ? at.get(k) : undefined) ?? null;
+    if ((m.type !== "add_load" && m.type !== "add_pv") || m.station_id !== station) return [];
+    const kpi = (k: string) => at.get(`${position}.${m.type}.${k}`) ?? (one ? at.get(k) : undefined) ?? null;
     const firmSizeKw = kpi("firm_size_kw");
     if (firmSizeKw === null) return [];
-    // The API leaves the default connection, firm, unwritten.
-    const connection = (m.connection as Connection | undefined) ?? "firm";
+    // The API leaves the default connection, firm, unwritten; an added PV has none.
+    const connection = m.type === "add_load" ? ((m.connection as Connection | undefined) ?? "firm") : null;
     const flexible = connection === "flexible";
     return [
       {
         position,
+        type: m.type,
         connection,
         firmSizeKw,
         curtailedHours: flexible ? kpi("load_curtailed_hours") : null,
@@ -92,6 +95,10 @@ export const CONNECTION_KPI_ROW = {
   load_curtailed_share: "What-if, flexible, share",
 } as const;
 type ConnectionKpi = keyof typeof CONNECTION_KPI_ROW;
+
+/** A connection figure's copy row by its part's type: an added PV's firm size has its own (#1801), every other figure its "What-if, flexible" row. */
+export const connectionKpiRow = (type: LoadConnection["type"], kpi: ConnectionKpi) =>
+  type === "add_pv" && kpi === "firm_size_kw" ? "What-if, pv, firm size" : CONNECTION_KPI_ROW[kpi];
 
 /** A load's connection figures as named rows, `firm_size_kw` then the `load_curtailed_*` it has, as the result file's `part<n>.<kpi>` and the report read them. */
 export function connectionKpis(l: LoadConnection): { kpi: ConnectionKpi; value: number }[] {
