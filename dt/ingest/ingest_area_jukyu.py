@@ -17,12 +17,14 @@ prefix; a missing month is refused, by name, before any database call. `held_yea
 a time (#1764): a utility's year is released when its own area holds the twelve months, whatever the other areas hold.
 Run by pgdt_load_area_supply (orchestration/pgdt_loaders.py): `--fetch` first, then `--fiscal-year N` with the utilities a release event
 or a person names.
-Landing (`--fetch`, #1755), which is not loading, and reads no database: the pages of LISTINGS link each month as a static anchor; every month
+Landing (`--fetch`, #1755), which is not loading, and reads no database: the five pages of LISTINGS link months as static anchors; every month
 that has ended (Tokyo time) and is not held is fetched through dt/ingest/polite_http.py, kept only when every row falls in its month, and
-written once under its published name with a .json retrieval record (sha256, url, page, headers). A page that fails is named and the other
-pages go on; the exit is non-zero when a page failed or a file was refused. The other six utilities have no page here: TEPCO's answers
-HTTP 403 to an automated read; Hokuriku links the current month alone; Chubu and Chugoku build their month selectors in script, so the
-markup holds no anchor; Kansai's page lists no file; Kyushu's page holds the old quarterly series, up to FY2023.
+written once under its published name with a .json retrieval record (sha256, url, page, headers). A page of TEMPLATE_SINCE (Hokuriku, which
+links the newest month alone) is a URL template: every month from its first month up to the newest one the page links takes the newest
+link's URL with the month replaced in the file name, so the newest month is read from the page on every run. A page that fails, or a
+templated page that links no file of its area, is named and the other pages go on; the exit is non-zero when a page failed or a file was
+refused. The other five utilities have no page here: TEPCO's answers HTTP 403 to an automated read; Chubu and Chugoku build their month
+selectors in script, so the markup holds no anchor; Kansai's page lists no file; Kyushu's page holds the old quarterly series, up to FY2023.
 Usage: python ingest_area_jukyu.py --fetch
        python ingest_area_jukyu.py --fiscal-year N <area_name> <csv...>
        (e.g. python ingest_area_jukyu.py --fiscal-year 2025 tepco data/_area_jukyu/tepco_area-2025.csv)
@@ -330,20 +332,27 @@ def held_years(folder=FOLDER, listing=None, utility=None):
 
 
 # ---- the fetch: landing, not loading ---------------------------------------------------------
-# The pages that link every month's eria_jukyu_<YYYYMM>_<NN>.csv as a static anchor (read 2026-12-23, #1755).
+# The pages that link eria_jukyu_<YYYYMM>_<NN>.csv files as static anchors (read 2026-12-23, #1755): every month, or, for a page of
+# TEMPLATE_SINCE, the newest month alone.
 LISTINGS = {
     "hokkaido": "https://www.hepco.co.jp/network/con_service/public_document/supply_demand_results/index.html",
     "tohoku": "https://setsuden.nw.tohoku-epco.co.jp/download.html",
     "shikoku": "https://www.yonden.co.jp/nw/supply_demand/data_download.html",
     "okinawa": "https://www.okiden.co.jp/business-support/service/supply-and-demand/",
+    "hokuriku": "https://www.rikuden.co.jp/nw/denki-yoho/results_jyukyu.html",
 }
+# The pages whose newest link is a URL template, and the first month it fills (listed(since=...)). Hokuriku: its page links only the
+# newest month and sends March 2024 and earlier to another page (read 2026-12-23), and FY2024 is the first year of one file a month.
+TEMPLATE_SINCE = {"hokuriku": "202404"}
 LINKED = re.compile(r"eria_jukyu_(\d{6})_(\d{2})\.csv")
 FETCH_METHOD = "ingest_area_jukyu --fetch"
 
 
-def listed(markup, page, code, foreign=None):
+def listed(markup, page, code, foreign=None, since=None):
     """{"YYYYMM": url} of the monthly files of area `code` the page links, each href resolved against `page`. An href of another area's
-    code, or a second file for one month, is left out and its name added to `foreign` when one is given."""
+    code, or a second file for one month, is left out and its name added to `foreign` when one is given. With `since` ("YYYYMM"), every
+    month from `since` up to the newest one linked is added: the newest month's URL with that month replaced in the file name alone. A
+    linked month keeps its own URL."""
     import urllib.parse
 
     import lxml.html
@@ -357,6 +366,15 @@ def listed(markup, page, code, foreign=None):
         if int(m.group(2)) != code or out.setdefault(m.group(1), url) != url:
             if foreign is not None:
                 foreign.append(f"{name} ({url})")
+    if since and out:
+        newest = max(out)
+        parts = urllib.parse.urlsplit(out[newest])
+        head, name = parts.path.rsplit("/", 1)
+        y, mo = int(since[:4]), int(since[4:])
+        while (ym := f"{y}{mo:02d}") < newest:
+            path = f"{head}/{name.replace(f'eria_jukyu_{newest}_', f'eria_jukyu_{ym}_')}"
+            out.setdefault(ym, urllib.parse.urlunsplit(parts._replace(path=path)))
+            y, mo = (y + 1, 1) if mo == 12 else (y, mo + 1)
     return out
 
 
@@ -393,7 +411,13 @@ def fetch(folder=FOLDER, client=None, now=None, listing=None):
             failed.append(f"{name}: {page}: {e}")
             continue
         foreign: list[str] = []
-        months = listed(markup, page, code, foreign)
+        since = TEMPLATE_SINCE.get(name)
+        months = listed(markup, page, code, foreign, since)
+        if since and not months:
+            failed.append(
+                f"{name}: {page}: links no eria_jukyu file of area {code:02d}, so the template has no anchor"
+            )
+            continue
         ignored += [f"{name}: {f} is not one file of area {code:02d}" for f in foreign]
         for ym, url in sorted(months.items()):
             if ym >= current or (ym, code) in held:
