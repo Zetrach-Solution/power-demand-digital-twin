@@ -25,7 +25,8 @@ import re
 
 import numpy as np
 
-YEAR_LENGTHS = (24 * 365, 24 * 366)  # the hours of a fiscal year without and with 29 February: a series holds one of them
+# the hours of a fiscal year without and with 29 February: a series holds one of them
+YEAR_LENGTHS = (24 * 365, 24 * 366)
 SHARE_OF_HOURS_PCT = 90  # the map value is reached or exceeded in at least this share of the hours (section 6); docs/key_numbers.json quotes it
 
 
@@ -38,7 +39,9 @@ def _year_series(net):
     """`net` as float32, checked to be one fiscal year of hourly values (YEAR_LENGTHS); ValueError otherwise."""
     flow = np.asarray(net, dtype=np.float32)
     if flow.ndim != 1 or flow.shape[0] not in YEAR_LENGTHS:
-        raise ValueError(f"net must hold the hourly values of a fiscal year {YEAR_LENGTHS}, not shape {flow.shape}")
+        raise ValueError(
+            f"net must hold the hourly values of a fiscal year {YEAR_LENGTHS}, not shape {flow.shape}"
+        )
     if not np.isfinite(flow).all():
         raise ValueError("net must be finite")
     return flow

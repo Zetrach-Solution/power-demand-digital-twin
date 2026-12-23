@@ -241,7 +241,7 @@ data = {
     "src_layers": srcs,  # z1/z1s/z2
     "regions": 10,
     "hours_fy2024": HOURS,
-    "data_points": n_covered * HOURS,  # register coverage x FY2024's hours (about 52 million points)
+    "data_points": n_covered * HOURS,  # register coverage x FY2024 hours (about 52 million points)
     "capacity_gw": cap_gw,
     "validation_entries": n_validation,  # entries with accuracy metrics (rows of micro_accuracy.csv)
     "measured_share_pct": round(100 * z_meas / tot_src, 1) if tot_src else None,  # z1+z1s

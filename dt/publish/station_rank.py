@@ -27,7 +27,9 @@ def values_of(net_run):
     """The float16 run of a station as float64, one value per hour of a fiscal year (YEAR_LENGTHS)."""
     values = np.frombuffer(net_run, dtype="<f2").astype(np.float64)
     if values.shape[0] not in YEAR_LENGTHS:
-        raise RankStop(f"stop: a series holds {values.shape[0]} values, not the hours of a fiscal year {YEAR_LENGTHS}")
+        raise RankStop(
+            f"stop: a series holds {values.shape[0]} values, not the hours of a fiscal year {YEAR_LENGTHS}"
+        )
     return values
 
 
@@ -58,7 +60,9 @@ def plan(stations):
         raise RankStop("stop: a station is in the strict set but not in the member set")
     lengths = {len(values_of(s["net"])) for s in stations if s["member"]}
     if len(lengths) > 1:
-        raise RankStop(f"stop: the series hold different numbers of hours {sorted(lengths)}, not one fiscal year")
+        raise RankStop(
+            f"stop: the series hold different numbers of hours {sorted(lengths)}, not one fiscal year"
+        )
     ordered = sorted(stations, key=lambda s: s["key"].encode("utf-8"))
     member, strict = {}, {}
     counts = {}

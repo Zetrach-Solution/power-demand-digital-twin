@@ -42,11 +42,15 @@ def matrix(entries):
     rows = [np.asarray(e["values"], dtype=np.float64) for e in ordered]
     hours = rows[0].shape[0] if rows and rows[0].ndim == 1 else 0
     if rows and hours not in YEAR_LENGTHS:
-        raise FindingStop(f"stop: {ordered[0]['key']} holds {rows[0].shape} values, not the hours of a fiscal year {YEAR_LENGTHS}")
+        raise FindingStop(
+            f"stop: {ordered[0]['key']} holds {rows[0].shape} values, not the hours of a fiscal year {YEAR_LENGTHS}"
+        )
     out = np.empty((len(ordered), hours), dtype=np.float64)
     for i, (e, row) in enumerate(zip(ordered, rows, strict=True)):
         if row.shape != (hours,):
-            raise FindingStop(f"stop: {e['key']} holds {row.shape} values, not {hours} as {ordered[0]['key']} does")
+            raise FindingStop(
+                f"stop: {e['key']} holds {row.shape} values, not {hours} as {ordered[0]['key']} does"
+            )
         out[i] = row
     return ordered, out
 
@@ -152,7 +156,8 @@ def share_below_zero(entries, area_order, *, register_count, agreed, build_id):
         finite = np.isfinite(rows)
         n, neg = finite.sum(axis=0), (finite & (rows < 0)).sum(axis=0)
         areas[area] = [
-            None if n[h] == 0 else float(Fraction(int(neg[h]), int(n[h]))) for h in range(values.shape[1])
+            None if n[h] == 0 else float(Fraction(int(neg[h]), int(n[h])))
+            for h in range(values.shape[1])
         ]
     return {
         "areas": areas,
@@ -178,7 +183,8 @@ def share_below_zero_range(entries, area_order, *, first_hour, last_hour):
 
     Returns {area: {"n": counted stations, "share": the fraction (not rounded) or None}}; the share is never of hours."""
     ordered, values = matrix(entries)
-    hours = values.shape[1] if ordered else max(YEAR_LENGTHS)  # no station: any hour of a year is a range of nobody
+    # no station: any hour of a year is a range of nobody
+    hours = values.shape[1] if ordered else max(YEAR_LENGTHS)
     if (
         not (isinstance(first_hour, int) and isinstance(last_hour, int))
         or isinstance(first_hour, bool)

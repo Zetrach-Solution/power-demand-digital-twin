@@ -46,9 +46,8 @@ SERIES_COLUMN = {
     "demand": "gross",
 }  # the contract's variables to the columns of pub.station_series
 STATISTICS = ("max", "min", "percentile", "hours_above")
-STATISTICS_CACHE_MAX = (
-    2  # variables whose year matrix is kept (105 MB each in FY2024: 5,968 stations x HOURS x float16)
-)
+# variables whose year matrix is kept (105 MB each in FY2024: 5,968 stations x HOURS x float16)
+STATISTICS_CACHE_MAX = 2
 STATISTICS_CHUNK = 256  # stations widened to float64 at a time
 DSN_ENV = {disclose.MEMBER: "PGDT_PUB_DSN_RO", disclose.INTERNAL: "PGDT_PUB_DSN_INTERNAL"}
 AGGREGATE_CACHE_MAX = (
