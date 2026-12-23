@@ -175,9 +175,11 @@
       2. its database and schema are pgdt_pub and pub, and the run id in the environment (pub_target.run_id_var) has seal.RUN_ID's form;
       3. when it executes, every selected resource carries the tag pub_build, and the attached database says its current_user is pub_build_w
          (pub_target.login, db/pub/migrate_pub_202612212000_build_role.sql), whose grants are the database's line under all of it;
-      4. when the selection holds a model that writes pgdt_pub, the run is in metadata.build_info and is not sealed (the seal row of
-         metadata.build_definition, as db/pub/apply_pub.py refuse_if_sealed reads it). The stage alone (database memory) writes nothing, so the
-         Operator's parity read against a sealed run may select it. -#}
+      4. when the selection holds a model that writes pgdt_pub, the run is not sealed (the seal row of metadata.build_definition, as
+         db/pub/apply_pub.py refuse_if_sealed reads it), and it is in metadata.build_info unless every such model carries the tag
+         pub_target.record_tag: the build record (pub_build_info) is written first, as its own step, so a selection holding it and any other model
+         that writes pgdt_pub is refused. The stage alone (database memory) writes nothing, so the Operator's parity read against a sealed run may
+         select it. -#}
 {% macro pgdt_assert_pub_target() %}
   {% set pub = var('pub_target') %}
   {% set run_id = env_var(pub.run_id_var, '') %}
@@ -191,17 +193,22 @@
     {{ exceptions.raise_compiler_error("refusing to run: " ~ pub.run_id_var ~ " is not a publication run id (seal.RUN_ID)") }}
   {% endif %}
   {% if execute %}
-    {% set ns = namespace(others=[], writes=false) %}
+    {% set ns = namespace(others=[], writes=false, record=false) %}
     {% for uid in selected_resources %}
       {% set node = graph.nodes.get(uid) %}
       {% if node is none or pub.tag not in node.tags %}
         {% set ns.others = ns.others + [uid] %}
+      {% elif node.resource_type == 'model' and node.database == pub.database and pub.record_tag in node.tags %}
+        {% set ns.record = true %}
       {% elif node.resource_type == 'model' and node.database == pub.database %}
         {% set ns.writes = true %}
       {% endif %}
     {% endfor %}
     {% if ns.others %}
       {{ exceptions.raise_compiler_error("refusing to run: the pub target builds only tag:" ~ pub.tag ~ ", not " ~ (ns.others | join(', '))) }}
+    {% endif %}
+    {% if ns.record and ns.writes %}
+      {{ exceptions.raise_compiler_error("refusing to run: the build record (tag:" ~ pub.record_tag ~ ") is its own step, before the run's build: select it alone") }}
     {% endif %}
     {% set q = "select current_user::text, (select count(*) from metadata.build_info where run_id = ''" ~ run_id ~ "''), "
                ~ "(select count(*) from metadata.build_definition where run_id = ''" ~ run_id ~ "'' and name = ''" ~ pub.seal_name ~ "'' and value = ''" ~ run_id ~ "'')" %}
@@ -211,7 +218,7 @@
       {{ exceptions.raise_compiler_error("refusing to run: the pub target's " ~ pub.database ~ " session is " ~ (row[0] if row is not none else 'unknown') ~ ", not " ~ pub.login) }}
     {% elif ns.writes and row[1] != 1 %}
       {{ exceptions.raise_compiler_error("refusing to run: run " ~ run_id ~ " is not in metadata.build_info: load the build record first") }}
-    {% elif ns.writes and row[2] != 0 %}
+    {% elif (ns.writes or ns.record) and row[2] != 0 %}
       {{ exceptions.raise_compiler_error("refusing to run: run " ~ run_id ~ " is sealed, and a sealed run does not change (seal_run.py --rollback first)") }}
     {% endif %}
   {% endif %}

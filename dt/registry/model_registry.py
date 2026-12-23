@@ -37,6 +37,9 @@ copies the candidate into `<engine>` (`copy_model_version`, which keeps its tags
 and points `@champion` at it. Promoting again from the same gate run creates no version. `rollback` points `@champion` back at an earlier
 promoted version, the way back within the one-release window of decision 0080 point 4. Any refusal raises ValueError and changes nothing.
 
+`resolve --provenance` prints the champion's commit and version as one JSON line (`dt/publish/build_record.py` `champion_provenance`), for the
+engine registry's champion unless a name is given: the publication build records that line (PGDT_PUB_CHAMPION, dbt's `stg_pub__build_info`).
+
 The client reads `MLFLOW_TRACKING_URI` and `~/.mlflow/credentials`; nothing here names a server or an account. RUNBOOK, "Registering a
 model version", names the account and its permission. As a task, `pgdt_pins.task(..., "dt.registry.model_registry:main", args=...)`.
 """
@@ -45,6 +48,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -425,8 +429,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     image.add_argument("--image-digest", help="sha256:<64 hex>, for a test store only")
     res = sub.add_parser("resolve", help="the version, run and logged model an alias points at")
-    res.add_argument("name")
+    res.add_argument(
+        "name", nargs="?", help="required but with --provenance, whose default is the engine registry's champion"
+    )
     res.add_argument("--alias", default=CHAMPION)
+    res.add_argument(
+        "--provenance",
+        action="store_true",
+        help="one JSON line, {engine, main_sha, estimate_version}, of @champion (dt/publish/build_record.py champion_provenance): "
+        "the file PGDT_PUB_CHAMPION names, which dbt's stage stg_pub__build_info records",
+    )
     pro = sub.add_parser(
         "promote", help="@challenger to @champion, through a passed promotion gate run"
     )
@@ -463,6 +475,17 @@ def main(argv: list[str] | None = None) -> int:
                 image_digest=digest,
             )
             print(f"{candidates(args.name)} version {v.version} @{CHALLENGER}")
+        elif args.provenance:
+            if args.alias != CHAMPION:
+                parser.error(f"--provenance reads @{CHAMPION} alone")
+            from dt.engine import registry as engines
+            from dt.publish import build_record
+
+            engine = args.name or engines.champion()["id"]
+            main_sha, version = build_record.champion_provenance(engine)
+            print(json.dumps({"engine": engine, "main_sha": main_sha, "estimate_version": version}))
+        elif args.name is None:
+            parser.error("resolve needs NAME (or --provenance)")
         else:
             print(*resolve(args.name, args.alias))
     except ValueError as e:

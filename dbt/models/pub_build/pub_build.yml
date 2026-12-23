@@ -306,6 +306,50 @@ models:
       - {name: run_id, description: "The run the definition was recorded for."}
       - {name: name, description: "The definition's name."}
 
+  - name: stg_pub__build_info
+    description: >-
+      The run's build record as metadata.build_info's one row: dt/publish/build_record.py (info, file_sha256), loaded by file path, applied to the
+      champion's commit and version (PGDT_PUB_CHAMPION, the line `python -m dt model-registry resolve --provenance` prints), the tier file
+      (PGDT_PUB_TIER_NOTES, rule bytes) and docs/key_numbers.json (rule lf). A Python model: a missing or malformed champion file and every stop of the
+      rule (a commit that is not a full hash, a digest that is not 64 hex characters, a version that is not a plain name) fail the build here. The
+      record is its own step, before the run's build (tag pub_record). A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub.
+    config:
+      tags: [pub_record]
+      run_id: "{{ env_var(var('pub_target').run_id_var, '') }}"
+      champion_file: "{{ env_var('PGDT_PUB_CHAMPION', '') }}"
+      tier_notes_file: "{{ env_var('PGDT_PUB_TIER_NOTES', '') }}"
+      key_number_file: "{{ var('pub_target').key_number_file }}"
+      build_record_file: "{{ var('pub_target').build_record_file }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the record is for."}
+      - {name: main_sha, description: "The commit of the run behind the champion (mlflow.source.git.commit)."}
+      - {name: estimate_version, description: "The champion's registered model and version, <engine>.<version>."}
+      - {name: tier_notes_sha256, description: "The SHA-256 hash of the tier file, as it sits on disk."}
+      - {name: key_numbers_sha256, description: "The SHA-256 hash of docs/key_numbers.json, with CRLF read as LF."}
+
+  - name: pub_build_info
+    description: >-
+      A run's build record, in metadata.build_info: the row of stg_pub__build_info, merged on run_id, with built_at the time of the build. A run not
+      recorded is inserted; a recorded run is never overwritten, and no row is deleted (pub_build_info_is_the_stage fails the build when the recorded row
+      is not the stage's). Built by dbt (target pub) as its own step, before the run's build (tag pub_record); every other model of the run needs the
+      record first.
+    config:
+      schema: metadata
+      tags: [pub_record]
+      # dbt-duckdb's merge: nothing when matched (the record stays, built_at with it), an insert by name of a run not recorded yet
+      merge_clauses:
+        when_matched:
+          - {action: do_nothing}
+        when_not_matched:
+          - {action: insert, mode: by_name}
+      # every reader grants.yml gives metadata.build_info: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro, pub_scenario_runner]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, description: "The run the record is for."}
+      - {name: built_at, description: "When the record was first built."}
+
   - name: stg_pub__headroom
     description: >-
       The run's served headroom: the rows of pub.station_headroom, pub.headroom_load and pub.headroom_flags, read from the base case's Iceberg table
