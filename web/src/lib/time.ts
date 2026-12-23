@@ -96,7 +96,7 @@ export function windowEnds(window: readonly [number, number], lang: Lang): { fro
   return { from: end(from, yearOnFrom, from % 24 === 0), to: end(to, yearOnTo, (to + 1) % 24 === 0) };
 }
 
-/** The served year's twelve month starts, each its hour of the year and its month as the language writes it short (Apr, 4月; cjk-ok: ja-ui). */
+/** The served year's twelve month starts, each its hour of the year and its month as the language writes it short, as the time bar's month ticks do. */
 export function monthStarts(lang: Lang): { hour: number; label: string }[] {
   const fmt = new Intl.DateTimeFormat(lang === "ja" ? "ja-JP" : "en-GB", { timeZone: "UTC", month: "short" });
   const start = new Date(yearStart());
