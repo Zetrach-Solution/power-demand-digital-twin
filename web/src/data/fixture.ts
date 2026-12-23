@@ -9,6 +9,7 @@ import {
   connectionKpiRow,
   connectionKpis,
   loadConnectionsOf,
+  partRows,
   sameBaseCase,
   type ComparedRun,
 } from "../regions/whatif/compare";
@@ -962,6 +963,11 @@ export function createFixtureData(
       const title = copy["What-if, file, title"]!.replace("{built}", day);
       const eol = String.fromCharCode(13, 10);
       const cell = (v: string | number | null) => (v === null ? "" : `"${String(v).replace(/"/g, '""')}"`);
+      const kind: Record<string, string> = {
+        add_load: "What-if, kind, demand",
+        add_storage: "What-if, kind, storage",
+        add_pv: "What-if, kind, pv",
+      };
       if (other) {
         if (format !== "csv") throw new ApiError(400, { code: "bad-request", message: "bad request" });
         if (!sameBaseCase(r.spec.base_case ?? null, other.spec.base_case ?? null))
@@ -971,11 +977,6 @@ export function createFixtureData(
           base_case: x.spec.base_case ?? null,
         })) as [ComparedRun, ComparedRun];
         const keys = [...new Set([...a.kpis, ...b.kpis].map((k) => k.station_id))].sort((p, q) => at(p) - at(q));
-        const kind: Record<string, string> = {
-          add_load: "What-if, kind, demand",
-          add_storage: "What-if, kind, storage",
-          add_pv: "What-if, kind, pv",
-        };
         const lines = keys.flatMap((s) => {
           const u = units[at(s)]!;
           const kpis = (compareRuns(a, b, s) ?? []).map(
@@ -1014,12 +1015,19 @@ export function createFixtureData(
         };
       }
       const filename = `pddt_whatif_${station}_${day}_${r.run.spec_hash.slice(0, 8)}.${format}`;
-      // Each station's compare rows, then each added load's connection rows (#1694) as `part<n>.<kpi>`, with_project alone, as the data side's file has them.
+      // Each station's compare rows, then a combined project's part rows (#1493) and each added load's connection rows (#1694) as `part<n>.<kpi>`,
+      // with_project alone, as the data side's file has them.
       const lines = stations.flatMap((s) => {
         const u = units[at(s)]!;
         const compared = compareRows(rows, s).map((c) => {
           const change = c.base === null ? null : c.scenario - c.base;
           return [s, u.name, u.area, c.kpi, copy[`What-if, kpi, ${c.kpi}`]!, c.base, c.scenario, change];
+        });
+        const parts = partRows(rows, s).map((p) => {
+          const label = copy["What-if, file, part"]!.replace("{n}", String(p.position + 1))
+            .replace("{kind}", copy[kind[p.type]!]!)
+            .replace("{kpi}", copy[`What-if, kpi, ${p.kpi}`]!);
+          return [s, u.name, u.area, `part${p.position + 1}.${p.kpi}`, label, null, p.scenario, null];
         });
         const connected = loadConnectionsOf(rows, s, r.spec.modifications ?? []).flatMap((l) =>
           connectionKpis(l).map(({ kpi, value }) => {
@@ -1029,7 +1037,7 @@ export function createFixtureData(
             return [s, u.name, u.area, `part${l.position + 1}.${kpi}`, label, null, value, null];
           }),
         );
-        return [...compared, ...connected];
+        return [...compared, ...parts, ...connected];
       });
       if (format === "geojson")
         return {
