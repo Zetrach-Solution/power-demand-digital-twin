@@ -87,7 +87,9 @@ def test_the_read_holds_every_part_on_every_run():
     sql = read()
     for part in ("SELECT 'year'::text", "SELECT 'member'", "SELECT 'leak'", "SELECT 'hold'"):
         assert part in sql, part
-    assert "to_regclass" not in SRC
+    assert "to_regclass" not in sql
+    for cid, text in STATE.items():                                                 # C42's probe of its own residual table is not a migration gate and stays
+        assert "to_regclass" not in text and "schema_migrations" not in text, cid
 
 
 def test_a_cut_that_keeps_c33_or_c34_keeps_the_read():
