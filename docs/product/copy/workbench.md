@@ -503,7 +503,7 @@ the file is typed.
 
 | Key | EN |
 |---|---|
-| Series export, title | Estimated hourly values for FY{fy}, for each distribution substation, from an estimate under development built {built}. They are estimates, not measurements. |
+| Series export, title | Estimated hourly values for FY2024, for each distribution substation, from an estimate under development built {built}. They are estimates, not measurements. |
 | Series export, columns | One row for each substation and hour. station_key is the substation's key in the register, and hour_jst is the start of the hour in Japan time. estimated_net_mw is the estimated net flow, estimated_total_demand_mw the estimated total demand and estimated_pv_mw the estimated PV output, all in MW. basis is the substation's basis marker, written as a code in every language: "built on a published flow", or "model estimate" (see below); it is empty where none is recorded. |
 | Series export, sign | A net flow above zero is forward flow, power flowing down through the substation to its customers. A net flow below zero includes reverse flow, where local PV exceeds local demand. |
 | Series export, empty hours | An hour with no value is an empty cell, never a zero. Empty cells in this file: net flow {net}, total demand {demand}, PV {pv}. |
@@ -515,7 +515,7 @@ the file is typed.
 JA UI copy:
 
 ```text
-| Series export, title | {fy}年度の配電用変電所ごとの時間別の推計値です({built}作成の開発中の推計による)。実測値ではありません。 |
+| Series export, title | 2024年度の配電用変電所ごとの時間別の推計値です({built}作成の開発中の推計による)。実測値ではありません。 |
 | Series export, columns | 1行が1つの配変の1時間です。station_keyは台帳での配変のキー、hour_jstはその時間の開始時刻(日本時間)です。estimated_net_mwは推計したネット潮流、estimated_total_demand_mwは推計した総需要、estimated_pv_mwは推計した太陽光発電の出力で、単位はいずれもMWです。basisは配変の根拠の区分で、どの言語でも英語の符号で書きます。"built on a published flow"は「公開された潮流に基づく」、"model estimate"は「モデルによる推計」(下記参照)を表し、記録がない場合は空欄です。 |
 | Series export, sign | ネット潮流が正の値は順潮流で、配変を通って需要家へ向かう潮流です。ネット潮流が負の値には、地域の太陽光発電が地域の需要を上回る場合の逆潮流が含まれます。 |
 | Series export, empty hours | 値のない時間は空欄とし、0とはしません。このファイルの空欄の数:ネット潮流{net}、総需要{demand}、太陽光発電{pv}。 |
@@ -546,7 +546,7 @@ Platform chooses one, the same for every file.
 | Export file, list, title | The substation list as shown, from an estimate under development built {built}. Headroom values are indicative estimates, not measurements. |
 | Export file, filters | Filters in force: {filters}. |
 | Export file, filters, none | Filters in force: none. |
-| Export file, list, units | Operating capacity is each substation's filed value, in MVA read as MW. Each headroom value is the headroom reached or exceeded in at least {share}% of FY{fy} hours, in MW. A substation with no headroom value has an empty cell, never a zero. |
+| Export file, list, units | Operating capacity is each substation's filed value, in MVA read as MW. Each headroom value is the headroom reached or exceeded in at least {share}% of FY2024 hours, in MW. A substation with no headroom value has an empty cell, never a zero. |
 | Export file, counts | Substations in this file: {stations}. |
 
 JA UI copy:
@@ -555,7 +555,7 @@ JA UI copy:
 | Export file, list, title | 配変一覧の表示どおりの内容です({built}作成の開発中の推計による)。接続余地の目安の値は推計で、実測値ではありません。 |
 | Export file, filters | 適用した絞り込み:{filters}。 |
 | Export file, filters, none | 適用した絞り込み:なし。 |
-| Export file, list, units | 運用容量は台帳に記録した各配変の値で、MVAの値をMWとして読んでいます。接続余地の目安の値は、いずれも{fy}年度の時間の{share}%以上で確保される余地(MW)です。接続余地の目安の値がない配変は空欄とし、0とはしません。 |
+| Export file, list, units | 運用容量は台帳に記録した各配変の値で、MVAの値をMWとして読んでいます。接続余地の目安の値は、いずれも2024年度の時間の{share}%以上で確保される余地(MW)です。接続余地の目安の値がない配変は空欄とし、0とはしません。 |
 | Export file, counts | このファイルの配変の数:{stations}。 |
 ```
 

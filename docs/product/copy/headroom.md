@@ -301,7 +301,7 @@ JA UI copy:
 |---|---|
 | No value, no capacity | No headroom is shown: this substation has no operating capacity. |
 | memberReason.noOwnSeries | No headroom is shown: this substation has no series of its own. |
-| memberReason.negativeDemand | No headroom is shown for now: this substation's estimated total demand is below zero in at least one FY{fy} hour. |
+| memberReason.negativeDemand | No headroom is shown for now: this substation's estimated total demand is below zero in at least one FY2024 hour. |
 | No value, load, level from capacity | No load headroom value here. No published flow sets this substation's level, so its level comes from its equipment capacity, and a load value would only repeat that capacity. |
 | No value, count | {excluded} of {total} substations show no reverse-flow headroom value. |
 | No value, count_one | {excluded} of {total} substations shows no reverse-flow headroom value. |
@@ -318,7 +318,7 @@ JA UI copy:
 ```text
 | No value, no capacity | この配変には運用容量がないため、余地を表示しません。 |
 | memberReason.noOwnSeries | この配変には独自の系列がないため、余地を表示しません。 |
-| memberReason.negativeDemand | この配変は、{fy}年度のある時間に推計した総需要が負になっているため、当面、余地を表示しません。 |
+| memberReason.negativeDemand | この配変は、2024年度のある時間に推計した総需要が負になっているため、当面、余地を表示しません。 |
 | No value, load, level from capacity | ここには需要の余地の値がありません。この配変の水準は公開された潮流で決まっておらず設備容量から来ているため、需要の余地は容量を言い直すだけになります。 |
 | No value, count | {total}か所の配変のうち{excluded}か所には、逆潮流の余地の値がありません。 |
 | No value, count, demand side | {total}か所の配変のうち{excluded}か所には、需要の余地の値がありません。 |
