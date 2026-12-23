@@ -480,7 +480,7 @@ def test_the_stops_catch_a_stray_unit_a_gap_a_repeated_key_and_a_frame_of_the_wr
     got = problems(con, STOPS)
     assert ("stg_pub__lens: unit_index is not 0 to n-1, each once", "prefecture", None) in got
     assert ("stg_pub__lens: a unit_key is held twice", "municipality", "13 zeta") in got
-    assert ("stg_pub__lens_frame: the length is not 2 x 8760 x the lens's units", "prefecture", "net") in got
+    assert ("stg_pub__lens_frame: the length is not 2 x the year's hours x the lens's units", "prefecture", "net") in got
     assert ("stg_pub__lens_frame: the frames are not exactly two lenses by net, pv and demand", "municipality", "pv") in got
     assert ("the run's pub.lens_unit holds a unit the stage does not", "prefecture", "1") in got
 

@@ -4,7 +4,7 @@
     DT_DB_CONTAINER=pgdt-db python dt/publish/hourly_export.py --run-ids docs/changelog/estimate.md \\
         --tier-notes output/tier_notes.json --out <staging folder>
 
-What it writes: `<utility lower>/<hex of the UTF-8 station id>.f16` (three float16 runs of 8,760 hours: net, gross, PV, in MW; 52,560 bytes) and
+What it writes: `<utility lower>/<hex of the UTF-8 station id>.f16` (three float16 runs of the fiscal year's hours: net, gross, PV, in MW) and
 `manifest.json` (written last: run ids, and the name, size and sha256 of every file). A page reads one station with a plain GET that the
 gateway already serves. The Range handler and one packed file per area (Control Plane's file) are a later optimisation: the writer's
 layout changes behind `read_station`, and the page code does not. See PGDT_state/platform/grid-0.2.0_architecture.md (a) and (b).
@@ -17,7 +17,7 @@ validation or an examiner statistic.
 Rules the code enforces, each with a test:
   * exactly one run id per utility, and it is in the allow-list (the table's key has no run_id; a second run would double any reader
     that does not filter, so this reader names the run it wants and stops on anything else);
-  * 8,760 hours per station, in time order, no gaps, no NaN, nothing that overflows float16;
+  * every hour of the fiscal year per station (dt.core.fiscal_calendar), in time order, no gaps, no NaN, nothing that overflows float16;
   * the station id is the norm2 key of the station name, so it is not plain ASCII; the file name is the lowercase hex of its UTF-8 bytes
     (always safe, reversible, one file per distinct id), and the manifest keeps the plain id beside each path;
   * no timestamp enters the data, so the same input gives byte-identical files and the same manifest.
@@ -33,16 +33,18 @@ import sys
 
 import numpy as np
 
+from dt.core.fiscal_calendar import fiscal_year_hours, fiscal_year_start
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
-HOURS = 8760
-VARIABLES = ("net", "gross", "pv")
-BLOCK_BYTES = HOURS * len(VARIABLES) * 2  # 52,560
 FISCAL_YEAR = 2024
+HOURS = fiscal_year_hours(FISCAL_YEAR)
+VARIABLES = ("net", "gross", "pv")
+BLOCK_BYTES = HOURS * len(VARIABLES) * 2
 # The live rows are not equal to estimate-0.6.5 (the frozen Paper A values): the Validator found value differences in all ten areas
 # (2026-10-16). The label stays "unreleased" until the Lead names a version; a manifest or card never says "estimate-0.6.5".
 ESTIMATE_LABEL = "estimate: unreleased, after estimate-0.6.5"
-LAYOUT = "one file per station-year at <utility lower>/<hex of the UTF-8 station id>.f16; three runs (net, gross, pv) of 8760 little-endian float16, MW"
+LAYOUT = f"one file per station-year at <utility lower>/<hex of the UTF-8 station id>.f16; three runs (net, gross, pv) of {HOURS} little-endian float16, MW"
 AREA_NAME = re.compile(r"^[A-Z]+$")
 
 
@@ -99,10 +101,10 @@ TYPICAL_BYTES = 12 * 2 * 24 * 2  # float16, 1,152 bytes per station and variable
 
 
 def _hour_calendar():
-    """For each of the 8,760 hours of FY2024 (from 2024-04-01 00:00): (month index 0..11 from April, weekend 0/1, hour of day)."""
+    """For each hour of the fiscal year (from 1 April 00:00, Japan time): (month index 0..11 from April, weekend 0/1, hour of day)."""
     import datetime
 
-    start = datetime.datetime(FISCAL_YEAR, 4, 1)
+    start = fiscal_year_start(FISCAL_YEAR)
     out = []
     for h in range(HOURS):
         t = start + datetime.timedelta(hours=h)
@@ -114,7 +116,7 @@ _CAL = None
 
 
 def typical_days(series):
-    """series: 8,760 values (one variable) -> float32 array (12, 2, 24) of means. Every cell has hours, so no cell is empty."""
+    """series: HOURS values (one variable) -> float32 array (12, 2, 24) of means. Every cell has hours, so no cell is empty."""
     global _CAL
     if _CAL is None:
         _CAL = np.array(_hour_calendar(), dtype=np.int64)
@@ -139,7 +141,7 @@ def typical_block(series):
 
 def typical_table(notes, net_by_engine):
     """The embedded table: for each key of station_card.typical_keys(notes), in that order, the typical-day block of the net series
-    of its one engine id. net_by_engine: {(AREA, engine id): 8,760 values}. A missing series stops: a card would show nothing."""
+    of its one engine id. net_by_engine: {(AREA, engine id): HOURS values}. A missing series stops: a card would show nothing."""
     from dt.publish import station_card as sc
 
     parts = []

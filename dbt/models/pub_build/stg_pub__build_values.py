@@ -3,12 +3,12 @@ pub target's in-memory catalog (database memory): nothing of it reaches pgdt_pub
 reads its three named definitions here.
 
 The rule is not restated here: dt/publish/build_record.py (parse_values, NAMED, definitions) is loaded by file path, as dbt's lock has not the dt package,
-with dt/publish/hourly_export.py (run_ids_from_changelog, which estimate_definitions imports) placed in sys.modules as dt.publish.hourly_export, under empty
-dt and dt.publish modules where none exist. The values are the Operator's output of db/pub/build_values.sql (`name|value|unit` lines, the file the config
+with dt/publish/hourly_export.py (run_ids_from_changelog, which estimate_definitions imports) placed in sys.modules as dt.publish.hourly_export, after
+dt/core/fiscal_calendar.py (which hourly_export imports) as dt.core.fiscal_calendar, under empty dt, dt.core and dt.publish modules where none exist. The values are the Operator's output of db/pub/build_values.sql (`name|value|unit` lines, the file the config
 value values_file names, PGDT_PUB_BUILD_VALUES); the changelog is estimate_changelog_file; both are read as UTF-8 text. Each stop raises ValueError, so
 `dbt build` fails at this stage and nothing is written: the run not in metadata.build_info, no values file, and every stop of the rule (RecordStop, raised
 again): a line that is not a build value, a repeated name, a non-zero exit code in the capture footer, a name that is also a named definition, and a
-claim that names an estimate tag; and the changelog's parser (ExportStop, raised again). The run is the config value run_id and the rules' files build_record_file and hourly_export_file (pub_build.yml),
+claim that names an estimate tag; and the changelog's parser (ExportStop, raised again). The run is the config value run_id and the rules' files build_record_file, hourly_export_file and fiscal_calendar_file (pub_build.yml),
 relative to dbt/."""
 
 import importlib.util
@@ -28,12 +28,14 @@ def _module(name, path):
     return module
 
 
-def rule(build_record_file, hourly_export_file):
-    """(build_record, hourly_export), loaded by path; hourly_export as dt.publish.hourly_export, under empty dt and dt.publish modules unless they exist."""
-    for name in ("dt", "dt.publish"):
+def rule(build_record_file, hourly_export_file, fiscal_calendar_file):
+    """(build_record, hourly_export), loaded by path; hourly_export as dt.publish.hourly_export, after the module it imports, dt.core.fiscal_calendar,
+    under empty dt, dt.core and dt.publish modules unless they exist."""
+    for name in ("dt", "dt.core", "dt.publish"):
         if name not in sys.modules:
             sys.modules[name] = types.ModuleType(name)
             sys.modules[name].__path__ = []
+    _module("dt.core.fiscal_calendar", fiscal_calendar_file)
     export = _module("dt.publish.hourly_export", hourly_export_file)
     return _module("pgdt_build_record", build_record_file), export
 
@@ -55,7 +57,7 @@ def model(dbt, session):
     values_file = dbt.config.get("values_file")
     if not values_file:
         raise ValueError("PGDT_PUB_BUILD_VALUES names no file: the Operator's output of db/pub/build_values.sql for the run")
-    record, export = rule(dbt.config.get("build_record_file"), dbt.config.get("hourly_export_file"))
+    record, export = rule(dbt.config.get("build_record_file"), dbt.config.get("hourly_export_file"), dbt.config.get("fiscal_calendar_file"))
     dbt.source("pgdt_pub", "build_info").create_view("stg_pub__build_values_build", replace=True)
     if session.execute("select count(*) from stg_pub__build_values_build where run_id = ?", [run_id]).fetchone()[0] != 1:
         raise ValueError(f"run {run_id} is not in metadata.build_info: load the build record first")

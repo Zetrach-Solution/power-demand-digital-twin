@@ -362,7 +362,7 @@ def test_the_tests_catch_a_stray_station_a_served_rank_that_is_not_the_stages_an
     con.execute("delete from pgdt_pub.pub_internal.station_rank_strict where station_key = 'TEPCO/t1'")
     con.execute("update pgdt_pub.pub.station_rank set rank = from_hex('0100') where run_id = 'r1' and station_key = 'KANSAI/K2'")
     assert problems(con, SERVED) == [("station_rank: served, not staged", "member", "KANSAI/K2"), ("station_rank: staged, not served", "member", "KANSAI/K2")]
-    assert problems(con, STOPS) == [("the run's member ranks hold a rank that is not 8760 two-byte values", "member", "KANSAI/K2")]
+    assert problems(con, STOPS) == [("the run's member ranks hold a rank that is not the year's hours of two-byte values", "member", "KANSAI/K2")]
     build(con)
     assert problems(con, STOPS, SERVED) == []
 

@@ -1,10 +1,12 @@
 -- The stops of the member frames that read the run's tables (#1591), as the retired loader ran them: one row per problem. The stage raises on every
 -- other stop of dt/publish/station_frames.py.
 --   * the stage, and the run's pub.frames, hold other variables than exactly net, pv and demand;
---   * a frame's column order is not the run's service areas by frame_col, or its length is not 2 bytes x 8,760 hours x n units: the API reads it so.
+--   * a frame's column order is not the run's service areas by frame_col, or its length is not 2 bytes x the hours of the run's fiscal year
+--     (pub_target.fiscal_year, macros/fiscal_calendar.sql) x n units: the API reads it so.
 -- pub.frames is keyed by (run_id, variable) and checked to those three names, so the merge, which deletes nothing, leaves no stray.
 {{ config(tags=['pub_after_series']) }}
 {%- set run_id = env_var(var('pub_target').run_id_var, '') %}
+{%- set year_bytes = '2 * ' ~ fiscal_year_hours(var('pub_target').fiscal_year) %}
 
 with want as (
     select s.side, v.variable
@@ -29,6 +31,6 @@ from want as w
 full join frames as f on f.side = w.side and f.variable = w.variable
 where w.variable is null or f.variable is null
 union all
-select f.side || ': the column order is not the run''s service areas by frame_col, or the length is not 2 x 8760 x n', f.variable
+select f.side || ': the column order is not the run''s service areas by frame_col, or the length is not 2 x the year''s hours x n', f.variable
 from frames as f, units as u
-where f.column_order is distinct from u.column_order or f.bytes <> 2 * 8760 * u.n
+where f.column_order is distinct from u.column_order or f.bytes <> {{ year_bytes }} * u.n

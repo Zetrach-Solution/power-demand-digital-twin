@@ -458,7 +458,7 @@ def test_the_stops_catch_a_stray_row_and_a_curve_of_the_wrong_length_and_the_ser
     assert ("headroom: served, not staged", "headroom_load", "KANSAI/z9") in problems(con, SERVED)
     con.execute("delete from pgdt_pub.pub.headroom_load where station_key = 'KANSAI/z9'")
     con.execute("update stg_pub__headroom set duration_curve = from_hex('00') where tbl = 'station_headroom' and station_key = 'TEPCO/B1'")
-    assert problems(con, STOPS) == [("stg_pub__headroom: a duration curve is not 8760 two-byte values", "TEPCO/B1")]
+    assert problems(con, STOPS) == [("stg_pub__headroom: a duration curve is not the year's hours of two-byte values", "TEPCO/B1")]
     con.execute("delete from stg_pub__headroom where tbl = 'headroom_flags' and station_key = 'B/éz2' and kind = 'load'")
     assert ("stg_pub__headroom: a station has other than one reverse row and two flag rows, one per kind", "B/éz2") in problems(con, STOPS)
     con.execute("create or replace table stg_pub__headroom as select * from stg_pub__headroom_rows")

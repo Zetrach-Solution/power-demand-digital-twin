@@ -1,5 +1,5 @@
 """The run's hourly ranks as the rows of pub.station_rank and pub_internal.station_rank_strict (#1598, epic #1395): (rank_set, station_key, rank), rank_set
-member or strict, rank 8,760 little-endian uint16 values. A table of the pub target's in-memory catalog (database memory): nothing of it reaches pgdt_pub;
+member or strict, rank one little-endian uint16 value per hour of the fiscal year. A table of the pub target's in-memory catalog (database memory): nothing of it reaches pgdt_pub;
 pub_station_rank and pub_station_rank_strict merge it into the run's rows.
 
 The rule is not restated here: dt/publish/station_rank.py (plan, values_of) is loaded by file path, as dbt's lock has not the dt package; it needs numpy
@@ -17,7 +17,12 @@ import numpy as np
 
 CHUNK = 250
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
-REFERENCE_HOURS = tuple(range(0, 8760, 8760 // 48))[:48]
+REFERENCE_COUNT = 48
+
+
+def reference_hours(hours):
+    """The REFERENCE_COUNT fixed hours checked in a year of `hours` hours (the series' own length): evenly spaced from hour 0."""
+    return tuple(range(0, hours, hours // REFERENCE_COUNT))[:REFERENCE_COUNT]
 
 
 def rule(station_rank_file):
@@ -53,9 +58,10 @@ def stations(flags, nets):
     return out
 
 
-def reference_problems(rank_rule, group_of, member, strict, hours=REFERENCE_HOURS):
+def reference_problems(rank_rule, group_of, member, strict, hours=None):
     """Where the ranks differ from a direct count made without the rule's sort: rank = 1 + the number of values strictly below the station's own, among the
-    stations of the same set and area; 0 where the value is not finite. Checked at `hours` for every row of both sets; the first five problems."""
+    stations of the same set and area; 0 where the value is not finite. Checked at `hours` (by default reference_hours of the series' length) for every row
+    of both sets; the first five problems."""
     problems = []
     for name, ranks in (("member", member), ("strict", strict)):
         for area in sorted({s["area"] for s in group_of}):
@@ -64,7 +70,7 @@ def reference_problems(rank_rule, group_of, member, strict, hours=REFERENCE_HOUR
                 continue
             values = np.stack([rank_rule.values_of(s["net"]) for s in group])
             stored = [np.frombuffer(ranks[s["key"]], dtype="<u2") for s in group]
-            for hour in hours:
+            for hour in hours if hours is not None else reference_hours(values.shape[1]):
                 column = values[:, hour]
                 for i, s in enumerate(group):
                     want = 1 + int(np.count_nonzero(column < column[i])) if np.isfinite(column[i]) else 0

@@ -1,6 +1,6 @@
 """The base case a modification reads, and the delta it returns.
 
-`BaseCase` is a frozen dataclass of numpy arrays, validated when it is built: one station, 8,760 hourly values of net flow, demand and PV,
+`BaseCase` is a frozen dataclass of numpy arrays, validated when it is built: one station, `HOURS` hourly values of net flow, demand and PV,
 and the station's operating capacity. The series are copied and made read-only, so a modification cannot change the base case it is given.
 
 Units and signs:
@@ -15,16 +15,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from types import MappingProxyType
 from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from pddt_scenarios.limits import SIZE_KW_MAX
+from pddt_scenarios.limits import PUBLISHED_WEATHER_YEAR, SIZE_KW_MAX
 
-HOURS = 8760
-"""Hours in a base case's year: FY2024, April 2024 to March 2025, has no 29 February."""
+HOURS = 24 * (date(PUBLISHED_WEATHER_YEAR + 1, 4, 1) - date(PUBLISHED_WEATHER_YEAR, 4, 1)).days
+"""Hours in a base case's year, the published weather year's (April to March), from the calendar: 8,784 when it holds 29 February.
+The package may not import `dt`, so this is `dt.core.fiscal_calendar.fiscal_year_hours` restated; a test holds the two equal."""
 
 Series = NDArray[np.float64]
 
@@ -33,7 +35,7 @@ OPERATING_MARGIN = 0.9
 
 
 def _series(name: str, values: ArrayLike) -> Series:
-    """A read-only float64 copy of `values`, checked to be 8,760 finite numbers."""
+    """A read-only float64 copy of `values`, checked to be `HOURS` finite numbers."""
     a = np.array(values, dtype=np.float64)
     if a.shape != (HOURS,):
         raise ValueError(f"{name}: expected {HOURS} hourly values, got shape {a.shape}")
@@ -45,7 +47,7 @@ def _series(name: str, values: ArrayLike) -> Series:
 
 @dataclass(frozen=True, eq=False)
 class BaseCase:
-    """One station's base case: 8,760 hours of net flow, demand and PV in kW, and the operating capacity in kVA.
+    """One station's base case: `HOURS` hours of net flow, demand and PV in kW, and the operating capacity in kVA.
 
     `pv_curtailed_kw` is the added PV curtailed in each hour by the modifications already applied to this frame (`apply_delta`), zero in a
     base case: never read from the lake, and not part of `equals`. Only D3's `capture` mode reads it."""

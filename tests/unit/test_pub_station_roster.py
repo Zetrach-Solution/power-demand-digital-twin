@@ -285,11 +285,15 @@ class CompilerError(Exception):
     pass
 
 
+CALENDAR = jinja2.Environment().from_string((DBT / "macros" / "fiscal_calendar.sql").read_text(encoding="utf-8")).module   # the project's macro, as dbt offers it
+
+
 def compiled(path, refs, run="r1", incremental=True, captured=None):
     def config(**kw):
         (captured if captured is not None else {}).update(kw)
         return ""
     return jinja2.Environment().from_string(path.read_text(encoding="utf-8")).render(
+        fiscal_year_hours=CALENDAR.fiscal_year_hours,
         var=VARS.__getitem__, config=config, ref=refs.get, env_var=lambda k, d="": {PUB["run_id_var"]: run}.get(k, d),
         is_incremental=lambda: incremental, execute=True, modules=types.SimpleNamespace(re=re),
         exceptions=types.SimpleNamespace(raise_compiler_error=lambda m: (_ for _ in ()).throw(CompilerError(m))))

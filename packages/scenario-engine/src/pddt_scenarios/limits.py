@@ -69,6 +69,11 @@ PARAMETER_NAME_PATTERN = r"^[A-Za-z][A-Za-z0-9_.-]*$"
 PARAMETER_TEXT_MAX = 256
 """The longest string value of a parameter, in characters."""
 
+PUBLISHED_WEATHER_YEAR = 2024
+"""The weather year of every published build: FY2024, April 2024 to March 2025; `base_case.HOURS` is its hours, from the calendar. Here, not in
+`spec`, for the reason above: `base_case` reads it, and `spec` imports `base_case` through the modification types. Another year is a later
+modification type."""
+
 SPEC_JSON_BYTES_MAX = 8 * 1024 * 1024
 """The most bytes a valid spec's canonical JSON (`canonical_json`) takes, 8 MiB, what the bounds above imply.
 The largest canonical form is `MODIFICATIONS_MAX` storage modifications at the longest station ids with the longest numbers (about 225

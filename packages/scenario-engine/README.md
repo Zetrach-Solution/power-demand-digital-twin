@@ -10,7 +10,7 @@ Airflow DAG `scenario_run` calls its steps and it imports nothing of Airflow.
   `spec_json_schema()` is its JSON Schema; `spec_hash()` is the SHA-256 of its RFC 8785 canonical JSON.
 - The modification-type contract (`pddt_scenarios.contract`): a pydantic model plus one function, `apply(base_case, spec) -> delta`,
   registered as a `ModificationType` in the entry-point group `pddt.scenarios` under the name of its `type`.
-- `BaseCase` and `Delta` (`pddt_scenarios.base_case`): frozen dataclasses of 8,760 hourly numpy values per station (net flow, demand,
+- `BaseCase` and `Delta` (`pddt_scenarios.base_case`): frozen dataclasses of hourly numpy values per station, one per hour of the published weather year (`HOURS`, from the calendar) (net flow, demand,
   PV in kW) and the operating capacity in kVA.
 - `run(base_case, spec)` (`pddt_scenarios.engine`): the spec's modifications applied in order, each to the base case as modified by the
   ones before it, composed into one delta with scenario-level KPIs. The order matters because D1 curtails the last PV in first.

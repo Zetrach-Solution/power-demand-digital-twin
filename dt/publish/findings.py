@@ -5,15 +5,15 @@ result: the margin (`opening_finding_margin_pp`) and the `agreed` flags come in 
 capacity gate on the example station: the public-data estimates are open data behind member login (the project lead, 2026-11-13).
 
 Conventions. The value is the station's net flow at the hour (MW, positive = load, negative = reverse flow): the stored float16 value as float64. A sum is float64, over the stations
-in register-key byte order, rounded to 1 kW before any comparison. A value that is not finite at an hour is neither counted nor summed at that hour. An hour index is 0 to 8759 (hour 0 =
-2024-04-01 00:00 JST). The same function builds the member body and the strict (internal) body: the caller gives it that audience's set of stations.
+in register-key byte order, rounded to 1 kW before any comparison. A value that is not finite at an hour is neither counted nor summed at that hour. An hour index is 0 to the year's hours less one (hour 0 =
+1 April 00:00 JST). The year's length is the series' own: every series of a call holds the same number of values, 24 x 365 or 24 x 366. The same function builds the member body and the strict (internal) body: the caller gives it that audience's set of stations.
 """
 
 from fractions import Fraction
 
 import numpy as np
 
-HOURS = 8760
+YEAR_LENGTHS = (24 * 365, 24 * 366)  # the hours of a fiscal year without and with 29 February
 RULE_CODE_LOWEST = "lowest_total_net_flow"
 STATION_RULE = "lowest_in_listed_areas"
 
@@ -34,21 +34,25 @@ def _check(margin_pp):
 
 
 def matrix(entries):
-    """(keys in byte order, float64 (n, HOURS)) of the entries' values. Each entry: {key, area, values}, `values` an array-like of HOURS."""
+    """(keys in byte order, float64 (n, hours)) of the entries' values. Each entry: {key, area, values}, `values` an array-like of the year's hours,
+    the same number for every entry and one of YEAR_LENGTHS; no entry gives (0, 0)."""
     ordered = sorted(entries, key=lambda e: e["key"].encode("utf-8"))
     if len({e["key"] for e in ordered}) != len(ordered):
         raise FindingStop("stop: a station key repeats")
-    out = np.empty((len(ordered), HOURS), dtype=np.float64)
-    for i, e in enumerate(ordered):
-        row = np.asarray(e["values"], dtype=np.float64)
-        if row.shape != (HOURS,):
-            raise FindingStop(f"stop: {e['key']} holds {row.shape} values, not {HOURS}")
+    rows = [np.asarray(e["values"], dtype=np.float64) for e in ordered]
+    hours = rows[0].shape[0] if rows and rows[0].ndim == 1 else 0
+    if rows and hours not in YEAR_LENGTHS:
+        raise FindingStop(f"stop: {ordered[0]['key']} holds {rows[0].shape} values, not the hours of a fiscal year {YEAR_LENGTHS}")
+    out = np.empty((len(ordered), hours), dtype=np.float64)
+    for i, (e, row) in enumerate(zip(ordered, rows, strict=True)):
+        if row.shape != (hours,):
+            raise FindingStop(f"stop: {e['key']} holds {row.shape} values, not {hours} as {ordered[0]['key']} does")
         out[i] = row
     return ordered, out
 
 
 def national_sums(values):
-    """float64 (HOURS,) of the sums over the stations that are finite at the hour, rounded to 1 kW; NaN where no station is finite."""
+    """float64 (hours,) of the sums over the stations that are finite at the hour, rounded to 1 kW; NaN where no station is finite."""
     finite = np.isfinite(values)
     sums = np.round(np.where(finite, values, 0.0).sum(axis=0), 3)
     return np.where(finite.any(axis=0), sums, np.nan)
@@ -125,7 +129,7 @@ def opening_finding(entries, area_order, *, margin_pp, agreed, build_id):
 def peak_finder(entries, *, build_id):
     """The national hours of lowest and highest total net flow over the set (ties to the earliest hour) and their sums in MW to 1 kW, with the count of the set."""
     ordered, values = matrix(entries)
-    sums = national_sums(values) if len(ordered) else np.full(HOURS, np.nan)
+    sums = national_sums(values)  # no station: no hour, so neither extreme
     out = {"lowest": None, "highest": None, "eligible": len(ordered), "build_id": build_id}
     for name, lowest in (("lowest", True), ("highest", False)):
         found = _extreme(sums, lowest)
@@ -142,13 +146,13 @@ def share_below_zero(entries, area_order, *, register_count, agreed, build_id):
     areas = {}
     for area in area_order:
         if counts[area] == 0:
-            areas[area] = [None] * HOURS  # no station of the set in the area
+            areas[area] = [None] * values.shape[1]  # no station of the set in the area
             continue
         rows = values[[i for i, e in enumerate(ordered) if e["area"] == area]]
         finite = np.isfinite(rows)
         n, neg = finite.sum(axis=0), (finite & (rows < 0)).sum(axis=0)
         areas[area] = [
-            None if n[h] == 0 else float(Fraction(int(neg[h]), int(n[h]))) for h in range(HOURS)
+            None if n[h] == 0 else float(Fraction(int(neg[h]), int(n[h]))) for h in range(values.shape[1])
         ]
     return {
         "areas": areas,
@@ -173,16 +177,17 @@ def share_below_zero_range(entries, area_order, *, first_hour, last_hour):
     6. A range of one hour is the hour mode: the same stations (finite at that hour), so the same share as `share_below_zero` at that hour.
 
     Returns {area: {"n": counted stations, "share": the fraction (not rounded) or None}}; the share is never of hours."""
+    ordered, values = matrix(entries)
+    hours = values.shape[1] if ordered else max(YEAR_LENGTHS)  # no station: any hour of a year is a range of nobody
     if (
         not (isinstance(first_hour, int) and isinstance(last_hour, int))
         or isinstance(first_hour, bool)
         or isinstance(last_hour, bool)
-        or not 0 <= first_hour <= last_hour < HOURS
+        or not 0 <= first_hour <= last_hour < hours
     ):
         raise FindingStop(
-            f"stop: the range must be whole hours with 0 <= first <= last < {HOURS}, not {first_hour!r} to {last_hour!r}"
+            f"stop: the range must be whole hours with 0 <= first <= last < {hours}, not {first_hour!r} to {last_hour!r}"
         )
-    ordered, values = matrix(entries)
     area_counts(ordered, area_order)
     window = values[:, first_hour : last_hour + 1]
     complete = np.isfinite(window).all(axis=1)

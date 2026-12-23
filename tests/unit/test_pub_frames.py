@@ -394,13 +394,13 @@ def test_the_tests_catch_a_served_frame_that_is_not_the_stages_a_stray_variable_
     build(con)
     con.execute("update pgdt_pub.pub.frames set frame = from_hex('00') where run_id = 'r1' and variable = 'demand'")
     assert problems(con, SERVED) == [("pub.frames: served, not staged", "demand"), ("pub.frames: staged, not served", "demand")]
-    assert ("pub.frames: the column order is not the run's service areas by frame_col, or the length is not 2 x 8760 x n", "demand") in problems(con, STOPS)
+    assert ("pub.frames: the column order is not the run's service areas by frame_col, or the length is not 2 x the year's hours x n", "demand") in problems(con, STOPS)
     assert problems(con, HASH) == [("pub.frames: the frame's sha256 is not the one the run records", "demand")]
     con.execute("delete from stg_pub__frames where variable = 'pv'")
     con.execute("update pgdt_pub.pub.service_area set frame_col = 9 - frame_col where run_id = 'r1' and station_key in ('TEPCO/t2', 'B/2')")
     got = problems(con, STOPS)
     assert ("stg_pub__frames: the variables are not exactly net, pv and demand", "pv") in got
-    assert ("stg_pub__frames: the column order is not the run's service areas by frame_col, or the length is not 2 x 8760 x n", "net") in got
+    assert ("stg_pub__frames: the column order is not the run's service areas by frame_col, or the length is not 2 x the year's hours x n", "net") in got
 
 
 def test_the_model_merges_on_the_variable_after_the_series_and_never_creates_its_table():

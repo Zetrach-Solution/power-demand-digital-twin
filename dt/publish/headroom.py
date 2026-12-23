@@ -25,11 +25,25 @@ import re
 
 import numpy as np
 
-HOURS = 8760
+YEAR_LENGTHS = (24 * 365, 24 * 366)  # the hours of a fiscal year without and with 29 February: a series holds one of them
 SHARE_OF_HOURS_PCT = 90  # the map value is reached or exceeded in at least this share of the hours (section 6); docs/key_numbers.json quotes it
-REACHED_INDEX = (
-    HOURS * (100 - SHARE_OF_HOURS_PCT) // 100
-)  # 876: the position of that value in the sorted hours, in whole-number arithmetic so no float rounding can move it
+
+
+def reached_index(hours):
+    """The position of the map value in the sorted hours of a year of `hours`, in whole-number arithmetic so no float rounding can move it."""
+    return hours * (100 - SHARE_OF_HOURS_PCT) // 100
+
+
+def _year_series(net):
+    """`net` as float32, checked to be one fiscal year of hourly values (YEAR_LENGTHS); ValueError otherwise."""
+    flow = np.asarray(net, dtype=np.float32)
+    if flow.ndim != 1 or flow.shape[0] not in YEAR_LENGTHS:
+        raise ValueError(f"net must hold the hourly values of a fiscal year {YEAR_LENGTHS}, not shape {flow.shape}")
+    if not np.isfinite(flow).all():
+        raise ValueError("net must be finite")
+    return flow
+
+
 KINDS = ("load", "reverse")
 LAYERS = ("z1", "z1s", "z2")
 BASIS = {
@@ -112,19 +126,15 @@ def counts(stations):
 
 def headroom_of(capacity, layer, net, kind):
     """None where the kind does not exist (no capacity, or load headroom outside z1); else a dict:
-    reached90, exceeds_capacity, median, hours_above, lowest_hour, lowest_value and duration (float32, HOURS values, highest to lowest, floored at zero), and the basis marker.
-    `net` is the substation's 8,760 hourly net flow in MW. This does not test the eligibility of the series (own, not flagged): `eligibility` does, and the caller applies it."""
+    reached90, exceeds_capacity, median, hours_above, lowest_hour, lowest_value and duration (float32, one value per hour, highest to lowest, floored at zero), and the
+    basis marker. `net` is the substation's hourly net flow in MW over one fiscal year (YEAR_LENGTHS). This does not test the eligibility of the series (own, not flagged): `eligibility` does, and the caller applies it."""
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}, not {kind!r}")
     if layer not in LAYERS:
         raise ValueError(f"layer must be one of {LAYERS}, not {layer!r}")
     if not has_capacity(capacity) or (kind == "load" and layer != "z1"):
         return None
-    flow = np.asarray(net, dtype=np.float32)
-    if flow.shape != (HOURS,):
-        raise ValueError(f"net must hold {HOURS} hourly values, not shape {flow.shape}")
-    if not np.isfinite(flow).all():
-        raise ValueError("net must be finite")
+    flow = _year_series(net)
     c = np.float64(capacity)
     wide = flow.astype(np.float64)
     raw = ((c - wide) if kind == "load" else (c + wide)).astype(
@@ -132,13 +142,13 @@ def headroom_of(capacity, layer, net, kind):
     )  # one rounding to float32
     ordered = np.sort(raw)
     reached = float(
-        ordered[REACHED_INDEX]
+        ordered[reached_index(len(ordered))]
     )  # the value that at least 90 percent of the hours reach or exceed
     lowest_hour = int(np.argmin(raw))  # the first of the lowest hours
     return {
         "reached90": max(0.0, reached),
         "exceeds_capacity": reached < 0,
-        "median": max(0.0, float(ordered[math.floor(HOURS / 2)])),
+        "median": max(0.0, float(ordered[len(ordered) // 2])),
         "hours_above": int(np.count_nonzero(raw < 0)),
         "lowest_hour": lowest_hour,
         "lowest_value": max(0.0, float(raw[lowest_hour])),
@@ -148,15 +158,13 @@ def headroom_of(capacity, layer, net, kind):
 
 
 def hourly(capacity, net, kind):
-    """The station's headroom for every hour, floored at zero: float32, HOURS values, in the order of `net` (not sorted). The same arithmetic as `headroom_of`: the series is
+    """The station's headroom for every hour, floored at zero: float32, one value per hour of `net`, in the order of `net` (not sorted). The same arithmetic as `headroom_of`: the series is
     rounded to float32 once, from float64. The caller has already decided that the kind exists for the station (`eligibility`); this does not."""
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}, not {kind!r}")
     if not has_capacity(capacity):
         raise ValueError("a headroom series needs a capacity")
-    flow = np.asarray(net, dtype=np.float32)
-    if flow.shape != (HOURS,) or not np.isfinite(flow).all():
-        raise ValueError(f"net must hold {HOURS} finite hourly values, not shape {flow.shape}")
+    flow = _year_series(net)
     c, wide = np.float64(capacity), flow.astype(np.float64)
     raw = ((c - wide) if kind == "load" else (c + wide)).astype(np.float32)
     return np.maximum(raw, np.float32(0))

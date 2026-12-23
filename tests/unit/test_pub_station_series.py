@@ -393,7 +393,7 @@ def test_the_stops_catch_a_stray_station_and_a_run_of_the_wrong_length_and_the_s
     con.execute("delete from pgdt_pub.pub.station_series where station_key = 'TEPCO/stray'")
     con.execute("delete from pgdt_pub.pub.station_mean where station_key = 'TEPCO/stray'")
     con.execute("update stg_pub__station_series set pv = from_hex('00') where station_key = 'KANSAI/z9'")
-    assert problems(con, STOPS) == [("stg_pub__station_series: net, gross or pv is not 8760 two-byte values", "KANSAI/z9")]
+    assert problems(con, STOPS) == [("stg_pub__station_series: net, gross or pv is not the year's hours of two-byte values", "KANSAI/z9")]
     con.execute("create or replace table stg_pub__station_series as select * from stg_pub__station_series_rows")
     con.execute("update pgdt_pub.pub.station_mean set mean_pv_mw = mean_pv_mw + 1 where run_id = 'r1' and station_key = 'TEPCO/B1'")
     con.execute("update pgdt_pub.pub.station_series set gross = pv where run_id = 'r1' and station_key = 'KANSAI/beta'")
