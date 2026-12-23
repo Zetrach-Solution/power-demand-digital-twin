@@ -46,6 +46,7 @@ class MemoryRuns:
             "organisation": organisation,
             "status": status,
             "error": None,
+            "base_build": None,
         }
         return run_id
 
@@ -67,6 +68,11 @@ class MemoryRuns:
         row["status"], row["error"] = status, error
         return True
 
+    def record_base(self, run_id: str, build: str) -> None:
+        row = self.rows[run_id]
+        if row["status"] == job.RUNNING:
+            row["base_build"] = build
+
 
 class Synthetic:
     """A base case per station from a seed: stations named <area>-<n>, so the area is the name's first part."""
@@ -77,6 +83,9 @@ class Synthetic:
 
     def area_of(self, station_id: str) -> str:
         return station_id.split("-")[0]
+
+    def build(self, resolved: ResolvedBaseCase) -> str:
+        return f"build-of-{resolved.model_name}.{resolved.version}"
 
     def base_case(self, resolved: ResolvedBaseCase, station_id: str) -> BaseCase:
         self.versions.append(resolved.version)
@@ -150,6 +159,7 @@ def test_a_queued_run_goes_through_plan_every_area_and_succeed(
         run_id, store=store, catalog=catalog, source=source, client=client, dag_run_id="manual__1"
     )
     assert areas == ["kanto", "kyushu"] and store.rows[run_id]["status"] == "running"
+    assert store.rows[run_id]["base_build"] == "build-of-m.1"  # the champion's build, recorded at plan
     written = {
         a: job.run_area(run_id, a, store=store, catalog=catalog, source=source, client=client)
         for a in areas
@@ -415,6 +425,16 @@ def test_the_store_binds_every_value_and_claims_queued_rows_only():
         store.finish(run_id, "queued")
 
 
+def test_the_store_records_the_base_build_of_a_running_row_only_bound():
+    run_id = str(uuid.uuid4())
+    conn = _Conn(answers=[[{"run_id": run_id}]])
+    job.PgRunStore("dsn", connect=lambda dsn: conn).record_base(run_id, "build-7")
+    assert conn.seen == [(job.PgRunStore.RECORD_BASE, ("build-7", run_id))]
+    sql = job.PgRunStore.RECORD_BASE
+    assert sql.startswith("UPDATE scenario.scenario_run SET base_build = %s WHERE")
+    assert "AND status = 'running'" in sql and "build-7" not in sql
+
+
 def test_the_store_reads_its_dsn_from_the_file_the_setting_names(tmp_path: Path):
     with pytest.raises(RuntimeError, match="PGDT_PUB_DSN_RUNNER_FILE is not set"):
         job.PgRunStore.from_env({})
@@ -472,6 +492,6 @@ def test_a_run_goes_end_to_end_on_the_published_build_source(
     for a in areas:
         job.run_area(run_id, a, store=store, catalog=catalog, source=source, client=client)
     job.succeed(run_id, store=store, catalog=catalog, client=client)
-    assert store.rows[run_id]["status"] == "succeeded"
+    assert store.rows[run_id]["status"] == "succeeded" and store.rows[run_id]["base_build"] == BUILD_RUN
     assert [d.station_id for d in lake.read_result(catalog, spec_hash(spec), run_id)] == sorted(keys)
     assert [p for s, p in conn.seen if s == PubBaseCaseSource.BUILD] == [("m.1",)]

@@ -88,7 +88,7 @@ def end_state(g=GRANTS):
                                           "columns": {"pub_internal.station_internal": ["run_id", "station_key", "load_eligible", "layer", "series_basis", "ineligible_reason",
                                                                                         "radius_km"]}}
     assert not {"validation_tier", "rank_eligible_strict"} & set(out["pub_scenario_runner"]["columns"]["pub_internal.station_internal"])
-    assert g["roles"]["pub_scenario_runner"]["update"] == {"scenario.scenario_run": ["status", "updated_at", "dag_run_id", "error"]}
+    assert g["roles"]["pub_scenario_runner"]["update"] == {"scenario.scenario_run": ["status", "updated_at", "dag_run_id", "error", "base_build"]}   # base_build: 202612231800
     assert all("scenario" not in out[r]["usage"] for r in out if r not in ("pub_scenario_w", "pub_scenario_runner"))
     # the publication build (migrate_pub_202612212000): replaces a run's rows of the tables dbt builds, merges a run's station roster (202612222000)
     # and areas (202612222201), inserts a run's legend scale from its series (202612222300), merges a run's typical days (202612230100), service areas (202612230300) and
@@ -329,7 +329,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
                                                                       "pub_202612222201", "pub_202612222300", "pub_202612230100", "pub_202612230200",
                                                                       "pub_202612230300", "pub_202612230400", "pub_202612230500", "pub_202612230600",
                                                                       "pub_202612230800", "pub_202612230900", "pub_202612231301", "pub_202612231500",
-                                                                      "pub_202612231700"]
+                                                                      "pub_202612231700", "pub_202612231800"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():
