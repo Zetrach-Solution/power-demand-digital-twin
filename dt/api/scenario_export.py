@@ -270,7 +270,13 @@ def connection_rows(
         connection = _connection(m) if kind == "add_load" else None
         kept = list(CONNECTION_KPIS) if connection == "flexible" else ["firm_size_kw"]
         out += [
-            {"position": position, "type": kind, "connection": connection, "kpi": k, "scenario": values[k]}
+            {
+                "position": position,
+                "type": kind,
+                "connection": connection,
+                "kpi": k,
+                "scenario": values[k],
+            }
             for k in kept
             if values[k] is not None
         ]
