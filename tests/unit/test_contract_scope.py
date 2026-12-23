@@ -369,6 +369,20 @@ def test_a_module_of_the_linted_package_selects_the_test_that_runs_import_linter
     assert cs.tests_needed(["governance/x.py"], root) == []
 
 
+def test_every_root_package_in_the_list_form_selects_it_found_through_its_src_folder(tmp_path):
+    """`root_packages` as a list, one of them installed from packages/eng/src (`[tool.setuptools.packages.find] where`), as pddt_scenarios is."""
+    root = _tree(tmp_path)
+    (root / "packages" / "eng" / "src" / "eng").mkdir(parents=True)
+    (root / "packages" / "eng" / "src" / "eng" / "core.py").write_text("Z = 1\n", encoding="utf-8")
+    (root / "tests" / "unit" / "test_imports.py").write_text('CMD = "lint-imports"\n', encoding="utf-8")
+    find = '[tool.setuptools.packages.find]\nwhere = [".", "packages/eng/src"]\ninclude = ["pkg", "pkg.*", "eng", "eng.*"]\n'
+    (root / "pyproject.toml").write_text(find + '[tool.importlinter]\nroot_packages = ["pkg"]\n', encoding="utf-8")
+    assert cs.tests_needed(["packages/eng/src/eng/core.py"], root) == []                    # not a root package: not selected
+    (root / "pyproject.toml").write_text(find + '[tool.importlinter]\nroot_packages = ["pkg", "eng"]\n', encoding="utf-8")
+    assert cs.tests_needed(["packages/eng/src/eng/core.py"], root) == ["tests/unit/test_imports.py"]
+    assert "tests/unit/test_imports.py" in cs.tests_needed(["pkg/lonely.py"], root)
+
+
 def test_a_test_file_that_changed_is_selected_and_a_package_init_reaches_its_importers(tmp_path):
     root = _tree(tmp_path)
     assert cs.tests_needed(["tests/unit/test_unrelated.py"], root) == ["tests/unit/test_unrelated.py"]
