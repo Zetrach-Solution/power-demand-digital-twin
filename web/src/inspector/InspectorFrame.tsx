@@ -8,6 +8,7 @@ import { useScopeFigures } from "@/regions/NetScope";
 import { useBundle, useOutline } from "@/data/hooks";
 import type { Lang } from "@/data/types";
 import { useBand } from "@/shell/band";
+import { nextTab } from "@/lib/tabKeys";
 import { cn } from "@/lib/utils";
 import { INSPECTOR_TABS, NO_ORGANISATION_TABS, useGrid, type InspectorTab } from "@/state/store";
 import { getSignedIn, subscribeSignedIn } from "@/auth/session";
@@ -117,19 +118,8 @@ function HeadroomTabs({ controls }: { controls: ReactNode }) {
     stations.length >= 2 || (stations.length === 1 && !phone) || outline === "point" || outline === "none";
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const i = tabs.indexOf(tab);
-    const n = tabs.length;
-    const next =
-      e.key === "ArrowRight"
-        ? (i + 1) % n
-        : e.key === "ArrowLeft"
-          ? (i + n - 1) % n
-          : e.key === "Home"
-            ? 0
-            : e.key === "End"
-              ? n - 1
-              : -1;
-    if (next < 0) return;
+    const next = nextTab(e.key, tabs.indexOf(tab), tabs.length);
+    if (next === null) return;
     e.preventDefault();
     setTab(tabs[next]!);
     document.getElementById(`inspector-tab-${tabs[next]}`)?.focus();

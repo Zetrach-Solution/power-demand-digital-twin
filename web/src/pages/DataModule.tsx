@@ -26,7 +26,7 @@ import { nf } from "@/lib/time";
 import { StationExport } from "@/components/StationExport";
 import { HeadroomDisplayRegion } from "@/regions/headroom/HeadroomDisplay";
 import { useGrid } from "@/state/store";
-import { DataTabs } from "./DataTabs";
+import { DataTabs, dataPanel } from "./DataTabs";
 
 /** The height of a desktop row, and how many rows beyond the window are drawn: the grid draws only the rows in view, so every one of them is reachable by scrolling. */
 const ROW_H = 52;
@@ -142,7 +142,11 @@ export default function DataModule() {
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="data-module">
       <DataTabs />
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-4 md:p-6" data-testid="station-grid">
+      <div
+        {...dataPanel("register")}
+        className="flex min-h-0 flex-1 flex-col gap-3 p-4 md:p-6"
+        data-testid="station-grid"
+      >
         <h2 className="text-xl font-semibold">{t("Grid, heading")}</h2>
         {has("Grid, search, placeholder") && (
           <input

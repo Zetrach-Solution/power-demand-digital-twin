@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { NavLink, useLocation, useMatch } from "react-router-dom";
+import { useLocation, useMatch, type To } from "react-router-dom";
 import { useBuild, useKeyNumbers } from "@/data/hooks";
 import { builtDate } from "@/lib/caveat";
 import { AboutPage } from "@/pages/AboutPage";
@@ -11,7 +11,7 @@ import { reachedShare } from "@/lib/reachedShare";
 import { longDate } from "@/lib/time";
 import { methodPdfName, pageFooterCss, usePrintTitle } from "@/lib/methodPdf";
 import { trustFigures, trustRows } from "@/lib/trustFigures";
-import { cn } from "@/lib/utils";
+import { RouteTabs, type RouteTab } from "@/shell/RouteTabs";
 import { MapColoursSection } from "./MapColoursSection";
 
 /**
@@ -38,74 +38,36 @@ export default function DocsModule() {
   const pending =
     new URLSearchParams(search).get("note") === "validation-pending" &&
     i18n.exists("Documentation, validation pending", { ns: "workbench" });
+  const tab = (id: string, label: string, target: To, selected: boolean): RouteTab => ({
+    id: `docs-tab-${id}`,
+    label,
+    to: target,
+    selected,
+    testId: `docs-tab-${id}`,
+  });
+  const tabs = [
+    ...(about ? [tab("about", t("Shell, navigation, about", { ns: "shell" }), toAbout, onAbout)] : []),
+    ...(method ? [tab("method", t("Documentation, tab, method"), to, onMethod)] : []),
+    ...(sources ? [tab("sources", t("Documentation, tab, sources and terms"), toSources, onSources)] : []),
+  ];
+  const selected = tabs.find((x) => x.selected)?.id;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-auto print:block print:overflow-visible" data-testid="docs">
-      <div
-        role="tablist"
-        className="flex shrink-0 gap-1 border-b border-line px-4 md:px-6 print:hidden"
-        data-testid="docs-tabs"
-      >
-        {about && (
-          <NavLink
-            to={toAbout}
-            role="tab"
-            aria-selected={onAbout}
-            className={({ isActive }) =>
-              cn(
-                "relative inline-flex h-9 items-center border-b-2 px-2.5 text-xs before:absolute before:inset-x-0 before:top-0 before:-bottom-2.5 before:content-['']",
-                isActive ? "border-mute font-semibold text-ink" : "border-transparent text-mute",
-              )
-            }
-            data-testid="docs-tab-about"
-          >
-            {t("Shell, navigation, about", { ns: "shell" })}
-          </NavLink>
+      <RouteTabs tabs={tabs} panelId="docs-panel" testId="docs-tabs" className="print:hidden" />
+      <div id="docs-panel" role="tabpanel" aria-labelledby={selected} className="flex flex-1 flex-col print:block">
+        {pending && (
+          <p className="px-4 pt-3 text-sm text-mute md:px-6" data-testid="docs-validation-pending">
+            {t("Documentation, validation pending")}
+          </p>
         )}
-        {method && (
-          <NavLink
-            to={to}
-            role="tab"
-            aria-selected={onMethod}
-            className={({ isActive }) =>
-              cn(
-                "relative inline-flex h-9 items-center border-b-2 px-2.5 text-xs before:absolute before:inset-x-0 before:top-0 before:-bottom-2.5 before:content-['']",
-                isActive ? "border-mute font-semibold text-ink" : "border-transparent text-mute",
-              )
-            }
-            data-testid="docs-tab-method"
-          >
-            {t("Documentation, tab, method")}
-          </NavLink>
-        )}
-        {sources && (
-          <NavLink
-            to={toSources}
-            role="tab"
-            aria-selected={onSources}
-            className={({ isActive }) =>
-              cn(
-                "relative inline-flex h-9 items-center border-b-2 px-2.5 text-xs before:absolute before:inset-x-0 before:top-0 before:-bottom-2.5 before:content-['']",
-                isActive ? "border-mute font-semibold text-ink" : "border-transparent text-mute",
-              )
-            }
-            data-testid="docs-tab-sources"
-          >
-            {t("Documentation, tab, sources and terms")}
-          </NavLink>
+        {onSources ? (
+          <SourcesPage rows={sourceRows!} lang={lang} />
+        ) : onAbout ? (
+          <AboutPage sourcesTab={sources} validationTab={validation} />
+        ) : (
+          <MethodPage sourcesTab={sources} />
         )}
       </div>
-      {pending && (
-        <p className="px-4 pt-3 text-sm text-mute md:px-6" data-testid="docs-validation-pending">
-          {t("Documentation, validation pending")}
-        </p>
-      )}
-      {onSources ? (
-        <SourcesPage rows={sourceRows!} lang={lang} />
-      ) : onAbout ? (
-        <AboutPage sourcesTab={sources} validationTab={validation} />
-      ) : (
-        <MethodPage sourcesTab={sources} />
-      )}
     </div>
   );
 }
