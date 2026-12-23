@@ -25,6 +25,20 @@ def test_a_larger_addition_never_lowers_curtailed_energy_or_reverse_flow_hours(
     k_large = apply(base, AddPV(station_id="S1", size_kw=large)).kpis
     assert k_large["curtailed_energy_kwh"] >= k_small["curtailed_energy_kwh"]
     assert k_large["reverse_flow_hours"] >= k_small["reverse_flow_hours"]
+    # Each hour's curtailed fraction of the added PV only grows with the size, and the hours' weights are the shape's, not the size's.
+    assert k_large["curtailed_share"] >= k_small["curtailed_share"] - 1e-9
+    assert k_large["curtailed_hours"] >= k_small["curtailed_hours"]
+
+
+@given(base_cases(), _size)
+def test_the_curtailed_share_and_hours_follow_the_curtailment_profile(base: BaseCase, size: float):
+    delta = apply(base, AddPV(station_id="S1", size_kw=size))
+    k = delta.kpis
+    assert 0 <= k["curtailed_share"] <= 1
+    assert k["curtailed_hours"] == np.count_nonzero(delta.pv_curtailed_kw)
+    assert k["curtailed_share"] * k["added_energy_kwh"] == pytest.approx(
+        k["curtailed_energy_kwh"], rel=1e-9, abs=1e-6
+    )
 
 
 @given(base_cases(), _size)
@@ -87,6 +101,9 @@ def test_curtailment_by_hand():
     assert delta.kpis["reverse_flow_hours_base"] == 1_095
     assert delta.kpis["reverse_flow_hours"] == 1_825
     assert delta.kpis["added_energy_kwh"] == pytest.approx(131_400)
+    # Curtailed in hour 12 alone, 365 hours; 43,800 of 131,400 kWh is a third.
+    assert delta.kpis["curtailed_hours"] == 365
+    assert delta.kpis["curtailed_share"] == pytest.approx(1 / 3)
     scenario = apply_delta(base, delta)
     assert scenario.net_flow_kw[10:15] == pytest.approx([-10, -85, -90, -85, -10])
     # Base PV plus the added PV that is not curtailed.
@@ -122,6 +139,10 @@ def test_the_added_pv_is_curtailed_first_last_in_first_out():
     base = _station(40, {11: 100, 12: 200, 13: 100}, 100)
     delta = apply(base, AddPV(station_id="S1", size_kw=50))
     assert delta.kpis["curtailed_energy_kwh"] == pytest.approx(18_250)
+    # Hour 12's added PV, 50 of 100 kWh a day, is curtailed whole: 365 hours, half the energy.
+    assert delta.pv_curtailed_kw[12] == pytest.approx(50)
+    assert delta.kpis["curtailed_hours"] == 365
+    assert delta.kpis["curtailed_share"] == pytest.approx(0.5)
     scenario = apply_delta(base, delta)
     assert scenario.net_flow_kw[11:14] == pytest.approx([-85, -160, -85])
 
@@ -132,6 +153,12 @@ def test_a_station_without_pv_has_no_profile_to_shape_added_pv():
         apply(base, AddPV(station_id="S1", size_kw=10))
     assert apply(base, AddPV(station_id="S1", size_kw=0)).is_empty()
     assert "firm_size_kw" not in apply(base, AddPV(station_id="S1", size_kw=0)).kpis
+
+
+def test_a_size_of_0_curtails_no_hour_and_no_share():
+    k = apply(_station(40, {11: 100, 12: 200, 13: 100}, 100), AddPV(station_id="S1", size_kw=0)).kpis
+    assert k["curtailed_hours"] == 0
+    assert k["curtailed_share"] == 0
 
 
 def test_a_modification_for_another_station_is_refused():
