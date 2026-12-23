@@ -513,7 +513,9 @@ first. The rows live here, not in a file of their own, because the tab is part o
   `{fields}` lists each such field's row, after its "What-if, part" row in a combined project, joined as the page's
   language joins a list. Run stays focusable; a try marks every such field with its "What-if, range" row and moves the
   focus to the first. Text the browser cannot read as a number ([#1710](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1710))
-  is marked as typed with "What-if, not a number" instead, as a number out of range is.
+  is marked as typed with "What-if, not a number" instead, as a number out of range is. While the parts are in an order
+  the run refuses, "What-if, submit, order" sits under Run the same way: `{problems}` lists the row of each rule broken,
+  "What-if, order, pv after store", "capture without pv" or "second capture", after its "What-if, part" row, and a try moves the focus to that part's kind or dispatch.
 - **The result as a file** ([#1467](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1467)): "What-if,
   download, csv" and "geojson" fetch GET /v1/scenarios/runs/{run_id}/export. The file's `#` header block is "What-if,
   file, title" (`{built}`, the data date), "What-if, file, project" once per modification (`{kind}` a "What-if, kind"
@@ -681,6 +683,10 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, not a number | This is not a number. Type digits, with one decimal point at most. |
 | What-if, submit | Run |
 | What-if, submit, blocked | To run, enter a value in range for: {fields}. |
+| What-if, submit, order | To run, change the order of the parts: {problems}. |
+| What-if, order, pv after store | an added PV comes after a store that runs in peak shaving or captures curtailed PV, so list the added PV above the store |
+| What-if, order, capture without pv | a store set to capture curtailed PV has no added PV above it, so list an added PV above it or choose another way for it to run |
+| What-if, order, second capture | a second store is set to capture curtailed PV, and only one can, so choose another way for this one to run |
 | What-if, status, queued | Waiting to start |
 | What-if, status, running | Running |
 | What-if, status, succeeded | Done |
@@ -904,6 +910,10 @@ JA UI copy:
 | What-if, not a number | 数値として読み取れません。半角数字で、小数点は1つまでにして入力してください。 |
 | What-if, submit | 試算する |
 | What-if, submit, blocked | {fields}に範囲内の値を入力すると試算できます。 |
+| What-if, submit, order | 要素の順を変えると試算できます:{problems}。 |
+| What-if, order, pv after store | ピークカット運転または抑制される太陽光発電で充電する蓄電池の後に太陽光発電の追加が並んでいるため、太陽光発電の追加を蓄電池の上に並べてください |
+| What-if, order, capture without pv | 抑制される太陽光発電で充電する蓄電池の上に太陽光発電の追加がないため、太陽光発電の追加をその上に並べるか、別の運転方法を選んでください |
+| What-if, order, second capture | 抑制される太陽光発電で充電する蓄電池は1つだけのため、この蓄電池には別の運転方法を選んでください |
 | What-if, status, queued | 開始待ち |
 | What-if, status, running | 試算中 |
 | What-if, status, succeeded | 完了 |
