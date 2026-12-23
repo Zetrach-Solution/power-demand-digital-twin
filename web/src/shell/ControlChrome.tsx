@@ -3,6 +3,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { getExpired, getSignedIn, subscribeExpired, subscribeSignedIn } from "@/auth/session";
+import { PlaceName } from "@/components/PlaceName";
 import { useBuild, useBundle } from "@/data/hooks";
 import { useGrid } from "@/state/store";
 import { CommandSearch } from "./CommandSearch";
@@ -89,7 +90,8 @@ function Breadcrumb() {
   const unit = focus ? bundle?.units.find((u) => u.key === focus) : undefined;
   const areaCode = areas.length === 1 ? areas[0] : areas.length === 0 && unit ? unit.area : undefined;
   const areaName = areaCode ? (bundle?.areaNames[areaCode]?.[lang] ?? areaCode) : null;
-  const segments: { label: string; go?: () => void }[] = [];
+  // `name`: the segment is a unit's name from the build (its own language); Japan and the area names are copy rows in the page's language.
+  const segments: { label: string; go?: () => void; name?: boolean }[] = [];
   const last = unit ? unit.name : areaName ? areaName : root;
   segments.push({
     label: root,
@@ -111,7 +113,7 @@ function Breadcrumb() {
           }
         : undefined,
     });
-  if (unit) segments.push({ label: unit.name });
+  if (unit) segments.push({ label: unit.name, name: true });
   void last;
   return (
     <nav
@@ -129,7 +131,7 @@ function Breadcrumb() {
                 className={isLast ? "truncate font-semibold" : "truncate text-mute"}
                 aria-current={isLast ? "page" : undefined}
               >
-                {s.label}
+                {s.name ? <PlaceName text={s.label} /> : s.label}
               </span>
             ) : (
               <button

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PlaceName } from "@/components/PlaceName";
 import { gridData } from "@/data";
 import { ApiError } from "@/data/api";
 import { useBundle } from "@/data/hooks";
@@ -374,7 +375,7 @@ export function StationExport({
                           onClick={() => setFound(u.key)}
                           data-testid={`${testid}-pick-${u.key}`}
                         >
-                          {u.name} <span className="text-xs text-mute">{u.key}</span>
+                          <PlaceName text={u.name} /> <span className="text-xs text-mute">{u.key}</span>
                         </button>
                       </li>
                     ))}

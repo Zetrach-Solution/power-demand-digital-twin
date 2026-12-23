@@ -2,6 +2,7 @@ import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CurveChart } from "@/components/CurveChart";
+import { PlaceName } from "@/components/PlaceName";
 import { YearProfile } from "@/components/YearProfile";
 import { NearbyList } from "./NearbyList";
 import { headroomCardState } from "./cardState";
@@ -222,7 +223,7 @@ export function HeadroomDisplayRegion() {
                       onClick={() => select(k)}
                       data-testid="place-station"
                     >
-                      {u.name}
+                      <PlaceName text={u.name} />
                     </button>
                   </li>
                 ) : null;

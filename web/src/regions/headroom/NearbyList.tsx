@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { PlaceName } from "@/components/PlaceName";
 import type { Lang, Unit } from "@/data/types";
 import { nearby } from "@/lib/nearby";
 import { nf } from "@/lib/time";
@@ -55,7 +56,7 @@ export function NearbyList({
                   className="min-w-[9rem] max-w-full flex-1 whitespace-normal break-words text-left underline-offset-2 hover:underline"
                   onClick={() => onSelect(r.unit.key)}
                 >
-                  {r.unit.name}
+                  <PlaceName text={r.unit.name} />
                 </button>
                 <span className="flex shrink-0 items-center gap-2">
                   <span

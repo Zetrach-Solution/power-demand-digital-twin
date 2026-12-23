@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import { MousePointerClick, Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AreaShares } from "@/components/AreaShares";
+import { PlaceName } from "@/components/PlaceName";
 import { StationSwatch, useSelectedYears } from "@/components/TimeDockChart";
 import { useBundle, useOutline } from "@/data/hooks";
 import type { Lang, Unit } from "@/data/types";
@@ -320,7 +321,7 @@ function PropertiesSection() {
                         <span className="flex min-w-0 items-center gap-1.5" title={u.name}>
                           <StationSwatch place={place} />
                           <span className="min-w-0 truncate" data-testid="property-column-name">
-                            {u.name}
+                            <PlaceName text={u.name} />
                           </span>
                         </span>
                       </th>
@@ -423,7 +424,7 @@ function SameMunicipality({ focus }: { focus: string }) {
               data-testid="same-municipality-add"
               data-key={u.key}
             >
-              <span className="truncate">{u.name}</span>
+              <PlaceName className="truncate" text={u.name} />
               <Plus className="h-3.5 w-3.5 shrink-0 text-mute" aria-hidden="true" />
             </button>
           </li>

@@ -25,6 +25,7 @@ import { useModal } from "@/lib/useModal";
 import { longDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { nf } from "@/lib/time";
+import { PlaceName } from "@/components/PlaceName";
 import { StationExport } from "@/components/StationExport";
 import { HeadroomDisplayRegion } from "@/regions/headroom/HeadroomDisplay";
 import { useBand } from "@/shell/band";
@@ -785,12 +786,12 @@ export function Table({
                     open(r.unit.key);
                   }}
                 >
-                  {r.unit.name}
+                  <PlaceName text={r.unit.name} />
                 </button>
                 <span className="block text-[11px] text-mute">{r.unit.key}</span>
               </td>
               <td className="px-3">{areaName(r.unit.area)}</td>
-              <td className="px-3">{r.unit.municipality ?? ""}</td>
+              <td className="px-3">{r.unit.municipality ? <PlaceName text={r.unit.municipality} /> : ""}</td>
               <td className="px-3 tabular-nums">
                 {r.unit.operatingCapacityMw !== null ? nf(r.unit.operatingCapacityMw, lang, 1, true) : ""}
               </td>
@@ -917,10 +918,15 @@ function CardList({
               onClick={() => open(r.unit.key)}
               data-testid={`grid-card-${r.unit.key}`}
             >
-              <span className="block truncate pr-8 font-semibold">{r.unit.name}</span>
+              <PlaceName className="block truncate pr-8 font-semibold" text={r.unit.name} />
               <span className="block truncate text-xs text-mute">
                 {areaName(r.unit.area)}
-                {r.unit.municipality ? ` · ${r.unit.municipality}` : ""}
+                {r.unit.municipality && (
+                  <>
+                    {" · "}
+                    <PlaceName text={r.unit.municipality} />
+                  </>
+                )}
               </span>
               <span className="mt-1 block truncate text-xs">
                 {has("Grid, column, operating capacity") && r.unit.operatingCapacityMw !== null && (
