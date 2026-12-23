@@ -131,7 +131,9 @@ def run_answer(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def run_listed(row: dict[str, Any], base: Callable[[dict[str, Any]], dict[str, Any]]) -> dict[str, Any]:
+def run_listed(
+    row: dict[str, Any], base: Callable[[dict[str, Any]], dict[str, Any]]
+) -> dict[str, Any]:
     """A run as the list and the status route both answer it (#1726, Google AIP-131): its status's five fields, its modifications, its base case,
     the member's name of it, null when none (#1727), and whether its base case is still current with the date of the build it read (`base`, #1742)."""
     return {
@@ -159,7 +161,9 @@ def newest_build(store: Any) -> str | None:
     return found if isinstance(found, str) and found else None
 
 
-def base_states(store: Any, rows: list[dict[str, Any]]) -> Callable[[dict[str, Any]], dict[str, Any]]:
+def base_states(
+    store: Any, rows: list[dict[str, Any]]
+) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """The two base case fields of each of `rows` (#1742): `base_case_current`, true when the run's build is the newest sealed build, false when it is
     another, null when the run records none or the newest cannot be read; and `base_built_on`, the run's build's date (`store.built_on`), read once per
     distinct build of the rows. As `base_case_answer` does, the newest sealed build (LATEST_RUN) is taken to be the one the champion points to. The
@@ -347,7 +351,8 @@ def add_routes(
             log.warning("the scenario run list is unavailable: %s", type(e).__name__)
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         more, rows = len(rows) > size, rows[:size]
-        base = base_states(store, rows)  # one read of the newest build, and of each distinct build's date, per page
+        # one read of the newest build, and of each distinct build's date, per page
+        base = base_states(store, rows)
         return {
             "runs": [run_listed(r, base) for r in rows],
             "next_page_token": page_token_of(rows[-1]) if more else None,
@@ -642,8 +647,9 @@ def add_routes(
                 if lang in texts
             }
             base = None  # a delta on another base case, or on an earlier build of it (#1742), is never added to the served year (#1488)
-            screened = base_build_of(row)
-            if same_base_case(base_case_of(spec), base_case_answer(store)) and screened in (None, run):
+            # run is the newest sealed build (LATEST_RUN); a run that records no build is read as before
+            on_served = base_build_of(row) in (None, run)
+            if on_served and same_base_case(base_case_of(spec), base_case_answer(store)):
                 arrays = store.series_export_arrays(run, keys, view, stored=("net",))
                 base = {k: v["net"] for k, v in arrays.items()}
             body, count = scenario_export.render_hourly(
