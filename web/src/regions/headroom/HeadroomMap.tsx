@@ -11,7 +11,7 @@ import { useScreenLegend } from "@/shell/ScreenControl";
 import { useSizeMark } from "@/state/sizeMark";
 import { useScreenResult } from "../useScreenResult";
 import { MapToolbarSlot } from "@/shell/ToolbarSlot";
-import { useSlowStart } from "@/lib/useSlowStart";
+import { useSlowStartPrompt } from "@/lib/useSlowStart";
 import { NoValueDemand } from "./NoValueDemand";
 import { MAP_MARKS, type HeadroomMark } from "@/lib/legendMarks";
 import { LEGEND_CLEAR, MapLegend, type LegendMark } from "@/components/MapLegend";
@@ -42,7 +42,12 @@ export function HeadroomMapRegion() {
   const kn = useKeyNumbers().data;
   const { areas, stations, shown, focus, select, showLongFeeder } = useGrid();
   const map = useHeadroomMap(direction);
-  const slowStart = useSlowStart(!bundle.data || !map.data || !geometry.data);
+  // Only the loads that have not arrived are asked again.
+  const slowStart = useSlowStartPrompt(!bundle.data || !map.data || !geometry.data, () => {
+    if (!bundle.data) void bundle.refetch();
+    if (!map.data) void map.refetch();
+    if (!geometry.data) void geometry.refetch();
+  });
   const layout = useMapLayout();
   const handle = useRef<MapHandle | null>(null);
   // Arriving from the grid's Show on map: the map zooms to the chosen stations once, then leaves the camera to the person.
@@ -243,27 +248,7 @@ export function HeadroomMapRegion() {
   // The key's title carries the statistic and the year: the page has no sentence bar over the map to say it.
   const keyTitle = reachedShare(kn) === undefined ? "" : t("Legend, headroom statistic", { share: reachedShare(kn) });
 
-  if (!bundle.data || !map.data || !geometry.data)
-    return (
-      <MapSkeleton
-        slow={
-          slowStart &&
-          i18n.exists("Slow start, line", { ns: "workbench" }) &&
-          i18n.exists("Slow start, retry", { ns: "workbench" })
-            ? {
-                line: t("Slow start, line", { ns: "workbench" }),
-                retry: t("Slow start, retry", { ns: "workbench" }),
-                // Only the loads that have not arrived are asked again.
-                onRetry: () => {
-                  if (!bundle.data) void bundle.refetch();
-                  if (!map.data) void map.refetch();
-                  if (!geometry.data) void geometry.refetch();
-                },
-              }
-            : undefined
-        }
-      />
-    );
+  if (!bundle.data || !map.data || !geometry.data) return <MapSkeleton slow={slowStart} />;
   const scale = map.data.scale;
   return (
     <div
