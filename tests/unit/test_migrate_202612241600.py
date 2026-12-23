@@ -1,4 +1,4 @@
-"""migrate_202612241400: EXECUTE on metadata.premake_fiscal_year_partitions moves from the login pgdt_platform to its layer role pgdt_ingest (#479, #1904).
+"""migrate_202612241600: EXECUTE on metadata.premake_fiscal_year_partitions moves from the login pgdt_platform to its layer role pgdt_ingest (#479, #1904).
 
 Without a database: the house shape (the refusal first, lock_timeout before the move, preconditions before it and assertions after it), that its
 version is the highest, that it grants exactly EXECUTE to pgdt_ingest and revokes exactly EXECUTE from pgdt_platform, and that it creates no role,
@@ -9,7 +9,7 @@ import pathlib
 import re
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-FILE = REPO / "db" / "migrate_202612241400_ingest_premake_execute.sql"
+FILE = REPO / "db" / "migrate_202612241600_ingest_premake_execute.sql"
 SQL = FILE.read_text(encoding="utf-8")
 FN = "metadata.premake_fiscal_year_partitions(int, text)"
 
@@ -31,7 +31,7 @@ def test_the_migration_has_the_house_shape_and_its_number_is_the_highest():
     assert not re.search(r"\b(BEGIN|COMMIT|ROLLBACK)\s*;", code)                          # no transaction control (plpgsql's BEGIN has no ;)
     assert "CREATE OR REPLACE FUNCTION" not in code                                        # the function body is left as it is
     numbers = sorted(int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql"))
-    assert numbers[-1] == 202612241400 and numbers.count(202612241400) == 1
+    assert numbers[-1] == 202612241600 and numbers.count(202612241600) == 1
     assert "{" not in SQL and "}" not in SQL and b"\r" not in FILE.read_bytes()
 
 

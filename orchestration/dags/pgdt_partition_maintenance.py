@@ -5,7 +5,7 @@ One task, **premake**, daily: dt/ingest/partition_maintenance.py calls metadata.
 leaf up to the newest year holding a row plus two, and logs the leaves it created. So a newly published year has its leaf before its load, and
 dt/ingest/flow_reload.py reads the years it may load from the catalogue. It runs in the warehouse writers' pool and takes the database lock.
 The task runs as pgdt_platform, which may execute the function only through pgdt_ingest
-(db/migrate_202612241400_ingest_premake_execute.sql; decision 0065).
+(db/migrate_202612241600_ingest_premake_execute.sql; decision 0065).
 
 Retire condition: when the warehouse image ships pg_partman, partman.create_parent with p_premake owns these partitions and this task calls
 partman.run_maintenance_proc() instead; the function and this stand-in go.

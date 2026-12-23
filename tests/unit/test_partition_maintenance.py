@@ -1,7 +1,7 @@
 """migrate_202612241200 (metadata.premake_fiscal_year_partitions) and the DAG pgdt_partition_maintenance that calls it daily (#1904).
 
 Without a database: the migration's house shape (the refusal first, lock_timeout before the first DDL, assertions last), its grants (moved to
-pgdt_ingest by migrate_202612241400, test_migrate_202612241400.py), that neither
+pgdt_ingest by migrate_202612241600, test_migrate_202612241600.py), that neither
 it nor the DAG types a fiscal year, and that the DAG runs the maintenance module in the writers' pool. With a throwaway database (PGDT_TEST_DB,
 tests/unit/conftest.py): the function, as the migration declares it, in a schema of its own, makes the newest held year + 1 .. + p_premake and
 nothing else, makes nothing on its second call, raises naming the count when the DEFAULT leaf holds rows of a year it would make, and then an
@@ -48,7 +48,7 @@ def test_the_migration_has_the_house_shape_and_its_number_occurs_once():
     assert code.rindex("DO $$") > code.index(f"SELECT parent_table, leaf_table, leaf_year FROM {FN}();")
     assert not re.search(r"\b(DROP|DETACH|TRUNCATE|DELETE|UPDATE|INSERT)\b", code)
     numbers = sorted(int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql"))
-    assert numbers.count(202612241200) == 1                                              # migrate_202612241400 is above it
+    assert numbers.count(202612241200) == 1                                              # migrate_202612241600 is above it
     assert "{" not in SQL and "}" not in SQL and b"\r" not in FILE.read_bytes()
 
 
