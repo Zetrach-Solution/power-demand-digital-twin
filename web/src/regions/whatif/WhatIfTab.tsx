@@ -24,6 +24,7 @@ import {
   KINDS,
   KIND_ROW,
   NEW_PART,
+  ORDER_ROW,
   PARTS_MAX,
   SHARE,
   alreadyRun,
@@ -33,6 +34,7 @@ import {
   compareRunParts,
   compareRuns,
   connectionRowsOf,
+  dispatchOptions,
   dispatchesOf,
   fieldsOf,
   figuresOf,
@@ -41,6 +43,7 @@ import {
   focusAfterParts,
   loadConnectionsOf,
   nonFirmNeededOf,
+  orderControl,
   outOfRange,
   partOf,
   partRows,
@@ -53,6 +56,7 @@ import {
   specOf,
   tickable,
   typed,
+  type Blocker,
   type CompareRow,
   type CompareRunsPartRow,
   type CompareRunsRow,
@@ -231,13 +235,30 @@ export function WhatIfTab() {
 
   const blocked = blockers(parts);
   const combined = parts.length > 1;
-  const inputId = (position: number, f: Field) => `${id}-${position}-${f}`;
-  // Why Run cannot run: each blocking field's row, after its part's row in a combined project, joined as the page's language joins a list.
-  const reason = new Intl.ListFormat(lang === "ja" ? "ja-JP" : "en-GB", { type: "conjunction" }).format(
-    blocked.map(({ position, field }) =>
-      combined ? `${t("What-if, part", { n: nf(position + 1, lang, 0) })} ${t(FIELD_ROW[field])}` : t(FIELD_ROW[field]),
-    ),
-  );
+  // The control a blocker points at: its field's input, or for a problem of the order the part's kind or dispatch select.
+  const inputId = (b: Blocker) => `${id}-${b.position}-${"field" in b ? b.field : orderControl(b.rule)}`;
+  // Why Run cannot run: each blocking field's row, after its part's row in a combined project, then each problem of the order after its part's row, each
+  // list joined as the page's language joins a list.
+  const list = new Intl.ListFormat(lang === "ja" ? "ja-JP" : "en-GB", { type: "conjunction" });
+  const partRow = (position: number) => t("What-if, part", { n: nf(position + 1, lang, 0) });
+  const fieldsBlocked = blocked.flatMap((b) => ("field" in b ? [b] : []));
+  const orderBlocked = blocked.flatMap((b) => ("rule" in b ? [b] : []));
+  const reason = [
+    fieldsBlocked.length > 0 &&
+      t("What-if, submit, blocked", {
+        fields: list.format(
+          fieldsBlocked.map(({ position, field }) =>
+            combined ? `${partRow(position)} ${t(FIELD_ROW[field])}` : t(FIELD_ROW[field]),
+          ),
+        ),
+      }),
+    orderBlocked.length > 0 &&
+      t("What-if, submit, order", {
+        problems: list.format(orderBlocked.map(({ position, rule }) => `${partRow(position)} ${t(ORDER_ROW[rule])}`)),
+      }),
+  ]
+    .filter(Boolean)
+    .join(" ");
   const refused = base.error ?? submit.error ?? run.error ?? kpis.error;
   const status = run.data?.status;
   const rows = kpis.data ? compareRows(kpis.data, focus) : [];
@@ -254,7 +275,7 @@ export function WhatIfTab() {
     const first = blocked[0];
     if (first) {
       setTried(true);
-      document.getElementById(inputId(first.position, first.field))?.focus();
+      document.getElementById(inputId(first))?.focus();
       return;
     }
     if (!base.data) return;
@@ -276,6 +297,8 @@ export function WhatIfTab() {
             position={i}
             part={p}
             dispatches={dispatchesOf(parts, i)}
+            misordered={orderBlocked.flatMap((b) => (b.position === i ? [orderControl(b.rule)] : []))}
+            reasonId={`${id}-reason`}
             combined={combined}
             tried={tried}
             lang={lang}
@@ -313,7 +336,7 @@ export function WhatIfTab() {
         </button>
         {blocked.length > 0 && (
           <p id={`${id}-reason`} className="text-xs text-mute" data-testid="whatif-submit-reason">
-            {t("What-if, submit, blocked", { fields: reason })}
+            {reason}
           </p>
         )}
       </form>
@@ -405,6 +428,8 @@ function PartFields({
   position,
   part,
   dispatches,
+  misordered,
+  reasonId,
   combined,
   tried,
   lang,
@@ -416,6 +441,9 @@ function PartFields({
   part: Part;
   /** The dispatch modes offered (`dispatchesOf`): capture only after an added PV. */
   dispatches: Dispatch[];
+  /** The selects a problem of the order points at (`orderControl`): each is marked invalid and described by Run's reason. */
+  misordered: ("kind" | "dispatch")[];
+  reasonId: string;
   combined: boolean;
   tried: boolean;
   lang: Lang;
@@ -425,6 +453,8 @@ function PartFields({
   const { t } = useTranslation("headroom");
   const { kind, values, unreadable, profile, dispatch, connection } = part;
   const select = "min-h-7 w-full rounded-ctl border border-line bg-surface px-2 max-desk:min-h-11";
+  const flagged = (c: "kind" | "dispatch") =>
+    misordered.includes(c) ? { "aria-invalid": true, "aria-describedby": reasonId } : {};
   return (
     <fieldset className="space-y-2" data-testid="whatif-part" data-position={position}>
       {combined && <legend className="font-medium">{t("What-if, part", { n: nf(position + 1, lang, 0) })}</legend>}
@@ -439,6 +469,7 @@ function PartFields({
           onChange({ kind: e.target.value as Kind, unreadable: flagsKept(part, e.target.value as Kind) })
         }
         data-testid="whatif-kind"
+        {...flagged("kind")}
       >
         {KINDS.map((k) => (
           <option key={k} value={k}>
@@ -492,8 +523,9 @@ function PartFields({
             value={dispatch}
             onChange={(e) => onChange({ dispatch: e.target.value as Dispatch })}
             data-testid="whatif-dispatch"
+            {...flagged("dispatch")}
           >
-            {dispatches.map((d) => (
+            {dispatchOptions(dispatches, dispatch).map((d) => (
               <option key={d} value={d}>
                 {t(DISPATCH_ROW[d])}
               </option>

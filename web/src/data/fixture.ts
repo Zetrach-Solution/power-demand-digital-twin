@@ -16,6 +16,7 @@ import {
 import { ApiError } from "./api";
 import { fixtureDatasets } from "./fixtureDatasets";
 import BOUNDS from "./scenarioBounds.json" with { type: "json" };
+import { orderProblems } from "./scenarioOrder";
 import { decodeUnits } from "./stationScope";
 import { SERVED_COPY } from "./strings.served";
 import type {
@@ -830,6 +831,9 @@ export function createFixtureData(
   return {
     getScenarioBaseCase: async () => baseCase,
     submitScenario: async (spec) => {
+      // The API refuses an order of parts its spec refuses (spec.py), and so does the fixture.
+      if (orderProblems(spec.modifications ?? []).length > 0)
+        throw new ApiError(422, { code: "invalid", message: "the order of the modifications is refused" });
       const spec_hash = hashOf(JSON.stringify(spec));
       const old = [...runs.values()].find(
         (r) =>

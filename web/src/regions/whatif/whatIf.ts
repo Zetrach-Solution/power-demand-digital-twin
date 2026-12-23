@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import { ApiError } from "@/data/api";
 import BOUNDS from "@/data/scenarioBounds.json";
+import { orderProblems, type OrderProblem, type OrderRule } from "@/data/scenarioOrder";
 import { HOURS } from "@/data/types";
 import type {
   HeadroomKind,
@@ -100,6 +101,12 @@ export const DISPATCHES: [Dispatch, ...Dispatch[]] = ["reverse_flow", "peak_shav
  */
 export const dispatchesOf = (parts: Pick<Part, "kind">[], index: number): Dispatch[] =>
   parts.slice(0, index).some((p) => p.kind === "add_pv") ? DISPATCHES : DISPATCHES.filter((d) => d !== "capture");
+/**
+ * The dispatch modes the select lists: those offered, and the part's own even when it is no longer offered, so the select shows what the request sends and
+ * a member's choice is never changed silently (#1857); the order's blocker then names it.
+ */
+export const dispatchOptions = (offered: Dispatch[], current: Dispatch): Dispatch[] =>
+  offered.includes(current) ? offered : DISPATCHES.filter((d) => d === current || offered.includes(d));
 /** Added load's connections, as the API names them; the first, firm, is its default. */
 export type Connection = Extract<Modification, { type: "add_load" }>["connection"];
 export const CONNECTIONS: [Connection, ...Connection[]] = ["firm", "flexible"];
@@ -218,21 +225,37 @@ export function specOf(base: ScenarioBaseCase, station_id: string, parts: Part[]
   return { base_case: base, modifications: parts.map((p) => modificationOf(station_id, p)) };
 }
 
-/** A field that blocks the run: its part's place in the order (from 0) and the field. */
-export interface Blocker {
-  position: number;
-  field: Field;
-}
+/** What blocks the run: its part's place in the order (from 0) and either a field or a rule of the order of parts the API refuses (`orderProblems`). */
+export type Blocker = { position: number; field: Field } | OrderProblem;
 
-/** Every field of every part that `outOfRange` refuses, an empty or unreadable one included, in the order the form draws them (#1632, #1710). */
-export const blockers = (parts: Part[]): Blocker[] =>
-  parts.flatMap((p, position) =>
+/** The order of the parts as the spec carries it: each kind, and a store's dispatch. */
+const orderOf = (parts: Part[]) =>
+  parts.map((p) => ({ type: p.kind, dispatch: p.kind === "add_storage" ? p.dispatch : undefined }));
+
+/**
+ * Every field of every part that `outOfRange` refuses, an empty or unreadable one included, in the order the form draws them (#1632, #1710); then every
+ * problem of the parts' order (`orderProblems`), so the form spares a member the API's refusal (#1857).
+ */
+export const blockers = (parts: Part[]): Blocker[] => [
+  ...parts.flatMap((p, position) =>
     fieldsOf(p)
       .filter((f) => outOfRange(p.values[f], boundOf(p.kind, f), p.unreadable[f]) !== null)
       .map((field) => ({ position, field })),
-  );
+  ),
+  ...orderProblems(orderOf(parts)),
+];
 
-/** True when no field blocks the run: the one rule that also names the fields (`blockers`). */
+/** Each rule of the order of parts as its copy row names it, with the remedy. */
+export const ORDER_ROW: Record<OrderRule, string> = {
+  pv_after_store: "What-if, order, pv after store",
+  capture_without_pv: "What-if, order, capture without pv",
+  second_capture: "What-if, order, second capture",
+};
+
+/** The select a submit attempt focuses for a problem of the order: the added PV's kind, or the store's dispatch. */
+export const orderControl = (rule: OrderRule): "kind" | "dispatch" => (rule === "pv_after_store" ? "kind" : "dispatch");
+
+/** True when nothing blocks the run: the one rule that also names what blocks it (`blockers`). */
 export const partsValid = (parts: Part[]) => blockers(parts).length === 0;
 
 /** The project's size in kW, the figure set against the headroom: a store's power. */
