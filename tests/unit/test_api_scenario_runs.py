@@ -41,6 +41,7 @@ from dt.api import store as pubstore  # noqa: E402
 from dt.api.routes import scenarios  # noqa: E402
 from dt.api.routes.scenarios import NOT_READY as NOT_READY_BODY  # noqa: E402
 from dt.core import disclosure_rules  # noqa: E402
+from dt.core.fiscal_calendar import fiscal_year_hours  # noqa: E402
 from dt.publish import product_text  # noqa: E402
 from pddt_scenarios.limits import MODIFICATIONS_MAX, RUN_COST_MAX, SPEC_JSON_BYTES_MAX  # noqa: E402
 from pddt_scenarios.spec import PUBLISHED_WEATHER_YEAR, ScenarioSpec, model_name_of, spec_hash  # noqa: E402
@@ -1688,6 +1689,19 @@ def test_a_flexible_load_with_a_non_firm_share_is_accepted_and_stored_with_it(tm
     assert store.calls[0][3]["modifications"][0]["non_firm_share"] == 0.3
 
 
+HOURS_FY2024 = fiscal_year_hours(2024)
+SHAPE = np.random.default_rng(1910).uniform(0, 1000, HOURS_FY2024).tolist()   # full-precision values: about 160 kB of JSON
+
+
+def test_a_load_with_a_custom_profile_of_a_whole_year_is_accepted_and_stored_with_it(tmp_path, audit):
+    store, airflow = FakeStore(), FakeAirflow()
+    body = {**SPEC, "modifications": [{**LOAD, "profile": "custom", "shape_kw": SHAPE}]}
+    assert len(json.dumps(body)) > 100_000
+    got = post(write_app(tmp_path, store, airflow), body)
+    assert got["status"] == 202 and json.loads(got["body"])["spec_hash"] == spec_hash(ScenarioSpec.model_validate(body))
+    assert store.calls[0][3]["modifications"][0]["shape_kw"] == SHAPE
+
+
 def test_the_same_spec_again_and_with_a_default_written_out_is_the_same_run_and_the_trigger_is_idempotent(tmp_path, audit):
     store, airflow = FakeStore(), FakeAirflow()
     app = write_app(tmp_path, store, airflow)
@@ -1762,6 +1776,11 @@ def _over_the_cost_cap():
     # a non-firm share: a firm load with one, and one sent as a string (#1770)
     {**SPEC, "modifications": [{**LOAD, "connection": "firm", "non_firm_share": 0.3}]},
     {**SPEC, "modifications": [{**LOAD, "non_firm_share": "0.3"}]},
+    # a custom profile: of another length than the weather year's hours, without its shape, or a shape with another profile
+    {**SPEC, "modifications": [{**LOAD, "profile": "custom", "shape_kw": SHAPE[:-24]}]},
+    {**SPEC, "modifications": [{**LOAD, "profile": "custom", "shape_kw": SHAPE + SHAPE[:24]}]},
+    {**SPEC, "modifications": [{**LOAD, "profile": "custom"}]},
+    {**SPEC, "modifications": [{**LOAD, "profile": "flat", "shape_kw": SHAPE}]},
     # a repeated member name (I-JSON, RFC 7493 §2.3), nested and at the top
     b'{"base_case": {"model_name": "estimate", "weather_year": 2024}, "modifications": '
     b'[{"type": "add_pv", "station_id": "A/1", "size_kw": 0, "size_kw": 500}]}',
