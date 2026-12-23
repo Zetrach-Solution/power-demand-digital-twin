@@ -277,6 +277,42 @@ export const HEADROOM_KINDS: Record<Kind, HeadroomKind[]> = {
   add_pv: ["reverse"],
 };
 
+/** A side whose project total is above the substation's operating capacity (#1886): the total in kW and the capacity in MW. */
+export interface BeyondCapacity {
+  side: HeadroomKind;
+  totalKw: number;
+  capacityMw: number;
+}
+
+/** The copy row of each side's capacity notice, keyed by the side of the margin as the month-hour rows are. */
+export const CAPACITY_ROW: Record<HeadroomKind, string> = {
+  load: "What-if, capacity, forward",
+  reverse: "What-if, capacity, reverse",
+};
+
+/** A part's size in kW as `sizeKw` reads it, a modification's as `projectOf` does; NaN for a size the form holds empty or unreadable. */
+function kwOf(item: Part | Modification): { kind: Kind; kw: number } {
+  if (!("values" in item)) return { kind: item.type, kw: projectOf(item).size };
+  const field = item.kind === "add_storage" ? "power_kw" : "size_kw";
+  const empty = item.unreadable[field] === true || item.values[field].trim() === "";
+  return { kind: item.kind, kw: empty ? Number.NaN : sizeKw(item.kind, item.values) };
+}
+
+/**
+ * The sides, load then reverse, whose summed size is above the substation's operating capacity itself, not its margin (#1886): each part counts on the sides
+ * its kind bears on (`HEADROOM_KINDS`), a store's power on both. A pre-application screen against the rating, a notice that never blocks Run. None when the
+ * capacity is unknown or a size is empty or unreadable.
+ */
+export function beyondCapacity(items: readonly (Part | Modification)[], capacityMw: number | null | undefined): BeyondCapacity[] {
+  if (capacityMw === null || capacityMw === undefined) return [];
+  const sized = items.map(kwOf);
+  if (sized.some((s) => !Number.isFinite(s.kw))) return [];
+  return (["load", "reverse"] as const).flatMap((side) => {
+    const totalKw = sized.reduce((sum, s) => (HEADROOM_KINDS[s.kind].includes(side) ? sum + s.kw : sum), 0);
+    return totalKw > capacityMw * 1000 ? [{ side, totalKw, capacityMw }] : [];
+  });
+}
+
 /** The write route answers an organisation's earlier run of the same spec with that run's own status: anything but a new run's `queued` is "already run". */
 export const alreadyRun = (a: ScenarioRunAccepted) => a.status !== "queued";
 
