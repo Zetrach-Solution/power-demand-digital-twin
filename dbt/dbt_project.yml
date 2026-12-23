@@ -218,6 +218,12 @@ models:
       +materialized: view
       +contract:
         enforced: true
+      # The engine's login, pgdt_engine, alone reads its inputs (decision 0080 point 2), on the prod target only: SELECT by dbt's grants, and
+      # USAGE on the schema by a post-hook, which runs only when a model is built, never under the read-only dbt test.
+      substation_load:
+        +grants:
+          select: "{{ (['pgdt_engine'] if target.name == 'prod' else []) | as_native }}"
+        +post-hook: "{{ pgdt_engine_input_usage() }}"
     # The views readers read under their own names (#1245): each in its reader's schema (var reader_schemas), with an enforced contract, its
     # descriptions written to the database as the view's and its columns' comments, and its readers' privileges as grants. Off on dev: the dev login
     # may create nothing outside dbt_dev. The ci targets parse them, so contract C43 sees each name declared, and build nothing.

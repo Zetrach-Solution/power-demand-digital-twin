@@ -148,9 +148,10 @@ def test_each_model_is_the_engines_file_granted_to_the_engines_login_alone_on_pr
         table = name.removeprefix("substation_load_")
         assert m["config"]["meta"]["engine_input"] == f"{table}.parquet"
         assert [c["name"] for c in m["columns"]] == list(ENGINE_SCHEMAS[table].columns)
-        assert m["config"]["grants"] == {"select": "{{ (['pgdt_engine'] if target.name == 'prod' else []) | as_native }}"}
-    others = yaml.safe_load(M.MODELS_FILE.read_text(encoding="utf-8"))["models"]
-    assert not [m["name"] for m in others if m["name"] not in props and (m.get("config") or {}).get("grants")]
+        assert "grants" not in m["config"]                                    # the folder's grant holds (#1725)
+    assert MODELS_DIR in M.MODELS_FILE.parents
+    folder = yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))["models"]["pgdt"]["engine_inputs"]["substation_load"]
+    assert folder["+grants"] == {"select": "{{ (['pgdt_engine'] if target.name == 'prod' else []) | as_native }}"}
 
 
 def test_each_model_reads_only_its_snapshot_table_and_only_the_latest_version():
