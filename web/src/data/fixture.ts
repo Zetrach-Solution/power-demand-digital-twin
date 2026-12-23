@@ -713,6 +713,8 @@ export function createFixtureData(
   };
   const runs = new Map<string, Kept>(JSON.parse(kept?.getItem(KEPT_RUNS) ?? "[]") as [string, Kept][]);
   const keep = () => kept?.setItem(KEPT_RUNS, JSON.stringify([...runs]));
+  // Each run's KPI rows, made at its first page read and held in memory alone, never in the keeper.
+  const kpisOf = new Map<string, ScenarioKpiRow[]>();
   if (refreshed) {
     for (const r of runs.values()) r.build = BUILDS.earlier.id;
     keep();
@@ -832,11 +834,16 @@ export function createFixtureData(
       const r = runOf(id);
       if (r.run.status !== "succeeded")
         throw new ApiError(409, { code: "not_ready", message: "not ready", status: r.run.status });
-      // Ordered by station, then KPI, as the route orders them.
+      // Ordered by station, then KPI, as the route orders them. Computed once a run, as the engine stores them: a run's spec never changes, and every page
+      // computing the sweeps again made reading a run with storage quadratic in its rows.
       const sortKey = (k: ScenarioKpiRow) => `${k.station_id}\u0000${k.kpi}`;
-      const rows = specKpisOf(r.spec.modifications ?? [], (s) => years[at(s)]!).sort((a, b) =>
-        sortKey(a) < sortKey(b) ? -1 : 1,
-      );
+      let rows = kpisOf.get(id);
+      if (!rows) {
+        rows = specKpisOf(r.spec.modifications ?? [], (s) => years[at(s)]!).sort((a, b) =>
+          sortKey(a) < sortKey(b) ? -1 : 1,
+        );
+        kpisOf.set(id, rows);
+      }
       const from = Number(cursor ?? 0);
       const more = from + 2 < rows.length;
       return {
