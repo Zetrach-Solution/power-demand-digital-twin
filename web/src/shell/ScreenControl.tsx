@@ -154,6 +154,29 @@ export function useScreenLegend(): LegendMark | null {
   };
 }
 
+/**
+ * What an invalid number field says under itself (WCAG 2.2 SC 3.3.1 and 3.3.3): the message, its `id` the field's aria-describedby and aria-errormessage while it is shown. Its polite live
+ * region stays mounted while the field is, so a screen reader announces the message once, when it appears (SC 4.1.3), never on each keystroke.
+ */
+function FieldMessage({ id, text, testId }: { id: string; text: string | null; testId: string }) {
+  return (
+    <div aria-live="polite" data-testid={`${testId}-live`}>
+      {text !== null && (
+        <p id={id} className="mt-0.5 text-[11px] text-ink" data-testid={testId}>
+          {text}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A number field's ARIA attributes: invalid, and pointing at its message, only while what is typed cannot be read. */
+const invalidProps = (bad: boolean, id: string) => ({
+  "aria-invalid": bad,
+  "aria-describedby": bad ? id : undefined,
+  "aria-errormessage": bad ? id : undefined,
+});
+
 /** One condition's four fields: quantity, statistic, operator and value. No default value: the field is empty until the member types. */
 function ConditionRow({ index, c, removable }: { index: number; c: Condition; removable: boolean }) {
   const { t } = useTranslation("workbench");
@@ -165,8 +188,15 @@ function ConditionRow({ index, c, removable }: { index: number; c: Condition; re
   const [arg, setArg] = useTyped(c.arg, (s) => parseArg(c.statistic, s));
   const put = (next: Partial<Condition>) => update(index, { ...c, ...next });
   const invalid = (s: string) => s.trim() !== "" && parseValue(s) === null;
-  const argRow =
-    c.statistic === "percentile" ? "Screen, statistic, percentile, field" : "Screen, statistic, hours above, field";
+  const argBad = arg.trim() !== "" && parseArg(c.statistic, arg) === null;
+  // Several conditions can be open at once, so each message's id is the row's own.
+  const id = useId();
+  const [argId, lowId, highId] = [`${id}-arg`, `${id}-low`, `${id}-high`];
+  const percentile = c.statistic === "percentile";
+  const argRow = percentile ? "Screen, statistic, percentile, field" : "Screen, statistic, hours above, field";
+  const argInvalidRow = percentile
+    ? "Screen, statistic, percentile, invalid"
+    : "Screen, statistic, hours above, invalid";
   return (
     <fieldset className="space-y-1.5 rounded-ctl border border-line p-2" data-testid={`screen-condition-${index}`}>
       <div className="flex items-start gap-1">
@@ -220,21 +250,24 @@ function ConditionRow({ index, c, removable }: { index: number; c: Condition; re
         </select>
       )}
       {takesArg(c) && (
-        <label className="block">
-          <span className="block text-[11px] text-mute">{t(argRow)}</span>
-          <input
-            type="text"
-            inputMode={c.statistic === "percentile" ? "numeric" : "decimal"}
-            value={arg}
-            aria-invalid={arg.trim() !== "" && parseArg(c.statistic, arg) === null}
-            onChange={(e) => {
-              setArg(e.target.value);
-              put({ arg: parseArg(c.statistic, e.target.value) });
-            }}
-            className={FIELD}
-            data-testid={`screen-arg-${index}`}
-          />
-        </label>
+        <div>
+          <label className="block">
+            <span className="block text-[11px] text-mute">{t(argRow)}</span>
+            <input
+              type="text"
+              inputMode={percentile ? "numeric" : "decimal"}
+              value={arg}
+              {...invalidProps(argBad, argId)}
+              onChange={(e) => {
+                setArg(e.target.value);
+                put({ arg: parseArg(c.statistic, e.target.value) });
+              }}
+              className={FIELD}
+              data-testid={`screen-arg-${index}`}
+            />
+          </label>
+          <FieldMessage id={argId} text={argBad ? t(argInvalidRow) : null} testId={`screen-arg-error-${index}`} />
+        </div>
       )}
       <select
         className={FIELD}
@@ -252,38 +285,53 @@ function ConditionRow({ index, c, removable }: { index: number; c: Condition; re
           </option>
         ))}
       </select>
-      <div className="flex items-end gap-2">
-        <label className="block min-w-0 flex-1">
-          <span className="block text-[11px] text-mute">{t("Screen, value")}</span>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={low}
-            aria-invalid={invalid(low)}
-            onChange={(e) => {
-              setLow(e.target.value);
-              put({ value: parseValue(e.target.value) });
-            }}
-            className={FIELD}
-            data-testid={`screen-value-${index}`}
-          />
-        </label>
-        {c.op === "between" && (
-          <label className="block min-w-0 flex-1">
-            <span className="block text-[11px] text-mute">{t("Screen, value, second")}</span>
+      {/* Top-aligned, so a message under one value leaves the other field where it is. */}
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <label className="block">
+            <span className="block text-[11px] text-mute">{t("Screen, value")}</span>
             <input
               type="text"
               inputMode="decimal"
-              value={high}
-              aria-invalid={invalid(high)}
+              value={low}
+              {...invalidProps(invalid(low), lowId)}
               onChange={(e) => {
-                setHigh(e.target.value);
-                put({ high: parseValue(e.target.value) });
+                setLow(e.target.value);
+                put({ value: parseValue(e.target.value) });
               }}
               className={FIELD}
-              data-testid={`screen-high-${index}`}
+              data-testid={`screen-value-${index}`}
             />
           </label>
+          <FieldMessage
+            id={lowId}
+            text={invalid(low) ? t("Screen, value, invalid") : null}
+            testId={`screen-value-error-${index}`}
+          />
+        </div>
+        {c.op === "between" && (
+          <div className="min-w-0 flex-1">
+            <label className="block">
+              <span className="block text-[11px] text-mute">{t("Screen, value, second")}</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={high}
+                {...invalidProps(invalid(high), highId)}
+                onChange={(e) => {
+                  setHigh(e.target.value);
+                  put({ high: parseValue(e.target.value) });
+                }}
+                className={FIELD}
+                data-testid={`screen-high-${index}`}
+              />
+            </label>
+            <FieldMessage
+              id={highId}
+              text={invalid(high) ? t("Screen, value, invalid") : null}
+              testId={`screen-high-error-${index}`}
+            />
+          </div>
         )}
       </div>
     </fieldset>

@@ -116,9 +116,12 @@ export function screen(
   return { flags, n, w, k: total - w, total, noValues: false };
 }
 
-/** The typed value, in MW: any number, negative, zero or positive; an empty or invalid entry is null. */
+/**
+ * The typed value, in MW: any number, negative, zero or positive; an empty or invalid entry is null. The text is NFKC-normalised first, as search and the datasets fold it, so full-width
+ * digits, commas and minus signs typed with a Japanese IME read as their ASCII forms.
+ */
 export function parseValue(text: string): number | null {
-  const t = text.trim().replace(/,/g, "").replace("−", "-");
+  const t = text.normalize("NFKC").trim().replace(/,/g, "").replace("−", "-");
   if (!/^-?\d+(\.\d+)?$/.test(t)) return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
@@ -126,10 +129,10 @@ export function parseValue(text: string): number | null {
 
 /**
  * The statistic's own number as typed, or null. For a percentile, a whole number from 1 to 99. For the hours above a value, a plain decimal in MW of at most seven whole and six decimal
- * digits and at most 1,000,000 either way: what the API accepts, so a number the member types is never one it refuses.
+ * digits and at most 1,000,000 either way: what the API accepts, so a number the member types is never one it refuses. Full-width input is NFKC-normalised first, as in parseValue.
  */
 export function parseArg(statistic: Statistic, text: string): number | null {
-  const t = text.trim().replace(/,/g, "").replace("−", "-");
+  const t = text.normalize("NFKC").trim().replace(/,/g, "").replace("−", "-");
   if (statistic === "percentile") {
     if (!/^\d{1,2}$/.test(t)) return null;
     const p = Number(t);
