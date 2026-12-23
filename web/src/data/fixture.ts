@@ -387,6 +387,28 @@ function curtailedAt(mods: Modification[], y: Year) {
   return { pv: new Array<number>(HOURS).fill(0), load };
 }
 
+/**
+ * The storage operating profile at a station, as the hourly file gives it (#1832): each store charges `power_kw * duration_h / 12` kW in the first 12
+ * hours of every day and gives back its round-trip efficiency of it in the other 12, so `kw`'s positive hours sum to the KPI rows' `charged_energy_kwh`
+ * and `soc_kwh`, the energy held at the end of each hour, stays between 0 and the energy capacity. The stores at the station are summed; a synthetic cycle
+ * that moves no flow here, never the engine's dispatch.
+ */
+function storageAt(mods: Modification[]) {
+  const kw = new Array<number>(HOURS).fill(0);
+  const soc_kwh = new Array<number>(HOURS).fill(0);
+  for (const m of mods) {
+    if (m.type !== "add_storage") continue;
+    const full = m.power_kw * m.duration_h * m.round_trip_efficiency;
+    for (let h = 0; h < HOURS; h++) {
+      const k = h % 24;
+      kw[h] = kw[h]! + (k < 12 ? (m.power_kw * m.duration_h) / 12 : -full / 12);
+      // The state of charge from the hour of the day, not a running sum, so floating point never takes it past full or below empty.
+      soc_kwh[h] = soc_kwh[h]! + (full * (k < 12 ? k + 1 : 23 - k)) / 12;
+    }
+  }
+  return { kw, soc_kwh };
+}
+
 /** One modification's KPIs with the names its modification type documents (D1 to D3), on synthetic values from the fixture's own series. */
 function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
   const row = (kpi: string, value: number) => ({ station_id: m.station_id, kpi, value });
@@ -894,9 +916,10 @@ export function createFixtureData(
       const title = SERVED_COPY["headroom"]![lang]!["What-if, file, title"]!.replace("{built}", day);
       const eol = String.fromCharCode(13, 10);
       const head =
-        "station_key,hour_jst,net_flow_without_project_kw,net_flow_with_project_kw,net_flow_change_kw,demand_change_kw,pv_change_kw,pv_curtailed_kw,load_curtailed_kw";
+        "station_key,hour_jst,net_flow_without_project_kw,net_flow_with_project_kw,net_flow_change_kw,demand_change_kw,pv_change_kw,pv_curtailed_kw,load_curtailed_kw,storage_kw,storage_soc_kwh";
       const lines = hours.flatMap((d) => {
         const y = years[at(d.station_id)]!;
+        const storage = storageAt((r.spec.modifications ?? []).filter((m) => m.station_id === d.station_id));
         return d.net_flow_kw.map((change, h) => {
           const without = same ? y.net[h]! * 1000 : null;
           const stamp = `${new Date(Date.UTC(2024, 3, 1, h)).toISOString().slice(0, 19)}+09:00`;
@@ -908,6 +931,8 @@ export function createFixtureData(
             d.pv_kw[h]!,
             d.pv_curtailed_kw?.[h] ?? null,
             d.load_curtailed_kw?.[h] ?? null,
+            storage.kw[h]!,
+            storage.soc_kwh[h]!,
           ];
           return [d.station_id, stamp, ...cells.map((v) => (v === null ? "" : String(v)))].join(",");
         });

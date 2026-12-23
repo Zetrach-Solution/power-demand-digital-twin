@@ -47,7 +47,7 @@ for (const lang of ["en", "ja"] as const)
       .split("\r\n");
     expect(lines[0]).toBe(`# ${rows["What-if, file, title"]!.replace("{built}", named![1]!)}`);
     expect(lines.find((l) => !l.startsWith("# "))).toBe(
-      "station_key,hour_jst,net_flow_without_project_kw,net_flow_with_project_kw,net_flow_change_kw,demand_change_kw,pv_change_kw,pv_curtailed_kw,load_curtailed_kw",
+      "station_key,hour_jst,net_flow_without_project_kw,net_flow_with_project_kw,net_flow_change_kw,demand_change_kw,pv_change_kw,pv_curtailed_kw,load_curtailed_kw,storage_kw,storage_soc_kwh",
     );
     await expect(page.getByTestId("whatif-download-failed")).toHaveCount(0);
   });
