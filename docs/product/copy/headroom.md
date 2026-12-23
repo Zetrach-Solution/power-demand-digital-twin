@@ -517,6 +517,14 @@ first. The rows live here, not in a file of their own, because the tab is part o
   the run refuses, "What-if, submit, order" sits under Run the same way: `{problems}` lists the row of each rule broken,
   "What-if, order, pv after store", "capture without pv" or "second capture", after its "What-if, part" row, and a try moves the focus to that part's kind or dispatch.
   Before anything is typed, every number field shows its accepted range under it, "What-if, accepts", or "What-if, accepts, above" for a range open at its minimum.
+- **Your own load profile** ([#1930](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1930)):
+  choosing "What-if, profile, custom" shows a file input labelled "What-if, profile, file", with "What-if, profile, file,
+  hint" under it (`{hours}`, the base case's fiscal year counted from its weather year, never written). A file read
+  shows "What-if, profile, file, read"; a re-opened run's profile, "What-if, profile, file, carried". A file with
+  problems lists them under the input, one row per line of the file ("number", "columns", "below", "above",
+  "refused") or for the whole file ("count", "zero", "size", "refused, whole"), at most twenty then "What-if, profile,
+  file, more". `{min}`, `{max}` and `{bytes}` come from the API's bounds. Until a file passes, "What-if, submit,
+  profile" sits under Run. A refusal of the profile's hours by the service is listed the same way, never in its own words.
 - **The result as a file** ([#1467](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1467)): "What-if,
   download, csv" and "geojson" fetch GET /v1/scenarios/runs/{run_id}/export. The file's `#` header block is "What-if,
   file, title" (`{built}`, the data date), "What-if, file, project" once per modification (`{kind}` a "What-if, kind"
@@ -682,6 +690,20 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, profile, flat | The same in every hour, as a data centre |
 | What-if, profile, demand | Shaped like this substation's demand |
 | What-if, profile, custom | Your own hourly load profile |
+| What-if, profile, file | Hourly load profile (CSV file) |
+| What-if, profile, file, hint | {hours} rows, one per hour from 1 April {year} 00:00, any unit; the size stays the peak |
+| What-if, profile, file, read | {name}: {rows} rows read. The peak hour is {at}. |
+| What-if, profile, file, carried | This run's own profile, {hours} hours, is kept. Choose a file to replace it. |
+| What-if, profile, file, number | Row {row}: not a number. Use digits, with one decimal point at most. |
+| What-if, profile, file, columns | Row {row}: more than one column. Keep one value per row. |
+| What-if, profile, file, below | Row {row}: below {min}. |
+| What-if, profile, file, above | Row {row}: above {max}. |
+| What-if, profile, file, count | {n} rows read; {hours} are needed, one per hour of the year. |
+| What-if, profile, file, zero | No value is above zero, so there is no shape to scale to the size. |
+| What-if, profile, file, size | The file is larger than {bytes} bytes, more than a year of hourly values needs. Choose a file with one value per row. |
+| What-if, profile, file, more | And {n} more rows. |
+| What-if, profile, file, refused | Row {row}: refused by the service. |
+| What-if, profile, file, refused, whole | The profile was refused by the service. Check that it has one value for each hour of the year. |
 | What-if, dispatch | How the storage runs |
 | What-if, dispatch, reverse flow | Charges from reverse flow, discharges into load |
 | What-if, dispatch, peak shave | Peak shaving: discharges above the operating margin, charges from the grid below it |
@@ -703,6 +725,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, submit | Run |
 | What-if, submit, blocked | To run, enter a value in range for: {fields}. |
 | What-if, submit, order | To run, change the order of the parts: {problems}. |
+| What-if, submit, profile | To run, choose a file that passes every check for: {fields}. |
 | What-if, order, pv after store | an added PV comes after a store that runs in peak shaving or captures curtailed PV, so list the added PV above the store |
 | What-if, order, capture without pv | a store set to capture curtailed PV has no added PV above it, so list an added PV above it or choose another way for it to run |
 | What-if, order, second capture | a second store is set to capture curtailed PV, and only one can, so choose another way for this one to run |
@@ -918,6 +941,20 @@ JA UI copy:
 | What-if, profile, flat | 毎時同じ(データセンターなど) |
 | What-if, profile, demand | この配変の需要と同じ形 |
 | What-if, profile, custom | 持ち込んだ1時間ごとの負荷の形 |
+| What-if, profile, file | 1時間ごとの負荷の形(CSVファイル) |
+| What-if, profile, file, hint | {year}年4月1日0時から1時間に1行ずつ、{hours}行。単位は問わず、規模は最も大きい時間の値のままです |
+| What-if, profile, file, read | {name}:{rows}行を読み込みました。最も大きい時間は{at}です。 |
+| What-if, profile, file, carried | この試算で使った{hours}時間分の形をそのまま使います。ファイルを選ぶと置き換わります。 |
+| What-if, profile, file, number | {row}行目:数値として読み取れません。半角数字で、小数点は1つまでにしてください。 |
+| What-if, profile, file, columns | {row}行目:列が2つ以上あります。1行に値を1つだけ書いてください。 |
+| What-if, profile, file, below | {row}行目:{min}より小さい値です。 |
+| What-if, profile, file, above | {row}行目:{max}より大きい値です。 |
+| What-if, profile, file, count | 読み込めたのは{n}行です。1年の1時間ごとに1行、{hours}行が必要です。 |
+| What-if, profile, file, zero | ゼロより大きい値が1つもないため、規模に合わせる形がありません。 |
+| What-if, profile, file, size | ファイルが{bytes}バイトを超えており、1年分の1時間ごとの値には大きすぎます。1行に値が1つのファイルを選んでください。 |
+| What-if, profile, file, more | ほかに{n}行あります。 |
+| What-if, profile, file, refused | {row}行目:サービスが受け付けませんでした。 |
+| What-if, profile, file, refused, whole | サービスがこの形を受け付けませんでした。1年の1時間ごとに値が1つずつあるか確かめてください。 |
 | What-if, dispatch | 蓄電池の運転方法 |
 | What-if, dispatch, reverse flow | 逆潮流で充電し、需要に向けて放電する |
 | What-if, dispatch, peak shave | ピークカット運転:運用マージンを超える分を放電し、下回る時間に系統から充電する |
@@ -939,6 +976,7 @@ JA UI copy:
 | What-if, submit | 試算する |
 | What-if, submit, blocked | {fields}に範囲内の値を入力すると試算できます。 |
 | What-if, submit, order | 要素の順を変えると試算できます:{problems}。 |
+| What-if, submit, profile | {fields}に、すべての確認を通るファイルを選ぶと試算できます。 |
 | What-if, order, pv after store | ピークカット運転または抑制される太陽光発電で充電する蓄電池の後に太陽光発電の追加が並んでいるため、太陽光発電の追加を蓄電池の上に並べてください |
 | What-if, order, capture without pv | 抑制される太陽光発電で充電する蓄電池の上に太陽光発電の追加がないため、太陽光発電の追加をその上に並べるか、別の運転方法を選んでください |
 | What-if, order, second capture | 抑制される太陽光発電で充電する蓄電池は1つだけのため、この蓄電池には別の運転方法を選んでください |
