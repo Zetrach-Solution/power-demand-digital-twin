@@ -1573,7 +1573,7 @@ so there is no read-only path; and its state holds the ping URLs.
 No pull request may reach a runner with Docker or a deploy label ([Zetrach-Solution/power-grid-dt-history#1809](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/1809)). `.github/runners.yaml` records the intended custom labels of each self-hosted runner, and `tests/unit/test_runner_labels.py` holds the workflows and that file to it on every pull request (`governance/runner_labels.py` says what each check reads). Every self-hosted runner is on ESI: the runner pool `esi-db` ("Runner pool on ESI") and the deploy runner of `pgdt-svc` ("Deploying to an ESI account"). The Windows host runs no PGDT runner, and a job that selected a label of its retired runners (`unit`, `contracts-ro`, `deploy-staging`, `pgdt-ai`, `deploy`) would find no declared runner, which the check reports. CI cannot read the live labels, so the file is what is checked; the Lead compares it with GitHub after any change to a runner. Read-only, from the main checkout:
 
 ```bash
-```bash
+PGDT_APP_KEY="$(cat ../PGDT_state/secrets/agents_app_key_path.txt)" .venv/Scripts/python.exe -I governance/as_app.py -- gh api --paginate repos/Zetrach-Solution/power-demand-digital-twin/actions/runners | .venv/Scripts/python.exe -I governance/runner_labels.py compare
 ```
 
 It prints one line per runner (`same`, `differs`, `declared only`, `live only`) and exits 1 on any difference. A runner removed from the file
