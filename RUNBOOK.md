@@ -1437,11 +1437,11 @@ out of these folders to escape the sum is a review finding. The agent brief, the
 
 | Tier | Runs on | Content |
 |---|---|---|
-| T1, the pull request gate | every push to a pull request | `changes` (the path filter); the front end's types, lint, formatting and unit tests when `web/` changed; `unit tests (no database)`, the aggregate of its legs: ruff and mypy (which also holds that every import resolves) in one, the suite in three shards |
+| T1, the pull request gate | every push to a pull request | `changes` (the path filter); the front end's types, lint, formatting and unit tests when `web/` changed; `unit tests (no database)`: ruff, mypy (which also holds that every import resolves) and the suite in shards |
 | T2, the merge queue | every merge group | `unit tests (no database)` on the group's commit, the tests its change reaches from the group's parent commit |
 | T3, after the merge | a push to `main`, the schedule | `full_suite.yml`, `build_images.yml`'s GHCR publish, the scans |
 
-The ruleset requires `unit tests (no database)` only. A pull request that breaks a database contract is green on its checks; the database job finds it when it is run on request. The same contract runner and the same contracts run everywhere (contract C27, a unit test, counts them against the runner; the count does not change): every contract left in the runner reads the database, so only the database job runs it; the contracts that read none are unit tests (#492). T1 and T2 run the unit tests the change reaches (`--changed-from`), in three parallel shards ("The unit tests in shards", below).
+The ruleset requires `unit tests (no database)` only. A pull request that breaks a database contract is green on its checks; the database job finds it when it is run on request. The same contract runner and the same contracts run everywhere (contract C27, a unit test, counts them against the runner; the count does not change): every contract left in the runner reads the database, so only the database job runs it; the contracts that read none are unit tests (#492). The unit tests the change reaches (#547) are not chosen by path yet, so T1 still runs the whole suite, about a minute in parallel shards.
 
 **The end-to-end specs are in no tier.** The project lead ruled on 2026-12-08 that they leave CI: the product is not live yet, and a front-end change is checked by hand in the UI inner loop. `e2e.yml` answers `workflow_dispatch` alone, no `pull_request`, no `merge_group`, no `push`, and the ruleset requires none of its checks. They run on request (see "The end-to-end specs run in eight shards" below).
 
@@ -1942,23 +1942,18 @@ need the database run here, on runners labelled `esi-db`: the database job of `g
 longer waits for the scaler. The few tests that run only on Windows skip themselves on Linux, so no CI job runs them (`full_suite.yml`
 names them). The label `esi` is retired: no workflow selects it, `.github/runners.yaml` declares no runner with it, and the scaler does not serve it.
 
-**The unit tests in shards** (#1733): the required check `unit tests (no database)` is the job `unit` of `gates.yml`, an aggregate that
-passes only when each of its legs passed (test sharding with a required-check aggregator: GitHub's pattern for a required check over a
-matrix, `needs` with `if: always()` and each leg's `result` read). The legs run at once, each on its own GitHub-hosted runner with its own
-environment (`setup-pgdt`: uv from `astral-sh/setup-uv`, its cache keyed on `requirements_lock.txt`, then the venv from the lock and the
-editable install of the repository). `unit_checks` runs pre-commit's manual stage (ruff; mypy, which also holds that every import of `dt/`
-and `pipelines/` resolves, `pyproject.toml` `[tool.mypy]`; the database layer's pattern rules; the workflow linters) and the homegrown-code
-sum. `unit_pytest` runs the suite in three shards, a matrix: `--ci-shard I/3` (`tests/ci_shard.py`, a stable hash of each test file's path)
-keeps a shard's pytest-xdist workers (`nproc`, work stealing) to that shard's files, so no worker collects and rewrites the whole suite. A
-pull request runs only the tests its change reaches, in each shard: on `pull_request` the step adds `--changed-from "$BASE_SHA"` (the
-pull request's base; in the merge queue the group's parent commit), and `tests/conftest.py` lists `git diff --name-only BASE...HEAD`, asks
-`contract_scope.tests_needed` (the import graph of `import_closure`, plus the tests that name a changed file in their text) and skips the
-other test files before importing them; a shard the change does not reach passes with nothing collected. The first line of the pytest
-output says how many test files were selected, or why the whole suite runs: a change to a non-Python file, to `tests/conftest.py` or another
-shared test file, to the lock or `pyproject.toml`, or a module that cannot be read. `workflow_dispatch` gives no `--changed-from` and runs
-everything; `full_suite.yml` runs the whole suite on main after each merge. To change the shard count, change the matrix list. The reviewer
-does not read the legs' logs. `tests/unit/test_ci_shard.py`, `tests/unit/test_contracts_tiers.py` and `tests/unit/test_lock_change_gates.py`
-hold the jobs' shape.
+**One unit job** (2026-12-09): the required check `unit tests (no database)` is the single job `unit` of `gates.yml`, on a GitHub-hosted
+runner. It sets the Python environment up once (`setup-pgdt`: uv from `astral-sh/setup-uv`, its cache keyed on `requirements_lock.txt`,
+then the venv from the lock and the editable install of the repository), then runs pre-commit's manual stage (ruff; mypy, which also holds
+that every import of `dt/` and `pipelines/` resolves, `pyproject.toml` `[tool.mypy]`; the database layer's pattern rules; the workflow linters) in the background
+beside pytest with pytest-xdist over the runner's CPUs (`nproc`). Each is reported, so one failure never hides the other. A pull request runs only the tests its change reaches: on `pull_request` the step adds `--changed-from "$BASE_SHA"` (the
+pull request's base), and `tests/conftest.py` lists `git diff --name-only BASE...HEAD`, asks `contract_scope.tests_needed` (the import
+graph of `import_closure`, plus the tests that name a changed file in their text) and skips the other test files before importing them.
+The first line of the pytest output says how many test files were selected, or why the whole suite runs: a change to a non-Python file, to
+`tests/conftest.py` or another shared test file, to the lock or `pyproject.toml`, or a module that cannot be read. `workflow_dispatch`
+gives no `--changed-from` and runs everything; `full_suite.yml` runs the whole suite on main after each merge. The ruleset's required check
+`unit tests (no database)` holds the merge for this job; the reviewer does not read its log. `tests/unit/test_lock_change_gates.py` and `tests/unit/test_ci_shard.py` hold the
+job's shape.
 
 **The end-to-end specs run in eight shards** (2026-12-03), on request only (tiered gates, 2026-12-08; "Tiered gates" under
 "The GitHub rulesets"): `e2e.yml` answers `workflow_dispatch` and nothing else, so no pull request or push starts it, and the ruleset

@@ -1,6 +1,5 @@
 """The gates workflow's jobs and the contract runner's place in them: every contract in governance/check_contracts.py reads the database (#492), so only the database
-job runs the runner; the unit legs run ruff, mypy, the pattern rules and the workflow linters (`unit_checks`) and the unit tests in shards (`unit_pytest`), and
-the required check `unit` aggregates them."""
+job runs the runner; the unit job runs ruff, mypy, the pattern rules, the workflow linters and the unit tests."""
 import json
 import os
 import pathlib
@@ -75,7 +74,7 @@ def test_the_database_job_condition_and_the_push_trigger():
     assert "push" in ON and ON["push"]["branches"] == ["main"] and "pull_request" in ON
     assert JOBS["gates"]["if"].startswith("${{ (github.event_name == 'workflow_dispatch') && ")              # on request only (2026-12-09): no pull request, merge group or push
     assert "push" not in JOBS["gates"]["if"]                                                   # a push to main runs it, in full: no predicate of its own
-    for name in ("unit", "unit_checks", "unit_pytest", "web"):
+    for name in ("unit", "web"):
         assert "github.event_name != 'push'" in JOBS[name]["if"], name                         # the other jobs do not run on a push
     assert JOBS["changes"]["if"] == "${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}"
 
@@ -93,7 +92,7 @@ def _if_holds(expr, event):
     py = expr.strip()[3:-2].strip()
     py = re.sub(r"github\.event\.pull_request\.head\.repo\.full_name", "repo()", py)
     py = re.sub(r"github\.event\.pull_request\.draft", "pr()", py)
-    py = py.replace("github.repository", "'r'").replace("needs.changes.outputs.web", "''").replace("cancelled()", "False").replace("always()", "True").replace("github.event_name", "EVENT")
+    py = py.replace("github.repository", "'r'").replace("needs.changes.outputs.web", "''").replace("cancelled()", "False").replace("github.event_name", "EVENT")
     py = py.replace("&&", " and ").replace("||", " or ")
     py = re.sub(r"!(?!=)", " not ", py)
     return bool(eval(py, {"EVENT": event, "pr": pr, "repo": lambda: (pr(), "r")[1]}))       # noqa: S307 - the repository's own workflow text
@@ -104,20 +103,16 @@ def test_the_merge_queue_runs_the_required_check_and_the_database_job_runs_on_re
     every contract; the pull request runs the others."""
     assert ON["merge_group"] == {"types": ["checks_requested"]}
     assert JOBS["unit"]["name"] == "unit tests (no database)"                                  # the ruleset's required check, by name
-    assert JOBS["unit"]["needs"] == ["unit_checks", "unit_pytest"]                              # the aggregate waits for its own legs only
-    for name in UNIT:
-        assert _if_holds(JOBS[name]["if"], "merge_group"), name                                # runs in the queue
-    assert "needs" not in JOBS["unit_checks"] and "needs" not in JOBS["unit_pytest"]            # the legs wait for nothing
+    assert _if_holds(JOBS["unit"]["if"], "merge_group") and "needs" not in JOBS["unit"]          # runs in the queue, waiting for nothing
     for name in ("changes", "web", "gates"):
         assert not _if_holds(JOBS[name]["if"], "merge_group"), name                            # no required check: not run in the queue
-    for job, step in (("unit_checks", PRE_COMMIT_STEP), ("unit_pytest", PYTEST_STEP)):
-        base = _step(job, step)["env"]["BASE_SHA"]
-        assert "github.event_name == 'merge_group' && github.event.merge_group.base_sha" in base, job   # the queue measures the change from the group's base
-    assert _step("unit_checks", "homegrown platform code does not grow")["if"] == "${{ github.event_name == 'pull_request' }}"   # a pull request's own rule
+    base = _step("unit", UNIT_STEP)["env"]["BASE_SHA"]
+    assert "github.event_name == 'merge_group' && github.event.merge_group.base_sha" in base   # the queue measures the change from the group's base
+    assert _step("unit", "homegrown platform code does not grow")["if"] == "${{ github.event_name == 'pull_request' }}"   # a pull request's own rule
     for event in ("push", "pull_request"):
         assert not _if_holds(JOBS["gates"]["if"], event), event                                # the database job: on request only (2026-12-09)
     assert _if_holds(JOBS["gates"]["if"], "workflow_dispatch")
-    for name in ("web", *UNIT):
+    for name in ("web", "unit"):
         assert _if_holds(JOBS[name]["if"], "pull_request"), name                               # T1: the pull request's own run
         assert _if_holds(JOBS[name]["if"], "workflow_dispatch"), name                          # and a manual run, which reads no pull request field
     assert not _if_holds(JOBS["changes"]["if"], "workflow_dispatch")                           # `changes` runs on a pull request only; `web`'s answer is then empty, not 'false'
@@ -126,24 +121,26 @@ def test_the_merge_queue_runs_the_required_check_and_the_database_job_runs_on_re
     assert "--db-only" not in run and 'if [ "$GITHUB_EVENT_NAME" = push ]; then mode=(--skip-state); fi' in run   # a manual run's mode stays empty: every contract
 
 
-UNIT = ("unit", "unit_checks", "unit_pytest")       # the required check, the aggregate, and its legs (#1733)
-PRE_COMMIT_STEP = "pre-commit's manual stage (ruff, mypy, the pattern rules, the workflow linters)"
-PYTEST_STEP = "pytest, this shard of the suite (the files the change reaches, on a pull request or a merge group)"
+UNIT_STEP = "pre-commit's manual stage (ruff, mypy, the pattern rules, the workflow linters) and pytest (the files the change reaches, on a pull request), side by side"
 
 
-def test_the_unit_legs_run_pre_commit_and_the_pytest_shards_apart_and_reach_no_database():
-    for name in UNIT[1:]:
-        job = JOBS[name]
-        assert job["env"]["DT_DB_CONTAINER"] == "none-no-db" and job["env"]["DT_DSN"] == "", name   # every step of the leg, none reaches a database
-        assert job["steps"][0]["with"]["fetch-depth"] == 0, name                                       # contract C21's repository half reads the history (tests/unit/test_provenance_archive.py)
-    run = _step("unit_checks", PRE_COMMIT_STEP)["run"]
-    assert "-m pytest" not in run and "check_imports" not in run                                # mypy holds the imports (pyproject.toml, [tool.mypy]; #876); the shards run pytest
-    assert run.rstrip().endswith('PATH="$PWD/.venv/bin:$PATH" SKIP=pytest-changed,web-checks .venv/bin/python -m pre_commit run --hook-stage manual "${range[@]}"')   # hooks call `python`
+def test_the_unit_checks_run_pre_commit_beside_pytest_and_neither_hides_the_other():
+    job = JOBS["unit"]
+    assert job["env"]["DT_DB_CONTAINER"] == "none-no-db" and job["env"]["DT_DSN"] == ""   # every step of the job, none reaches a database
+    run = next(s for s in job["steps"] if s.get("name") == UNIT_STEP)["run"]
+    assert 'cpus="$(nproc)"' in run and '-n "$cpus"' in run                                    # the runner's CPUs
+    # pre-commit's manual stage in the background, then pytest in the foreground (2026-12-09: no longer a minute before the tests)
+    assert run.index("-m pre_commit run --hook-stage manual") < run.index("-m pytest")
+    assert "check_imports" not in run                                                         # mypy holds the imports (pyproject.toml, [tool.mypy]; #876)
+    assert 'PATH="$PWD/.venv/bin:$PATH" SKIP=pytest-changed,web-checks .venv/bin/python -m pre_commit run --hook-stage manual "${range[@]}"' in run   # hooks call `python`
     assert 'range=(--all-files)' in run and 'if [ -n "$BASE_SHA" ]; then range=(--from-ref "$BASE_SHA" --to-ref HEAD); fi' in run
     for gone in ("-m ruff", "-m mypy", "check_contracts.py"):
         assert gone not in run, gone                                                              # declared once, in .pre-commit-config.yaml (#869)
-    pytest_step = _step("unit_pytest", PYTEST_STEP)
-    assert '-n "$(nproc)"' in pytest_step["run"] and pytest_step["env"]["DT_C19_JUDGED_BY"] == "the unit tests job"   # the runner's CPUs; contract C19 is judged here
+    assert run.count("2>&1 &\n") == 1
+    assert 'wait "$hpid" || hooks=$?' in run and "|| tests=$?" in run                         # bash -e does not stop at the first
+    assert run.rstrip().endswith('[ "$hooks" = 0 ] && [ "$tests" = 0 ]')
+    assert 'cat "$RUNNER_TEMP/precommit.log"' in run                                          # pre-commit's log whole
+    assert job["steps"][0]["with"]["fetch-depth"] == 0                                            # contract C21's repository half reads the history (tests/unit/test_provenance_archive.py)
 
 
 def test_the_gate_runs_every_manual_hook_but_pytest_and_web_and_lints_the_whole_repository_whatever_the_change():
@@ -184,34 +181,34 @@ def test_mypy_holds_that_every_import_resolves_a_negative_control(tmp_path):
     assert '"no_such_package_876"  [import-not-found]' in errors[2]                              # and pandas, installed without types, is silent
 
 
-@pytest.mark.parametrize("rc, base", [(0, ""), (1, ""), (0, "abc123"), (2, "abc123")])
-def test_the_leg_steps_run_their_program_with_the_range_and_the_shard_and_fail_with_it(tmp_path, rc, base):
-    """Each leg's step, run by bash -e as GitHub runs it, against a stand-in for .venv/bin/python that answers each program with a set exit code."""
+@pytest.mark.parametrize("hooks_rc, tests_rc, base", [(0, 0, ""), (1, 0, ""), (0, 1, ""), (2, 1, ""), (0, 0, "abc123"), (1, 0, "abc123")])
+def test_the_side_by_side_step_fails_when_any_check_fails_and_prints_every_log(tmp_path, hooks_rc, tests_rc, base):
+    """The step itself, run by bash -e as GitHub runs it, against a stand-in for .venv/bin/python that answers each program with a set exit code."""
     import re
 
     from bash_support import usable_bash
     bash = usable_bash()
     if bash is None:
         pytest.skip("no usable bash")
+    run = next(s for s in JOBS["unit"]["steps"] if s.get("name") == UNIT_STEP)["run"]
     fake = tmp_path / ".venv" / "bin" / "python"
     fake.parent.mkdir(parents=True)
     fake.write_text("#!/usr/bin/env bash\n"
-                    f'case "$1" in -m) case "$2" in pytest) echo "pytest said ${{*:3}}"; exit {rc};; '
-                    f'pre_commit) echo "pre-commit said ${{*:3}} SKIP=$SKIP first on PATH ${{PATH%%:*}}"; exit {rc};; esac;; esac\nexit 99\n', encoding="utf-8", newline="\n")
+                    f'case "$1" in -m) case "$2" in pytest) echo "pytest said $3 $5 $6 ${{9:-}} ${{10:-}}"; exit {tests_rc};; '
+                    f'pre_commit) echo "pre-commit said ${{*:3}} SKIP=$SKIP first on PATH ${{PATH%%:*}}"; exit {hooks_rc};; esac;; esac\nexit 99\n', encoding="utf-8", newline="\n")
     fake.chmod(0o755)
-    env = {**os.environ, "RUNNER_TEMP": str(tmp_path), "BASE_SHA": base, "SHARD": "2", "SHARDS": "3"}
+    env = {**os.environ, "RUNNER_TEMP": str(tmp_path), "BASE_SHA": base}
     cpus = subprocess.run([bash, "--noprofile", "--norc", "-c", "nproc"], env=env, capture_output=True, text=True, timeout=60).stdout.strip()
-    out = {}
-    for job, step in (("unit_checks", PRE_COMMIT_STEP), ("unit_pytest", PYTEST_STEP)):
-        r = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", _step(job, step)["run"]], cwd=str(tmp_path), env=env,
-                           capture_output=True, text=True, timeout=60)
-        assert (r.returncode == 0) == (rc == 0), (job, r.stdout + r.stderr)
-        out[job] = r.stdout
+    r = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", run], cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=60)
+    assert (r.returncode == 0) == (hooks_rc == 0 and tests_rc == 0), r.stdout + r.stderr
     rng = f"--from-ref {base} --to-ref HEAD" if base else "--all-files"
-    assert f"pre-commit said run --hook-stage manual {rng} SKIP=pytest-changed,web-checks first on PATH " in out["unit_checks"]
-    assert re.search(r"first on PATH \S*/\.venv/bin\n", out["unit_checks"]), out["unit_checks"]      # the hooks' `python` is the venv's
-    changed = f" --changed-from {base}" if base else ""
-    assert cpus and f"pytest said tests -q -n {cpus} -p no:cacheprovider --ci-shard 2/3{changed}\n" in out["unit_pytest"], out["unit_pytest"]
+    assert f"pre-commit said run --hook-stage manual {rng} SKIP=pytest-changed,web-checks first on PATH " in r.stdout
+    assert re.search(r"first on PATH \S*/\.venv/bin\n", r.stdout), r.stdout                    # the hooks' `python` is the venv's
+    assert f"ruff check, ruff format --check, mypy, the pattern rules, zizmor, actionlint (exit {hooks_rc})" in r.stdout
+    assert cpus and f"pytest said tests -n {cpus}" in r.stdout                                  # both ran and are shown
+    assert ("--changed-from " + base in r.stdout) == bool(base)
+    assert ("::error::pre-commit" in r.stdout) == (hooks_rc != 0)
+    assert ("::error::pytest: exit" in r.stdout) == (tests_rc != 0)
 
 
 def test_the_database_job_runs_the_contracts_and_the_golden_reference():
@@ -252,7 +249,7 @@ def test_the_changes_job_asks_the_bases_contract_scope_for_the_front_end_alone_a
 def test_no_required_check_waits_for_changes_and_the_database_job_asks_the_bases_rule_itself():
     """`changes` cost a runner wave (27 s queued, 12 s run at the median, 2026-12-04) before the database job could even queue. The job now asks the base's rule in its
     first step after the checkout, and every later step runs unless the answer is 'false', so a skip is a success of the required check, never a missing one."""
-    for name in ("gates", *UNIT):
+    for name in ("gates", "unit"):
         assert "changes" not in (JOBS[name].get("needs") or []), name
     steps = JOBS["gates"]["steps"]
     scope = next(s for s in steps if s.get("id") == "scope")
