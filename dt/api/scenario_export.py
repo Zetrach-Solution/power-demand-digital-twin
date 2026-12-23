@@ -12,8 +12,9 @@ it and the change, as CSV or GeoJSON. The downloadable screening result of a hos
     "What-if, file, part" row, with `with_project` alone; in GeoJSON they are the properties `part<n>.<kpi>`. A run of one part has none, so its
     file is as it was.
   * Each added load's connection rows (#1694) come last, as the tab's `loadConnectionsOf` reads them (`connection_rows`): its firm size and, when
-    flexible, the hours, energy and share curtailed, named and labelled as part rows with a "What-if, flexible" row for the KPI's. A run from
-    before #1681 has no firm size, so no connection row. The header names each added load's connection after its project line.
+    flexible, the hours, energy and share curtailed, named and labelled as part rows with a "What-if, flexible" row for the KPI's. An added
+    PV's firm size (#1801) is its one such row, labelled "What-if, pv, firm size". A run from before #1681 (#1801 for PV) has no firm size,
+    so no connection row. The header names each added load's connection after its project line.
   * The `#` header block (the GeoJSON `pgdt` member) is copy rows only: the data date, the project as entered, the spec hash, the What-if caveat,
     the footer caveat and the own-use terms. No estimate run id, model version, commit or build id is in the file or its name.
 
@@ -73,6 +74,8 @@ CONNECTION_KPIS = {
     "load_curtailed_share": "What-if, flexible, share",
 }
 CONNECTION_ROW = {"firm": "What-if, connection, firm", "flexible": "What-if, connection, flexible"}
+# An added PV's firm size (#1801) is labelled by its own row: it is the largest PV of its shape that is never curtailed.
+PV_FIRM_SIZE = "What-if, pv, firm size"
 HEADROOM_ROWS = (
     "What-if, file, title",
     "What-if, file, project",
@@ -86,6 +89,7 @@ HEADROOM_ROWS = (
     *CONNECTION_ROW.values(),
     "What-if, connection, share",
     *CONNECTION_KPIS.values(),
+    PV_FIRM_SIZE,
 )
 WORKBENCH_ROWS = ("Footer, caveat", "Series export, terms")
 COPY_KEYS = tuple(f"headroom.{r}" for r in HEADROOM_ROWS) + tuple(
@@ -247,25 +251,26 @@ def _connection(m: Mapping[str, Any]) -> str:
 def connection_rows(
     rows: Sequence[Mapping[str, Any]], station: str, modifications: Sequence[Mapping[str, Any]]
 ) -> list[dict[str, Any]]:
-    """Each added load's connection rows at the station, as the tab's `loadConnectionsOf` reads them: {position, connection, kpi, scenario} for its
-    `firm_size_kw` and, when flexible, its `load_curtailed_*` KPIs, in the order entered and then CONNECTION_KPIS'. A part's own
-    `<position>.add_load.<kpi>`, or the bare name in a run of one part. A part without a firm size (a run from before #1681) has none."""
+    """Each added load's and added PV's connection rows at the station, as the tab's `loadConnectionsOf` reads them: {position, type,
+    connection, kpi, scenario} for its `firm_size_kw` and, for a flexible load, its `load_curtailed_*` KPIs, in the order entered and then
+    CONNECTION_KPIS'. An added PV (#1801) has its firm size alone and no connection (None). A part's own `<position>.<type>.<kpi>`, or the
+    bare name in a run of one part. A part without a firm size (a run from before #1681, or #1801 for PV) has none."""
     at = {r["kpi"]: r["value"] for r in rows if r["station_id"] == station}
     one = len(modifications) == 1
     out: list[dict[str, Any]] = []
     for position, m in enumerate(modifications):
-        if m.get("type") != "add_load" or m.get("station_id") != station:
+        kind = m.get("type")
+        if kind not in ("add_load", "add_pv") or m.get("station_id") != station:
             continue
         values = {
-            k: at.get(f"{position}.add_load.{k}", at.get(k) if one else None)
-            for k in CONNECTION_KPIS
+            k: at.get(f"{position}.{kind}.{k}", at.get(k) if one else None) for k in CONNECTION_KPIS
         }
         if values["firm_size_kw"] is None:
             continue
-        connection = _connection(m)
+        connection = _connection(m) if kind == "add_load" else None
         kept = list(CONNECTION_KPIS) if connection == "flexible" else ["firm_size_kw"]
         out += [
-            {"position": position, "connection": connection, "kpi": k, "scenario": values[k]}
+            {"position": position, "type": kind, "connection": connection, "kpi": k, "scenario": values[k]}
             for k in kept
             if values[k] is not None
         ]
@@ -362,7 +367,7 @@ def stations(
 
 def _values(copy: Mapping[str, str], s: Mapping[str, Any], c: Mapping[str, Any]) -> list[Any]:
     """A CSV row of a compare row, or of a part or connection row (it has a position): `part<n>.<kpi>`, labelled "What-if, file, part", with no
-    base. A connection row is an added load's, its KPI labelled by its "What-if, flexible" row."""
+    base. A connection row is an added load's, its KPI labelled by its "What-if, flexible" row, or an added PV's firm size."""
     base, scenario = c.get("base"), c["scenario"]
     return [*_named(copy, s, c), base, scenario, None if base is None else scenario - base]
 
@@ -370,6 +375,8 @@ def _values(copy: Mapping[str, str], s: Mapping[str, Any], c: Mapping[str, Any])
 def _named(copy: Mapping[str, str], s: Mapping[str, Any], c: Mapping[str, Any]) -> list[Any]:
     """A row's first five cells: the station's key, name and area, the KPI's name in the file and its label."""
     label = copy[CONNECTION_KPIS.get(c["kpi"], f"What-if, kpi, {c['kpi']}")]
+    if c["kpi"] == "firm_size_kw" and c.get("type") == "add_pv":
+        label = copy[PV_FIRM_SIZE]
     if "position" in c:
         kind = copy.get(KIND_ROW.get(c.get("type", "add_load"), ""), c.get("type", "add_load"))
         label = sle.fill(copy["What-if, file, part"], n=c["position"] + 1, kind=kind, kpi=label)
