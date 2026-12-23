@@ -91,6 +91,10 @@ class Delta:
     The curtailment profiles, in kW per hour, zero where nothing is curtailed: `pv_curtailed_kw`, what curtailment takes of an added PV
     (D1), and `load_curtailed_kw`, of a flexible added load (D2). They are what the change of PV and of demand leave out, not a change of
     the frame, so `is_empty` and `apply_delta` do not read them.
+
+    The storage operating profile, zero where no storage is added: `storage_kw`, the added storage's flow from the grid in kW (charge
+    positive, discharge negative), and `storage_soc_kwh`, the energy it holds at the end of each hour in kWh (D3). The store's flow is
+    already in the change of net flow, so `is_empty` and `apply_delta` do not read them either.
     """
 
     station_id: str
@@ -100,9 +104,19 @@ class Delta:
     kpis: Mapping[str, float] = field(default_factory=dict)
     pv_curtailed_kw: Series = field(default_factory=lambda: np.zeros(HOURS))
     load_curtailed_kw: Series = field(default_factory=lambda: np.zeros(HOURS))
+    storage_kw: Series = field(default_factory=lambda: np.zeros(HOURS))
+    storage_soc_kwh: Series = field(default_factory=lambda: np.zeros(HOURS))
 
     def __post_init__(self) -> None:
-        for name in ("net_flow_kw", "demand_kw", "pv_kw", "pv_curtailed_kw", "load_curtailed_kw"):
+        for name in (
+            "net_flow_kw",
+            "demand_kw",
+            "pv_kw",
+            "pv_curtailed_kw",
+            "load_curtailed_kw",
+            "storage_kw",
+            "storage_soc_kwh",
+        ):
             object.__setattr__(self, name, _series(name, getattr(self, name)))
         object.__setattr__(self, "kpis", MappingProxyType(dict(self.kpis)))
 

@@ -485,6 +485,57 @@ def test_the_curtailment_profiles_are_the_parts_summed_and_sum_to_the_scenarios_
         assert not np.any(delta.load_curtailed_kw)
 
 
+_stores = st.builds(
+    AddStorage,
+    station_id=st.just("S1"),
+    power_kw=_size,
+    duration_h=_duration,
+    round_trip_efficiency=_efficiency,
+    dispatch=_dispatch,
+)
+
+
+def _storage_spec(parts: list[BaseModel]) -> ScenarioSpec:
+    try:
+        return _spec(*parts)
+    except ValidationError:  # an added PV listed after a peak-shaving store
+        assume(False)
+        raise
+
+
+@given(base_cases(), _parts, st.lists(_stores, max_size=3), st.randoms())
+def test_the_storage_operating_profile_sums_to_the_storage_parts_charged_and_discharged_energy(
+    base: BaseCase, others: list[BaseModel], stores: list[AddStorage], order
+):
+    parts = [*others, *stores]
+    order.shuffle(parts)
+    delta = run(base, _storage_spec(parts))
+    kpis = delta.kpis
+    own = [(p, m) for p, m in enumerate(parts) if isinstance(m, AddStorage)]
+    charged = sum(kpis[f"{p}.add_storage.charged_energy_kwh"] for p, _ in own)
+    discharged = sum(kpis[f"{p}.add_storage.discharged_energy_kwh"] for p, _ in own)
+    capacity = sum(m.energy_capacity_kwh for _, m in own)
+    tol = 1e-6 * max(1.0, capacity)
+    assert np.maximum(delta.storage_kw, 0.0).sum() == pytest.approx(charged, rel=1e-9, abs=tol)
+    assert np.maximum(-delta.storage_kw, 0.0).sum() == pytest.approx(discharged, rel=1e-9, abs=tol)
+    assert np.all(delta.storage_soc_kwh >= 0) and np.all(delta.storage_soc_kwh <= capacity + tol)
+    if not own:
+        assert not np.any(delta.storage_kw) and not np.any(delta.storage_soc_kwh)
+    if not others:
+        assert np.array_equal(delta.net_flow_kw, delta.storage_kw)
+
+
+@given(base_cases(), _parts, _stores)
+def test_one_stores_state_of_charge_moves_by_its_charge_after_the_loss_less_its_discharge(
+    base: BaseCase, others: list[BaseModel], store: AddStorage
+):
+    delta = run(base, _storage_spec([*others, store]))
+    flow, soc = delta.storage_kw, delta.storage_soc_kwh
+    tol = 1e-6 * max(1.0, store.energy_capacity_kwh)
+    expected = store.round_trip_efficiency * np.maximum(flow, 0.0) - np.maximum(-flow, 0.0)
+    np.testing.assert_allclose(np.diff(soc), expected[1:], rtol=0, atol=tol)
+
+
 def test_the_curtailment_profile_of_a_flexible_load_by_hand():
     # The station of the test above: a flat flexible 60 kW load loses 10 kW in the 19 hours outside 10 to 14 and nothing in them.
     delta = run(_station(), _spec(AddLoad(station_id="S1", size_kw=60, connection="flexible")))

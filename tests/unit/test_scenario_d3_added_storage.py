@@ -102,6 +102,16 @@ def test_storage_alone_never_raises_reverse_flow_or_overload_hours(
     assert not np.any(delta.demand_kw) and not np.any(delta.pv_kw)
 
 
+@given(base_cases(), _storages)
+def test_the_delta_keeps_the_dispatchs_flow_and_state_of_charge_as_its_operating_profile(
+    base: BaseCase, spec: AddStorage
+):
+    delta = apply(base, spec)
+    flow, soc = _flow(base, spec)
+    assert np.array_equal(delta.storage_kw, flow) and np.array_equal(delta.storage_soc_kwh, soc)
+    assert np.array_equal(delta.net_flow_kw, delta.storage_kw)
+
+
 def _station() -> BaseCase:
     """D1's hand-built station: demand 40 kW in every hour, PV 20, 50, 100, 50, 20 kW in hours 10 to 14, capacity 100 kVA."""
     pv = tile_day(
