@@ -25,7 +25,7 @@ A ghost button **Screen** in the map toolbar (`spec-shell-control.md` section 5,
   - "hours above X MW": the estimated number of hours in FY2024 at which the value is above X (the member types X); the operator and value then compare that count of hours.
   For Indicative headroom the statistic is the single served screening value, "reached or exceeded in at least 90% of FY2024 hours", with the side switch (added generation or added load) in the popover; no other statistic is offered for headroom.
 - **Operator:** above, below, between, at least, at most. "Between" takes two values.
-- **Value and unit:** a number typed by the member in MW (hours for the count). **No default:** nothing is screened until a value is typed; an empty or invalid field screens nothing.
+- **Value and unit:** a number typed by the member in MW (hours for the count). **No default:** nothing is screened until a value is typed; an empty field screens nothing, and an invalid field says under itself what to type and screens nothing. Full-width digits count as digits.
 
 "+ Add condition" adds a row (at most three). A line **All conditions** (default) or **Any condition** appears from the second condition. A condition is removed by its own ghost icon button.
 

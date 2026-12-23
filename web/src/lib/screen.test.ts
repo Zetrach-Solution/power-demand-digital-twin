@@ -60,6 +60,13 @@ describe("one condition", () => {
     // Any other statistic takes none.
     expect(parseArg("largest", "3")).toBeNull();
   });
+  it("reads full-width digits, commas and minus signs typed with a Japanese IME as numbers, and adds no other rule", () => {
+    expect(["１２０", "－５", "１，２００"].map(parseValue)).toEqual([120, -5, 1200]);
+    expect(parseArg("percentile", "５０")).toBe(50);
+    expect(parseArg("hours above", "－２．５")).toBe(-2.5);
+    expect(["１e３", "３ MW", "ａｂｃ"].map(parseValue)).toEqual([null, null, null]);
+    expect(parseArg("hours above", "１e３")).toBeNull();
+  });
   it("is complete with a year statistic only when the statistic's own number is typed, and headroom has no year statistic", () => {
     expect(complete(c("above", 3, null, "net", "percentile"))).toBe(false);
     expect(complete(c("above", 3, null, "net", "percentile", 90))).toBe(true);
