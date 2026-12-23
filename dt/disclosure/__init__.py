@@ -97,7 +97,8 @@ def release(audience, grain, *, what, actor="pipeline", **kw):
     return d
 
 
-# a submit's decisions, and a rename's (#1727): renamed, cleared, not-found; a rename's line never holds the name
+# a submit's decisions, and a rename's (#1727): renamed, cleared, not-found (a run the organisation does not hold) and not-owner (a colleague's run,
+# an object-level authorisation failure, #1951); a rename's line never holds the name
 WRITE_DECISIONS = (
     "accepted",
     "reused",
@@ -108,6 +109,7 @@ WRITE_DECISIONS = (
     "renamed",
     "cleared",
     "not-found",
+    "not-owner",
 )
 
 

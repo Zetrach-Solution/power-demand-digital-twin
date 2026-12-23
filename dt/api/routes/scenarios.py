@@ -51,7 +51,7 @@ from dt.api import app as api
 from dt.api import scenario_export
 from dt.api.body import loads_unique, read_bounded
 from dt.api.scenario_export import same_base_case
-from dt.api.store import QuotaSpent
+from dt.api.store import NOT_OWNER, QuotaSpent
 from pddt_scenarios.base_case import OPERATING_MARGIN
 from pddt_scenarios.spec import (
     PUBLISHED_WEATHER_YEAR,
@@ -489,6 +489,10 @@ def add_routes(
         if row is None:
             audit("not-found")
             return run_not_found(request)
+        # a colleague's run: logged as the authorisation failure it is (OWASP authz_fail), answered as the one 404 (#1951)
+        if row is NOT_OWNER:
+            audit("not-owner")
+            return refused(request, 404, NOT_FOUND, "run-not-owned")
         audit("renamed" if name else "cleared", str(row["run_id"]))
         return run_listed(row, base_states(store, [row]))
 

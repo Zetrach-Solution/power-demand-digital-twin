@@ -93,11 +93,13 @@ class FakeRuns:
                 "modifications": json.dumps(spec["modifications"]) if "modifications" in spec else None, "base_case": spec.get("base_case")}
 
     def rename(self, organisation, subject, run_id, display_name):
-        """`ScenarioRuns.rename`: the subject's own run of the organisation, named; None for any other, as the UPDATE's WHERE and RLS make it."""
+        """`ScenarioRuns.rename`: the subject's own run of the organisation, named; NOT_OWNER for a colleague's; None for any other, as RLS makes it."""
         self.calls.append((organisation, subject, run_id, display_name))
         row = self.status(organisation, run_id)
-        if row is None or self.subjects.get(str(row["run_id"]), "u1") != subject:
+        if row is None:
             return None
+        if self.subjects.get(str(row["run_id"]), "u1") != subject:
+            return pubstore.NOT_OWNER
         self.names[str(row["run_id"])] = display_name
         return self.status(organisation, run_id)
 
@@ -412,10 +414,14 @@ def test_a_member_names_their_own_run_and_the_status_and_the_list_answer_it(audi
 def test_a_run_that_is_not_the_members_own_is_the_one_404(audit):
     runs = FakeRuns()
     runs.subjects[MINE] = "u2"
-    app = make_app(runs)
-    answers = [rename(app, run_id, {"display_name": NAME}) for run_id in (MINE, THEIRS, UNKNOWN, "not-a-uuid")]
-    assert answers == [(404, {"code": "not-found", "message": "not found"})] * 4                    # a colleague's, another organisation's, none, malformed
-    assert runs.names == {} and [line["decision"] for line in audit()] == ["not-found"] * 3
+    seen = []
+    app = make_app(runs, log=seen.append)
+    answers = [post(app, {"display_name": NAME}, path=PATH.format(run_id=run_id), method="PATCH") for run_id in (MINE, THEIRS, UNKNOWN, "not-a-uuid")]
+    assert json.loads(answers[0]["body"]) == {"code": "not-found", "message": "not found"}        # a colleague's, another organisation's, none, malformed
+    same = [(a["status"], a["body"], [h for h in a["raw"] if h[0].lower() != b"x-request-id"]) for a in answers]
+    assert same == [same[0]] * 4 and same[0][0] == 404                                              # one answer, byte for byte, but its request id
+    assert runs.names == {} and [line["decision"] for line in audit()] == ["not-owner", "not-found", "not-found"]
+    assert [e["refusal"] for e in seen] == ["run-not-owned", "run-not-found", "run-not-found", "run-not-found"]   # OWASP authz_fail, ASVS V16.3.2
     assert [c[2] for c in runs.calls if len(c) == 4] == [MINE, THEIRS, UNKNOWN]                     # a malformed id: the contract's 404 before the route
 
 
