@@ -1,6 +1,6 @@
 """Persist calls the engine interface and imports no engine (decision 0034, #235). What the engine module used to supply to persist is now read from conf/ and the registry;
-these tests hold the two equal, and hold the sequence of calls to what persist has always made."""
-import ast
+these tests hold the two equal, and hold the sequence of calls to what persist has always made.
+The seam itself, no import of dt.engine.estimate directly or through another module, is import-linter's persist-engine-seam contract (pyproject.toml)."""
 import importlib.util
 import pathlib
 import sys
@@ -23,17 +23,6 @@ def _load():
 @pytest.fixture(scope="module")
 def persist():
     return _load()
-
-
-def test_persist_imports_no_engine_module():
-    imported = set()
-    for node in ast.walk(ast.parse(SRC.read_text(encoding="utf-8"))):
-        if isinstance(node, ast.Import):
-            imported |= {a.name for a in node.names}
-        elif isinstance(node, ast.ImportFrom):
-            imported.add(node.module or "")
-    assert not {m for m in imported if m.startswith("dt.engine.estimate")}, imported
-    assert "dt.engine" in imported                                                       # the registry, and nothing under estimate
 
 
 def test_the_values_persist_read_from_the_engine_module_are_the_ones_it_reads_now(persist):

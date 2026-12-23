@@ -383,6 +383,13 @@ def test_every_root_package_in_the_list_form_selects_it_found_through_its_src_fo
     assert "tests/unit/test_imports.py" in cs.tests_needed(["pkg/lonely.py"], root)
 
 
+def test_a_change_to_pipelines_alone_selects_the_import_contracts_test():
+    """The persist-engine-seam contract (decision 0034) is checked at pull-request time. sync_canonical.py is named nowhere in that test, so its
+    selection comes only from `pipelines` being one of this repository's `[tool.importlinter].root_packages`."""
+    for module in ("pipelines/persist_stage2_fy2024.py", "pipelines/sync_canonical.py"):
+        assert "tests/unit/test_import_contracts.py" in cs.tests_needed([module], REPO), module
+
+
 def test_a_test_file_that_changed_is_selected_and_a_package_init_reaches_its_importers(tmp_path):
     root = _tree(tmp_path)
     assert cs.tests_needed(["tests/unit/test_unrelated.py"], root) == ["tests/unit/test_unrelated.py"]
