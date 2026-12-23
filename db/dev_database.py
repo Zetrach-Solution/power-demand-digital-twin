@@ -34,7 +34,7 @@ the live record, as postgres over the copy's local socket:
      archive_warehouse.check_globals (no PASSWORD clause), each given mode 0640 (the folder's default ACL lets the development account read
      what the group bits allow) and renamed; the copies in the container are removed whatever happens;
   4. the manifest <db>_dev_<stamp>.json last, the same way: each file's name, bytes and sha256, the table count, the pgBackRest label
-     restored, `as_of` (the copy's last replayed transaction, UTC) and the copy's newest metadata.schema_migrations entry; then the folder's
+     restored, `as_of` (the copy's last replayed transaction, UTC) and the copy's newest migration in Flyway's history; then the folder's
      older files of the three names, and the .partial files of a killed run, are removed, and nothing else.
 
 On the ESI account (`pull` and `restore`, on the host's own python3 and the standard library):
@@ -244,8 +244,9 @@ HANDOFF_DIR = "/srv/pgdt-devdb-handoff"
 AS_OF_ENV = "PGDT_COPY_AS_OF"                      # the copy's as_of, to check.sql by environment name: it sets pgdt.copy_as_of
 SOURCE = "source"                                  # <secrets>/source: the name of the manifest the live copy was restored from
 SHARED = 0o640                                     # the drill's files: the group bits are the ACL's mask, so the development account reads them
-# The copy's newest ledger entry (migrate_077's view: version, filename, sha256, applied_at, applied_by, note), for the manifest.
-NEWEST_MIGRATION_SQL = "SELECT 'newest|' || filename FROM metadata.schema_migrations ORDER BY applied_at DESC NULLS LAST, version DESC LIMIT 1;"
+# The copy's newest migration, for the manifest: the script of Flyway's newest successful versioned row (the record of applied versions, decision 0064).
+NEWEST_MIGRATION_SQL = ("SELECT 'newest|' || script FROM metadata.flyway_schema_history WHERE success AND version IS NOT NULL AND type = 'SQL' "
+                        "ORDER BY installed_rank DESC LIMIT 1;")
 
 # The table of contents of `pg_restore -l`: `<id>; <catalog oid> <oid> <kind> <schema> <name> <owner>`; `;` lines are comments.
 TOC_ENTRY = re.compile(r"^\d+;\s+\d+\s+\d+\s+(.*)$")
