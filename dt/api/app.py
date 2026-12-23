@@ -164,7 +164,9 @@ MEMBER_SAFE_SCHEMAS = (
 # The access log's refusal vocabulary (ASVS 5.0 V16.3.1 to V16.3.3; the OWASP Logging Vocabulary's authn and authz events), the one registry:
 # every word the middleware or a route writes to a row's `refusal` is a key here, and its meaning is the documentation of the event. A 401's
 # reason comes from the resolver (`scope["auth_refusal"]`, dt/api/tokens.py); a route names its denial in `scope["refusal"]`. The caller is
-# never told the word: the status, body and headers stay as they were. A row of an answered request has no refusal.
+# never told the word: the status, body and headers stay as they were. A 4xx answer is a refused request and always carries a word: a route's own
+# word wins, and a status without one takes status_refusal's word (the OWASP Logging Vocabulary's input_validation_fail, and the 404s its
+# malicious_excess_404 counts). A row of an answered request has no refusal.
 REFUSALS: dict[str, str] = {
     "unauthorised:missing": "no bearer token, or an Authorization header of another form",
     "unauthorised:expired": "the token's exp has passed",
@@ -180,7 +182,7 @@ REFUSALS: dict[str, str] = {
     "unauthorised:audience-claim": "a verified access token whose audience claim names none of the API's audiences",
     "unauthorised:verifier-unavailable": "the verifier could not decide (the key lookup failed or the JWKS is unreachable)",
     "unauthorised:unresolved": "the resolver resolved nobody and named no reason (a resolver that raised, or the default deny_all)",
-    "method-not-allowed": "a method other than GET or HEAD, but the one write route (405)",
+    "method-not-allowed": "a method other than GET or HEAD, but the one write route; or a method the matched route does not register (405)",
     "headroom-kind": "a headroom request without exactly one kind, reverse or load (the fixed 404)",
     "parameter-not-allowed": "a member named a run_id (400)",
     "parameter-invalid": "a query name the contract does not declare, a repeat or a value outside its schema (400); a path value outside it (the fixed 404)",
@@ -188,9 +190,30 @@ REFUSALS: dict[str, str] = {
     "refused:no-organisation": "a scenario route: the token names no single organisation (403)",
     "quota": "a scenario submit over the organisation's quota of open runs (429)",
     "run-not-found": "a scenario run id the caller's organisation does not hold: unknown, malformed or another organisation's, which read alike (404)",
+    "body-invalid": "a write body the route refused: over its byte bound, not strict JSON of its schema, a repeated member name, or outside its bounds or cost cap (422)",
+    "request-invalid": "a request the framework or a route could not read, where no more specific word applies (400)",
+    "not-found": "a path no route matches, or a key the route does not hold (the fixed 404)",
+    "request-refused": "any other 4xx no route named and STATUS_REFUSALS has no row for (a framework 413 or 415, say)",
     "internal": "the handler raised; the generic 500",
     "aborted": "the request was cancelled before an answer",
 }
+# the word of a refused request whose route named none, by status: the one fallback, every value a key of REFUSALS; any other 4xx takes
+# OTHER_4XX_REFUSAL, so no 4xx row is ever left without a word
+STATUS_REFUSALS: dict[int, str] = {
+    400: "request-invalid",
+    403: "refused",
+    404: "not-found",
+    405: "method-not-allowed",
+    422: "body-invalid",
+}
+OTHER_4XX_REFUSAL = "request-refused"
+
+
+def status_refusal(status: int) -> str | None:
+    """The fallback word for a status no route named: its row of STATUS_REFUSALS, OTHER_4XX_REFUSAL for any other 4xx, None otherwise."""
+    return STATUS_REFUSALS.get(status, OTHER_4XX_REFUSAL if 400 <= status < 500 else None)
+
+
 # A resolver maps a request to its audience claim value, or None. The access log takes one row per request and may return anything: an awaitable
 # counts as a failed write (DisclosureMiddleware._record).
 Resolver = Callable[[Scope], str | None]
@@ -620,7 +643,7 @@ class DisclosureMiddleware:
         named = scope.get(
             "refusal"
         )  # a route's own word for its denial; a word not in REFUSALS falls back to the status's
-        refusal = named if named in REFUSALS else ("refused" if status == 403 else None)
+        refusal = named if named in REFUSALS else status_refusal(status)
         body = b"".join(chunks)
         # one caching rule for the whole API, set here and nowhere else: nothing is `public`, and every response varies by the credential. A body that
         # differs by audience is `no-store`; a route that declared x-cache immutable (geometry, the same for both audiences) may be kept privately.
@@ -895,6 +918,7 @@ def create_app(
     @app.exception_handler(RequestValidationError)
     def bad_request(request: Request, exc: RequestValidationError) -> JSONResponse:
         """FastAPI answers a missing or malformed parameter with its own 422 body; the contract has one error shape, and the routes' own checks answer 400, so this does too."""
+        request.scope["refusal"] = "request-invalid"
         return JSONResponse(
             status_code=400,
             content={"code": "bad-request", "message": "a parameter is missing or malformed"},

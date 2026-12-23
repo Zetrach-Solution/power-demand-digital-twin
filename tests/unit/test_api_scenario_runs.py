@@ -315,12 +315,12 @@ def test_the_access_log_records_the_read_with_its_subject():
     ]  # another organisation's run and an unknown one: the same row, as they are the same answer
 
 
-def test_a_station_the_run_does_not_hold_is_a_404_with_no_refusal_word_and_the_run_is_named():
+def test_a_station_the_run_does_not_hold_is_a_404_not_found_and_the_run_is_named():
     seen = []
     app = make_app(log=seen.append)
     for run_id in (DONE, THEIRS_DONE):
         call(app, f"{PATH.format(run_id=run_id)}/stations/Z/9/hourly", headers=bearer(organization=[ORG]))
-    assert [(e["status"], e["refusal"]) for e in seen] == [(404, None), (404, "run-not-found")]
+    assert [(e["status"], e["refusal"]) for e in seen] == [(404, "not-found"), (404, "run-not-found")]
 
 
 # ---- the declaration -----------------------------------------------------------------------------------------------------------------------------
@@ -1694,6 +1694,25 @@ def test_a_body_out_of_bounds_or_of_the_wrong_shape_is_422_and_nothing_is_stored
     assert got["status"] == 422 and store.calls == [] and airflow.posts == []
     assert_security_headers(got, 422)
     assert [(line["decision"], line["spec_hash"], line["organisation"]) for line in audit()] == [("invalid", None, ORG)]
+
+
+@pytest.mark.parametrize("write, sent, content", [
+    ("submit", {"body": b"", "length": SPEC_JSON_BYTES_MAX + 1}, scenarios.INVALID),                                  # over the bound
+    ("submit", {"body": {**SPEC, "modifications": [{**SPEC["modifications"][0], "size_kw": "500"}]}}, scenarios.INVALID),  # a number as a string
+    ("submit", {"body": b'{"base_case": {"model_name": "estimate", "weather_year": 2024}, "base_case": {"model_name": "estimate", '
+                        b'"weather_year": 2024}, "modifications": [{"type": "add_pv", "station_id": "A/1", "size_kw": 500}]}'},
+     scenarios.INVALID),                                                                                                 # a repeated member name
+    ("rename", {"body": {"display_name": "a\nb"}}, scenarios.INVALID_NAME),                                              # an invalid run name
+])
+def test_a_refused_write_body_is_logged_body_invalid_and_answered_as_before(tmp_path, audit, write, sent, content):
+    """ASVS 5.0 V16.3.3, the OWASP Logging Vocabulary's input_validation_fail: the row names the refusal; the caller sees the same 422 and body."""
+    seen = []
+    if write == "submit":
+        got = post(write_app(tmp_path, log=seen.append), **sent)
+    else:
+        got = post(make_app(FakeRuns(), log=seen.append), path=PATH.format(run_id=DONE), method="PATCH", **sent)
+    assert got["status"] == 422 and got["body"] == json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode()
+    assert [(e["status"], e["refusal"]) for e in seen] == [(422, "body-invalid")]
 
 
 # ---- the byte bound, read on the wire (ASVS 5.0 V15.2.2) -----------------------------------------------------------------------------------------
