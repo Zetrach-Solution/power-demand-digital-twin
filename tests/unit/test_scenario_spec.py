@@ -136,6 +136,26 @@ def test_an_added_pv_after_a_peak_shaving_store_is_refused_and_before_it_is_take
         ScenarioSpec.model_validate({"base_case": ref, "modifications": order})
 
 
+def test_a_capture_store_is_written_out_and_needs_one_added_pv_before_it_and_no_other_capture_store():
+    pv = {"type": "add_pv", "station_id": "s1", "size_kw": 1}
+    store = {"type": "add_storage", "station_id": "s1", "power_kw": 30, "duration_h": 2}
+    ref = {"model_name": "m", "weather_year": 2024}
+    capture = store | {"dispatch": "capture"}
+    taken = ScenarioSpec.model_validate({"base_case": ref, "modifications": [pv, capture]})
+    assert b'"dispatch":"capture","duration_h":2,' in canonical_json(taken)
+    _assert_strict_round_trip(taken)
+    for order in ([pv, store, capture], [pv, pv, capture, store]):
+        ScenarioSpec.model_validate({"base_case": ref, "modifications": order})
+    for order, refusal in (
+        ([pv, capture, pv], "adds PV after the capture store at 1"),
+        ([capture], "capture store with no add_pv before it"),
+        ([store, capture, pv], "capture store with no add_pv before it"),
+        ([pv, capture, capture], "second capture store"),
+    ):
+        with pytest.raises(ValidationError, match=refusal):
+            ScenarioSpec.model_validate({"base_case": ref, "modifications": order})
+
+
 def test_registering_the_same_spec_twice_gives_the_same_hash():
     written_out = ScenarioSpec.model_validate_json(
         '{ "parameters": {}, "modifications": [ {"size_kw": 1.5, "type": "add_pv", "station_id": "s1"} ],'

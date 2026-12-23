@@ -4,11 +4,14 @@ The size is the power in kW, the most the store charges or discharges in an hour
 `power_kw * duration_h` kWh. The round-trip efficiency counts all of the loss on charge: an hour that charges `c` kW from the grid adds
 `efficiency * c` kWh to the store, and an hour that discharges `d` kW takes `d` kWh from it.
 
-The dispatch is a rule-based screening dispatch, not an optimisation, in one of two modes, the spec's `dispatch`:
+The dispatch is a rule-based screening dispatch, not an optimisation, in one of three modes, the spec's `dispatch`:
 
 - `reverse_flow`, the default (`dispatch`): charge from export, discharge to serve load, as below;
 - `peak_shave` (`peak_shave`): discharge the forward flow above the operating margin and recharge from the grid below it, the rule the
-  storage sizing hint (`pddt_scenarios.sizing`) sizes its store by.
+  storage sizing hint (`pddt_scenarios.sizing`) sizes its store by;
+- `capture` (`capture`): curtailment capture, a co-located PV plus battery behind one export-limited connection. The store charges only
+  from the added PV the frame already curtails (`BaseCase.pv_curtailed_kw`) and releases it in hours with room under the reverse margin,
+  the rule the PV side of the storage-backed firm size (`sizing.storage_backed_firm_size`) assumes.
 
 Reverse-flow dispatch. The store is a stack of layers of power: the layer at depth `x` kW, for every `x` from 0 up to `power`, is a store of its own at the same duration and efficiency
 that serves only the part of the flow deeper than `x`. Hour by hour, in order, with `net` and `pv` the frame's net flow and PV in kW:
@@ -29,6 +32,7 @@ is that a layer with room does not charge from export shallower than its depth, 
 Layers between two consecutive depths at which the frame's flow lies behave alike, so they are computed together as one band.
 
 The store's flow from the grid, charge minus discharge, is added to the net flow; demand and PV are unchanged. The store is never curtailed.
+In `capture` mode the charge comes from the curtailed PV, not the grid, so the flow from the grid is the discharge alone.
 
 A screening delta against the base case, not a connection study, a dispatch optimisation or a degradation model.
 """
@@ -48,8 +52,9 @@ from pddt_scenarios.limits import SIZE_KW_MAX, STATION_ID_MAX, STATION_ID_PATTER
 
 class AddStorage(BaseModel):
     """Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it,
-    `dispatch` its mode, `reverse_flow` (charge from export, discharge into load) or `peak_shave` (discharge above the operating margin,
-    recharge from the grid below it). The default mode is left out of the canonical JSON, so a spec without it keeps its hash."""
+    `dispatch` its mode, `reverse_flow` (charge from export, discharge into load), `peak_shave` (discharge above the operating margin,
+    recharge from the grid below it) or `capture` (charge from the curtailed PV listed before it, discharge under the reverse margin).
+    The default mode is left out of the canonical JSON, so a spec without it keeps its hash."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -79,12 +84,13 @@ class AddStorage(BaseModel):
         allow_inf_nan=False,
         description="The share of the energy charged that can be discharged; all of the loss is counted on charge.",
     )
-    dispatch: Literal["reverse_flow", "peak_shave"] = Field(
+    dispatch: Literal["reverse_flow", "peak_shave", "capture"] = Field(
         default="reverse_flow",
         exclude_if=lambda mode: mode == "reverse_flow",
         description=(
             "The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above "
-            "the operating margin and recharges from the grid below it."
+            "the operating margin and recharges from the grid below it; capture charges only from the curtailed output of the "
+            "add_pv listed before it and discharges in hours with room under the reverse margin."
         ),
     )
 
@@ -180,9 +186,54 @@ def peak_shave(frame: BaseCase, spec: AddStorage) -> tuple[Series, Series]:
     return flow, soc
 
 
+def capture(frame: BaseCase, spec: AddStorage) -> tuple[Series, Series, Series]:
+    """The store's hourly flow from the grid in kW (discharge negative, never positive), its state of charge in kWh at the end of each
+    hour, and the curtailed PV it charges in kW, by curtailment-capture dispatch on `frame`.
+
+    With `c = frame.pv_curtailed_kw`, `L = frame.limit_kw` and `net` the frame's net flow in kW:
+
+    - an hour with `c > 0` charges `min(power, c, room / efficiency)` from the curtailed PV and keeps `efficiency` of it (all of the loss
+      counted on charge), with no flow from the grid;
+    - every other hour discharges `min(power, stored, max(0, net + L))`, so it never pushes the flow past the reverse margin `-L`, and
+      never raises the forward flow;
+    - the year runs twice from empty, and the second year is kept, as in `peak_shave`.
+
+    This is the PV side of `sizing.storage_backed_firm_size` as a dispatch: an added PV of its storage-backed firm size followed by this
+    store, of the same power, energy and efficiency, captures all of its curtailed energy within rounding.
+    """
+    power = spec.power_kw
+    efficiency = spec.round_trip_efficiency
+    capacity = spec.energy_capacity_kwh
+    net = frame.net_flow_kw
+    limit = frame.limit_kw
+    curtailed = frame.pv_curtailed_kw.tolist()
+    room = np.maximum(0.0, net + limit)
+    # A room whose discharge rounds the flow past the reverse margin is trimmed by the last digit.
+    over = (net - room < -limit) & (room > 0)
+    while over.any():
+        room[over] = np.nextafter(room[over], 0.0)
+        over = (net - room < -limit) & (room > 0)
+    flow = np.zeros_like(net)
+    soc = np.zeros_like(net)
+    taken = np.zeros_like(net)
+    stored = 0.0
+    for _ in range(2):
+        for h, (c, r) in enumerate(zip(curtailed, room.tolist(), strict=True)):
+            if c > 0:
+                charge = min(power, c, (capacity - stored) / efficiency)
+                stored = min(capacity, stored + efficiency * charge)
+                taken[h], flow[h] = charge, 0.0
+            else:
+                discharge = min(power, stored, r)
+                stored = max(0.0, stored - discharge)
+                taken[h], flow[h] = 0.0, -discharge
+            soc[h] = stored
+    return flow, soc, taken
+
+
 def apply(base_case: BaseCase, spec: AddStorage) -> Delta:
     """The delta of adding `spec.power_kw` kW of storage for `spec.duration_h` hours at the base case's station, dispatched by
-    `spec.dispatch`: `dispatch` for `reverse_flow`, `peak_shave` for `peak_shave`; the KPIs are the same in both modes.
+    `spec.dispatch`: `dispatch` for `reverse_flow`, `peak_shave` for `peak_shave`, `capture` for `capture`.
 
     The delta's series, in kW per hour: net flow changes by the store's flow (plus for charging, minus for discharging), demand and PV are
     unchanged. Its storage operating profile is the dispatch's own: `storage_kw` the store's flow, `storage_soc_kwh` its state of charge.
@@ -192,7 +243,12 @@ def apply(base_case: BaseCase, spec: AddStorage) -> Delta:
       `overload_energy_kwh`: the flow KPIs (`base_case.flow_kpis`) of the base case and of the scenario;
     - `charged_energy_kwh`: the energy taken from the grid to charge, before the loss, in kWh;
     - `discharged_energy_kwh`: the energy the store gives back, in kWh;
-    - `energy_capacity_kwh`: the store's energy capacity, in kWh.
+    - `energy_capacity_kwh`: the store's energy capacity, in kWh;
+
+    and only in `capture` mode, where `charged_energy_kwh` is 0:
+
+    - `captured_energy_kwh`: the curtailed PV the store charges, before the loss, in kWh;
+    - `captured_share`: `captured_energy_kwh` over the frame's curtailed PV summed over the year, from 0 to 1; 0 when nothing is curtailed.
 
     Raises ValueError when the spec names another station.
     """
@@ -200,7 +256,16 @@ def apply(base_case: BaseCase, spec: AddStorage) -> Delta:
         raise ValueError(
             f"the modification is for station {spec.station_id!r}, the base case for {base_case.station_id!r}"
         )
-    flow, soc = (peak_shave if spec.dispatch == "peak_shave" else dispatch)(base_case, spec)
+    captured: dict[str, float] = {}
+    if spec.dispatch == "capture":
+        flow, soc, taken = capture(base_case, spec)
+        energy, curtailed = float(taken.sum()), float(base_case.pv_curtailed_kw.sum())
+        captured = {
+            "captured_energy_kwh": energy,
+            "captured_share": energy / curtailed if curtailed > 0 else 0.0,
+        }
+    else:
+        flow, soc = (peak_shave if spec.dispatch == "peak_shave" else dispatch)(base_case, spec)
     zero = np.zeros_like(flow)
     delta = Delta(base_case.station_id, flow, zero, zero, storage_kw=flow, storage_soc_kwh=soc)
     before = flow_kpis(base_case)
@@ -213,7 +278,8 @@ def apply(base_case: BaseCase, spec: AddStorage) -> Delta:
             "charged_energy_kwh": float(np.maximum(flow, 0.0).sum()),
             "discharged_energy_kwh": float(np.maximum(-flow, 0.0).sum()),
             "energy_capacity_kwh": spec.energy_capacity_kwh,
-        },
+        }
+        | captured,
     )
 
 

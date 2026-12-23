@@ -27,6 +27,7 @@ from pddt_scenarios.engine import (
     run,
     sweep,
 )
+from pddt_scenarios.sizing import ROUNDING
 from pddt_scenarios.spec import SIZE_KW_MAX, BaseCaseRef, ScenarioSpec
 from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
 from tests.unit.test_scenario_contract import EMPTY
@@ -378,6 +379,60 @@ def test_the_order_of_a_storage_and_a_pv_matters_by_hand():
     assert pv_first.kpis["1.add_storage.charged_energy_kwh"] == pytest.approx(60 * 365)
     assert apply_delta(base, pv_first).net_flow_kw[10:17] == pytest.approx(
         [0, -55, -70, -85, -10, 10, 10]
+    )
+
+
+def _never_exports() -> BaseCase:
+    """D1's station with demand 100 kW: net flow 80, 50, 0, 50, 80 kW in hours 10 to 14 and 100 kW in the others, never below zero."""
+    base = _station()
+    demand = np.full(DAYS * 24, 100.0)
+    return BaseCase("S1", demand - base.pv_kw, demand, base.pv_kw, 100)
+
+
+def test_only_a_capture_store_recovers_curtailment_at_a_frame_that_never_exports_by_hand():
+    # 150 kW of PV adds 30, 75, 150, 75, 30 kW: the frame becomes 50, -25, -150, -25, 50 kW and hour 12 is curtailed by 60 kW to -90 kW,
+    # 60 * 365 = 21,900 kWh. A capture store of 30 kW for 2 hours charges 30 kW of it in hour 12 and releases it in hour 13, whose room
+    # under the margin is -25 + 90 = 65 kW: 30 * 365 = 10,950 kWh captured, half. A reverse-flow store before the PV finds no export to
+    # charge from, and a peak-shaving store after it finds the curtailment set: neither captures anything.
+    base = _never_exports()
+    added_pv = AddPV(station_id="S1", size_kw=150)
+    alone = run(base, _spec(added_pv)).kpis["curtailed_energy_kwh"]
+    assert alone == pytest.approx(21_900)
+    store = AddStorage(station_id="S1", power_kw=30, duration_h=2, dispatch="capture")
+    captured = run(base, _spec(added_pv, store))
+    assert captured.kpis["1.add_storage.captured_energy_kwh"] == pytest.approx(10_950)
+    assert captured.kpis["1.add_storage.captured_share"] == pytest.approx(0.5)
+    assert captured.kpis["1.add_storage.charged_energy_kwh"] == 0
+    assert captured.kpis["curtailed_energy_kwh"] == alone
+    assert apply_delta(base, captured).net_flow_kw[10:15] == pytest.approx([50, -25, -90, -55, 50])
+    for spec in (
+        _spec(AddStorage(station_id="S1", power_kw=30, duration_h=2), added_pv),
+        _spec(added_pv, store.model_copy(update={"dispatch": "peak_shave"})),
+    ):
+        kpis = run(base, spec).kpis
+        assert kpis["curtailed_energy_kwh"] == alone
+        assert not any(k.endswith("captured_energy_kwh") for k in kpis)
+
+
+@given(base_cases(), _size, _size, _duration, _efficiency)
+def test_a_capture_store_reproduces_the_pvs_storage_backed_firm_size(
+    base: BaseCase, pv_kw: float, power: float, duration: float, efficiency: float
+):
+    store = AddStorage(
+        station_id="S1",
+        power_kw=power,
+        duration_h=duration,
+        round_trip_efficiency=efficiency,
+        dispatch="capture",
+    )
+    backed = run(base, _spec(AddPV(station_id="S1", size_kw=pv_kw), store)).kpis
+    size = backed[f"0.add_pv.{STORAGE_BACKED}"]
+    kpis = run(base, _spec(AddPV(station_id="S1", size_kw=size), store)).kpis
+    # Within rounding of the curtailed energy, or of the PV's own energy where the curtailment is itself rounding (at the plain firm size).
+    assert kpis["1.add_storage.captured_energy_kwh"] == pytest.approx(
+        kpis["0.add_pv.curtailed_energy_kwh"],
+        rel=ROUNDING,
+        abs=ROUNDING * kpis["0.add_pv.added_energy_kwh"],
     )
 
 
