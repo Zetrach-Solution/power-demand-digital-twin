@@ -101,7 +101,9 @@ describe("the scenario routes over the contract mock", () => {
     expect(first.modifications).toEqual(spec(800).modifications);
     expect(first.base_case).toEqual(spec(800).base_case);
     expect(Object.keys(first).sort()).toEqual([
+      "base_built_on",
       "base_case",
+      "base_case_current",
       "created_at",
       "display_name",
       "modifications",

@@ -457,7 +457,10 @@ export function ScenarioHourly({
   const result = useMemo(
     () =>
       hourly.data && year.data
-        ? hourlyWithProject({ net: year.data.net, baseCase: served, capacityMw }, { ...hourly.data, baseCase: run, current })
+        ? hourlyWithProject(
+            { net: year.data.net, baseCase: served, capacityMw },
+            { ...hourly.data, baseCase: run, current },
+          )
         : undefined,
     [hourly.data, year.data, served, run, current, capacityMw],
   );

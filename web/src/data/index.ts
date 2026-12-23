@@ -21,7 +21,8 @@ const openingAgreed = import.meta.env.DEV && new URLSearchParams(window.location
 
 // A development build can play a newer build sealed since the runs kept were screened: ?scenarioBase=refreshed marks every run stored before the page load as
 // screened on an earlier build (#1742).
-const baseRefreshed = import.meta.env.DEV && new URLSearchParams(window.location.search).get("scenarioBase") === "refreshed";
+const baseRefreshed =
+  import.meta.env.DEV && new URLSearchParams(window.location.search).get("scenarioBase") === "refreshed";
 
 // The fixture keeps its scenario runs in the tab's sessionStorage, so a reload finds them again as the database keeps them (#1478).
 const base: GridData =

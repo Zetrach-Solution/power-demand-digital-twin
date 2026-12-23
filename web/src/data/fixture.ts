@@ -521,7 +521,10 @@ const KEPT_RUNS = "pgdt-fixture-scenario-runs";
 /** The fixture's page of a member's runs: two, so a page of the list follows its token. */
 const RUNS_PAGE = 2;
 /** The fixture's builds a run can be screened on (#1742): the newest sealed one, whose date `getBuild` serves, and an earlier one. Synthetic ids, never served. */
-const BUILDS = { current: { id: "fixture-build-2", on: "2026-10-20" }, earlier: { id: "fixture-build-1", on: "2026-09-15" } };
+const BUILDS = {
+  current: { id: "fixture-build-2", on: "2026-10-20" },
+  earlier: { id: "fixture-build-1", on: "2026-09-15" },
+};
 
 /**
  * `refreshed` plays a newer build sealed since the runs kept were screened (a development-build switch, `?scenarioBase=refreshed`): every run stored before
@@ -633,8 +636,7 @@ export function createFixtureData(
     for (const r of runs.values()) r.build = BUILDS.earlier.id;
     keep();
   }
-  const builtOn = (build: string | undefined) =>
-    Object.values(BUILDS).find((b) => b.id === build)?.on ?? null;
+  const builtOn = (build: string | undefined) => Object.values(BUILDS).find((b) => b.id === build)?.on ?? null;
   const runOf = (id: string) => {
     const r = runs.get(id);
     if (!r) throw new ApiError(404, { code: "not_found", message: "Not found" });
