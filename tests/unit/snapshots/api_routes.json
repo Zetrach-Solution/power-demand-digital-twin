@@ -1827,7 +1827,7 @@
      ]
     },
     "post": {
-     "description": "Submit a scenario spec as a run of the caller's organisation: 202 with `Location`, the run's status route, and {run_id, status, spec_hash}.\nThe same spec again answers its open or succeeded run. 403 when the token names no single organisation, 422 for a body that is not a valid\nspec, 429 over the organisation's quota, 503 when the audit location, the Airflow settings, the store or the trigger is unavailable.",
+     "description": "Submit a scenario spec as a run of the caller's organisation: 202 with `Location`, the run's status route, and {run_id, status, spec_hash}.\nThe same spec again answers its open or succeeded run. 403 when the token names no single organisation, 422 for a body that is not a valid\nspec (`spec_refused`: a problem whose `errors` point at the failing fields), 429 over the organisation's quota, 503 when the audit location, the Airflow settings, the store or the trigger is unavailable.",
      "operationId": "submit_scenario_run_v1_scenarios_runs_post",
      "responses": {
       "202": {

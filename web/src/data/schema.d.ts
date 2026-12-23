@@ -1091,6 +1091,21 @@ export interface components {
              */
             reason?: "no-published-flow" | "no-capacity" | "series-shared" | "no-covariates" | "negative-demand";
         };
+        SpecProblem: {
+            /** @enum {string} */
+            code: "invalid";
+            message: string;
+            /** @enum {string} */
+            type: "about:blank";
+            title: string;
+            /** @enum {integer} */
+            status: 422;
+            errors: {
+                /** @description An RFC 6901 JSON Pointer into the request body; empty for the body as a whole. */
+                pointer: string;
+                detail: string;
+            }[];
+        };
         StationSearch: {
             /** @description The text searched, as normalised. */
             query: string;
@@ -3133,7 +3148,19 @@ export interface operations {
                 };
             };
             403: components["responses"]["Error"];
-            422: components["responses"]["Error"];
+            /**
+             * @description The body is not a valid scenario spec: an RFC 9457 problem that keeps the `code` and `message` of every error and adds `errors`, one
+             *     `{pointer, detail}` per failing field, at most 20. `pointer` is an RFC 6901 JSON Pointer into the request body; `detail` never repeats a
+             *     submitted value. A body that is not JSON, repeats a member name, or is over the byte bound has one error whose pointer is `""`.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["SpecProblem"];
+                };
+            };
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
