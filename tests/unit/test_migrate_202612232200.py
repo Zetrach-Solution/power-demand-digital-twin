@@ -1,4 +1,4 @@
-"""migrate_202612232100 (the catalogue's cadence of the FIT per-facility list is monthly, #1835): what needs no database.
+"""migrate_202612232200 (the catalogue's cadence of the FIT per-facility list is monthly, #1835): what needs no database.
 
 The database side is not run here: the rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests
 keep the file in the form both run, keep the refusal and the precondition before the change, set the cadence on fit_setsubi_pv's one row and nothing
@@ -12,7 +12,7 @@ import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
-VERSION = "202612232100"
+VERSION = "202612232200"
 FILE = REPO / "db" / f"migrate_{VERSION}_fit_setsubi_cadence.sql"
 SQL = FILE.read_text(encoding="utf-8")
 RECORD_ID = "7715257019992313899"          # the warehouse of record on ESI
@@ -32,7 +32,7 @@ def test_the_version_is_a_timestamp_after_every_migration_of_both_databases():
     numbers = [int(re.match(r"migrate_(?:pub_)?(\d+)_", p.name)[1]) for p in [*(REPO / "db").glob("migrate_*.sql"), *(REPO / "db" / "pub").glob("migrate_pub_*.sql")]]
     warehouse = [int(re.match(r"migrate_(\d+)_", p.name)[1]) for p in (REPO / "db").glob("migrate_*.sql")]
     assert numbers.count(int(VERSION)) == 1 == warehouse.count(int(VERSION))
-    assert max(n for n in numbers if n < int(VERSION)) == 202612232000                            # migrate_202612232000, the newest of either on main when written
+    assert max(n for n in numbers if n < int(VERSION)) == 202612232100                            # migrate_pub_202612232100, the newest of either on main when written
 
 
 def test_the_committed_file_is_lf_and_ascii():
