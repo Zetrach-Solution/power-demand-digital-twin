@@ -80,7 +80,10 @@ export const useAreaFrame = (hour: number, variable: Variable) =>
   });
 export const useKeyNumbers = () =>
   useQuery({ queryKey: useYearKey()(["key-numbers"]), queryFn: () => gridData.getKeyNumbers(), ...FOREVER });
-/** The register's sources: rows only where the build serves them to this caller; a refusal or a missing route is no rows, so the tab is not drawn. */
+/**
+ * The register's sources: rows only where the build serves them to this caller; a refusal or a missing route is no rows, so the tab is not drawn. GET /v1/register-sources takes no
+ * `fy` (it is not in `FY_PATHS`), so the key carries no year.
+ */
 export const useRegisterSources = () =>
   useQuery({
     queryKey: ["sources-and-terms"],
@@ -88,7 +91,10 @@ export const useRegisterSources = () =>
     ...FOREVER,
   });
 export const useReachedShare = () => reachedShare(useKeyNumbers().data);
-/** The datasets whose files are ready (GET /v1/datasets). Asked again on each visit: a dataset whose files the server is still building joins the list once they are ready. */
+/**
+ * The datasets whose files are ready (GET /v1/datasets). Asked again on each visit: a dataset whose files the server is still building joins the list once they are ready.
+ * GET /v1/datasets takes no `fy` (it is not in `FY_PATHS`; /v1/files, which does, is not read by the web), so one catalogue serves every year and the key carries no year.
+ */
 export const useDatasets = () =>
   useQuery({ queryKey: ["datasets"], queryFn: () => gridData.getDatasets(), retry: false, staleTime: 60_000 });
 export const useFrame = (hour: number) =>

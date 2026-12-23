@@ -75,6 +75,9 @@ describe("the pinned fiscal year on the wire", () => {
       () => api.getFiscalYears(),
       () => api.getStationStatistics("net", "max"),
       () => api.getStationExportCount({ scope: "area", area: "AREA_A" }),
+      // Their query keys (`useDatasets`, `useRegisterSources`) carry no year: these pins keep that right.
+      () => api.getDatasets(),
+      () => api.getRegisterSources(),
     ])
       expect(await fyOf(call), String(call)).toEqual([[]]);
   });
