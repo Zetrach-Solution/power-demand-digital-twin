@@ -8,6 +8,7 @@ from typing import Any
 
 from dt.db.client import (
     bind,
+    conninfo,
     container,
     copy_from_csv,
     describe,
@@ -29,6 +30,7 @@ __all__ = [
     "psql",
     "container",
     "dsn",
+    "conninfo",
     "describe",
     "sql",
 ]

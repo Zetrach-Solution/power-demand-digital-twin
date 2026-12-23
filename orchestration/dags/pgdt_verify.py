@@ -13,9 +13,12 @@ no task moves the clone.
    **source_freshness**, beside it the same way: `dbt source freshness --target prod --output $PGDT_DAG_STATE_DIR/dbt/sources.json`, over
    every source with a `freshness` block (the rule is in dbt/models/sources_inputs.yml), which the guard admits here too, read only. It is
    on this clock, not after a load, because a source that stops loading starts no load-triggered run (#1642). One file, overwritten each
-   day, holds the last results. A warn leaves the task green; an error (a source past its error threshold) exits 1 and makes it red. The fix
-   is a load, or a change of the catalogue's `update_freq`; never a threshold edit. The issue the alert opens names the task; while
-   freshness stays red, a second red task of this DAG adds no second issue, so read the run's tasks.
+   day, holds the last results. Then `dt/publish/freshness_rows.py --report-sources` reads that file (#1816): each partition past its error
+   threshold becomes one StatsD gauge naming the source, the utility and the period (a completeness source's own query, run per area as the
+   same dbt_runner on the same read-only session), and the store's PgdtSourceStale opens one issue per source. The task's exit is the
+   reporter's: 0 when every result was reported, errors included; 1 when dbt itself failed (exit 2), a result is a `runtime error`, or the
+   file is missing, unreadable or an earlier run's. So the task is red for a fault of the pipeline alone, and a data gap never hides one.
+   The fix of a stale source is a load; never a threshold edit.
 2. **golden_check**: `governance/golden.py --check`, which re-reads the stored state
    and compares it with the frozen golden reference.
 3. **verify**: `governance/verify.py --no-contracts`, the handover check: environment, host,
@@ -81,6 +84,7 @@ from airflow.sdk import DAG, Asset
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import pgdt_loaders  # noqa: E402
 from pgdt_pins import (  # noqa: E402,F401
+    DBT_TARGET,
     ENV,
     OWNER,
     PINNED,
@@ -90,6 +94,7 @@ from pgdt_pins import (  # noqa: E402,F401
     REPO,
     STATE_DIR,
     _interop,
+    call,
     dbt_task,
     enable,
 )
@@ -159,9 +164,14 @@ with DAG(
     dbt_contracts = BashOperator(
         **dbt_task("dbt_contracts", "test --select path:tests/contracts", 30, read_only=True)
     )
-    # every source's age against its freshness block (#1642), daily, read only; an error is red, a warn green
-    freshness = f'source freshness --output "{STATE_DIR}/dbt/sources.json"'
-    BashOperator(**dbt_task("source_freshness", freshness, 10, read_only=True))
+    # every source's age against its freshness block (#1642), daily, read only; each errored partition is reported to the metrics store (#1816),
+    # and the task is red only for a fault of the pipeline
+    sources = f"{STATE_DIR}/dbt/sources.json"
+    report = call(
+        "dt.publish.freshness_rows:main", f'--report-sources "{sources}" --dbt-target {DBT_TARGET}'
+    )
+    freshness = f'source freshness --output "{sources}"'
+    BashOperator(**dbt_task("source_freshness", freshness, 10, read_only=True, then=report))
     # the host against the release tag's declared state (#1390), beside the chain; it reads only
     drift = "bash orchestration/host/install_user_env.sh --role svc --check"
     step("host_drift", drift, 15, shell=True)

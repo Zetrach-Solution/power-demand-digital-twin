@@ -213,7 +213,8 @@ SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticke
             "PgdtAirflowMetricsUnseen": "ticket", "PgdtAirflowDagRunFailed": "ticket", "PgdtAirflowDagStale": "ticket",
             "PgdtAirflowDagImportErrors": "ticket", "PgdtAirflowDagsOutOfSync": "ticket",
             "PgdtMetricsStoreReloadFailed": "ticket", "PgdtAlertRouterReloadFailed": "ticket",
-            "PgdtRuleEvaluationFailing": "page", "PgdtRuleEvaluationsMissed": "ticket"}
+            "PgdtRuleEvaluationFailing": "page", "PgdtRuleEvaluationsMissed": "ticket",
+            "PgdtSourceStale": "ticket"}
 # The team of a Healthchecks check's alert: grid for a check of the production account (its name ends -prd), data-platform for the rest.
 TEAM_BY_CHECK = '{{ if match "-prd$" $labels.name }}grid{{ else }}data-platform{{ end }}'
 
@@ -244,6 +245,9 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
         assert ALERTS[name]["labels"] == {"severity": "ticket", "team": "data-platform", "service": "airflow"}, name
     sync = ALERTS["PgdtAirflowDagsOutOfSync"]["expr"]
     assert "airflow_dag_processing_import_errors" in sync and "airflow_scheduler_heartbeat_total" in sync
+    # #1816: a stale partition is an incident about its source, one issue per source, apart from the DAG's own run state
+    assert ALERTS["PgdtSourceStale"]["labels"] == {"severity": "ticket", "team": "data-platform", "service": "{{ $labels.source }}"}
+    assert ALERTS["PgdtSourceStale"]["expr"] == "max by (source, utility, period) (pgdt_source_stale) == 1"
 
 
 RUNBOOK_BASE = "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#"
@@ -511,7 +515,10 @@ def test_the_airflow_exporter_publishes_only_its_two_loopback_ports_behind_the_s
     assert rules[0]["histogram_options"]["buckets"] == [60, 300, 900, 1800, 3600, 7200, 14400, 28800]
     assert rules[2:4] == [{"match": "airflow.dag_processing.import_errors", "name": "airflow_dag_processing_import_errors"},
                           {"match": "airflow.dagbag_size", "name": "airflow_dagbag_size"}]
-    assert rules[-1] == {"match": ".", "match_type": "regex", "action": "drop", "name": "dropped"} and len(rules) == 5
+    # #1816: one stale partition of dbt source freshness, a glob above the drop rule, dropped a day after its last nightly send
+    assert rules[4] == {"match": "pgdt.source_stale.*.*.*.*", "name": "pgdt_source_stale", "ttl": "26h",
+                        "labels": {"source": "$1.$2", "utility": "$3", "period": "$4"}}
+    assert rules[-1] == {"match": ".", "match_type": "regex", "action": "drop", "name": "dropped"} and len(rules) == 6
     env = (REPO / "orchestration" / "wsl" / "airflow_env.sh").read_text(encoding="utf-8")
     for name, value in (("STATSD_ON", "True"), ("STATSD_HOST", "127.0.0.1"), ("STATSD_PORT", "19125"), ("STATSD_PREFIX", "airflow")):
         assert f'export AIRFLOW__METRICS__{name}="${{AIRFLOW__METRICS__{name}:-{value}}}"' in env, name

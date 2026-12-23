@@ -262,22 +262,35 @@ def test_source_freshness_runs_dbt_source_freshness_on_the_prod_target_read_only
     module, tasks = dag
     import pgdt_pins
     t = tasks["source_freshness"]
-    args = f'source freshness --output "{STAND_IN_STATE_DIR}/dbt/sources.json"'
-    assert t.kw["bash_command"].endswith(f'/dbt/.venv/bin/dbt" {args} --target prod')
-    assert {"task_id": t.task_id, **t.kw} == pgdt_pins.dbt_task("source_freshness", args, 10, read_only=True)
+    sources = f"{STAND_IN_STATE_DIR}/dbt/sources.json"
+    args = f'source freshness --output "{sources}"'
+    report = pgdt_pins.call("dt.publish.freshness_rows:main", f'--report-sources "{sources}" --dbt-target prod')
+    assert f'/dbt/.venv/bin/dbt" {args} --target prod; rc=$?; ' in t.kw["bash_command"]
+    assert t.kw["bash_command"].endswith(f'cd "{module.REPO}" && {report}; }}')                # #1816: the reporter judges dbt's results
+    assert {"task_id": t.task_id, **t.kw} == pgdt_pins.dbt_task("source_freshness", args, 10, read_only=True, then=report)
     assert "default_transaction_read_only=on" in t.kw["env"]["PGOPTIONS"] and "dt.db.lock" not in t.kw["bash_command"]
     assert t.kw["pool"] == "pgdt_warehouse_write" and t.kw["skip_on_exit_code"] is None
     assert not any(t.task_id in edge for edge in _Task.edges)
 
 
 @pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="needs a Linux bash")
-@pytest.mark.parametrize("dbt_exit", [0, 1])
-def test_source_freshness_runs_the_prod_target_and_only_an_error_makes_it_red(tmp_path, monkeypatch, dbt_exit):
-    """dbt source freshness exits 0 on pass or warn and 1 on error; the task is judged by that exit code alone."""
+@pytest.mark.parametrize(("dbt_exit", "report_exit", "want", "reported"), [
+    (0, 0, 0, True),        # pass or warn: reported, green
+    (1, 0, 0, True),        # a source past its error threshold: reported to the store, still green (#1816)
+    (1, 1, 1, True),        # a runtime error or an unreadable sources.json: the reporter's exit 1 is red
+    (2, 0, 1, False),       # dbt itself failed: red, and nothing is reported
+])
+def test_source_freshness_is_red_only_for_a_fault_of_the_pipeline(tmp_path, monkeypatch, dbt_exit, report_exit, want, reported):
+    """dbt source freshness exits 0 on pass or warn, 1 on an error or a runtime error and 2 when dbt itself fails; the reporter then judges the
+    results, so a data verdict leaves the run green and the store's PgdtSourceStale opens the issue."""
     (tmp_path / "dbt" / ".venv" / "bin").mkdir(parents=True)
+    (tmp_path / ".venv" / "bin").mkdir(parents=True)
     dbt = tmp_path / "dbt" / ".venv" / "bin" / "dbt"
     dbt.write_bytes(f'#!/bin/bash\necho "fake dbt $*"\ncase "$*" in "source freshness"*) exit {dbt_exit} ;; esac\n'.encode())
-    dbt.chmod(0o755)
+    python = tmp_path / ".venv" / "bin" / "python"
+    python.write_bytes(f'#!/bin/bash\necho "fake reporter in $PWD: ${{@: -4}}"\nexit {report_exit}\n'.encode())
+    for f in (dbt, python):
+        f.chmod(0o755)
     pw = tmp_path / "pw.txt"
     pw.write_bytes(b"a-password\n")
     monkeypatch.setenv("PGDT_REPO", tmp_path.as_posix())
@@ -286,9 +299,11 @@ def test_source_freshness_runs_the_prod_target_and_only_an_error_makes_it_red(tm
     _, tasks = _load(monkeypatch)
     t = tasks["source_freshness"]
     r = subprocess.run(["bash", "-c", t.kw["bash_command"]], env={**os.environ, **t.kw["env"]}, capture_output=True, text=True)
-    out = f"fake dbt source freshness --output {STAND_IN_STATE_DIR}/dbt/sources.json --target prod"
-    assert r.stdout.strip().splitlines()[-1] == out
-    assert r.returncode == dbt_exit, r.stderr
+    lines = r.stdout.strip().splitlines()
+    assert f"fake dbt source freshness --output {STAND_IN_STATE_DIR}/dbt/sources.json --target prod" in lines
+    reporter = f"fake reporter in {tmp_path.as_posix()}: --report-sources {STAND_IN_STATE_DIR}/dbt/sources.json --dbt-target prod"
+    assert (lines[-1] == reporter) is reported and (reporter in lines) is reported
+    assert r.returncode == want, r.stderr
 
 
 # ---- orchestration/wsl/install_linux_env.sh, the one build of the environments ---------------------------

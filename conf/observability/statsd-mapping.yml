@@ -1,14 +1,18 @@
 # The mapping of the Prometheus statsd_exporter v0.28.0 (quay.io/prometheus/statsd-exporter, the release the host setting
 # PGDT_STATSD_EXPORTER_IMAGE pins by digest), the unit pgdt-statsd-exporter.service of conf/deploy/host_tasks.yaml svc_host_services (#1349).
 # Airflow sends StatsD to it (orchestration/wsl/airflow_env.sh, prefix airflow); this file is the one filter of what reaches the metrics store.
-# It keeps four series:
+# It keeps five series:
 #   airflow.dagrun.duration.<status>.<dag_id>  a DAG run's duration, sent by the scheduler when the run ends (status success or failed),
 #                                              a histogram in seconds (the exporter converts StatsD's milliseconds), so its _count counts runs;
 #   airflow.scheduler_heartbeat                the scheduler's loop, a counter: the proof Airflow sends at all;
 #   airflow.dag_processing.import_errors       the dag processor's count of DAG files that fail to import, a gauge with no label (#1668);
 #   airflow.dagbag_size                        the number of DAGs the dag processor loaded, a gauge with no label, compared with git (#1668);
+#   pgdt.source_stale.<source>.<table>.<utility>.<period>
+#                                              a partition dbt source freshness holds past its error threshold, a gauge of 1 sent by pgdt_verify's
+#                                              task source_freshness (dt/publish/freshness_rows.py --report-sources, #1816) each night the gap
+#                                              lasts; its ttl drops it a day and two hours after the last send, so a load ends it the next night;
 #   anything else                              dropped (task names, pools, executors), the cardinality bound: a new metric enters only here.
-# Read by tests/unit/test_observability_config.py; the rules that judge these series are the group pgdt-airflow of rules.yaml.
+# Read by tests/unit/test_observability_config.py; the rules that judge these series are the groups pgdt-airflow and pgdt-freshness of rules.yaml.
 defaults:
   match_type: glob
 mappings:
@@ -26,6 +30,13 @@ mappings:
     name: airflow_dag_processing_import_errors
   - match: "airflow.dagbag_size"
     name: airflow_dagbag_size
+  - match: "pgdt.source_stale.*.*.*.*"
+    name: pgdt_source_stale
+    ttl: 26h
+    labels:
+      source: "$1.$2"
+      utility: "$3"
+      period: "$4"
   - match: "."
     match_type: regex
     action: drop

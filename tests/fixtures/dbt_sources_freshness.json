@@ -1,0 +1,49 @@
+{
+  "metadata": {
+    "dbt_schema_version": "https://schemas.getdbt.com/dbt/sources/v3.json",
+    "dbt_version": "1.12.0",
+    "generated_at": "2026-12-23T20:00:00.000000Z",
+    "invocation_id": "00000000-0000-0000-0000-000000001816",
+    "invocation_started_at": "2026-12-23T19:59:30.000000Z",
+    "env": {}
+  },
+  "results": [
+    {
+      "unique_id": "source.pgdt.canonical_engine_inputs.v_pv_curtailment",
+      "max_loaded_at": "2025-04-30T15:00:00+00:00",
+      "snapshotted_at": "2026-12-23T19:59:58.000000+00:00",
+      "max_loaded_at_time_ago_in_s": 52203598.0,
+      "status": "error",
+      "criteria": {"warn_after": {"count": 62, "period": "day"}, "error_after": {"count": 93, "period": "day"}, "filter": null},
+      "adapter_response": {"_message": "SELECT 1", "code": "SELECT", "rows_affected": 1},
+      "timing": [],
+      "thread_id": "Thread-1 (worker)",
+      "execution_time": 0.42
+    },
+    {
+      "unique_id": "source.pgdt.public_data_coverage.input_coverage",
+      "max_loaded_at": "2025-03-31T15:00:00+00:00",
+      "snapshotted_at": "2026-12-23T19:59:58.000000+00:00",
+      "max_loaded_at_time_ago_in_s": 54881998.0,
+      "status": "warn",
+      "criteria": {"warn_after": {"count": 732, "period": "day"}, "error_after": {"count": 1098, "period": "day"}, "filter": null},
+      "adapter_response": {"_message": "SELECT 1", "code": "SELECT", "rows_affected": 1},
+      "timing": [],
+      "thread_id": "Thread-2 (worker)",
+      "execution_time": 0.12
+    },
+    {
+      "unique_id": "source.pgdt.public_data.fit_area_pv",
+      "max_loaded_at": "2026-11-30T03:00:00+00:00",
+      "snapshotted_at": "2026-12-23T19:59:58.000000+00:00",
+      "max_loaded_at_time_ago_in_s": 2048398.0,
+      "status": "pass",
+      "criteria": {"warn_after": {"count": 184, "period": "day"}, "error_after": {"count": 276, "period": "day"}, "filter": null},
+      "adapter_response": {"_message": "SELECT 1", "code": "SELECT", "rows_affected": 1},
+      "timing": [],
+      "thread_id": "Thread-1 (worker)",
+      "execution_time": 0.08
+    }
+  ],
+  "elapsed_time": 1.9
+}

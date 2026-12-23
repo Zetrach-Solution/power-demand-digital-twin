@@ -769,3 +769,41 @@ tests:
       - eval_time: 60m
         alertname: PgdtAirflowDagImportErrors
         exp_alerts: []
+
+  # #1816 PgdtSourceStale. Area supply misses FY2025 for KANSAI (a gauge the exporter keeps until 30m, as its ttl would drop a series not sent
+  # again): it fires at once, with no `for`, and is quiet once the series is absent. Two utilities of one source are two alerts that share
+  # the service, so Alertmanager groups them into one issue.
+  - interval: 1m
+    input_series:
+      - series: 'pgdt_source_stale{job="airflow", instance="127.0.0.1:19102", source="canonical_engine_inputs.v_pv_curtailment", utility="KANSAI", period="FY2025"}'
+        values: '1+0x30'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PgdtSourceStale
+        exp_alerts:
+          - exp_labels: {source: canonical_engine_inputs.v_pv_curtailment, utility: KANSAI, period: FY2025, severity: ticket, team: data-platform, service: canonical_engine_inputs.v_pv_curtailment}
+            exp_annotations:
+              summary: "canonical_engine_inputs.v_pv_curtailment holds no FY2025 for KANSAI, past its dbt freshness error threshold; a load of that period ends this, never a threshold edit"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtsourcestale"
+      - eval_time: 40m                      # the series absent (past the store's 5-minute lookback): the gap was loaded
+        alertname: PgdtSourceStale
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'pgdt_source_stale{job="airflow", instance="127.0.0.1:19102", source="canonical_engine_inputs.v_pv_curtailment", utility="KANSAI", period="2025-04"}'
+        values: '1+0x10'
+      - series: 'pgdt_source_stale{job="airflow", instance="127.0.0.1:19102", source="canonical_engine_inputs.v_pv_curtailment", utility="KYUSHU", period="2025-04"}'
+        values: '1+0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PgdtSourceStale
+        exp_alerts:
+          - exp_labels: {source: canonical_engine_inputs.v_pv_curtailment, utility: KANSAI, period: "2025-04", severity: ticket, team: data-platform, service: canonical_engine_inputs.v_pv_curtailment}
+            exp_annotations:
+              summary: "canonical_engine_inputs.v_pv_curtailment holds no 2025-04 for KANSAI, past its dbt freshness error threshold; a load of that period ends this, never a threshold edit"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtsourcestale"
+          - exp_labels: {source: canonical_engine_inputs.v_pv_curtailment, utility: KYUSHU, period: "2025-04", severity: ticket, team: data-platform, service: canonical_engine_inputs.v_pv_curtailment}
+            exp_annotations:
+              summary: "canonical_engine_inputs.v_pv_curtailment holds no 2025-04 for KYUSHU, past its dbt freshness error threshold; a load of that period ends this, never a threshold edit"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtsourcestale"
