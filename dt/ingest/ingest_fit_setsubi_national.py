@@ -287,7 +287,9 @@ def _land(landing, body, headers, url, name, seen, month):
     published = unicodedata.normalize("NFKC", _published(headers))
     m = PUBLISHED.fullmatch(published)
     if m is None:
-        raise Refused(f"{name}: {url} is published as {published!r}, not <NN>.<prefecture>_<YYYYMM>.xlsx")
+        raise Refused(
+            f"{name}: {url} is published as {published!r}, not <NN>.<prefecture>_<YYYYMM>.xlsx"
+        )
     nn, pref, ym = int(m.group(1)), m.group(2), m.group(3)
     if not 1 <= nn <= len(WORKBOOKS) or nn in seen:
         raise Refused(f"{published}: code {nn:02d} is not 01 to 47 or came twice")
@@ -356,7 +358,10 @@ def fetch(folder=FOLDER, client=None, now=None):
                 first = saved(landing / WORKBOOKS[records[0]["seq"]])
                 if first < dt.date(fy, 4, 1):
                     shutil.rmtree(landing)
-                    return None, f"the portal's edition is saved {first.isoformat()}, before FY{fy}: nothing landed"
+                    return (
+                        None,
+                        f"the portal's edition is saved {first.isoformat()}, before FY{fy}: nothing landed",
+                    )
         with open(landing / "retrieval.json", "x", encoding="utf-8") as fh:
             json.dump(
                 {
@@ -379,14 +384,19 @@ def fetch(folder=FOLDER, client=None, now=None):
     except BaseException:
         shutil.rmtree(landing, ignore_errors=True)
         raise
-    return target, f"landed the edition saved {day.isoformat()}, 47 workbooks and retrieval.json, in {target}"
+    return (
+        target,
+        f"landed the edition saved {day.isoformat()}, 47 workbooks and retrieval.json, in {target}",
+    )
 
 
 def main(argv=None, folder=FOLDER, client=None, now=None):
     """`folder`, `client` and `now` are the fetch's (the tests pass their own)."""
     p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     p.add_argument(
-        "--fetch", action="store_true", help="land the portal's edition when one is due; no database"
+        "--fetch",
+        action="store_true",
+        help="land the portal's edition when one is due; no database",
     )
     p.add_argument(
         "--fiscal-year",

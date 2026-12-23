@@ -370,7 +370,13 @@ FAMILIES = {
             "ANRE's FIT per-facility certification lists",
             (
                 # Landing, not loading: the portal's edition when FY N-1's year-end one is not held and it is saved in FY N; no database.
-                Loader("fit_setsubi_land", "dt.ingest.ingest_fit_setsubi_national", 30, (), args="--fetch"),
+                Loader(
+                    "fit_setsubi_land",
+                    "dt.ingest.ingest_fit_setsubi_national",
+                    30,
+                    (),
+                    args="--fetch",
+                ),
                 Loader(
                     "fit_setsubi",
                     "dt.ingest.ingest_fit_setsubi_national",
