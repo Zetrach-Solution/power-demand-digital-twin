@@ -516,6 +516,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
   is marked as typed with "What-if, not a number" instead, as a number out of range is. While the parts are in an order
   the run refuses, "What-if, submit, order" sits under Run the same way: `{problems}` lists the row of each rule broken,
   "What-if, order, pv after store", "capture without pv" or "second capture", after its "What-if, part" row, and a try moves the focus to that part's kind or dispatch.
+  Before anything is typed, every number field shows its accepted range under it, "What-if, accepts", or "What-if, accepts, above" for a range open at its minimum.
 - **The result as a file** ([#1467](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1467)): "What-if,
   download, csv" and "geojson" fetch GET /v1/scenarios/runs/{run_id}/export. The file's `#` header block is "What-if,
   file, title" (`{built}`, the data date), "What-if, file, project" once per modification (`{kind}` a "What-if, kind"
@@ -592,7 +593,8 @@ first. The rows live here, not in a file of their own, because the tab is part o
 - **Non-firm share** ([#1793](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1793)): a flexible
   load's "What-if, connection, share" field, in percent, 100 by default, with "What-if, connection, share, hint" under
   it; a firm load shows none. Every load's "What-if, flexible" table adds "What-if, flexible, share needed", in
-  percent. The assumptions, the result file's header and the A4 parts name a share under 100 percent.
+  percent. The assumptions, the result file's header and the A4 parts name a share under 100 percent. A store's
+  round-trip efficiency is typed in percent too, under "What-if, efficiency, field", and sent as a fraction like the share.
 - **PV firm size** ([#1801](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1801)): under a
   succeeded run, each added PV has its own table in the "What-if, flexible" section, headed by its project row, with
   "What-if, pv, firm size" in "What-if, unit, power", then
@@ -678,6 +680,9 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, power | Power (kW) |
 | What-if, duration | Hours at full power (h) |
 | What-if, efficiency | Round-trip efficiency |
+| What-if, efficiency, field | Round-trip efficiency (%) |
+| What-if, accepts | From {min} to {max} |
+| What-if, accepts, above | Above {min}, up to {max} |
 | What-if, range | Enter a number from {min} to {max}. |
 | What-if, range, above | Enter a number above {min} and at most {max}. |
 | What-if, not a number | This is not a number. Type digits, with one decimal point at most. |
@@ -905,6 +910,9 @@ JA UI copy:
 | What-if, power | 出力(kW) |
 | What-if, duration | 最大出力で続く時間(時間) |
 | What-if, efficiency | 往復効率 |
+| What-if, efficiency, field | 往復効率(%) |
+| What-if, accepts | {min}から{max}まで |
+| What-if, accepts, above | {min}より大きく{max}以下 |
 | What-if, range | {min}から{max}までの数値を入力してください。 |
 | What-if, range, above | {min}より大きく{max}以下の数値を入力してください。 |
 | What-if, not a number | 数値として読み取れません。半角数字で、小数点は1つまでにして入力してください。 |
