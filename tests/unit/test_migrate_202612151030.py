@@ -19,6 +19,7 @@ sys.path.insert(0, str(REPO / "tests" / "unit"))
 sys.path.insert(0, str(REPO / "dbt"))
 import c43_repository as c43  # noqa: E402
 import catalogue_facts as cf  # noqa: E402
+import renamed_relations as rr  # noqa: E402
 
 from dt.db.client import ESTIMATES_SCHEMA  # noqa: E402
 
@@ -33,9 +34,9 @@ VIEWS = {
     "canonical.v_pv_curtailment": {"from": "public_data.pv_curtailment", "columns": ["utility", "ts", "pv_curtail_mw"]},
 }
 # migrate_202612231700 renamed the curtailment table after this file was applied: the file names the table as it was, dbt/grants.yml as it is.
-(_RENAMED,) = re.findall(r"^ALTER TABLE (public_data\.\w+) RENAME TO pv_curtailment;", (REPO / "db" / "migrate_202612231700_pv_curtailment_year.sql").read_text(encoding="utf-8"), re.M)
-OLD_CURTAILMENT = _RENAMED.split(".")[1]
-AT_APPLY = {view: {**spec, "from": _RENAMED if spec["from"] == "public_data.pv_curtailment" else spec["from"]} for view, spec in VIEWS.items()}
+_AS_IT_WAS = {new: old for old, new in rr.RENAMED.items()}
+OLD_CURTAILMENT = _AS_IT_WAS["public_data.pv_curtailment"].split(".")[1]
+AT_APPLY = {view: {**spec, "from": _AS_IT_WAS.get(spec["from"], spec["from"])} for view, spec in VIEWS.items()}
 
 
 def _code(sql):

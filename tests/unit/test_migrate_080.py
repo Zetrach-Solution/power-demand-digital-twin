@@ -9,8 +9,11 @@ four all-rows policies and the closing assertions, and hold the read list to the
 
 import pathlib
 import re
+import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "tests" / "unit"))
+from renamed_relations import forward  # noqa: E402
 
 from dt.db.client import ESTIMATES_SCHEMA as S  # noqa: E402  (the estimates schema's physical name, written once)
 
@@ -153,7 +156,7 @@ def test_the_read_list_is_the_estimates_and_names_the_module_that_reads_each():
     for path in CLOSURE:
         read |= set(_REL.findall(_python_code(path)))
     read -= {"exp_estimation.estimated_demand"}                       # the trial table: a trial is the research role's, by hand
-    assert not read & RETIRED and read | RETIRED == set(declared)
+    assert not read & RETIRED and read | RETIRED == set(forward(declared))           # the file's names, as a later rename left them
     assert not [r for r in declared if r.startswith(("validation.", "metadata.", "proprietary.", "grid."))]
     assert _values("m080_declared_usage") == ["canonical", S, "public_data"]
     assert sorted({r.split(".")[0] for r in declared}) == _values("m080_declared_usage")

@@ -98,13 +98,16 @@ def test_only_the_fiscal_years_rows_are_kept(tmp_path):
 
 
 def _warehouse():
+    """The two tables in an in-memory duckdb, never a shared database: the schema bears the warehouse's name only
+    because the load script names it."""
     con = duckdb.connect()
-    con.execute("CREATE SCHEMA public_data")
+    schema = "public_data"
+    con.execute(f"CREATE SCHEMA {schema}")
     con.execute(
-        "CREATE TABLE public_data.occto_supply_demand (area_code INT, ts TIMESTAMP, demand_mw DOUBLE, pv_actual_mw DOUBLE)"
+        f"CREATE TABLE {schema}.occto_supply_demand (area_code INT, ts TIMESTAMP, demand_mw DOUBLE, pv_actual_mw DOUBLE)"
     )
     con.execute(
-        "CREATE TABLE public_data.pv_curtailment (utility TEXT, ts TIMESTAMP, pv_actual_mw DOUBLE, pv_curtail_mw DOUBLE)"
+        f"CREATE TABLE {schema}.pv_curtailment (utility TEXT, ts TIMESTAMP, pv_actual_mw DOUBLE, pv_curtail_mw DOUBLE)"
     )
     for ac, util in ((2, "TOHOKU"), (9, "KYUSHU")):
         for ts in (
