@@ -45,6 +45,7 @@ MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612230100_station_typical_buil
 PUB = VARS["pub_target"]
 BASE = "03b3782524725f7b35c242e42c9dbb10b0e5d8a8"                              # main before #1569 retired the loader
 RULES = {"hourly_export": DBT / PUB["hourly_export_file"], "station_typical": DBT / PUB["station_typical_file"]}
+CALENDAR = DBT / PUB["fiscal_calendar_file"]
 HOURS = 8760
 VARIABLES = ("net", "gross", "pv")
 
@@ -140,7 +141,8 @@ def old_rows(base, case):
 class Config:                                                                       # dbt's `dbt.config`: called with the model's config, and read with get
     def __init__(self, run="r1"):
         self.seen = {}
-        self.values = {"run_id": run, "hourly_export_file": str(RULES["hourly_export"]), "station_typical_file": str(RULES["station_typical"])}
+        self.values = {"run_id": run, "hourly_export_file": str(RULES["hourly_export"]), "station_typical_file": str(RULES["station_typical"]),
+                       "fiscal_calendar_file": str(CALENDAR)}
 
     def __call__(self, **kw):
         self.seen.update(kw)
@@ -214,15 +216,17 @@ def test_the_chunks_are_read_in_key_order_and_the_run_alone():
 
 
 def test_the_rules_are_unchanged_since_base_and_load_on_the_standard_library_and_numpy():
-    for name, path in RULES.items():
-        got = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE}:dt/publish/{name}.py"], capture_output=True, text=True, encoding="utf-8")
-        if got.returncode == 0:
-            assert got.stdout == path.read_text(encoding="utf-8"), name
-    for path in (STAGE, RULES["hourly_export"]):                                  # what a module imports when it loads: its top-level statements
+    """station_typical is BASE's. hourly_export is not since #1397: its hours and its first hour come from dt/core/fiscal_calendar.py, the same FY2024
+    calendar, which the parity tests above hold value for value."""
+    got = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE}:dt/publish/station_typical.py"], capture_output=True, text=True, encoding="utf-8")
+    if got.returncode == 0:
+        assert got.stdout == RULES["station_typical"].read_text(encoding="utf-8")
+    own = {"dt.core.fiscal_calendar"}                                             # the one dt module hourly_export imports, which the stage places first
+    for path in (STAGE, RULES["hourly_export"], CALENDAR):                        # what a module imports when it loads: its top-level statements
         body = ast.parse(path.read_text(encoding="utf-8")).body
-        imported = {a.name.split(".")[0] for n in body if isinstance(n, ast.Import) for a in n.names} | {
-            n.module.split(".")[0] for n in body if isinstance(n, ast.ImportFrom) and n.module}
-        assert imported <= set(sys.stdlib_module_names) | {"numpy"}, (path.name, imported)
+        imported = {a.name for n in body if isinstance(n, ast.Import) for a in n.names} | {
+            n.module for n in body if isinstance(n, ast.ImportFrom) and n.module}
+        assert {m.split(".")[0] for m in imported - own} <= set(sys.stdlib_module_names) | {"numpy"}, (path.name, imported)
 
 
 def test_the_python_model_returns_the_columns_from_the_files_and_run_its_config_names():
@@ -234,6 +238,7 @@ def test_the_python_model_returns_the_columns_from_the_files_and_run_its_config_
     cfg = next(m["config"] for m in yaml.safe_load(PROPS.read_text(encoding="utf-8"))["models"] if m["name"] == "stg_pub__station_typical")
     assert cfg["hourly_export_file"] == "{{ var('pub_target').hourly_export_file }}" and cfg["station_typical_file"] == "{{ var('pub_target').station_typical_file }}"
     assert {k: p.resolve() for k, p in RULES.items()} == {k: REPO / "dt" / "publish" / f"{k}.py" for k in RULES}
+    assert cfg["fiscal_calendar_file"] == "{{ var('pub_target').fiscal_calendar_file }}" and CALENDAR.resolve() == REPO / "dt" / "core" / "fiscal_calendar.py"
     assert cfg["run_id"] == "{{ env_var(var('pub_target').run_id_var, '') }}" and cfg["tags"] == ["pub_after_series"]
     assert stage.RUN_ID.pattern == PUB["run_id_pattern"].strip("^$")
     with pytest.raises(ValueError, match="not a publication run id"):

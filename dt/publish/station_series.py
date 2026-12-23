@@ -1,6 +1,6 @@
-"""The hourly series of the register stations, as the publication database stores them: pub.station_series (net, gross, PV as float16 runs of 8,760 hours) and pub.station_mean.
+"""The hourly series of the register stations, as the publication database stores them: pub.station_series (net, gross, PV as float16 runs of the year's hours) and pub.station_mean.
 
-Source: the hourly export (dt/publish/hourly_export.py), one file per engine id, three float16 runs of 8,760 hours (net, gross, PV, in MW). The register station reaches its
+Source: the hourly export (dt/publish/hourly_export.py), one file per engine id, three float16 runs of its HOURS (net, gross, PV, in MW). The register station reaches its
 file the way the card and the register CSV do: tier file entry -> engine id -> `hourly_export.station_path`. A station gets a series row exactly where the card draws a line
 (`station_card.draws_series`); a station with no series, or one that would be a sum of several, gets no row and never a summed or invented one.
 
@@ -15,7 +15,7 @@ import numpy as np
 from dt.publish import hourly_export as he
 from dt.publish import station_card as sc
 
-RUN_BYTES = he.HOURS * 2  # one variable: 8,760 float16 values = 17,520 bytes
+RUN_BYTES = he.HOURS * 2  # one variable: one float16 value per hour of the export's year
 
 
 class SeriesStop(SystemExit):

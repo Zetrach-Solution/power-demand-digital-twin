@@ -50,7 +50,7 @@ STOPS, SERVED, DEFINITIONS_SERVED = (TESTS / f"{n}.sql" for n in ("stg_pub__lens
 MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612230800_lens_build.sql"
 PUB = VARS["pub_target"]
 BASE = "f4fde15b6caf1be44f2b001619b7bc807ba7f070"                              # main before #1609 retired the loader
-FILES = {k: DBT / PUB[k] for k in ("hourly_export_file", "service_areas_file", "lens_geometry_file", "lens_file")}
+FILES = {k: DBT / PUB[k] for k in ("hourly_export_file", "service_areas_file", "lens_geometry_file", "lens_file", "fiscal_calendar_file")}
 HOURS = 8760
 COLUMNS = ("lens", "unit_index", "unit_key", "name_ja", "parent", "grain", "coverage_demand", "coverage_pv", "centre_lon", "centre_lat", "geometry")
 
@@ -381,7 +381,8 @@ def test_the_python_model_its_config_and_its_columns(tmp_path):
     assert {k: p.resolve() for k, p in FILES.items()} == {"hourly_export_file": REPO / "dt" / "publish" / "hourly_export.py",
                                                          "service_areas_file": REPO / "dt" / "publish" / "service_areas.py",
                                                          "lens_geometry_file": REPO / "dt" / "publish" / "lens_geometry.py",
-                                                         "lens_file": REPO / "dt" / "publish" / "lens.py"}
+                                                         "lens_file": REPO / "dt" / "publish" / "lens.py",
+                                                         "fiscal_calendar_file": REPO / "dt" / "core" / "fiscal_calendar.py"}
     assert models["stg_pub__lens"]["run_id"] == "{{ env_var(var('pub_target').run_id_var, '') }}" and stage.RUN_ID.pattern == PUB["run_id_pattern"].strip("^$")
     assert all(models[n]["tags"] == ["pub_after_series"] for n in ("stg_pub__lens", "stg_pub__lens_frame", "stg_pub__lens_definition", "pub_lens_unit", "pub_lens_frame"))
     (src,) = [s for s in yaml.safe_load(PROPS.read_text(encoding="utf-8"))["sources"] if s["name"] == "pub_inputs"]

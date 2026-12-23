@@ -50,7 +50,7 @@ MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612230400_frames_build.sql"
 PUB = VARS["pub_target"]
 BASE = "2aba68c878c273195c01cf38221077deb9c8dd60"                              # main before #1591 retired the loader
 FILES = {"hourly_export_file": DBT / PUB["hourly_export_file"], "disclosure_rules_file": DBT / PUB["disclosure_rules_file"],
-         "station_frames_file": DBT / PUB["station_frames_file"]}
+         "station_frames_file": DBT / PUB["station_frames_file"], "fiscal_calendar_file": DBT / PUB["fiscal_calendar_file"]}
 HOURS = 8760
 VARIABLES = ("net", "pv", "demand")
 
@@ -280,7 +280,7 @@ def test_both_stop_on_a_pv_frame_whose_counts_differ_from_the_net_frames(base, t
     with pytest.raises(SystemExit) as was:
         old(base, FIXTURE, tmp_path, monkeypatch)
     with without_dt():
-        rule = stage.rule(*(str(FILES[k]) for k in ("hourly_export_file", "disclosure_rules_file", "station_frames_file")))
+        rule = stage.rule(*(str(FILES[k]) for k in ("hourly_export_file", "disclosure_rules_file", "station_frames_file", "fiscal_calendar_file")))
     by_field = {f: {r["key"]: r[f] for r in FIXTURE["series"]} for f in ("net", "pv", "gross")}
     keys, placed = stage.units([(k, c, t or "") for k, c, t in FIXTURE["units"]], 8, FIXTURE["roster"])     # as the stage reads them: '' for a JSON null
     with pytest.raises(ValueError) as now:
@@ -328,7 +328,8 @@ def test_the_python_model_its_config_and_its_columns():
     assert {k: models["stg_pub__frames"][k] for k in FILES} == {k: "{{ var('pub_target')." + k + " }}" for k in FILES}
     assert {k: p.resolve() for k, p in FILES.items()} == {"hourly_export_file": REPO / "dt" / "publish" / "hourly_export.py",
                                                          "disclosure_rules_file": REPO / "dt" / "core" / "disclosure_rules.py",
-                                                         "station_frames_file": REPO / "dt" / "publish" / "station_frames.py"}
+                                                         "station_frames_file": REPO / "dt" / "publish" / "station_frames.py",
+                                                         "fiscal_calendar_file": REPO / "dt" / "core" / "fiscal_calendar.py"}
     assert models["stg_pub__frames"]["run_id"] == "{{ env_var(var('pub_target').run_id_var, '') }}"
     assert all(models[n]["tags"] == ["pub_after_series"] for n in ("stg_pub__frames", "stg_pub__frames_definition", "pub_frames"))
     with pytest.raises(ValueError, match="not a publication run id"):

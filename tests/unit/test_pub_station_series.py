@@ -46,7 +46,7 @@ STOPS, SERVED = TESTS / "stg_pub__station_series_stops.sql", TESTS / "pub_statio
 MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612230900_station_series_build.sql"
 PUB = VARS["pub_target"]
 BASE = "d3675558ebfc599122770db554f6285ebcac5cea"                              # main before #1613 retired the loader
-FILES = {k: DBT / PUB[k] for k in ("product_text_file", "station_card_file", "hourly_export_file", "station_series_file")}
+FILES = {k: DBT / PUB[k] for k in ("product_text_file", "station_card_file", "hourly_export_file", "station_series_file", "fiscal_calendar_file")}
 HOURS = he.HOURS
 
 
@@ -312,7 +312,8 @@ def test_the_python_model_its_config_its_columns_and_its_imports(tmp_path):
     assert sys.modules["dt.publish.station_series"] is station_series                                    # the stage's empty dt modules did not stay
     models = {m["name"]: m["config"] for m in yaml.safe_load(PROPS.read_text(encoding="utf-8"))["models"]}
     assert {k: models["stg_pub__station_series"][k] for k in FILES} == {k: "{{ var('pub_target')." + k + " }}" for k in FILES}
-    assert {k: p.resolve() for k, p in FILES.items()} == {k: REPO / "dt" / "publish" / (k.removesuffix("_file") + ".py") for k in FILES}
+    assert {k: p.resolve() for k, p in FILES.items()} == {k: REPO / "dt" / ("core" if k == "fiscal_calendar_file" else "publish") / (k.removesuffix("_file") + ".py")
+                                                         for k in FILES}
     assert models["stg_pub__station_series"]["export_dir"] == "{{ env_var('PGDT_PUB_EXPORT', '') }}"
     assert models["stg_pub__station_series"]["run_id"] == "{{ env_var(var('pub_target').run_id_var, '') }}" and stage.RUN_ID.pattern == PUB["run_id_pattern"].strip("^$")
     assert all("tags" not in models[n] for n in ("stg_pub__station_series", "pub_station_series", "pub_station_mean"))   # pub_build alone: step 4

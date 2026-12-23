@@ -92,7 +92,7 @@ def _r(x):
 
 # ── 1) Every area: lowest daytime net load ml and the peak ───────────────────────────────
 # ★2026-07-20: switched from scanning canonical.demand (a representative week, 168 h) on every run to canonical.station_features
-#   (materialised from the full year's 8,760 h; 5,964 stations). (1) The daytime minimum and the peak are exact on a full-year
+#   (materialised from FY2024's full year of 8,760 h; 5,964 stations). (1) The daytime minimum and the peak are exact on a full-year
 #   basis. (2) The scan of 55 million rows is gone. (3) The decision layer (DP1/DP3) shares the same features, so no definition
 #   is held twice. product='v5_blind' = the blind estimate (HC does not use the reconciled one, so it stays verifiable).
 load = df(

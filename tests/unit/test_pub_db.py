@@ -504,6 +504,17 @@ def test_006_moved_tables_carry_no_column_of_the_validation_tier_and_006_asserts
     assert "has_schema_privilege('pub_api_ro', 'pub_internal', 'USAGE')" in code
 
 
+def test_the_pub_targets_fiscal_year_is_the_exports_and_its_calendar_is_the_helper():
+    """The stop tests of dbt/tests/pub_build/ hold every series to 2 x fiscal_year_hours(pub_target.fiscal_year) bytes (#1397); no pub model carries
+    the run's year, so the var stays equal to the year the export writes. The loaders of hourly_export place fiscal_calendar_file first."""
+    from dt.core import fiscal_calendar
+    from dt.publish import hourly_export
+
+    project = yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["pub_target"]
+    assert project["fiscal_year"] == hourly_export.FISCAL_YEAR
+    assert (REPO / "dbt" / project["fiscal_calendar_file"]).resolve() == pathlib.Path(fiscal_calendar.__file__).resolve()
+
+
 def test_every_pub_build_models_grants_are_the_ones_grants_yml_gives_its_table():
     """dbt's pub target builds pgdt_pub's read models (dbt/models/pub_build/, #1439): each model that writes pgdt_pub declares the grants of its table,
     equal to grants.yml's (pub.* to both API roles), and grants.yml stays the one declaration of the database's privileges; the build role writes the

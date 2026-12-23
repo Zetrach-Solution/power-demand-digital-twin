@@ -38,6 +38,7 @@ STOPS = DBT / "tests" / "pub_build" / "stg_pub__build_values_stops.sql"
 PUB = VARS["pub_target"]
 BASE = "bb3c8146ba8b1914e674a70e5efa0a16f19adb89"                              # main before #1791 moved the definitions to dbt
 RULE, EXPORT, CHANGELOG = DBT / PUB["build_record_file"], DBT / PUB["hourly_export_file"], DBT / PUB["estimate_changelog_file"]
+CALENDAR = DBT / PUB["fiscal_calendar_file"]
 RECORDED = REPO / "db" / "pub" / "build_values_out_2026-10-22.txt"
 OTHERS = ("stg_pub__legend_scale", "stg_pub__service_area_definition", "stg_pub__frames_definition", "stg_pub__lens_definition", "stg_pub__headroom_definition")
 
@@ -139,7 +140,7 @@ class Config:                                                                   
     def __init__(self, values_file, run="r1", rule=RULE, changelog=CHANGELOG):
         self.seen = {}
         self.values = {"run_id": run, "values_file": values_file, "build_record_file": str(rule), "hourly_export_file": str(EXPORT),
-                       "estimate_changelog_file": str(changelog)}
+                       "estimate_changelog_file": str(changelog), "fiscal_calendar_file": str(CALENDAR)}
 
     def __call__(self, **kw):
         self.seen.update(kw)
@@ -237,8 +238,9 @@ def test_the_rule_is_bases_and_the_stage_loads_on_the_standard_library_and_numpy
     if got.returncode == 0:                                                     # the docstring changed; no line below it did
         assert got.stdout.split('\n"""\n', 1)[1] == RULE.read_text(encoding="utf-8").split('\n"""\n', 1)[1]
     for path in (STAGE, RULE, EXPORT):
-        imported = {line.split()[1].split(".")[0] for line in path.read_text(encoding="utf-8").splitlines() if line.startswith(("import ", "from "))}
-        assert imported <= set(sys.stdlib_module_names) | {"numpy"}, (path.name, imported)
+        imported = {line.split()[1] for line in path.read_text(encoding="utf-8").splitlines() if line.startswith(("import ", "from "))}
+        own = {"dt.core.fiscal_calendar"} if path == EXPORT else set()             # the one dt module hourly_export imports, which the stage places first
+        assert {m.split(".")[0] for m in imported - own} <= set(sys.stdlib_module_names) | {"numpy"}, (path.name, imported)
 
 
 def test_the_python_model_its_config_and_its_columns(tmp_path):
@@ -250,8 +252,9 @@ def test_the_python_model_its_config_and_its_columns(tmp_path):
     models = {m["name"]: m["config"] for m in yaml.safe_load(PROPS.read_text(encoding="utf-8"))["models"]}
     cfg = models["stg_pub__build_values"]
     assert cfg["values_file"] == "{{ env_var('PGDT_PUB_BUILD_VALUES', '') }}" and cfg["run_id"] == "{{ env_var(var('pub_target').run_id_var, '') }}"
-    assert all(cfg[k] == f"{{{{ var('pub_target').{k} }}}}" for k in ("build_record_file", "hourly_export_file", "estimate_changelog_file"))
+    assert all(cfg[k] == f"{{{{ var('pub_target').{k} }}}}" for k in ("build_record_file", "hourly_export_file", "estimate_changelog_file", "fiscal_calendar_file"))
     assert (RULE.resolve(), CHANGELOG.resolve()) == (REPO / "dt" / "publish" / "build_record.py", REPO / "docs" / "changelog" / "estimate.md")
+    assert CALENDAR.resolve() == REPO / "dt" / "core" / "fiscal_calendar.py"
     assert cfg["tags"] == ["pub_after_series"] and stage.RUN_ID.pattern == PUB["run_id_pattern"].strip("^$")
     assert "dt" in sys.modules and sys.modules["dt.publish.build_record"] is br                     # the stage's empty dt modules did not stay
 

@@ -44,6 +44,7 @@ from test_pub_legend_scale import merge_sql as definition_merge_sql  # noqa: E40
 from test_pub_station_roster import VARS, CompilerError, compiled, merge_sql  # noqa: E402
 
 import dt.publish  # noqa: E402
+from dt.core.fiscal_calendar import fiscal_year_hours  # noqa: E402
 from dt.db import bind  # noqa: E402
 from dt.publish import headroom  # noqa: E402
 from pddt_scenarios import lake  # noqa: E402
@@ -59,7 +60,7 @@ MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612231301_headroom_build.sql"
 PUB = VARS["pub_target"]
 BASE = "fc2e38a5653266a2d9e6f3d481a7f6eb1975efa6"                              # main before #1671 retired the loader
 LOADER = "db/pub/load_headroom.py"                                                # the retired loader, read at BASE through git show
-HOURS = headroom.HOURS
+HOURS = fiscal_year_hours(2024)                                                  # the fixtures' year, FY2024
 RUN, VERSION, AS_OF = "r1", "estimate.3", "2026-10-23"
 REALS, INTS, BOOLS = ("operating_capacity_mw", "reached90", "median", "lowest_value"), ("hours_above", "lowest_hour"), ("exceeds_capacity", "long_feeder_likely")
 
