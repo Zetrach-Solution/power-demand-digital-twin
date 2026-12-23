@@ -26,6 +26,14 @@ only where the layout is the one profiled. Each area's value is checked to add u
 and over value to equal its five bands. Values are stored as the workbook holds them (no rounding, no
 interpolation): a quarter-end snapshot stays a quarter-end snapshot.
 
+`--fetch` lands the workbooks itself (SO-1: the catalogue row first, the polite client, robots.txt obeyed): it reads
+the page's links (`listed`), requests each Table A or B quarter that data/fit_area_tables/<T>/ does not hold, keeps a
+body only when its Content-Disposition names the same table and month, and writes the workbook and its retrieval
+record (sha256 at landing, method "fit_area_tables --fetch") once, never over a held file. Landing is not loading:
+data/MANIFEST.yaml stays the only voucher (SO-5), so a landed workbook is read or loaded only after a reviewed
+`governance/data_manifest.py --write` pins it and its record; until then a run refuses before any database write and
+names the files that wait.
+
 No engine reads the table. The estimate's own PV input (`lab_data.pv_regional_gen`) is unchanged.
 """
 
@@ -451,15 +459,9 @@ def pinned_workbooks(root):
 def published_name_matches(path, table, period):
     """The retrieval record beside the workbook names the file the server sent; its table and yyyymm must be these.
     The name may carry a prefix: 2018-09 was republished as a corrected edition, its name URL-encoded."""
-    import urllib.parse
-
     rec = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
-    name = urllib.parse.unquote(rec.get("content_disposition") or "")
-    m = re.search(r'filename="[^"]*?([AB])_(?:pref|city)(\d{4})(\d{2})\.xlsx?"', name)
     if (
-        not m
-        or m.group(1) != table
-        or f"{m.group(2)}-{m.group(3)}" != period
+        not disposition_names(rec.get("content_disposition"), table, period)
         or rec.get("table") != table
     ):
         raise Refused(
@@ -468,11 +470,99 @@ def published_name_matches(path, table, period):
     return rec
 
 
-def main(argv=None):
+def disposition_names(content_disposition, table, period):
+    """Whether a Content-Disposition names Table `table` at `period` ('YYYY-MM'), as A_prefYYYYMM or B_cityYYYYMM."""
+    import urllib.parse
+
+    name = urllib.parse.unquote(content_disposition or "")
+    m = re.search(r'filename="[^"]*?([AB])_(?:pref|city)(\d{4})(\d{2})\.xlsx?"', name)
+    return bool(m) and m.group(1) == table and f"{m.group(2)}-{m.group(3)}" == period
+
+
+# ---- the fetch -----------------------------------------------------------------------------------
+# An anchor's text, after html.unescape and NFKC: '<T> table ... (as at the end of month M of year YYYY)'.
+LISTED = re.compile(r"([AB])\u8868.*?(\d{4})\u5e74(\d{1,2})\u6708\u672b\u6642\u70b9", re.S)
+DOWNLOAD = re.compile(r"/servlet/servlet\.FileDownload\?file=[A-Za-z0-9]+")
+FETCH_METHOD = "fit_area_tables --fetch"
+
+
+def listed(markup, base=OFFICIAL_URL):
+    """{(table, 'YYYY-MM'): url} of every Table A or B quarter-end workbook the page links. Table C never matches:
+    the text must start with A or B and its table mark. Refused when one quarter's table is linked to two files."""
+    import html
+    import unicodedata
+    import urllib.parse
+
+    import lxml.html
+
+    out = {}
+    for a in lxml.html.fromstring(markup).iter("a"):
+        url = urllib.parse.urljoin(base, a.get("href") or "")
+        text = unicodedata.normalize("NFKC", html.unescape(a.text_content())).strip()
+        m = LISTED.match(text)
+        if not m or not DOWNLOAD.search(url) or not re.fullmatch(r"0?[369]|12", m.group(3)):
+            continue
+        key = (m.group(1), f"{m.group(2)}-{int(m.group(3)):02d}")
+        if out.setdefault(key, url) != url:
+            raise Refused(f"{key[0]} {key[1]} is linked to two files: {out[key]} and {url}")
+    return out
+
+
+def fetch(root, client=None, now=None):
+    """Land every listed Table A or B workbook that data/fit_area_tables/<T>/ does not hold, each with its retrieval
+    record, one request at a time through the polite client. A held file is never requested or overwritten. A body
+    whose Content-Disposition names another table or month, or that is not a file, writes nothing. Returns
+    (landed paths, refusals)."""
+    import hashlib
+    import pathlib
+
+    if client is None:
+        from dt.ingest.polite_http import PoliteClient
+
+        client = PoliteClient()
+    page, _ = client.get_page(OFFICIAL_URL)
+    held = pinned_workbooks(pathlib.Path(root))
+    landed, refused = [], []
+    for (t, period), url in sorted(listed(page).items(), key=lambda kv: (kv[0][1], kv[0][0])):
+        if (t, period) in held:
+            continue
+        path = pathlib.Path(root).joinpath("data", *RAW, t, f"{t}_{period}.xlsx")
+        try:
+            body, headers = client.get(url)
+        except RuntimeError as e:
+            refused.append(f"{path.name}: {e}")
+            continue
+        cd = headers.get("content-disposition")
+        if not disposition_names(cd, t, period):
+            refused.append(f"{path.name}: {url} sent {cd!r}, not {t} {period}; nothing written")
+            continue
+        record = {
+            "table": t,
+            "period": period,
+            "url": url,
+            "content_disposition": cd,
+            "sha256": hashlib.sha256(body).hexdigest(),
+            "size_bytes": len(body),
+            "retrieved_at": (now or dt.datetime.now(dt.UTC)).isoformat(timespec="seconds"),
+            "last_modified": headers.get("last-modified"),
+            "etag": headers.get("etag"),
+            "method": FETCH_METHOD,
+        }
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "xb") as fh:  # "x": a held file is never overwritten
+            fh.write(body)
+        with open(path.with_suffix(".json"), "x", encoding="utf-8") as fh:
+            json.dump(record, fh, ensure_ascii=False, indent=2)
+        landed.append(path)
+    return landed, refused
+
+
+def main(argv=None, client=None, root=None):
     """`--check` (the default) parses every pinned workbook, checks Table A against Table B per quarter and prints the
-    discrepancies, with no database. `--load` also writes, in an operator slot with ALLOW_DB_WRITE=1. A load resumes:
-    a workbook that already has a success batch is skipped and reported, after resume_plan has checked that the
-    table's rows are exactly those batches' rows."""
+    discrepancies, with no database. `--fetch` first lands the workbooks the page lists and data/ lacks (fetch), and
+    stops before any database write if one is refused. `--load` also writes, in an operator slot with
+    ALLOW_DB_WRITE=1. A load resumes: a workbook that already has a success batch is skipped and reported, after
+    resume_plan has checked that the table's rows are exactly those batches' rows."""
     import os
     import pathlib
     import sys
@@ -482,15 +572,34 @@ def main(argv=None):
         "--load" in argv and os.environ.get("ALLOW_DB_WRITE") != "1"
     ):  # before anything is read or opened
         raise SystemExit("[fit-area] --load writes the database; set ALLOW_DB_WRITE=1 to mean it")
-    root = pathlib.Path(__file__).resolve().parents[2]
-    if str(root) not in sys.path:
-        sys.path.insert(0, str(root))
+    checkout = pathlib.Path(__file__).resolve().parents[2]
+    if str(checkout) not in sys.path:
+        sys.path.insert(0, str(checkout))
+    root = pathlib.Path(root) if root is not None else checkout
     from dt.ingest import flow_source_hash as fsh
 
+    if "--fetch" in argv:
+        landed, refused = fetch(root, client)
+        for p in landed:
+            print(f"[fit-area] landed {p.name} and its retrieval record")
+        if refused:
+            raise SystemExit("[fit-area] fetch refused, nothing loaded: " + "; ".join(refused))
     manifest = fsh.load_manifest(root)
     books = pinned_workbooks(root)
     if not books:
         raise SystemExit(f"[fit-area] no workbook under {root.joinpath('data', *RAW)}")
+    unpinned = sorted(
+        p.relative_to(root / "data").as_posix()
+        for path in books.values()
+        for p in (path, path.with_suffix(".json"))
+        if p.relative_to(root / "data").as_posix() not in manifest
+    )
+    if unpinned:  # the manifest is the only voucher (SO-5): a landed file waits for a reviewed pin
+        raise SystemExit(
+            "[fit-area] nothing read or loaded: data/MANIFEST.yaml does not pin "
+            + ", ".join(unpinned)
+            + "; run `python governance/data_manifest.py --write` and merge the reviewed change"
+        )
     parsed, skipped = {}, []
     for (t, period), path in sorted(books.items(), key=lambda kv: (kv[0][1], kv[0][0])):
         sha = fsh.verified_sha256(path, root, manifest)  # refuses a file the manifest does not pin

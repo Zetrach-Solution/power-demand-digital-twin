@@ -278,3 +278,119 @@ def test_the_batch_insert_goes_on_stdin_not_the_command_line():
     assert "RAW_INGESTION_SQL" in load and "db.text(" not in load
     assert f.RAW_INGESTION_SQL.startswith("INSERT INTO metadata.raw_ingestion")
     assert norm('db.psql(["-v", "ON_ERROR_STOP=1", "-qtA"], strict=True, capture_output=True, input=') in norm(load)
+
+
+# ---- the fetch (#1734): the page as recorded on 2026-12-23, workbooks served by an injected opener -----------------
+PAGE = (ROOT / "tests" / "fixtures" / "fit_portal_summary.html").read_bytes()
+DL = "https://www.fit-portal.go.jp/servlet/servlet.FileDownload?file="
+URLS = {("A", "2026-06"): DL + "015hA000001K8FN", ("B", "2026-06"): DL + "015hA000001K8Ib",
+        ("A", "2026-03"): DL + "015hA000001J0aA", ("B", "2026-03"): DL + "015hA000001J0bB"}
+BOOK = b"PK\x03\x04 a workbook"
+
+
+class _Resp:
+    def __init__(self, body, headers):
+        self._b, self.status, self.headers = body, 200, headers
+
+    def read(self):
+        return self._b
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class _Portal:
+    """robots.txt as the site serves it, the summary page, and each workbook with the name `names` gives it."""
+
+    def __init__(self, names=None, body=BOOK):
+        self.calls, self.body = [], body
+        self.names = names or {u: f'attachment; filename="{t}_{"pref" if t == "A" else "city"}{p.replace("-", "")}.xlsx"'
+                               for (t, p), u in URLS.items()}
+
+    def __call__(self, url, timeout, headers=None):
+        self.calls.append(url)
+        if url.endswith("/robots.txt"):
+            return _Resp(b"User-agent: *\nDisallow: */secur/forgotpassword.jsp?*\nAllow: /\n", {})
+        if url == f.OFFICIAL_URL:
+            return _Resp(PAGE, {"Content-Type": "text/html; charset=UTF-8"})
+        return _Resp(self.body, {"Content-Disposition": self.names[url], "ETag": '"e1"', "Last-Modified": "Wed, 19 Nov 2026"})
+
+    def files(self):
+        return [u for u in self.calls if "FileDownload" in u]
+
+
+def _fetch(tmp_path, portal):
+    from dt.ingest.polite_http import PoliteClient
+
+    client = PoliteClient(gap=0, opener=portal, sleep=lambda s: None)
+    return f.fetch(tmp_path, client, now=dt.datetime(2026, 12, 23, tzinfo=dt.UTC))
+
+
+def _hold(tmp_path, *keys):
+    for t, p in keys:
+        d = tmp_path / "data" / "fit_area_tables" / t
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{t}_{p}.xlsx").write_bytes(b"held")
+
+
+def test_the_page_lists_tables_a_and_b_by_quarter_end_and_never_table_c():
+    assert f.listed(PAGE.decode()) == URLS
+
+
+def test_fetch_lands_only_the_listed_quarters_data_lacks_and_a_second_run_requests_nothing(tmp_path):
+    import hashlib
+    import json
+
+    _hold(tmp_path, ("A", "2026-03"), ("B", "2026-03"))
+    portal = _Portal()
+    landed, refused = _fetch(tmp_path, portal)
+    assert refused == [] and portal.files() == [URLS[("A", "2026-06")], URLS[("B", "2026-06")]]
+    assert [p.name for p in landed] == ["A_2026-06.xlsx", "B_2026-06.xlsx"]
+    rec = json.loads(landed[1].with_suffix(".json").read_text(encoding="utf-8"))
+    assert landed[1].read_bytes() == BOOK and rec == {
+        "table": "B", "period": "2026-06", "url": URLS[("B", "2026-06")],
+        "content_disposition": 'attachment; filename="B_city202606.xlsx"', "sha256": hashlib.sha256(BOOK).hexdigest(),
+        "size_bytes": len(BOOK), "retrieved_at": "2026-12-23T00:00:00+00:00", "last_modified": "Wed, 19 Nov 2026",
+        "etag": '"e1"', "method": "fit_area_tables --fetch"}
+    assert f.published_name_matches(landed[1], "B", "2026-06")           # the record the loader reads
+    assert (tmp_path / "data" / "fit_area_tables" / "A" / "A_2026-03.xlsx").read_bytes() == b"held"
+    again = _Portal()
+    assert _fetch(tmp_path, again) == ([], []) and again.files() == []
+
+
+def test_a_body_naming_another_month_or_that_is_html_writes_nothing_and_is_named(tmp_path):
+    _hold(tmp_path, ("A", "2026-03"), ("B", "2026-03"), ("B", "2026-06"))
+    portal = _Portal(names=dict.fromkeys(URLS.values(), 'attachment; filename="A_pref202603.xlsx"'))
+    landed, refused = _fetch(tmp_path, portal)
+    assert landed == [] and len(refused) == 1 and refused[0].startswith("A_2026-06.xlsx:") and "nothing written" in refused[0]
+    landed, refused = _fetch(tmp_path, _Portal(body=b"<!DOCTYPE html><html>sign in</html>"))
+    assert landed == [] and refused[0].startswith("A_2026-06.xlsx:") and "HTML" in refused[0]
+    assert sorted(p.name for p in (tmp_path / "data" / "fit_area_tables" / "A").iterdir()) == ["A_2026-03.xlsx"]
+
+
+def test_a_refused_fetch_stops_the_run_before_anything_is_read_or_loaded(monkeypatch):
+    monkeypatch.setenv("ALLOW_DB_WRITE", "1")
+    monkeypatch.setattr(f, "fetch", lambda root, client: ([], ["A_2026-06.xlsx: refused"]))
+    monkeypatch.setattr(f, "pinned_workbooks", lambda root: pytest.fail("a workbook was read after a refused fetch"))
+    with pytest.raises(SystemExit, match="A_2026-06.xlsx: refused"):
+        f.main(["--fetch", "--load"])
+
+
+def test_a_landed_workbook_the_manifest_does_not_pin_is_never_read_or_loaded(tmp_path, monkeypatch):
+    # landing is not loading: the manifest stays the only voucher (SO-5), whatever the retrieval record says
+    from dt.ingest import flow_source_hash as fsh
+
+    _hold(tmp_path, ("A", "2026-03"), ("B", "2026-03"))
+    landed, refused = _fetch(tmp_path, _Portal())
+    assert refused == [] and len(landed) == 2                                # the record carries the fetcher's sha256
+    held = {f"fit_area_tables/{t}/{t}_2026-03.{s}": (4, "0" * 64) for t in "AB" for s in ("xlsx", "json")}
+    monkeypatch.setenv("ALLOW_DB_WRITE", "1")
+    monkeypatch.setattr(f, "fetch", lambda root, client: ([], []))
+    monkeypatch.setattr(f, "pinned_workbooks", lambda root: {("A", "2026-06"): landed[0], ("B", "2026-06"): landed[1]})
+    monkeypatch.setattr(fsh, "load_manifest", lambda root: held)
+    monkeypatch.setattr(f, "read_workbook", lambda p: pytest.fail("an unpinned workbook was read"))
+    with pytest.raises(SystemExit, match=r"does not pin fit_area_tables/A/A_2026-06\.json, .*B_2026-06\.xlsx; run"):
+        f.main(["--fetch", "--load"], root=tmp_path)
