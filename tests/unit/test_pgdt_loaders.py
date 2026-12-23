@@ -427,10 +427,10 @@ def test_each_flow_loader_records_the_utilities_its_module_loads(loaders):
 
 def test_each_flow_loaders_command_line_parses_with_its_parser(loaders):
     """loader_args as the task renders it, with a year for "$FY" and the loader's utilities for $MINE, through the loader's own argparse
-    parser (dt/ingest/flow_declaration.py): the same year, stage flag and names. A fault is a usage error, exit 2: red, like any exit but 99."""
+    parser (flow_declaration.parser): the same year, stage flag and names. A fault is a usage error, exit 2: red, like any exit but 99."""
     import shlex
 
-    from dt.ingest import flow_declaration as fd
+    fd = importlib.import_module("dt.ingest.flow_declaration")    # by name, as above: the ownership reader keeps this file with the DAGs
     family = loaders.FAMILIES["flow"]
     for loader in family.loaders:
         parser = fd.parser(loader.run.rsplit(".", 1)[-1], loader.utilities, rebuild_schema=loader.task_id == "flow")
