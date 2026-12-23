@@ -31,6 +31,7 @@ import { useGrid } from "@/state/store";
 import { scenarioRunOf, withRun } from "@/state/url";
 import { Assumptions } from "./Assumptions";
 import {
+  CAPACITY_ROW,
   CONNECTIONS,
   CONNECTION_ROW,
   DISPATCH_ROW,
@@ -43,6 +44,7 @@ import {
   PARTS_MAX,
   SHARE,
   alreadyRun,
+  beyondCapacity,
   blockers,
   boundOf,
   compareRows,
@@ -340,6 +342,7 @@ export function WhatIfTab() {
             {t("What-if, add part")}
           </button>
         )}
+        <CapacityNotice items={parts} station={focus} lang={lang} />
         {/* A blocking field leaves Run focusable and described, never a silent `disabled` (WAI-ARIA APG on aria-disabled). */}
         <button
           type="submit"
@@ -388,6 +391,9 @@ export function WhatIfTab() {
       )}
       {!comparing && status === "succeeded" && rows.length > 0 && run.data && (
         <ScopeLine runs={[run.data]} station={focus} served={base.data} lang={lang} />
+      )}
+      {!comparing && status === "succeeded" && rows.length > 0 && (
+        <CapacityNotice items={shown} station={focus} lang={lang} />
       )}
       {!comparing && status === "succeeded" && rows.length > 0 && <Compare rows={rows} lang={lang} />}
       {!comparing && status === "succeeded" && own.length > 0 && <PartResults rows={own} mods={shown} lang={lang} />}
@@ -931,6 +937,37 @@ function RenameRun({ run }: { run: ScenarioRunListed }) {
           : ""}
       </p>
     </form>
+  );
+}
+
+/**
+ * The capacity notice (#1886): one line per side whose project total is above the substation's operating capacity (`beyondCapacity`), the capacity read from
+ * the focused unit of the bundle. Warning text, never an error: plain text outside any live region, outside the blockers, so Run still runs.
+ */
+function CapacityNotice({
+  items,
+  station,
+  lang,
+}: {
+  items: Parameters<typeof beyondCapacity>[0];
+  station: string;
+  lang: Lang;
+}) {
+  const { t } = useTranslation("headroom");
+  const capacity = useBundle().data?.units.find((u) => u.key === station)?.operatingCapacityMw;
+  const sides = beyondCapacity(items, capacity);
+  if (sides.length === 0) return null;
+  return (
+    <div className="space-y-1 text-xs font-semibold">
+      {sides.map((s) => (
+        <p key={s.side} data-testid="whatif-capacity" data-side={s.side}>
+          {t(CAPACITY_ROW[s.side], {
+            total: withMW(s.totalKw / 1000, lang, 3),
+            capacity: withMW(s.capacityMw, lang, 3),
+          })}
+        </p>
+      ))}
+    </div>
   );
 }
 
