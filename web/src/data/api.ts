@@ -59,10 +59,18 @@ async function raw(baseUrl: string, fetchImpl: typeof fetch | undefined, path: s
   return r;
 }
 
-/** The name the data side gave a file (Content-Disposition), or the fallback. */
-const nameOf = (r: Response, fallback: string) => {
+/** The API's one download-name rule (dt/api/app.py DOWNLOAD_NAME): a name outside it is never handed to `a.download`. */
+const DOWNLOAD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(csv|geojson|parquet|zip)$/;
+
+/** The name the data side gave a file (Content-Disposition) when it passes DOWNLOAD_NAME, or the fallback. */
+export const nameOf = (r: Response, fallback: string) => {
   const named = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(r.headers.get("content-disposition") ?? "")?.[1];
-  return named ? decodeURIComponent(named) : fallback;
+  try {
+    const name = named ? decodeURIComponent(named) : "";
+    return DOWNLOAD_NAME.test(name) ? name : fallback;
+  } catch {
+    return fallback; // a malformed escape (URIError)
+  }
 };
 
 export function createApiData(baseUrl: string, fetchImpl?: typeof fetch): GridData {
