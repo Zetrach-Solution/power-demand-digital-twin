@@ -210,7 +210,8 @@ Host and decision steps, in order:
 2. **Row counts against the engine's manifest**, per model and per area for `line_flows`, to settle the vintage rows above.
 3. **Apply slice 2's migration** before the next build of the prod target: `db/migrate_202612151030_dbt_engine_inputs.sql`, through Flyway.
    Until then the four slice-2 models fail every build of the prod target.
-4. **The reader's role, and its route. Done (#1725).** The reader is the engine's login, `pgdt_engine` (decision 0080 point 2). The route
+4. **The reader's role, and its route: built by #1725, for the project lead's ruling, decision 0089.** The reader is the engine's login,
+   `pgdt_engine`, which widens 0075 point 1's reads; 0089 merges only with the project lead's approval. The route
    is dbt's own config on the folder `engine_inputs/substation_load` in `dbt/dbt_project.yml`, on the prod target only: `+grants` gives the
    login `SELECT` on every model, and the post-hook `pgdt_engine_input_usage()` (`dbt/macros/engine_inputs.sql`) gives it `USAGE` on
    `dbt_prod`, which `dbt_runner` owns, so no migration. The grants arrive with the next build of `pgdt_dbt`; `estimate_run`'s plan exports
