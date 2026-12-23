@@ -67,34 +67,28 @@ def test_the_info_checks_its_hashes_and_version():
             br.info(*bad)
 
 
-# ---- the loader ---------------------------------------------------------------------------------------------------------------------------------
+# ---- the loader: metadata.build_info alone (#1791) ----------------------------------------------------------------------------------------------
 class Db:
     """Answers the loader's questions; the read-back is whatever `lines` is (the rule's lines, or a tampered copy)."""
 
-    def __init__(self, lines=None, existing=None, busy=(), defs=None):
-        """`lines` None: the table holds what the last script sent (read from its COPY block and its info row), so a fault in what is sent shows in the read-back."""
-        self.defs, self.echo = defs, lines is None
+    def __init__(self, lines=None, existing=None, busy=()):
+        """`lines` None: the table holds what the last script sent (read from its info row), so a fault in what is sent shows in the read-back."""
+        self.echo = lines is None
         self.lines, self.existing, self.busy, self.scripts = lines or [], existing, list(busy), []
 
     @staticmethod
     def sent(text):
-        def block(table):
-            body = text.split(f"COPY {table} ", 1)[1].split("FROM STDIN;\n", 1)[1].split("\\.\n", 1)[0]
-            return [line.split("\t") for line in body.split("\n") if line]
         info = text.split("VALUES (", 1)[1].split(", now())", 1)[0].replace("'", "").split(", ")
-        return ["info\t" + "\t".join(info)] + ["definition\t" + "\t".join(r) for r in block("bd_in")]
+        return ["info\t" + "\t".join(info)]
 
     def __call__(self, name, sql=None, data=None, single_transaction=False, params=None):
         sql = sql if params is None else bind(sql, params)                      # as apply_pub.psql binds
         if data is not None:
             self.scripts.append(data.decode("utf-8"))
-            if self.echo and "COPY bd_in" in self.scripts[-1]:
+            if self.echo and "INSERT INTO metadata.build_info" in self.scripts[-1]:
                 self.lines = self.sent(self.scripts[-1])
             return "\n".join(self.lines) + "\n"
-        if sql.startswith("SELECT concat_ws(chr(9), name, value"):
-            held = self.defs or []                                   # a first load: the run holds no definitions yet
-            return "\n".join(held) + "\n"
-        if "name = ANY" in sql:
+        if sql.startswith("SELECT 'info'"):
             return "\n".join(self.lines) + "\n"                             # the committed read-back
         if "FROM metadata.build_info WHERE" in sql:
             return (self.existing or "") + "\n"
@@ -112,30 +106,29 @@ class Db:
 
 @pytest.fixture
 def files(tmp_path, monkeypatch):
-    (tmp_path / "values.txt").write_text(VALUES, encoding="utf-8")
     (tmp_path / "tier.json").write_bytes(b"{\r\n}\r\n")             # CRLF on purpose: the key numbers must be hashed by their LF form, the tier notes as they sit
     (tmp_path / "kn.json").write_bytes(b"{\r\n}\r\n")
-    (tmp_path / "changelog.md").write_text(CHANGELOG, encoding="utf-8")
     monkeypatch.setenv("DT_PUB_CONTAINER", "pgdt_pub_rehearsal")
     monkeypatch.delenv("ALLOW_DB_WRITE", raising=False)
     monkeypatch.setattr(br, "champion_provenance", lambda engine, client=None: (SHA, VERSION) if engine == "national_estimate" else None)
-    args = ["--run-id", "r1", "--values", str(tmp_path / "values.txt"), "--tier-notes", str(tmp_path / "tier.json"), "--key-numbers", str(tmp_path / "kn.json"),
-            "--changelog", str(tmp_path / "changelog.md")]                    # the engine: the registry's champion, national_estimate
+    args = ["--run-id", "r1", "--tier-notes", str(tmp_path / "tier.json"), "--key-numbers", str(tmp_path / "kn.json")]   # the engine: the registry's champion
     info = br.info("r1", SHA, VERSION, br.file_sha256(tmp_path / "tier.json"), br.file_sha256(tmp_path / "kn.json", "lf"))
-    want = loader.expected_lines(info, br.definitions(br.parse_values(VALUES), CHANGELOG))
-    return args, info, want
+    return args, info, loader.expected_lines(info)
 
 
-def test_the_dry_run_rehearses_in_one_transaction_that_it_rolls_back(files, monkeypatch, capsys):
+def test_the_dry_run_rehearses_in_one_transaction_that_it_rolls_back_and_writes_no_definition(files, monkeypatch, capsys):
     args, _, want = files
     db = Db()
     monkeypatch.setattr(apply_pub, "psql", db)
     assert loader.main(args) == 0
     (script,) = db.scripts
-    assert script.rstrip().endswith("ROLLBACK;") and "COMMIT;\n" not in script.replace("ON COMMIT DROP;\n", "") and script.startswith("BEGIN;")
-    assert "COPY bd_in (name, value, unit) FROM STDIN;" in script and "pub.area" not in script          # the areas are dbt's (#1549)
+    assert script.rstrip().endswith("ROLLBACK;") and "COMMIT;" not in script and script.startswith("BEGIN;")
+    assert "build_definition" not in script and "COPY" not in script and "pub.area" not in script     # the definitions and the areas are dbt's (#1791, #1549)
     out = capsys.readouterr().out
-    assert "10 build definitions (5 named, 2 from the changelog), main" in out and "dry run: nothing was written" in out
+    assert "run r1: build_info, main aaaaaaaa, national_estimate.3; rehearsed and rolled back" in out and "dry run: nothing was written" in out
+    for gone in ("--values", "--changelog"):
+        with pytest.raises(SystemExit):
+            loader.main(args + [gone, "x"])
 
 
 def test_the_apply_commits_and_reads_the_committed_rows_back(files, monkeypatch, capsys):
@@ -151,7 +144,7 @@ def test_the_apply_commits_and_reads_the_committed_rows_back(files, monkeypatch,
 def test_a_read_back_that_differs_stops_in_the_rehearsal_and_after_the_commit(files, monkeypatch):
     args, _, want = files
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    tampered = [line.replace("long_feeder_stations\t5968", "long_feeder_stations\t5967") for line in want]
+    tampered = [line.replace(VERSION, "national_estimate.2") for line in want]
     monkeypatch.setattr(apply_pub, "psql", Db(tampered))
     with pytest.raises(SystemExit, match="rehearsal read back"):
         loader.main(args + ["--apply"])
@@ -195,7 +188,7 @@ def test_writing_modes_need_the_opt_in_the_container_and_a_strict_run_id(files, 
     for run in ("", "r1'; --", "a" * 65):
         with pytest.raises(SystemExit, match="refusing run id"):
             loader.main(["--run-id", run] + args[2:])
-    with pytest.raises(SystemExit, match="are required"):
+    with pytest.raises(SystemExit, match="is required"):
         loader.main(["--run-id", "r1"])
 
 
@@ -227,43 +220,6 @@ def test_the_rollback_is_refused_while_any_other_table_of_the_run_holds_rows(mon
     assert script.index("DELETE FROM pub.finding WHERE run_id = 'r1'") < script.index("DELETE FROM pub_internal.finding WHERE run_id = 'r1'") < script.index("DELETE FROM pub.frames ")
     assert (script.index("DELETE FROM pub.frames WHERE run_id = 'r1'") < script.index("DELETE FROM pub.service_area WHERE run_id = 'r1'")    # the frames are built on the
             < script.index("DELETE FROM pub.area WHERE run_id = 'r1'") < script.index("DELETE FROM metadata.build_info"))                  # service areas' unit order
-
-
-def test_a_re_run_that_would_leave_a_definition_the_new_values_lack_or_change_another_stops(files, monkeypatch):
-    args, info, want = files
-    monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    tab = chr(9)
-    held = [line.split(tab, 1)[1] for line in want if line.startswith("definition" + tab)]
-    first = held[0].split(tab)
-    changed = tab.join([first[0], "999"] + first[2:])
-    for defs, message in ((held + ["share_x" + tab + "1" + tab + chr(92) + "N"], r"1 that the new values do not have, first \['share_x'\]"),
-                          ([changed] + held[1:], "1 with another value")):
-        db = Db(None, existing=tab.join(info[c] for c in ("run_id", "main_sha", "estimate_version", "tier_notes_sha256", "key_numbers_sha256")), defs=defs)
-        monkeypatch.setattr(apply_pub, "psql", db)
-        with pytest.raises(SystemExit, match=message):
-            loader.main(args + ["--apply"])
-        assert not db.scripts
-
-
-def test_a_definition_value_changed_in_what_is_sent_stops_the_rehearsal(files, monkeypatch):
-    args, _, _ = files
-    real = loader.apply_pub.copy_block
-    monkeypatch.setattr(loader.apply_pub, "copy_block", lambda rows, cols: real([{**r, "value": "1"} if r.get("name") == "long_feeder_stations" else r for r in rows], cols))
-    monkeypatch.setattr(apply_pub, "psql", Db())
-    with pytest.raises(SystemExit, match="rehearsal read back"):
-        loader.main(args)
-
-
-def test_definitions_the_later_loaders_wrote_into_the_run_do_not_stop_a_re_run(files, monkeypatch, capsys):
-    args, info, want = files
-    monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    tab = chr(9)
-    held = [line.split(tab, 1)[1] for line in want if line.startswith("definition" + tab)]
-    later = [n + tab + "1" + tab + chr(92) + "N" for n in ("frames_units", "frames_hourly_units", "station_primary_kv_nulls", "service_area_tolerance_deg")]
-    db = Db(None, existing=tab.join(info[c] for c in ("run_id", "main_sha", "estimate_version", "tier_notes_sha256", "key_numbers_sha256")), defs=held + later)
-    monkeypatch.setattr(apply_pub, "psql", db)
-    assert loader.main(args + ["--apply"]) == 0
-    assert "committed the build record" in capsys.readouterr().out
 
 
 # ---- the champion's commit and version (decision 0082 point 2, #1241) ----------------------------------------------------------------------------
