@@ -1,4 +1,4 @@
-"""migrate_202612231700 (public_data.pv_curtailment loses its year, #1529): what needs no database.
+"""migrate_202612231800 (public_data.pv_curtailment loses its year, #1529): what needs no database.
 
 The database side is not run here: the rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests
 keep the file in the form both run, keep the refusal and the preconditions before the change, rename the one table and its indexes and nothing else,
@@ -11,7 +11,7 @@ import subprocess
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
-VERSION = "202612231700"
+VERSION = "202612231800"
 FILE = REPO / "db" / f"migrate_{VERSION}_pv_curtailment_year.sql"
 SQL = FILE.read_text(encoding="utf-8")
 RECORD_ID = "7715257019992313899"          # the warehouse of record on ESI
@@ -35,7 +35,7 @@ def old_name():
 def test_the_version_is_a_timestamp_after_every_migration_of_both_databases():
     numbers = [int(re.match(r"migrate_(?:pub_)?(\d+)_", p.name)[1]) for p in [*(REPO / "db").glob("migrate_*.sql"), *(REPO / "db" / "pub").glob("migrate_pub_*.sql")]]
     assert numbers.count(int(VERSION)) == 1
-    assert max(n for n in numbers if n < int(VERSION)) == 202612231600
+    assert max(n for n in numbers if n < int(VERSION)) == 202612231700   # migrate_pub_202612231700, the newest on main when this was written
 
 
 def test_the_committed_file_is_lf():

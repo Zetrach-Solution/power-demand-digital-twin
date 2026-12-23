@@ -196,7 +196,7 @@ views_by_migration:
       from: lab_data.pv_regional_gen
       columns: [utility, ts, pv_potential_mw, fy]
     canonical.v_pv_curtailment:
-      from: public_data.pv_curtailment        # its name since migrate_202612231700, which renamed the table the view was made over
+      from: public_data.pv_curtailment        # its name since migrate_202612231800, which renamed the table the view was made over
       columns: [utility, ts, pv_curtail_mw]
   "202612231600":             # each area's champion run, the current rows of the champion table: what dt/registry/runs.py writes and sync_canonical.py projects from.
                               # Not the reason, who promoted it or the decision cited. dbt_runner gets nothing on lab_data.champion itself

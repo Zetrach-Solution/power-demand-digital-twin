@@ -1,4 +1,4 @@
--- migrate_202612231700: public_data.pv_curtailment_fy2024 loses its year and becomes public_data.pv_curtailment, one table for every fiscal year (#1529, #1522, epic #1397)
+-- migrate_202612231800: public_data.pv_curtailment_fy2024 loses its year and becomes public_data.pv_curtailment, one table for every fiscal year (#1529, #1522, epic #1397)
 --
 -- Why. The utilities' PV output curtailment was held for FY2024 alone, in a table whose name carried the year, so a second year had nowhere to go.
 -- dt/ingest/ingest_area_jukyu.py now loads one fiscal year per run into this table and public_data.occto_supply_demand, replacing that year's rows
@@ -14,7 +14,7 @@
 -- gone, and the view reads the renamed table.
 --
 -- No transaction control in this file: Flyway runs it in one transaction.
--- Reversal: ALTER TABLE public_data.pv_curtailment RENAME TO pv_curtailment_fy2024; the same for each renamed index; and Flyway's history row for 202612231700.
+-- Reversal: ALTER TABLE public_data.pv_curtailment RENAME TO pv_curtailment_fy2024; the same for each renamed index; and Flyway's history row for 202612231800.
 
 -- 0. the refusal: only the warehouse of record
 DO $$
@@ -23,7 +23,7 @@ DECLARE
 BEGIN
   SELECT system_identifier::text INTO got FROM pg_control_system();
   IF got IS DISTINCT FROM '7715257019992313899' THEN
-    RAISE EXCEPTION 'migrate_202612231700 refuses to run: this server''s system_identifier is % and the warehouse of record''s is 7715257019992313899.', got;
+    RAISE EXCEPTION 'migrate_202612231800 refuses to run: this server''s system_identifier is % and the warehouse of record''s is 7715257019992313899.', got;
   END IF;
 END $$;
 
@@ -35,18 +35,18 @@ DECLARE
   missing text;
 BEGIN
   IF to_regclass('public_data.pv_curtailment_fy2024') IS NULL THEN
-    RAISE EXCEPTION 'migrate_202612231700: public_data.pv_curtailment_fy2024 does not exist';
+    RAISE EXCEPTION 'migrate_202612231800: public_data.pv_curtailment_fy2024 does not exist';
   END IF;
   IF to_regclass('public_data.pv_curtailment') IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612231700: public_data.pv_curtailment already exists';
+    RAISE EXCEPTION 'migrate_202612231800: public_data.pv_curtailment already exists';
   END IF;
   SELECT string_agg(c.col, ', ') INTO missing FROM unnest(ARRAY['utility', 'ts', 'pv_actual_mw', 'pv_curtail_mw']) c(col)
    WHERE NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public_data.pv_curtailment_fy2024') AND a.attname = c.col AND a.attnum > 0 AND NOT a.attisdropped);
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612231700: public_data.pv_curtailment_fy2024 lacks the columns the loader writes: % missing', missing;
+    RAISE EXCEPTION 'migrate_202612231800: public_data.pv_curtailment_fy2024 lacks the columns the loader writes: % missing', missing;
   END IF;
   IF NOT pg_has_role(current_user, (SELECT c.relowner FROM pg_class c WHERE c.oid = 'public_data.pv_curtailment_fy2024'::regclass), 'USAGE') THEN
-    RAISE EXCEPTION 'migrate_202612231700: the running role % does not act for the owner of public_data.pv_curtailment_fy2024, so it cannot rename it', current_user;
+    RAISE EXCEPTION 'migrate_202612231800: the running role % does not act for the owner of public_data.pv_curtailment_fy2024, so it cannot rename it', current_user;
   END IF;
 END $$;
 
@@ -73,14 +73,14 @@ COMMENT ON TABLE public_data.pv_curtailment IS
 DO $$
 BEGIN
   IF (SELECT count(*) FROM public_data.pv_curtailment)::text IS DISTINCT FROM current_setting('pgdt.pv_curtailment_rows') THEN
-    RAISE EXCEPTION 'migrate_202612231700: the row count of public_data.pv_curtailment changed';
+    RAISE EXCEPTION 'migrate_202612231800: the row count of public_data.pv_curtailment changed';
   END IF;
   IF to_regclass('public_data.pv_curtailment_fy2024') IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612231700: public_data.pv_curtailment_fy2024 still exists';
+    RAISE EXCEPTION 'migrate_202612231800: public_data.pv_curtailment_fy2024 still exists';
   END IF;
   IF to_regclass('canonical.v_pv_curtailment') IS NOT NULL AND NOT EXISTS (
        SELECT 1 FROM pg_rewrite r JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid
         WHERE r.ev_class = 'canonical.v_pv_curtailment'::regclass AND d.refobjid = 'public_data.pv_curtailment'::regclass) THEN
-    RAISE EXCEPTION 'migrate_202612231700: canonical.v_pv_curtailment does not read public_data.pv_curtailment';
+    RAISE EXCEPTION 'migrate_202612231800: canonical.v_pv_curtailment does not read public_data.pv_curtailment';
   END IF;
 END $$;

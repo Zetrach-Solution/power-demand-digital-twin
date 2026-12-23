@@ -33,7 +33,7 @@ VIEWS = {
     "canonical.v_pv_regional_gen": {"from": f"{ESTIMATES_SCHEMA}.pv_regional_gen", "columns": ["utility", "ts", "pv_potential_mw", "fy"]},
     "canonical.v_pv_curtailment": {"from": "public_data.pv_curtailment", "columns": ["utility", "ts", "pv_curtail_mw"]},
 }
-# migrate_202612231700 renamed the curtailment table after this file was applied: the file names the table as it was, dbt/grants.yml as it is.
+# migrate_202612231800 renamed the curtailment table after this file was applied: the file names the table as it was, dbt/grants.yml as it is.
 _AS_IT_WAS = {new: old for old, new in rr.RENAMED.items()}
 OLD_CURTAILMENT = _AS_IT_WAS["public_data.pv_curtailment"].split(".")[1]
 AT_APPLY = {view: {**spec, "from": _AS_IT_WAS.get(spec["from"], spec["from"])} for view, spec in VIEWS.items()}
