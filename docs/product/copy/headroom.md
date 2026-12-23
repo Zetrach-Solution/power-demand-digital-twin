@@ -66,7 +66,7 @@ footer caveat of the workbench is `workbench.md`'s.
     selection" is the list's filter (area, municipality, voltage); before the list lands, the chosen areas.
   - The two sides are two marks with two counts. No row combines them, and none says "either".
   - The mark orders nothing: no row names an order, a list of areas or a count per area.
-  - The statement names FY2024. When a window is built under the 2026-11-01 ruling, its rows name the window and come
+  - The statement names FY{fy}. When a window is built under the 2026-11-01 ruling, its rows name the window and come
     in their own pull request.
 - **No project-size line on the duration curve.** A size drawn over the duration curve would turn a screening value
   into a pass or fail reading (Validator, 2026-10-22). The card offers only the curve's own gridlines and the
@@ -186,8 +186,8 @@ JA UI copy:
 
 | Key | EN |
 |---|---|
-| Legend, headroom statistic | Headroom reached or exceeded in at least {share}% of FY2024 hours (MW) |
-| Panel, nothing selected, headroom | Choose a substation on the map, or search by name, to see its headroom over FY2024. |
+| Legend, headroom statistic | Headroom reached or exceeded in at least {share}% of FY{fy} hours (MW) |
+| Panel, nothing selected, headroom | Choose a substation on the map, or search by name, to see its headroom over FY{fy}. |
 | Panel, municipality, substations | Substations in {municipality} |
 | Detail, capacity | Operating capacity: {capacity} MVA, read as MW |
 | Area note, capacity gap | In {area_list}, the operating capacity filed is lower than the equipment capacity at {share} of substations, so the headroom shown there is lower than it would be on equipment capacity. |
@@ -197,11 +197,11 @@ JA UI copy:
 | Area note, long feeder share | {share}% of this area's substations carry the long-feeder flag. The flag follows the land; it does not rate the area. |
 | Detail, median | Median headroom: {value} MW |
 | Detail, hours above capacity | Hours with estimated flow above the operating capacity: {hours} |
-| Detail, duration curve, heading | Headroom over FY2024, hours sorted from highest to lowest (duration curve) |
+| Detail, duration curve, heading | Headroom over FY{fy}, hours sorted from highest to lowest (duration curve) |
 | Detail, lowest hour | Lowest hour in the estimate: {value} MW. Hourly values are not validated. |
 | Detail, above capacity | Above the operating capacity at these hours, because the existing flow runs the other way and would offset the new one. |
-| Mark, flow exceeds capacity | In {hours} hours of FY2024 the estimated flow is above this substation's operating capacity, so its headroom is shown as 0 in those hours. This points to a mismatch between the capacity and the estimate, not to a recorded overload. |
-| Mark, flow exceeds capacity_one | In {hours} hour of FY2024 the estimated flow is above this substation's operating capacity, so its headroom is shown as 0 in that hour. This points to a mismatch between the capacity and the estimate, not to a recorded overload. |
+| Mark, flow exceeds capacity | In {hours} hours of FY{fy} the estimated flow is above this substation's operating capacity, so its headroom is shown as 0 in those hours. This points to a mismatch between the capacity and the estimate, not to a recorded overload. |
+| Mark, flow exceeds capacity_one | In {hours} hour of FY{fy} the estimated flow is above this substation's operating capacity, so its headroom is shown as 0 in that hour. This points to a mismatch between the capacity and the estimate, not to a recorded overload. |
 | Basis marker, published flow | Built on a published flow |
 | Basis marker, model estimate | Model estimate |
 | Card label, capacity | Operating capacity (MVA, read as MW) |
@@ -212,8 +212,8 @@ JA UI copy:
 JA UI copy:
 
 ```text
-| Legend, headroom statistic | 2024年度の時間の{share}%以上で確保される余地(MW) |
-| Panel, nothing selected, headroom | 地図上で配変を選ぶか名前で検索すると、その配変の2024年度の余地を表示します。 |
+| Legend, headroom statistic | {fy}年度の時間の{share}%以上で確保される余地(MW) |
+| Panel, nothing selected, headroom | 地図上で配変を選ぶか名前で検索すると、その配変の{fy}年度の余地を表示します。 |
 | Panel, municipality, substations | {municipality}の配変 |
 | Detail, capacity | 運用容量:{capacity} MVA(MWとして扱っています) |
 | Area note, capacity gap | {area_list}では、{share}の配変で届け出られた運用容量が設備容量を下回っているため、ここで示す余地は設備容量で求めた場合より小さくなっています。 |
@@ -223,10 +223,10 @@ JA UI copy:
 | Area note, long feeder share | このエリアの配変の{share}%に長い配電線の印が付いています。印は土地の条件によるもので、エリアの評価ではありません。 |
 | Detail, median | 余地の中央値:{value} MW |
 | Detail, hours above capacity | 推計潮流が運用容量を超える時間:{hours}時間 |
-| Detail, duration curve, heading | 2024年度の余地(時間を大きい順に並べたデュレーションカーブ) |
+| Detail, duration curve, heading | {fy}年度の余地(時間を大きい順に並べたデュレーションカーブ) |
 | Detail, lowest hour | 推計で最も小さい時間の値:{value} MW。時間ごとの値は検証していません。 |
 | Detail, above capacity | これらの時間は、いまの潮流が逆向きで新たな潮流を打ち消すため、余地が運用容量を上回ります。 |
-| Mark, flow exceeds capacity | 2024年度のうち{hours}時間は、推計したネット潮流がこの配変の運用容量を上回っているため、その時間の余地を0として示しています。実際の過負荷を示すものではなく、容量と推計の食い違いを示します。 |
+| Mark, flow exceeds capacity | {fy}年度のうち{hours}時間は、推計したネット潮流がこの配変の運用容量を上回っているため、その時間の余地を0として示しています。実際の過負荷を示すものではなく、容量と推計の食い違いを示します。 |
 | Basis marker, published flow | 公開された潮流に基づく |
 | Basis marker, model estimate | モデルによる推計 |
 | Card label, capacity | 運用容量(MVA、MWとして扱っています) |
@@ -245,7 +245,7 @@ JA UI copy:
 | Size mark, clear | Clear the mark |
 | Size mark, side, generation side | Reverse-flow side: operating capacity plus estimated net flow |
 | Size mark, side, demand side | Load side: operating capacity minus estimated net flow |
-| Size mark, statement | Marked: the screening bound is at least {size} MW in at least {share}% of the hours of FY2024. |
+| Size mark, statement | Marked: the screening bound is at least {size} MW in at least {share}% of the hours of FY{fy}. |
 | Size mark, count, generation side | {marked} of the {total} substations with a reverse-flow headroom value in the current selection are marked. |
 | Size mark, count, generation side_one | {marked} of the {total} substations with a reverse-flow headroom value in the current selection is marked. |
 | Size mark, count, demand side | {marked} of the {total} substations with a load value in the current selection are marked. |
@@ -268,7 +268,7 @@ JA UI copy:
 | Size mark, clear | 印を外す |
 | Size mark, side, generation side | 逆潮流の余地:運用容量に推計ネット潮流を加えた値 |
 | Size mark, side, demand side | 需要の余地:運用容量から推計ネット潮流を引いた値 |
-| Size mark, statement | 印:2024年度の時間の{share}%以上で、スクリーニング用の上限が{size} MW以上 |
+| Size mark, statement | 印:{fy}年度の時間の{share}%以上で、スクリーニング用の上限が{size} MW以上 |
 | Size mark, count, generation side | 現在の選択で逆潮流の余地の値がある{total}か所のうち、{marked}か所に印がついています。 |
 | Size mark, count, demand side | 現在の選択で需要の余地の値がある{total}か所のうち、{marked}か所に印がついています。 |
 | Size mark, caveat | この推計についての記述で、熱容量だけを見ています。電圧、線路、保護、1回線故障(N-1)は確かめていません。 |
@@ -301,7 +301,7 @@ JA UI copy:
 |---|---|
 | No value, no capacity | No headroom is shown: this substation has no operating capacity. |
 | memberReason.noOwnSeries | No headroom is shown: this substation has no series of its own. |
-| memberReason.negativeDemand | No headroom is shown for now: this substation's estimated total demand is below zero in at least one FY2024 hour. |
+| memberReason.negativeDemand | No headroom is shown for now: this substation's estimated total demand is below zero in at least one FY{fy} hour. |
 | No value, load, level from capacity | No load headroom value here. No published flow sets this substation's level, so its level comes from its equipment capacity, and a load value would only repeat that capacity. |
 | No value, count | {excluded} of {total} substations show no reverse-flow headroom value. |
 | No value, count_one | {excluded} of {total} substations shows no reverse-flow headroom value. |
@@ -310,7 +310,7 @@ JA UI copy:
 | No value, why, no-capacity | No operating capacity: {n} |
 | No value, why, series-shared | No series of its own: {n} |
 | No value, why, no-covariates | No series of its own: {n} |
-| No value, why, negative-demand | Estimated total demand below zero in at least one FY2024 hour: {n} |
+| No value, why, negative-demand | Estimated total demand below zero in at least one FY{fy} hour: {n} |
 | No value, why, no-published-flow | Level from equipment capacity, not set by a published flow, so load headroom would only restate that capacity: {n} |
 
 JA UI copy:
@@ -318,14 +318,14 @@ JA UI copy:
 ```text
 | No value, no capacity | この配変には運用容量がないため、余地を表示しません。 |
 | memberReason.noOwnSeries | この配変には独自の系列がないため、余地を表示しません。 |
-| memberReason.negativeDemand | この配変は、2024年度のある時間に推計した総需要が負になっているため、当面、余地を表示しません。 |
+| memberReason.negativeDemand | この配変は、{fy}年度のある時間に推計した総需要が負になっているため、当面、余地を表示しません。 |
 | No value, load, level from capacity | ここには需要の余地の値がありません。この配変の水準は公開された潮流で決まっておらず設備容量から来ているため、需要の余地は容量を言い直すだけになります。 |
 | No value, count | {total}か所の配変のうち{excluded}か所には、逆潮流の余地の値がありません。 |
 | No value, count, demand side | {total}か所の配変のうち{excluded}か所には、需要の余地の値がありません。 |
 | No value, why, no-capacity | 運用容量がない:{n}か所 |
 | No value, why, series-shared | 独自の系列がない:{n}か所 |
 | No value, why, no-covariates | 独自の系列がない:{n}か所 |
-| No value, why, negative-demand | 2024年度のある時間に推計した総需要が負:{n}か所 |
+| No value, why, negative-demand | {fy}年度のある時間に推計した総需要が負:{n}か所 |
 | No value, why, no-published-flow | 水準が公開された潮流ではなく設備容量から来ており、需要の余地は容量を言い直すだけになる:{n}か所 |
 ```
 
@@ -377,7 +377,7 @@ of the panel reuses a row that is already here or in `workbench.md`.
 |---|---|
 | Card, screened on | Screened on: thermal capacity at the substation. Not screened: voltage, the lines, protection, loss of a circuit (N-1). |
 | Card, capacity source | As filed in the register |
-| Card, year profile, heading | Headroom in every hour of FY2024 (MW) |
+| Card, year profile, heading | Headroom in every hour of FY{fy} (MW) |
 | Card, nearby, heading | Other substations in {municipality}, on the same value |
 | Card, nearby, note | Compared on the same screening value; the list is not ordered by value. |
 | Card, nearby, no value | {n} others in {municipality} show no value on this side. |
@@ -390,7 +390,7 @@ JA UI copy:
 ```text
 | Card, screened on | スクリーニングで見たもの:配変の熱容量。見ていないもの:電圧、線路、保護、1回線故障(N-1)。 |
 | Card, capacity source | 台帳に記録した値 |
-| Card, year profile, heading | 2024年度の各時間の余地(MW) |
+| Card, year profile, heading | {fy}年度の各時間の余地(MW) |
 | Card, nearby, heading | {municipality}のほかの配変(同じ値で比較) |
 | Card, nearby, note | 同じスクリーニング用の値で比べたもので、値の大きさの順には並べていません。 |
 | Card, nearby, no value | {municipality}のほかの{n}か所には、この側の値がありません。 |

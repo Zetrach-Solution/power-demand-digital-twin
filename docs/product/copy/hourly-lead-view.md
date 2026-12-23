@@ -71,7 +71,7 @@ The wiring follows Platform's build of the cut (2026-10-17).
 | Key | EN |
 |---|---|
 | Tab title | Hourly net flow map |
-| Title | Hourly net flow by estimated service area, FY2024 (estimate) |
+| Title | Hourly net flow by estimated service area, FY{fy} (estimate) |
 | Subtitle | Net flow is demand minus behind-the-meter PV, as a substation's meter would see it. Values below zero are shown in blue |
 | Quantity label | Net flow (MW) |
 | Aggregation unit, heading | Sum to |
@@ -81,7 +81,7 @@ The wiring follows Platform's build of the cut (2026-10-17).
 | Legend, colours | Blue: net flow below zero · White: zero · Red: forward flow |
 | Legend, scale note | Colour scale capped at the 95th percentile of the values shown |
 | Legend, blank | Blank: no series shown, not zero |
-| Time bar, heading | FY2024, April to March |
+| Time bar, heading | FY{fy}, April to March |
 | Time bar, instruction | Drag across the bar to choose a period, or click once for a single day. The map shows the mean of the hourly values over the period |
 | Time bar, single day | Single day |
 | Time bar, period | {start} to {end} ({n} days) |
@@ -118,7 +118,7 @@ The wiring follows Platform's build of the cut (2026-10-17).
 | Time series, absolute or relative | Absolute (MW) · Relative to the annual mean (%) |
 | Time series, relative help | Each value divided by the same area's annual mean. Use it for cross-area comparison, so that the largest areas do not dominate. |
 | Time series panel, heading, no area picked | Hourly net flow by utility area. |
-| Time series, relative axis note | Percent of each utility area's own annual mean over FY2024; 100 is the mean. Seven days around the day chosen on the time bar, centred on it except near either end of FY2024, where the window stays inside the year. |
+| Time series, relative axis note | Percent of each utility area's own annual mean over FY{fy}; 100 is the mean. Seven days around the day chosen on the time bar, centred on it except near either end of FY{fy}, where the window stays inside the year. |
 | Time series, relative not meaningful | Relative to the annual mean is not shown for {area name}: a ratio to its annual mean would not be meaningful. The absolute line is still shown. |
 | Time series, relative help, rule | The relative line is not drawn for a utility area whose annual mean is zero or below, or smaller than one tenth of its largest hourly value, above or below zero. |
 | Time series, area line basis | Each line adds up, hour by hour, the estimates for the utility area's substations in the register. It is drawn to compare shapes across areas and is not the area total in the consistency check. |
@@ -126,17 +126,17 @@ The wiring follows Platform's build of the cut (2026-10-17).
 | Negative-demand note, tail | Units that sum those substations include these hours. |
 | Status, series not read | The hourly values could not be read. Reload the page to try again |
 | Status, needs a standard browser | The hourly values load in a standard browser |
-| Values notice | All values are preliminary calculations from the FY2024 estimate (preliminary). They are not published figures. |
+| Values notice | All values are preliminary calculations from the FY{fy} estimate (preliminary). They are not published figures. |
 | Values notice, display rounding | They are shown to three significant figures; the stored values are not rounded. |
 | Validation line | The estimate is calibrated against measurements in the Tokyo area only. The load factor fitted there, scaled by a fixed adjustment for each area's industry and household mix, and a closure factor that makes the summed level match the measured Tokyo total, are carried to every area, so each area's level rests on those two Tokyo constants. Substation locations, which feed the estimate, come for most Tokyo substations from internal source files whose provenance is still being established, and for many others from a third party's web map whose terms we could not find. Everything else comes from public data, published flow included. Some substations are compared with measurements; most are not yet validated. No hourly or daily accuracy is stated. |
 | Levels note | Outside the Tokyo area, levels rest on two constants fitted in Tokyo: the load factor, scaled by a fixed adjustment for each area, and the closure factor on the level. The inputs to that adjustment cannot be rebuilt or checked today, and no date is set to rebuild them. |
-| Source line | Source: this project's FY2024 estimate (preliminary) |
+| Source line | Source: this project's FY{fy} estimate (preliminary) |
 
 JA UI copy (the same items, composed in Japanese with the glossary's terms):
 
 ```text
 | Tab title | 時間別ネット潮流マップ |
-| Title | 推定供給区域別の時間別ネット潮流(2024年度・推計) |
+| Title | 推定供給区域別の時間別ネット潮流({fy}年度・推計) |
 | Subtitle | ネット潮流は、需要から需要家側の太陽光発電を差し引いた値で、配電用変電所(配変)の計量点で見える潮流にあたります。ネット潮流が負の値は青で示します。 |
 | Quantity label | ネット潮流(MW) |
 | Aggregation unit, heading | 集約単位 |
@@ -146,7 +146,7 @@ JA UI copy (the same items, composed in Japanese with the glossary's terms):
 | Legend, colours | 青:ネット潮流が負・白:ゼロ・赤:順潮流 |
 | Legend, scale note | 色の上限は、表示中の値の95パーセンタイルです。 |
 | Legend, blank | 色なし:系列を表示していない区域です。ゼロではありません。 |
-| Time bar, heading | 2024年度(4月〜3月) |
+| Time bar, heading | {fy}年度(4月〜3月) |
 | Time bar, instruction | バーをドラッグして期間を選ぶか、1回クリックして1日を選びます。地図には期間中の毎時の値の平均を表示します。 |
 | Time bar, single day | 1日 |
 | Time bar, period | {start}〜{end}({n}日間) |
@@ -183,7 +183,7 @@ JA UI copy (the same items, composed in Japanese with the glossary's terms):
 | Time series, absolute or relative | 実量(MW)・年平均比(%) |
 | Time series, relative help | 各値を、同じエリアの年平均で割った値です。規模の大きいエリアに引きずられずに、エリア間比較ができます。 |
 | Time series panel, heading, no area picked | エリア別の時間別ネット潮流。 |
-| Time series, relative axis note | 各エリア自身の2024年度の年平均に対する百分率です。100が年平均です。時間バーで選んだ日を中心とする7日間を表示します。年度の初めと終わりの近くでは、期間を年度内に収めるため、選んだ日が中央になりません。 |
+| Time series, relative axis note | 各エリア自身の{fy}年度の年平均に対する百分率です。100が年平均です。時間バーで選んだ日を中心とする7日間を表示します。年度の初めと終わりの近くでは、期間を年度内に収めるため、選んだ日が中央になりません。 |
 | Time series, relative not meaningful | {area name}は年平均比を表示しません。年平均との比に意味がないためです。実量の線は表示しています。 |
 | Time series, relative help, rule | 年平均が0以下のエリアと、年平均が毎時の値の絶対値の最大の10分の1より小さいエリアは、年平均比の線を表示しません。 |
 | Time series, area line basis | 各線は、そのエリアの台帳に載る配変の推計値を時刻ごとに合計したものです。エリア間で形を比べるための線で、整合性の確認に示すエリアの合計値ではありません。 |
@@ -191,11 +191,11 @@ JA UI copy (the same items, composed in Japanese with the glossary's terms):
 | Negative-demand note, tail | これらの配変を合計する単位には、これらの時間帯も含まれます。 |
 | Status, series not read | 時間別の値を読み込めませんでした。ページを再読み込みしてください。 |
 | Status, needs a standard browser | 時間別の値は、標準的なブラウザで読み込まれます。 |
-| Values notice | 値はすべて2024年度の推計による試算値で、公表値ではありません。 |
+| Values notice | 値はすべて{fy}年度の推計による試算値で、公表値ではありません。 |
 | Values notice, display rounding | 表示は有効数字3桁で、保存されている値は丸めていません。 |
 | Validation line | 推計は東京エリアのみで実測値により標定しています。そこで求めた負荷率(各エリアの産業・世帯構成による固定の補正を掛けたもの)と、合計した水準を東京の実測の合計に合わせる水準整合係数を全エリアに適用しているため、各エリアの水準はこの東京の2つの定数に基づいています。推計に使う配変の位置は、東京エリアの大半の配変では非公開の内部ファイルによるもので、その出所は確認中です。他の多くの配変では、利用条件が見つからない第三者のウェブ地図によるものです。それ以外は公開データ(公開されている潮流を含む)だけで作成しています。実測と照合できた配変は一部で、大半は未検証です。時間別・日別の精度は示していません。 |
 | Levels note | 東京エリア以外の水準は、東京で求めた2つの定数に基づいています。各エリアの固定の補正を掛けた負荷率と、水準整合係数です。この補正の入力は、現在は作り直すことも確かめることもできず、作り直す時期も決まっていません。 |
-| Source line | 出典:本プロジェクトによる2024年度の推計(試算) |
+| Source line | 出典:本プロジェクトによる{fy}年度の推計(試算) |
 ```
 
 ## Open before it ships

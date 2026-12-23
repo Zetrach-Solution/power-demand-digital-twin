@@ -133,9 +133,9 @@ JA UI copy:
 | Orientation, built | Estimate built {date} |
 | Overview card, headroom | Screen each substation's indicative headroom for added load and added generation |
 | Overview card, below zero | Among the counted substations, find those where net flow falls below zero, and at which hours |
-| Overview card, one substation | See a substation's FY2024 hourly series |
+| Overview card, one substation | See a substation's FY{fy} hourly series |
 | Overview card, compare series | Compare net flow, PV and total demand for substations or an area |
-| Overview, sentence | Indicative headroom and hourly estimates of net flow, PV and total demand for {stations} distribution substations in {regions} utility areas, FY2024, built from public data. An estimate under development. |
+| Overview, sentence | Indicative headroom and hourly estimates of net flow, PV and total demand for {stations} distribution substations in {regions} utility areas, FY{fy}, built from public data. An estimate under development. |
 | Overview card, stations | Look up substations in the list, mark a size, and download the rows |
 | Overview card, data files | Download the data files, one row per file, each with its build date and checksum |
 
@@ -149,9 +149,9 @@ JA UI copy:
 | Orientation, built | 推計の作成日:{date} |
 | Overview card, headroom | 配変ごとに、需要や発電を追加するときの接続余地の目安を見る |
 | Overview card, below zero | 集計対象の配変のうち、ネット潮流が負になる配変とその時刻を探す |
-| Overview card, one substation | 配変ごとに、2024年度の時間別の推移を見る |
+| Overview card, one substation | 配変ごとに、{fy}年度の時間別の推移を見る |
 | Overview card, compare series | 配変やエリアについて、ネット潮流・太陽光発電・総需要を並べて比べる |
-| Overview, sentence | {regions}エリアの配変{stations}か所について、2024年度の時間別のネット潮流・太陽光発電・総需要の推計と、接続余地の目安を、公開データから作っています。開発中の推計です。 |
+| Overview, sentence | {regions}エリアの配変{stations}か所について、{fy}年度の時間別のネット潮流・太陽光発電・総需要の推計と、接続余地の目安を、公開データから作っています。開発中の推計です。 |
 | Overview card, stations | 配変の一覧で探し、規模の印をつけて、その行をダウンロードする |
 | Overview card, data files | 提供ファイルの一覧から、ファイルをダウンロードする(作成日とチェックサムつき) |
 ```
@@ -173,19 +173,19 @@ JA UI copy:
 | Key | EN |
 |---|---|
 | Footer, caveat | Estimates by this project, built on the utilities' published flow where there is one, apart from the measurements held back for checking. PV, and everything the utilities do not publish, is estimated. |
-| About, the estimate, caveat | Every value on these pages comes from this project's estimate for FY2024, hour by hour, for each distribution substation. Where a utility publishes the hourly flow of a transformer or line, the estimate uses it, in every area; the devices held back for checking are kept out. PV, and everything the utilities do not publish, is estimated. What has been compared with measurements, and what has not, is in the validation account. |
-| Footer, line | This project's estimates for FY2024. |
+| About, the estimate, caveat | Every value on these pages comes from this project's estimate for FY{fy}, hour by hour, for each distribution substation. Where a utility publishes the hourly flow of a transformer or line, the estimate uses it, in every area; the devices held back for checking are kept out. PV, and everything the utilities do not publish, is estimated. What has been compared with measurements, and what has not, is in the validation account. |
+| Footer, line | This project's estimates for FY{fy}. |
 | Footer, method link | How the estimates are made |
-| Run label | Estimate {run}, FY2024, hourly. Built on the utilities' published flow where there is one, apart from the measurements held back for checking; PV and the rest are estimated. |
+| Run label | Estimate {run}, FY{fy}, hourly. Built on the utilities' published flow where there is one, apart from the measurements held back for checking; PV and the rest are estimated. |
 
 JA UI copy:
 
 ```text
 | Footer, caveat | 本プロジェクトの推計値です。電力会社が潮流を公開している箇所では、検証のために取り置いている実測を除いてそれを用い、太陽光発電をはじめ、公開されていないものは推計しています。 |
-| About, the estimate, caveat | これらのページの値はすべて、本プロジェクトによる2024年度の配変ごと・時間ごとの推計から来ています。電力会社が変圧器や送配電線の時間別の潮流を公開している箇所では、すべてのエリアで推計にそれを用いています。ただし、検証のために取り置いている機器は除いています。太陽光発電をはじめ、公開されていないものは推計しています。何を実測と照合し、何を照合していないかは、検証の説明に示しています。 |
-| Footer, line | 本プロジェクトによる2024年度の推計値です。 |
+| About, the estimate, caveat | これらのページの値はすべて、本プロジェクトによる{fy}年度の配変ごと・時間ごとの推計から来ています。電力会社が変圧器や送配電線の時間別の潮流を公開している箇所では、すべてのエリアで推計にそれを用いています。ただし、検証のために取り置いている機器は除いています。太陽光発電をはじめ、公開されていないものは推計しています。何を実測と照合し、何を照合していないかは、検証の説明に示しています。 |
+| Footer, line | 本プロジェクトによる{fy}年度の推計値です。 |
 | Footer, method link | 推計の作り方 |
-| Run label | 推計{run}、2024年度、時間別。電力会社が公開した潮流がある箇所では、検証のために取り置いている実測を除いてそれを用い、太陽光発電などは推計しています。 |
+| Run label | 推計{run}、{fy}年度、時間別。電力会社が公開した潮流がある箇所では、検証のために取り置いている実測を除いてそれを用い、太陽光発電などは推計しています。 |
 ```
 
 ## Method page
@@ -216,13 +216,13 @@ the Validator's; sections 9 and 10 are not drawn.
 | Key | EN |
 |---|---|
 | Method, formula, heading | How the value is formed |
-| Method, formula | For each hour of FY2024, the headroom for added load is the substation's operating capacity less its estimated net flow, and the reverse-flow headroom, for added generation, is the operating capacity plus the estimated net flow, since net flow below zero is export. The operating capacity is the register's figure in MVA, read as MW. No allowance or adjustment factor is applied. |
+| Method, formula | For each hour of FY{fy}, the headroom for added load is the substation's operating capacity less its estimated net flow, and the reverse-flow headroom, for added generation, is the operating capacity plus the estimated net flow, since net flow below zero is export. The operating capacity is the register's figure in MVA, read as MW. No allowance or adjustment factor is applied. |
 | Method, formula, worked line | In an hour when the substation exports, its estimated net flow is below zero. Its headroom for added generation is then smaller than the operating capacity, and its headroom for added load is larger, because a new load would offset the export. |
 | Method, statistic, heading | From the hours to one value |
-| Method, statistic, share of hours | The value on the map is the headroom reached or exceeded in at least {share}% of the hours of FY2024, so it is the room the substation had in most hours, not in its best hour. The card also gives the median headroom, the number of hours shown as 0, and the lowest hour. |
+| Method, statistic, share of hours | The value on the map is the headroom reached or exceeded in at least {share}% of the hours of FY{fy}, so it is the room the substation had in most hours, not in its best hour. The card also gives the median headroom, the number of hours shown as 0, and the lowest hour. |
 | Method, statistic, sides | Each substation has two values, one for each side: headroom for added load, and reverse-flow headroom for added generation. The map shows one side at a time, chosen under "Headroom for". |
 | Method, statistic, floor | In an hour when the estimated flow takes the headroom below zero, the headroom for that hour is shown as 0, and the card counts those hours. For added load that is a flow above the operating capacity; for added generation it is an export larger than the operating capacity. |
-| Method, statistic, whole year | Every value is formed from all the hours of FY2024, never from part of the year. A substation that cannot be given one, for example because it has no operating capacity or no estimated series of its own, has no value, and its card says why. Headroom for added load is shown only where a published flow set the substation's level. |
+| Method, statistic, whole year | Every value is formed from all the hours of FY{fy}, never from part of the year. A substation that cannot be given one, for example because it has no operating capacity or no estimated series of its own, has no value, and its card says why. Headroom for added load is shown only where a published flow set the substation's level. |
 | Method, use, heading | What it can screen |
 | Method, data centre sentence | The value screens what connects to a distribution substation's feeders: small loads, loads at the edge of the network, and battery charging. A hyperscale data centre connects at extra-high voltage, to the network that feeds the distribution substations rather than to their feeders, so this value cannot screen it. |
 
@@ -230,13 +230,13 @@ JA UI copy:
 
 ```text
 | Method, formula, heading | 値の求め方 |
-| Method, formula | 2024年度の各時間について、需要の余地は配変の運用容量から推計したネット潮流を引いた値、逆潮流の余地(発電の追加の余地)は運用容量に推計したネット潮流を足した値です。ネット潮流が負の値は逆潮流を表します。運用容量は台帳のMVAの値をMWとして扱っています。裕度や補正の係数は掛けていません。 |
+| Method, formula | {fy}年度の各時間について、需要の余地は配変の運用容量から推計したネット潮流を引いた値、逆潮流の余地(発電の追加の余地)は運用容量に推計したネット潮流を足した値です。ネット潮流が負の値は逆潮流を表します。運用容量は台帳のMVAの値をMWとして扱っています。裕度や補正の係数は掛けていません。 |
 | Method, formula, worked line | 配変が逆潮流になっている時間は、推計したネット潮流が負になります。このとき発電の追加の余地は運用容量より小さく、需要の追加の余地は運用容量より大きくなります。新たな需要が逆潮流を打ち消すためです。 |
 | Method, statistic, heading | 時間ごとの値から一つの値へ |
-| Method, statistic, share of hours | 地図に示す値は、2024年度の時間の{share}%以上で確保される余地です。最も余地が大きい時間の値ではなく、多くの時間で確保できた余地を表します。カードには、余地の中央値、0として示した時間数、推計で最も小さい時間の値も示します。 |
+| Method, statistic, share of hours | 地図に示す値は、{fy}年度の時間の{share}%以上で確保される余地です。最も余地が大きい時間の値ではなく、多くの時間で確保できた余地を表します。カードには、余地の中央値、0として示した時間数、推計で最も小さい時間の値も示します。 |
 | Method, statistic, sides | 配変ごとに、需要の余地と、発電の追加に対する逆潮流の余地の2つの値があります。地図には「余地の対象」で選んだ一方を示します。 |
 | Method, statistic, floor | 推計潮流によって余地が負になる時間は、その時間の余地を0として示し、その時間数をカードに示します。需要の追加では潮流が運用容量を上回る時間、発電の追加では逆潮流が運用容量を上回る時間がこれにあたります。 |
-| Method, statistic, whole year | どの値も2024年度のすべての時間から求めており、一部の期間だけから求めた値はありません。運用容量がない、自前の推計系列がないなどの理由で値を求められない配変には値を示さず、理由をカードに示します。需要の余地は、公開された潮流で水準が決まっている配変にだけ示します。 |
+| Method, statistic, whole year | どの値も{fy}年度のすべての時間から求めており、一部の期間だけから求めた値はありません。運用容量がない、自前の推計系列がないなどの理由で値を求められない配変には値を示さず、理由をカードに示します。需要の余地は、公開された潮流で水準が決まっている配変にだけ示します。 |
 | Method, use, heading | この値で確かめられること |
 | Method, data centre sentence | この値で目安を確かめられるのは、配電用変電所から出る配電線に接続するものです。小規模な需要、系統の末端の需要、蓄電池の充電がこれにあたります。ハイパースケールのデータセンターは、配電線ではなく、配電用変電所に送電する上位の特別高圧の系統に接続するため、この値では確かめられません。 |
 ```
@@ -419,7 +419,7 @@ Validator's and has no rows here.
 |---|---|
 | Method, inputs, heading | What it is built from |
 | Method, inputs, capacity | Operating capacity: each substation's filed operating capacity, from the register. |
-| Method, inputs, net flow | Estimated net flow: this project's estimate of FY2024, hour by hour, for each substation, built {built}. |
+| Method, inputs, net flow | Estimated net flow: this project's estimate of FY{fy}, hour by hour, for each substation, built {built}. |
 | Method, inputs, map | The map: the basemap and borders credited in the map's corner. |
 | Method, inputs, sources | Every recorded source, with the date it was read and its terms of use, is listed under "Sources and terms", which also names any input whose source is not recorded. |
 | Method, criteria, heading | What it checks, and what it does not |
@@ -435,7 +435,7 @@ Validator's and has no rows here.
 | Method, criteria, excluded, upstream | Limits upstream of the substation |
 | Method, criteria, excluded, queue | Capacity already reserved in the utility's connection queue |
 | Method, freshness, heading | How current it is |
-| Method, freshness | The values are for FY2024, from the estimate built {built}. Each rebuild changes this date, so a value copied from an earlier build can differ from today's. |
+| Method, freshness | The values are for FY{fy}, from the estimate built {built}. Each rebuild changes this date, so a value copied from an earlier build can differ from today's. |
 | Method, map colours, heading | How to read the map's colours |
 | Method, PDF, download | Download as PDF |
 | Method, PDF, footer | Indicative headroom: how it is made · estimate built {built} · page {page} of {pages} |
@@ -445,7 +445,7 @@ JA UI copy:
 ```text
 | Method, inputs, heading | 使っているデータ |
 | Method, inputs, capacity | 運用容量:台帳に記録した各配変の運用容量です。 |
-| Method, inputs, net flow | 推計したネット潮流:本プロジェクトによる2024年度の配変ごと・時間ごとの推計です({built}作成)。 |
+| Method, inputs, net flow | 推計したネット潮流:本プロジェクトによる{fy}年度の配変ごと・時間ごとの推計です({built}作成)。 |
 | Method, inputs, map | 地図:地図の隅に出典を示している背景地図と境界です。 |
 | Method, inputs, sources | 記録のあるすべての出典を、読み込んだ日と利用条件とともに「出典と利用条件」に一覧しています。出典が記録されていない入力も、そこに記載しています。 |
 | Method, criteria, heading | 確かめていること、確かめていないこと |
@@ -461,7 +461,7 @@ JA UI copy:
 | Method, criteria, excluded, upstream | 上位系統の制約 |
 | Method, criteria, excluded, queue | 電力会社への接続の申込みですでに確保されている容量 |
 | Method, freshness, heading | データの鮮度 |
-| Method, freshness | 値は2024年度のもので、{built}に作成した推計から来ています。作り直すたびにこの日付が変わるため、以前に写した値が今の値と異なることがあります。 |
+| Method, freshness | 値は{fy}年度のもので、{built}に作成した推計から来ています。作り直すたびにこの日付が変わるため、以前に写した値が今の値と異なることがあります。 |
 | Method, map colours, heading | 地図の色の読み方 |
 | Method, PDF, download | PDFでダウンロード |
 | Method, PDF, footer | 接続余地の目安の推計方法・{built}作成の推計・{page}/{pages}ページ |
@@ -503,7 +503,7 @@ the file is typed.
 
 | Key | EN |
 |---|---|
-| Series export, title | Estimated hourly values for FY2024, for each distribution substation, from an estimate under development built {built}. They are estimates, not measurements. |
+| Series export, title | Estimated hourly values for FY{fy}, for each distribution substation, from an estimate under development built {built}. They are estimates, not measurements. |
 | Series export, columns | One row for each substation and hour. station_key is the substation's key in the register, and hour_jst is the start of the hour in Japan time. estimated_net_mw is the estimated net flow, estimated_total_demand_mw the estimated total demand and estimated_pv_mw the estimated PV output, all in MW. basis is the substation's basis marker, written as a code in every language: "built on a published flow", or "model estimate" (see below); it is empty where none is recorded. |
 | Series export, sign | A net flow above zero is forward flow, power flowing down through the substation to its customers. A net flow below zero includes reverse flow, where local PV exceeds local demand. |
 | Series export, empty hours | An hour with no value is an empty cell, never a zero. Empty cells in this file: net flow {net}, total demand {demand}, PV {pv}. |
@@ -515,7 +515,7 @@ the file is typed.
 JA UI copy:
 
 ```text
-| Series export, title | 2024年度の配電用変電所ごとの時間別の推計値です({built}作成の開発中の推計による)。実測値ではありません。 |
+| Series export, title | {fy}年度の配電用変電所ごとの時間別の推計値です({built}作成の開発中の推計による)。実測値ではありません。 |
 | Series export, columns | 1行が1つの配変の1時間です。station_keyは台帳での配変のキー、hour_jstはその時間の開始時刻(日本時間)です。estimated_net_mwは推計したネット潮流、estimated_total_demand_mwは推計した総需要、estimated_pv_mwは推計した太陽光発電の出力で、単位はいずれもMWです。basisは配変の根拠の区分で、どの言語でも英語の符号で書きます。"built on a published flow"は「公開された潮流に基づく」、"model estimate"は「モデルによる推計」(下記参照)を表し、記録がない場合は空欄です。 |
 | Series export, sign | ネット潮流が正の値は順潮流で、配変を通って需要家へ向かう潮流です。ネット潮流が負の値には、地域の太陽光発電が地域の需要を上回る場合の逆潮流が含まれます。 |
 | Series export, empty hours | 値のない時間は空欄とし、0とはしません。このファイルの空欄の数:ネット潮流{net}、総需要{demand}、太陽光発電{pv}。 |
@@ -546,7 +546,7 @@ Platform chooses one, the same for every file.
 | Export file, list, title | The substation list as shown, from an estimate under development built {built}. Headroom values are indicative estimates, not measurements. |
 | Export file, filters | Filters in force: {filters}. |
 | Export file, filters, none | Filters in force: none. |
-| Export file, list, units | Operating capacity is each substation's filed value, in MVA read as MW. Each headroom value is the headroom reached or exceeded in at least {share}% of FY2024 hours, in MW. A substation with no headroom value has an empty cell, never a zero. |
+| Export file, list, units | Operating capacity is each substation's filed value, in MVA read as MW. Each headroom value is the headroom reached or exceeded in at least {share}% of FY{fy} hours, in MW. A substation with no headroom value has an empty cell, never a zero. |
 | Export file, counts | Substations in this file: {stations}. |
 
 JA UI copy:
@@ -555,7 +555,7 @@ JA UI copy:
 | Export file, list, title | 配変一覧の表示どおりの内容です({built}作成の開発中の推計による)。接続余地の目安の値は推計で、実測値ではありません。 |
 | Export file, filters | 適用した絞り込み:{filters}。 |
 | Export file, filters, none | 適用した絞り込み:なし。 |
-| Export file, list, units | 運用容量は台帳に記録した各配変の値で、MVAの値をMWとして読んでいます。接続余地の目安の値は、いずれも2024年度の時間の{share}%以上で確保される余地(MW)です。接続余地の目安の値がない配変は空欄とし、0とはしません。 |
+| Export file, list, units | 運用容量は台帳に記録した各配変の値で、MVAの値をMWとして読んでいます。接続余地の目安の値は、いずれも{fy}年度の時間の{share}%以上で確保される余地(MW)です。接続余地の目安の値がない配変は空欄とし、0とはしません。 |
 | Export file, counts | このファイルの配変の数:{stations}。 |
 ```
 
@@ -1052,7 +1052,7 @@ below.
 | Inspector, method, total demand | Total demand is the load the substation serves before PV offsets it: net flow plus PV, estimated hour by hour. Hourly values are not validated. |
 | Inspector, method, sums | For an area, a municipality or Japan, each figure is the sum over the counted substations at the hour; the count shown with each figure says how many. Some of them are built on a published flow and some are model estimates. |
 | Inspector, method, headroom, sums | Headroom is not added up across substations; the figure shows how many have a value. |
-| Inspector, method, headroom | Indicative headroom is the room reached or exceeded in at least {share}% of FY2024 hours, from the substation's operating capacity and its estimated net flow. A screening value on thermal capacity only: not a utility's available capacity or a connection study. |
+| Inspector, method, headroom | Indicative headroom is the room reached or exceeded in at least {share}% of FY{fy} hours, from the substation's operating capacity and its estimated net flow. A screening value on thermal capacity only: not a utility's available capacity or a connection study. |
 
 JA UI copy:
 
@@ -1081,7 +1081,7 @@ JA UI copy:
 | Inspector, method, total demand | 総需要は、太陽光発電で打ち消される前に配変が供給する需要で、ネット潮流に太陽光発電を足したものを時間ごとに推計しています。時間別の値は検証していません。 |
 | Inspector, method, sums | エリア・市区町村・全国では、各値はその時刻の集計対象の配変の合計です。何か所かは各値に添えて示しています。そのうち、公表された潮流に基づくものとモデル推計のものがあります。 |
 | Inspector, method, headroom, sums | 接続余地は配変をまたいで足し合わせません。値がある配変の数を示しています。 |
-| Inspector, method, headroom | 接続余地の目安は、配変の運用容量と推計ネット潮流から求めた、2024年度の時間の{share}%以上で確保される余地です。熱容量だけを見たスクリーニング用の値で、電力会社の空容量でも接続検討の結果でもありません。 |
+| Inspector, method, headroom | 接続余地の目安は、配変の運用容量と推計ネット潮流から求めた、{fy}年度の時間の{share}%以上で確保される余地です。熱容量だけを見たスクリーニング用の値で、電力会社の空容量でも接続検討の結果でもありません。 |
 ```
 
 ## Screening
@@ -1148,9 +1148,9 @@ The Validator rules the rows that carry a claim.
 | Screen, statistic, percentile, invalid | Type a whole number from 1 to 99. |
 | Screen, statistic, hours above | hours above a value |
 | Screen, statistic, hours above, field | Value the hours are above (MW) |
-| Screen, statistic, hours above, in condition | hours above {x} MW in FY2024 |
+| Screen, statistic, hours above, in condition | hours above {x} MW in FY{fy} |
 | Screen, statistic, hours above, invalid | Type a number in MW, up to 1,000,000 either way, with at most six decimals. |
-| Screen, statistic, headroom, in condition | reached or exceeded in at least {share}% of FY2024 hours |
+| Screen, statistic, headroom, in condition | reached or exceeded in at least {share}% of FY{fy} hours |
 | Screen, side, reverse flow, in condition | added generation (reverse flow) |
 | Screen, side, load, in condition | added load |
 | Screen, operator, above | above |
@@ -1204,9 +1204,9 @@ JA UI copy:
 | Screen, statistic, percentile, invalid | 1〜99の整数を入力してください。 |
 | Screen, statistic, hours above | ある値を超える時間数 |
 | Screen, statistic, hours above, field | 時間数を数える値(MW) |
-| Screen, statistic, hours above, in condition | 2024年度に{x} MWを超える時間数 |
+| Screen, statistic, hours above, in condition | {fy}年度に{x} MWを超える時間数 |
 | Screen, statistic, hours above, invalid | MW単位の数値を、正負とも1,000,000以内、小数6桁までで入力してください。 |
-| Screen, statistic, headroom, in condition | 2024年度の時間の{share}%以上で確保される余地 |
+| Screen, statistic, headroom, in condition | {fy}年度の時間の{share}%以上で確保される余地 |
 | Screen, side, reverse flow, in condition | 発電の追加(逆潮流) |
 | Screen, side, load, in condition | 需要の追加 |
 | Screen, operator, above | より大きい |
@@ -1542,7 +1542,7 @@ sentence is an approved row already, moved, not rewritten.
 | KPI strip, not counted, about | Why this substation is not counted |
 | Why, short, series-shared | No series of its own |
 | Why, short, no-covariates | No series of its own |
-| Why, short, negative-demand | Estimated total demand below zero in at least one FY2024 hour |
+| Why, short, negative-demand | Estimated total demand below zero in at least one FY{fy} hour |
 | Why, short, no-capacity | No operating capacity |
 | Why, short, no-published-flow | Level from equipment capacity, not set by a published flow |
 | Status bar, claim, about | About the estimates |
@@ -1567,7 +1567,7 @@ JA UI copy:
 | KPI strip, not counted, about | この配変を集計対象にしていない理由 |
 | Why, short, series-shared | 独自の系列がない |
 | Why, short, no-covariates | 独自の系列がない |
-| Why, short, negative-demand | 2024年度のある時間に推計した総需要が負 |
+| Why, short, negative-demand | {fy}年度のある時間に推計した総需要が負 |
 | Why, short, no-capacity | 運用容量がない |
 | Why, short, no-published-flow | 水準が公開された潮流ではなく設備容量から来ている |
 | Status bar, claim, about | 推計について |

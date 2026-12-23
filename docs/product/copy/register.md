@@ -55,7 +55,7 @@ change to the wording comes back here first.
 | Key | EN |
 |---|---|
 | Tab title | Substation register |
-| Title | Distribution substations in the register, with their FY2024 estimate |
+| Title | Distribution substations in the register, with their FY{fy} estimate |
 | Coverage line | {kn:stations.headline} substations in the register have an estimate |
 | Consistency, heading | Does it add up? |
 | Consistency, explanation | Each area's estimated total compared, after the estimate is made, with the area's published sales to high- and low-voltage customers over FY2024. That statistic never enters the estimate |
@@ -82,8 +82,8 @@ change to the wording comes back here first.
 | Column: municipality | Municipality (largest overlap with the estimated service area) |
 | Municipality, empty cell | No estimated service area, so no municipality is shown |
 | Municipality, rule | Each substation shows the one municipality that overlaps its estimated service area the most, by area. The overlap is estimated on the 500 m grid, not by intersecting the two boundaries: the part of each cell inside the service area is split among municipalities in proportion to the cell's area in each, and the parts are added up over the cells. A tie goes to the lower municipality code. It is a label, not a share: no municipal total is shown |
-| Column: mean net flow | Mean net flow, FY2024 (MW) |
-| Column: mean PV | Mean PV, FY2024 (MW) |
+| Column: mean net flow | Mean net flow, FY{fy} (MW) |
+| Column: mean PV | Mean PV, FY{fy} (MW) |
 | Levels note | Outside the Tokyo area, levels rest on two constants fitted in Tokyo: the load factor, scaled by a fixed adjustment for each area, and the closure factor on the level. The inputs to that adjustment cannot be rebuilt or checked today, and no date is set to rebuild them. |
 | Column: municipality, short | Municipality |
 | Column: mean net flow, short | Mean net flow (MW) |
@@ -99,19 +99,19 @@ change to the wording comes back here first.
 | Empty result | No substation matches these filters |
 | Negative-demand note | In some hours the estimate shows total demand below zero at some substations. Where a substation's flow is measured, the cause is that measured flow reversing, carried into the estimate; for the other substations the pattern is probably carried over from measured substations, which is not shown. PV is not the main cause. It is counted, not corrected. |
 | Negative-demand note, tail | The means on this page include those hours. |
-| Values notice | Values are preliminary calculations from the FY2024 estimate (preliminary). They are not published figures. |
+| Values notice | Values are preliminary calculations from the FY{fy} estimate (preliminary). They are not published figures. |
 | Values notice, display rounding | They are shown to three significant figures; the stored values are not rounded. |
 | Sources, heading | Sources |
 | Sources, columns | Source · Publisher · What it provides · Terms of use · Date read |
 | Sources, terms note | Terms are stated as each publisher gives them. A row links its source and its terms and gives the date read; where a row has no link, no terms link or no date, its own cells say why. The source of one input is not recorded, so no row names it: the table that matches FIT facility names to municipalities. The 500 m population mesh, used only to check mesh codes, comes from e-Stat, but its statistics table is not recorded. |
 | Validation line | The estimate is calibrated against measurements in the Tokyo area only. The load factor fitted there, scaled by a fixed adjustment for each area's industry and household mix, and a closure factor that makes the summed level match the measured Tokyo total, are carried to every area, so each area's level rests on those two Tokyo constants. Substation locations, which feed the estimate, come for most Tokyo substations from internal source files whose provenance is still being established, and for most of the register's substations from a third party's web map whose terms we could not find. Everything else comes from public data, published flow included. Some substations are compared with measurements; most are not yet validated. No hourly or daily accuracy is stated. |
-| Source line | Source: this project's FY2024 estimate (preliminary) |
+| Source line | Source: this project's FY{fy} estimate (preliminary) |
 
 JA UI copy (the same items, composed in Japanese with the glossary's terms):
 
 ```text
 | Tab title | 配変台帳 |
-| Title | 台帳の配電用変電所(配変)と2024年度の推計 |
+| Title | 台帳の配電用変電所(配変)と{fy}年度の推計 |
 | Coverage line | 台帳の配変のうち{kn:stations.headline}か所に推計があります。 |
 | Consistency, heading | 合計は合っているか |
 | Consistency, explanation | 各エリアの推計合計を、推計の後で、そのエリアの2024年度の公表されている高圧・低圧の販売電力量と比べたものです。この統計は推計には使っていません。 |
@@ -138,8 +138,8 @@ JA UI copy (the same items, composed in Japanese with the glossary's terms):
 | Column: municipality | 市区町村(推定供給区域と最も重なる市区町村) |
 | Municipality, empty cell | 推定供給区域がないため、市区町村は表示しません |
 | Municipality, rule | 各配変には、推定供給区域と面積で最も重なる市区町村を1つ表示します。重なりは、2つの区域を直接重ね合わせるのではなく、500mメッシュ上で推定します。各メッシュのうち推定供給区域に入る部分を、そのメッシュが各市区町村に占める面積の割合で配分し、メッシュごとに足し合わせます。重なりが同じ場合は、市区町村コードの小さい方です。配分ではなく目印であり、市区町村の合計は表示しません。 |
-| Column: mean net flow | 年間平均ネット潮流(2024年度、MW) |
-| Column: mean PV | 年間平均太陽光発電(2024年度、MW) |
+| Column: mean net flow | 年間平均ネット潮流({fy}年度、MW) |
+| Column: mean PV | 年間平均太陽光発電({fy}年度、MW) |
 | Levels note | 東京エリア以外の水準は、東京で求めた2つの定数に基づいています。各エリアの固定の補正を掛けた負荷率と、水準整合係数です。この補正の入力は、現在は作り直すことも確かめることもできず、作り直す時期も決まっていません。 |
 | Column: municipality, short | 市区町村 |
 | Column: mean net flow, short | 平均ネット潮流(MW) |
@@ -155,13 +155,13 @@ JA UI copy (the same items, composed in Japanese with the glossary's terms):
 | Empty result | 条件に合う配変はありません。 |
 | Negative-demand note | 一部の配変では、推計の総需要が負になる時間帯があります。潮流の実測がある配変では、実測の潮流が逆向きになり、それが推計に引き継がれたことが原因です。それ以外の配変では、実測のある配変の波形が引き継がれた可能性が高いものの、確認はできていません。太陽光発電は主な原因ではありません。この時間帯は補正せず、そのまま集計しています。 |
 | Negative-demand note, tail | このページの平均値には、これらの時間帯も含まれています。 |
-| Values notice | 値は2024年度の推計による試算値で、公表値ではありません。 |
+| Values notice | 値は{fy}年度の推計による試算値で、公表値ではありません。 |
 | Values notice, display rounding | 表示は有効数字3桁で、保存されている値は丸めていません。 |
 | Sources, heading | 出典 |
 | Sources, columns | 出典・公表元・内容・利用条件・確認日 |
 | Sources, terms note | 利用条件は各公表元の記載のとおりです。各行には出典と利用条件へのリンクと確認日を付けています。リンク、利用条件へのリンク、確認日のいずれかがない行は、その理由を行内に記載しています。次の入力は出典が記録されていないため、どの行にも載せていません:FITの設備名と市区町村の対応表。メッシュコードの確認にだけ使う500mメッシュの人口はe-Statから取得していますが、その統計表は記録されていません。 |
 | Validation line | 推計は東京エリアのみで実測値により標定しています。そこで求めた負荷率(各エリアの産業・世帯構成による固定の補正を掛けたもの)と、合計した水準を東京の実測の合計に合わせる水準整合係数を全エリアに適用しているため、各エリアの水準はこの東京の2つの定数に基づいています。推計に使う配変の位置は、東京エリアの大半の配変では非公開の内部ファイルによるもので、その出所は確認中です。台帳の大半の配変では、利用条件が見つからない第三者のウェブ地図によるものです。それ以外は公開データ(公開されている潮流を含む)だけで作成しています。実測と照合できた配変は一部で、大半は未検証です。時間別・日別の精度は示していません。 |
-| Source line | 出典:本プロジェクトによる2024年度の推計(試算) |
+| Source line | 出典:本プロジェクトによる{fy}年度の推計(試算) |
 ```
 
 ## Open before it ships
