@@ -79,6 +79,13 @@ def test_the_reversal_is_named_in_the_header():
     assert f"Flyway's history row for {VERSION}." in header
 
 
+def test_the_loader_writes_the_renamed_table():
+    from dt.ingest import ingest_area_jukyu as jukyu
+
+    assert jukyu.CURTAILMENT_COPY_SQL.startswith(f"COPY {NEW}(utility,ts,pv_actual_mw,pv_curtail_mw) ")
+    assert jukyu.DELETE_CURTAILMENT_SQL.startswith(f"DELETE FROM {NEW} WHERE utility=%s AND ts >= %s AND ts < %s")
+
+
 def test_the_old_name_is_left_only_where_history_lives():
     """Done when of #1529: the old name stays in applied migrations, rehearsal files, decisions, changelogs, the hook file and artifacts/runs."""
     old = old_name().split(".")[1]

@@ -227,7 +227,10 @@ def test_the_drift_query_is_the_old_text():
 
 def test_the_capacity_and_area_statements_bind_to_the_old_text():
     for ac in range(1, 11):
-        assert db.bind(jukyu.DELETE_AREA_SQL, [ac]) == f"DELETE FROM public_data.occto_supply_demand WHERE area_code={ac};"
+        assert db.bind(jukyu.DELETE_AREA_SQL, [ac, "2025-04-01", "2026-04-01"]) == (
+            f"DELETE FROM public_data.occto_supply_demand WHERE area_code={ac} AND ts >= '2025-04-01' AND ts < '2026-04-01';")
+    assert db.bind(jukyu.DELETE_CURTAILMENT_SQL, ["TEPCO", "2025-04-01", "2026-04-01"]) == (
+        "DELETE FROM public_data.pv_curtailment WHERE utility='TEPCO' AND ts >= '2025-04-01' AND ts < '2026-04-01';")
     for util in UTILITIES:
         assert db.bind(matsuo.DELETE_UTILITY_SQL, [util]) == f"DELETE FROM public_data.haihen_capacity WHERE utility='{util}';"
     for n in (0, 512, 1043):

@@ -325,7 +325,7 @@ loader ran by hand; none was in a DAG, a workflow, a host task or the Makefile.
 | `ingest_official_syscapa.py --apply` | the seven `public_data.<area>_syscapa` | by hand: the project lead's, with an acknowledgement a person gives | |
 | `ingest_chugoku_capacity.py` | Chugoku's rows of `public_data.haihen_capacity` | by hand: a second writer of the rows `ingest_chugoku_syscapa.py` writes | |
 | `ingest_landuse_mesh_national.py`, `ingest_dwelling_mesh.py` | `public_data.landuse_mesh_1km`, `census_dwelling_mesh_1km` | not run: superseded by `dt/grid/rebuild_mesh_1km.py` | |
-| `ingest_area_jukyu.py`, `ingest_matsuo_capacity.py` | `public_data.occto_supply_demand`, `haihen_capacity` | by hand: a person names the file, and the area | |
+| `ingest_area_jukyu.py`, `ingest_matsuo_capacity.py` | `public_data.occto_supply_demand` and `pv_curtailment`, `haihen_capacity` | by hand: a person names the file, and the area (and, for the area files, the fiscal year: `--fiscal-year N` replaces that year alone) | |
 | `db/flyway/migrate.py`, `db/e13_freeze.py`, `db/tuning.py`, `db/dev_database.py` | the schema, the server's settings, a whole copy | the release step, or by hand: not public-data loads | |
 
 The fetchers (`fetch_flow_sources.py`, `fetch_flow_fy2024.py`) write files, not the warehouse, and `db/pub/` writes the publication

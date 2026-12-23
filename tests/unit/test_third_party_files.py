@@ -105,8 +105,9 @@ def test_the_area_load_stops_before_its_delete_when_a_named_file_is_absent(monke
     _refuse_db(monkeypatch)
     script = REPO / "dt" / "ingest" / "ingest_area_jukyu.py"
     gone = str(tmp_path / "tepco_area-2023.csv")
-    for argv, said in (([str(script), "tepco", gone], gone), ([str(script), "tepco", gone], df.RESTORE_COMMAND),
-                       ([str(script), "tepco"], "at least one CSV")):
+    year = ["--fiscal-year", "2023"]
+    for argv, said in (([str(script), *year, "tepco", gone], gone), ([str(script), *year, "tepco", gone], df.RESTORE_COMMAND),
+                       ([str(script), *year, "tepco"], "at least one CSV")):
         monkeypatch.setattr(sys, "argv", argv)
         with pytest.raises(SystemExit) as e:
             runpy.run_path(str(script), run_name="__main__")
