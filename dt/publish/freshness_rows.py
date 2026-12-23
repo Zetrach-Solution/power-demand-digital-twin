@@ -409,6 +409,7 @@ def dbt_reader(target):
     rendered from this environment as dbt renders it (its env_var calls), its host, port, database and user become DT_DSN and its password PGPASSWORD, both of
     this process alone. The session options are the task's own PGOPTIONS (read only, pgdt_pins.dbt_task), which libpq sends with the login."""
     import jinja2
+
     from dt.db import conninfo
 
     def env_var(name, default=None):
