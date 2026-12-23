@@ -20,7 +20,8 @@ type Case = {
 describe("assumptionsOf and assumptionsText, on the shared vectors", () => {
   for (const c of cases.cases as Case[])
     it(c.name, () => {
-      const t = createI18n({ headroom: { en: {}, ja: {}, [c.lang]: c.copy } }, {}, c.lang).getFixedT(c.lang, "headroom");
+      const i18n = createI18n({ headroom: { en: {}, ja: {}, [c.lang]: c.copy } }, {}, c.lang);
+      const t = i18n.getFixedT(c.lang, "headroom");
       const sources = c.sources as RegisterSource[];
       const run = {
         spec_hash: "h",
