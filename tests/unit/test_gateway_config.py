@@ -655,7 +655,7 @@ def test_the_caddyfile_adapts_on_a_caddy_with_the_image_modules():
     _, _, _, running = _caddy(env, ["run"], publish=True)
     try:
         port = "8443" if not isinstance(running, str) else subprocess.run(["docker", "port", running, "8443/tcp"], capture_output=True, text=True, check=True, timeout=30).stdout.split()[0].rsplit(":", 1)[1]
-        tls = ssl._create_unverified_context()                                             # Caddy's internal CA: the limit, not the certificate, is under test
+        tls = ssl._create_unverified_context()  # noqa: S323 (Caddy's internal CA: the limit, not the certificate, is under test)
         answers = []
         while len(answers) < 6:
             for _ in range(60):

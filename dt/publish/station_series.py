@@ -62,7 +62,8 @@ def plan(notes, manifest_files, fetch):
                 "net": net,
                 "gross": gross,
                 "pv": pv,
-                "md5": hashlib.md5(net + gross + pv).hexdigest(),
+                # A change-detection fingerprint; the integrity check is the sha256 above.
+                "md5": hashlib.md5(net + gross + pv, usedforsecurity=False).hexdigest(),
                 "mean_net": mean(net),
                 "mean_pv": mean(pv),
             }
