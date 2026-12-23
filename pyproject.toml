@@ -61,8 +61,13 @@ exclude = [".git", ".venv", "archive/", "output/", "__pycache__"]
 # a bare except (E722), a mutable or call default (B006, B008), a closure over a loop variable (B023), a raise inside an except that loses its cause
 # (B904), an unused import (F401); and the families the repository is clean for: import order (I), bugbear (B), syntax upgrades (UP) and the banned
 # imports below (TID251). Other style rules (E701, E702 and the rest) are not selected. S608 (SQL built from a string) holds the repository, see below.
+# Weak cryptography and TLS clients, by ASVS 5.0 id (decision 0041): V11.3.1, V11.3.2 ECB and weak ciphers (S304, S305); V11.4.1 MD5 and SHA-1 (S303,
+# S324); V11.5.1 CSPRNG (S311); V11.2.3 key size (S505); V12.3.2, V12.1.1 client certificate checks and TLS version (S323, S501-S504).
 [tool.ruff.lint]
-select = ["F821", "F811", "F841", "E722", "B006", "B008", "B023", "B904", "F401", "I", "B", "UP", "TID251", "S608"]
+select = [
+    "F821", "F811", "F841", "E722", "B006", "B008", "B023", "B904", "F401", "I", "B", "UP", "TID251", "S608",
+    "S303", "S304", "S305", "S311", "S323", "S324", "S501", "S502", "S503", "S504", "S505",
+]
 ignore = [
     "UP040",   # PEP 695 `type X = ...`: turns a plain alias into a runtime TypeAliasType; a choice for the typed modules, not a defect
     "UP047",   # PEP 695 type parameters on functions: the same choice, made with UP040 when the typed modules adopt the syntax
@@ -92,7 +97,8 @@ known-first-party = ["dt", "governance", "tests", "orchestration", "db", "pddt_s
 # psycopg.sql; an identifier picked from a fixed table of the module (it cannot be bound) carries `# noqa: S608 (...)` naming the table. tests/
 # plant the pattern on purpose. The files after it built SQL from a string on the day the rule widened: a file leaves the list in the pull request
 # that converts it, and no file joins it (the database-layer plan, #345).
-"tests/**" = ["S608"]
+# tests/ also mirror PostgreSQL's md5() fingerprints (S324) and draw seeded test data (S311); no test holds a secret.
+"tests/**" = ["S608", "S311", "S324"]
 "pipelines/persist_stage2_fy2024.py" = ["S608"]
 # The files the rule widening of Zetrach-Solution/power-grid-dt-history#1943 left as they were: the class R estimation engine (dt/engine/estimate/v6_5),
 # held out of a lint-only change, and a governance checker whose self-test needs a database. Each line holds exactly the codes its file holds
