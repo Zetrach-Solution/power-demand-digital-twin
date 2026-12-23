@@ -128,9 +128,10 @@ exclude = [
 # the check that their imports resolve (#876), so a module that is not yet typed is relaxed by name below, never left out.
 # code_structure_rules (decision 0059): only dt.db imports a database driver (db-layer), dt.db imports nothing else of dt (db-leaf), and dt.api
 # imports no model code of the scenario engine (api-no-model-code), which is why pddt_scenarios is a root package: import-linter sees its modules.
+# pipelines is a root (a namespace package, no __init__.py) for persist-engine-seam: the persist pipeline imports no engine module.
 # `lint-imports` reads the source and runs nothing; the unit job runs it on every pull request through tests/unit/test_import_contracts.py.
 [tool.importlinter]
-root_packages = ["dt", "pddt_scenarios"]
+root_packages = ["dt", "pddt_scenarios", "pipelines"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -201,6 +202,14 @@ forbidden_modules = [
     "pyiceberg",
     "mlflow",
 ]
+
+# Decision 0034: persist calls the engine interface (dt.engine.registry) and imports no engine module, directly or through another module.
+[[tool.importlinter.contracts]]
+id = "persist-engine-seam"
+name = "The persist pipeline imports no engine module"
+type = "forbidden"
+source_modules = ["pipelines.persist_stage2_fy2024"]
+forbidden_modules = ["dt.engine.estimate"]
 
 [tool.mypy]
 python_version = "3.12"
