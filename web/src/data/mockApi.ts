@@ -129,6 +129,15 @@ export function mockHandlers(audience: Audience, base = "http://127.0.0.1:18960"
         contractVersion: "0.1.0-draft",
       } satisfies S["Version"]),
     ),
+    // One row per sealed build, newest first; the build id and the estimate version are the internal view's.
+    http.get(url("/v1/fiscal-years"), async () =>
+      HttpResponse.json({
+        fiscalYears: (await data.getFiscalYears()).map((y) => ({
+          ...y,
+          ...(audience === "internal" ? { buildId: RUN.runId, estimateVersion: "fixture" } : {}),
+        })),
+      } satisfies S["FiscalYears"]),
+    ),
     http.get(url("/v1/copy"), async () => HttpResponse.json((await data.getCopy()) as S["Copy"])),
     http.get(url("/v1/register-sources"), async () =>
       // For signed-in callers only: the mock answers every caller it serves, as the other member routes do.

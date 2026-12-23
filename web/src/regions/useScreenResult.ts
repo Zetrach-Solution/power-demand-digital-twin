@@ -1,7 +1,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { gridData } from "@/data";
-import { useBundle, useFrame } from "@/data/hooks";
+import { useBundle, useFrame, useYearKey } from "@/data/hooks";
 import type { StationStatistic, Variable } from "@/data/types";
 import {
   complete,
@@ -28,7 +28,7 @@ function useFrameOf(
   wanted: boolean,
 ): Float32Array | null | undefined {
   const q = useQuery({
-    queryKey: ["frame", hour, variable],
+    queryKey: useYearKey()(["frame", hour, variable]),
     queryFn: () => gridData.getFrame(hour, variable),
     enabled: wanted,
     staleTime: Infinity,
@@ -99,7 +99,7 @@ export function useScreenResult(): ScreenResult | null | undefined {
   const demand = useFrameOf("demand", cursor, wants(conditions, "demand"));
   // The headroom map is asked for only while a headroom condition is set; the net-flow map does not otherwise load it. Same key and lifetime as the headroom map's own query, so they share it.
   const headroom = useQuery({
-    queryKey: ["headroom-map", direction],
+    queryKey: useYearKey()(["headroom-map", direction]),
     queryFn: () => gridData.getHeadroomMap(direction),
     enabled: wants(conditions, "headroom"),
     staleTime: Infinity,

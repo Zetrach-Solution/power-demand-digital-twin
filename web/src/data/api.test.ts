@@ -1,8 +1,9 @@
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ApiError, createApiData, nameOf } from "./api";
 import { createFixtureData } from "./fixture";
+import { setRequestedYear, withFiscalYear } from "./fiscalYear";
 import { leakedIdentifier } from "./identifierGuard";
 import { mockHandlers } from "./mockApi";
 import type { Audience, GridData } from "./types";
@@ -23,6 +24,80 @@ describe("the download name", () => {
     expect(named('attachment; filename="%E0%A4%A.csv"')).toBe("fallback.csv");
     expect(named("attachment; filename*=UTF-8''x.html")).toBe("fallback.csv");
     expect(nameOf(new Response(""), "fallback.csv")).toBe("fallback.csv");
+  });
+});
+
+describe("the pinned fiscal year on the wire", () => {
+  // A fake fetch that records every address asked; the bodies are empty, so a call that maps one may reject, and only the address is read.
+  const asked: URL[] = [];
+  const fake = (async (input: RequestInfo | URL) => {
+    asked.push(new URL(input instanceof Request ? input.url : String(input)));
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const api = createApiData(BASE, fake);
+  const fyOf = async (call: () => Promise<unknown>) => {
+    asked.length = 0;
+    await call().catch(() => undefined);
+    return asked.map((u) => u.searchParams.getAll("fy"));
+  };
+  const run = "00000000-0000-4000-8000-000000000000";
+  afterEach(() => setRequestedYear(null));
+
+  it("goes once on every run-scoped route, the station's own included", async () => {
+    setRequestedYear(2022);
+    for (const call of [
+      () => api.getBundle(),
+      () => api.getFrame(5, "pv"),
+      () => api.getFrameRange(0, 23),
+      () => api.getYear("AREA_A/S01"),
+      () => api.getAggregate({ areas: ["AREA_A"] }, "net"),
+      () => api.getAreaFrame(5, "net"),
+      () => api.getHeadroomMap("reverse"),
+      () => api.getHeadroom("AREA_A/S01", "reverse"),
+      () => api.getHeadroomSeries("AREA_A/S01", "reverse"),
+      () => api.getHeadroomExport("reverse", "en"),
+      () => api.getServiceAreas("/v1/service-areas/abc"),
+      () => api.getKeyNumbers(),
+      () => api.getCopy(),
+    ])
+      expect(await fyOf(call), String(call)).toEqual([["2022"]]);
+  });
+  it("never goes on a scenario route, /v1/version, /v1/fiscal-years or a route that takes none", async () => {
+    setRequestedYear(2022);
+    for (const call of [
+      () => api.getScenarioBaseCase(),
+      () => api.getScenarioRun(run),
+      () => api.listScenarioRuns(),
+      () => api.getScenarioKpis(run),
+      () => api.getScenarioExport(run, "csv", "en"),
+      () => api.getScenarioRunHourlyExport(run, "en"),
+      () => api.getBuild(),
+      () => api.getFiscalYears(),
+      () => api.getStationStatistics("net", "max"),
+      () => api.getStationExportCount({ scope: "area", area: "AREA_A" }),
+    ])
+      expect(await fyOf(call), String(call)).toEqual([[]]);
+  });
+  it("is never doubled on an address that already carries one, and an omitted year sends none", async () => {
+    const href = new URL(`${BASE}/v1/files?fy=2023`);
+    expect(withFiscalYear(href, "/v1/files", 2022).searchParams.getAll("fy")).toEqual(["2023"]);
+    expect(withFiscalYear(new URL(`${BASE}/v1/bundle`), "/v1/bundle", 2022).searchParams.getAll("fy")).toEqual([
+      "2022",
+    ]);
+    expect(await fyOf(() => api.getBundle())).toEqual([[]]);
+    expect(await fyOf(() => api.getYear("AREA_A/S01"))).toEqual([[]]);
+  });
+  it("lists one row per year, newest first, the default marked, with no build id or estimate version", async () => {
+    const rows = [
+      { fiscalYear: 2024, buildId: "b3", builtAt: "2026-12-01T00:00:00Z", estimateVersion: "v3", default: true },
+      { fiscalYear: 2024, buildId: "b2", builtAt: "2026-11-01T00:00:00Z", estimateVersion: "v2", default: false },
+      { fiscalYear: 2022, buildId: "b1", builtAt: "2026-06-01T00:00:00Z", estimateVersion: "v1", default: false },
+    ];
+    const listing = createApiData(BASE, (async () => Response.json({ fiscalYears: rows })) as typeof fetch);
+    expect(await listing.getFiscalYears()).toEqual([
+      { fiscalYear: 2024, builtAt: "2026-12-01T00:00:00Z", default: true },
+      { fiscalYear: 2022, builtAt: "2026-06-01T00:00:00Z", default: false },
+    ]);
   });
 });
 
@@ -52,6 +127,12 @@ for (const audience of ["member", "internal"] as Audience[]) {
       expect(await api.getCopy()).toEqual(await fix.getCopy());
       expect(await api.getKeyNumbers()).toEqual(await fix.getKeyNumbers());
       expect(await api.getRegisterSources()).toEqual(await fix.getRegisterSources());
+    });
+    it("lists the fiscal years as the fixture does, and a member's raw list carries no identifier", async () => {
+      expect(await api.getFiscalYears()).toEqual(await fix.getFiscalYears());
+      const raw = await (await fetch(`${BASE}/v1/fiscal-years`)).text();
+      if (audience === "member") expect(leakedIdentifier(raw)).toBeNull();
+      else expect(raw).toMatch(/buildId/);
     });
     it("serves the flag designation, the reason and the tier to a member as to an internal caller, and nothing from the answer key", async () => {
       const h = await api.getHeadroom("AREA_A/S01", "reverse");
