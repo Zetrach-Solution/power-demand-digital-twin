@@ -410,7 +410,12 @@ function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
  * A spec over several stations, which only the fixture's paging tests write, stays one set of rows per modification at its own station.
  */
 function specKpisOf(mods: Modification[], yearOf: (station: string) => Year): ScenarioKpiRow[] {
-  return [...runKpisOf(mods, yearOf), ...sweepKpisOf(mods, yearOf), ...hintKpisOf(mods, yearOf)];
+  return [
+    ...runKpisOf(mods, yearOf),
+    ...sweepKpisOf(mods, yearOf),
+    ...efficiencyKpisOf(mods, yearOf),
+    ...hintKpisOf(mods, yearOf),
+  ];
 }
 
 /** A station's net flow in MW with the parts at it: added load raises it flat, added PV lowers it by the shape of PV; storage moves no flow here. */
@@ -479,6 +484,31 @@ function sweepKpisOf(mods: Modification[], yearOf: (station: string) => Year): S
     return runKpisOf(at, yearOf)
       .filter((r) => kept.has(r.kpi))
       .map((r) => ({ ...r, kpi: `sweep.${p}.${r.kpi}` }));
+  });
+}
+
+/** The efficiencies of the efficiency sensitivity in percent, as pddt_scenarios.engine.EFFICIENCY_PERCENT. */
+const EFFICIENCY_PERCENT = [80, 85, 90, 95, 100] as const;
+
+/**
+ * The efficiency sensitivity's rows as pddt_scenarios.engine.efficiency_sweep names them, `efficiency.<percent>.<kpi>`: a spec with storage run again with
+ * every store at each efficiency, keeping the scenario KPIs of `SWEEP_KPIS`; the point every store was entered at is skipped. A spec without storage, or over
+ * several stations (only the paging tests'), has none.
+ */
+function efficiencyKpisOf(mods: Modification[], yearOf: (station: string) => Year): ScenarioKpiRow[] {
+  const station_id = mods[0]?.station_id;
+  if (!station_id || mods.some((m) => m.station_id !== station_id)) return [];
+  const entered = new Set(
+    mods.flatMap((m) => (m.type === "add_storage" ? [Math.round(m.round_trip_efficiency * 100)] : [])),
+  );
+  if (entered.size === 0) return [];
+  const kept = new Set<string>([...SWEEP_KPIS, LOAD_CURTAILED]);
+  return EFFICIENCY_PERCENT.flatMap((p) => {
+    if (entered.size === 1 && entered.has(p)) return [];
+    const at = mods.map((m) => (m.type === "add_storage" ? { ...m, round_trip_efficiency: p / 100 } : m));
+    return runKpisOf(at, yearOf)
+      .filter((r) => kept.has(r.kpi))
+      .map((r) => ({ ...r, kpi: `efficiency.${p}.${r.kpi}` }));
   });
 }
 

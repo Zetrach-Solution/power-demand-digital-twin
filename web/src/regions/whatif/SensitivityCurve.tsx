@@ -5,7 +5,7 @@ import { EChartBox } from "@/components/EChartBox";
 import type { Lang, ScenarioKpiRow } from "@/data/types";
 import type { ChartColours } from "@/lib/chartTheme";
 import { nf } from "@/lib/time";
-import { curveOf, type CurvePoint } from "./whatIf";
+import { curveOf, efficiencyOf, type CurvePoint, type EfficiencyPoint } from "./whatIf";
 
 const MW = (kw: number) => kw / 1000;
 
@@ -90,25 +90,82 @@ function Curve({
   );
 }
 
+/** The efficiency sensitivity's columns: the KPI's "What-if, kpi" row, its unit row and its value in that unit. */
+const EFFICIENCY_COLUMNS: [string, string, (p: EfficiencyPoint) => number | null][] = [
+  ["overload_hours", "What-if, unit, hours", (p) => p.overloadHours],
+  ["overload_energy_kwh", "What-if, unit, energy, large", (p) => (p.overloadKwh === null ? null : MW(p.overloadKwh))],
+  ["reverse_flow_hours", "What-if, unit, hours", (p) => p.reverseHours],
+  [
+    "curtailed_energy_kwh",
+    "What-if, unit, energy, large",
+    (p) => (p.curtailedKwh === null ? null : MW(p.curtailedKwh)),
+  ],
+];
+
+/**
+ * The efficiency sensitivity of a run with added storage (#1785): one row per efficiency `pddt_scenarios.engine.efficiency_sweep` ran, the one entered marked as
+ * the curve marks its size. A table only, no chart, and no verdict on any efficiency.
+ */
+function EfficiencyTable({ points, lang }: { points: EfficiencyPoint[]; lang: Lang }) {
+  const { t } = useTranslation("headroom");
+  return (
+    <div className="space-y-1">
+      <p className="text-xs text-mute">{t("What-if, efficiency sensitivity, intro")}</p>
+      <table className="w-full text-left text-xs" data-testid="whatif-efficiency-table">
+        <caption className="text-left font-medium">{t("What-if, efficiency sensitivity")}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{t("What-if, efficiency")}</th>
+            {EFFICIENCY_COLUMNS.map(([kpi, unit]) => (
+              <th key={kpi} scope="col">
+                {t("What-if, efficiency sensitivity, column", { kpi: t(`What-if, kpi, ${kpi}`), unit: t(unit) })}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {points.map((p) => {
+            const efficiency = `${nf(p.percent, lang, 0)}%`;
+            return (
+              <tr key={p.percent} data-testid="whatif-efficiency-point" data-percent={p.percent}>
+                <th scope="row" className="font-normal">
+                  {p.entered ? t("What-if, efficiency sensitivity, entered", { efficiency }) : efficiency}
+                </th>
+                {EFFICIENCY_COLUMNS.map(([kpi, , value]) => {
+                  const v = value(p);
+                  return <td key={kpi}>{v === null ? "" : nf(v, lang, kpi.endsWith("_kwh") ? 1 : 0)}</td>;
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /**
  * The sensitivity curve of a succeeded run at the station (#1544): the same project at the sizes `pddt_scenarios.engine.sweep` ran, as overload hours and, when
  * any point has some, curtailed energy and a flexible load's curtailed energy (#1681) in MWh, each against the project size in MW. No mark says a size fits:
- * the curve is figures only.
+ * the curve is figures only. Under it, for a run with added storage entered at `efficiency`, the efficiency sensitivity's table (#1785).
  */
 export function SensitivityCurve({
   rows,
   station,
   sizeKw,
+  efficiency,
   lang,
 }: {
   rows: ScenarioKpiRow[];
   station: string;
   sizeKw: number;
+  efficiency: number | undefined;
   lang: Lang;
 }) {
   const { t } = useTranslation("headroom");
   const heading = useId();
   const points = curveOf(rows, station, sizeKw);
+  const efficiencies = efficiencyOf(rows, station, efficiency);
   const curtailed = points?.some((p) => (p.curtailedKwh ?? 0) > 0) ?? false;
   const loadCurtailed = points?.some((p) => (p.loadCurtailedKwh ?? 0) > 0) ?? false;
   return (
@@ -151,6 +208,7 @@ export function SensitivityCurve({
           )}
         </>
       )}
+      {efficiencies && <EfficiencyTable points={efficiencies} lang={lang} />}
     </section>
   );
 }

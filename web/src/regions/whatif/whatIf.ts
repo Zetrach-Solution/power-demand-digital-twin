@@ -319,6 +319,57 @@ export function curveOf(rows: ScenarioKpiRow[], station: string, sizeKw: number)
   ];
 }
 
+/** The round-trip efficiencies of the efficiency sensitivity in percent (pddt_scenarios.engine.EFFICIENCY_PERCENT). */
+export const EFFICIENCY_PERCENT = [80, 85, 90, 95, 100] as const;
+
+/** One point of the efficiency sensitivity: the efficiency in percent, whether it is the one entered, and the KPIs there (null where the run serves none). */
+export interface EfficiencyPoint {
+  percent: number;
+  entered: boolean;
+  overloadHours: number | null;
+  overloadKwh: number | null;
+  reverseHours: number | null;
+  curtailedKwh: number | null;
+}
+
+/**
+ * The station's efficiency sensitivity from a run's KPI rows (`efficiency.<percent>.<kpi>`, pddt_scenarios.engine.efficiency_sweep), one point per
+ * `EFFICIENCY_PERCENT`. The engine skips the point every store was entered at, so that point is the run's own KPIs, marked as entered; stores entered at
+ * different efficiencies, or between the points, have every point run and none marked. Null when the run has no
+ * `efficiency.` row there (a run without storage, or one stored before the sensitivity) or `entered` is undefined; null too when the rows lack a point other
+ * than the one entered, so a table never shows a gap.
+ */
+export function efficiencyOf(
+  rows: ScenarioKpiRow[],
+  station: string,
+  entered: number | undefined,
+): EfficiencyPoint[] | null {
+  if (entered === undefined) return null;
+  const at = new Map<number, Map<string, number>>();
+  for (const r of rows) {
+    const m = r.station_id === station ? /^efficiency\.(\d+)\.(.+)$/.exec(r.kpi) : null;
+    if (m) at.set(Number(m[1]), (at.get(Number(m[1])) ?? new Map()).set(m[2]!, r.value));
+  }
+  if (at.size === 0) return null;
+  const mark = Math.round(entered * 100);
+  const own = new Map<string, number>(compareRows(rows, station).map((c) => [c.kpi, c.scenario]));
+  const points: EfficiencyPoint[] = [];
+  for (const percent of EFFICIENCY_PERCENT) {
+    const isOwn = !at.has(percent) && percent === mark;
+    const kpis = isOwn ? own : at.get(percent);
+    if (!kpis) return null;
+    points.push({
+      percent,
+      entered: isOwn,
+      overloadHours: kpis.get("overload_hours") ?? null,
+      overloadKwh: kpis.get("overload_energy_kwh") ?? null,
+      reverseHours: kpis.get("reverse_flow_hours") ?? null,
+      curtailedKwh: kpis.get("curtailed_energy_kwh") ?? null,
+    });
+  }
+  return points;
+}
+
 const KW_PER_MW = 1000;
 
 /** The storage sizing hint at a station in MW, MWh and hours, and whether it is beyond what a run takes as added storage; or the year's shortfall in MWh. */

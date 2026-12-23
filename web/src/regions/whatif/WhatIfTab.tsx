@@ -343,6 +343,7 @@ export function WhatIfTab() {
           rows={kpis.data}
           station={focus}
           sizeKw={shown.reduce((s, m) => s + projectOf(m).size, 0)}
+          efficiency={shown.flatMap((m) => (m.type === "add_storage" ? [m.round_trip_efficiency] : []))[0]}
           lang={lang}
         />
       )}
