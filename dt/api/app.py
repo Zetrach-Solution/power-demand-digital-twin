@@ -32,7 +32,7 @@ from http import HTTPStatus
 from typing import Any, Literal
 from urllib.parse import parse_qsl
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
@@ -43,7 +43,7 @@ from dt import disclosure
 from dt.api import audience as claim_audience
 from dt.api import disclose
 from dt.api.logjson import REQUEST_ID
-from dt.api.store import SERIES_COLUMN
+from dt.api.store import SELECTED_YEAR, SERIES_COLUMN, FiscalYearUnknown
 from dt.core import disclosure_rules as rules
 
 FRAME_VARIABLES = tuple(
@@ -136,6 +136,37 @@ def attachment(name: str) -> dict[str, str]:
     return {"Content-Disposition": f'attachment; filename="{safe}"'}
 
 
+PROBLEM_MEDIA_TYPE = "application/problem+json"
+# The 404 of a fiscal year with no sealed build (#1935): its fixed problem fields, beside the word the access log takes
+YEAR_UNKNOWN = {"code": "fiscal-year-unknown", "message": "no published build of that fiscal year"}
+
+
+def problem(
+    request: Request,
+    status: int,
+    title: str,
+    content: Mapping[str, Any],
+    word: str,
+    errors: list[dict[str, str]] | None = None,
+) -> JSONResponse:
+    """The API's one RFC 9457 problem answer: `content`'s code and message, the problem's type, title and status, and the `errors` extension when given. Its
+    word (a key of REFUSALS) is named for the access log's row (ASVS 5.0 V16.3.2)."""
+    request.scope["refusal"] = word
+    body = {**content, "type": "about:blank", "title": title, "status": status}
+    if errors is not None:
+        body["errors"] = errors
+    return JSONResponse(status_code=status, content=body, media_type=PROBLEM_MEDIA_TYPE)
+
+
+async def select_year(fy: int | None = None) -> None:
+    """The dependency of every run-scoped read route (FISCAL_YEAR): the request's `fy`, held to the contract by the ParameterValidator, for `PubStore.run`
+    to read (SELECTED_YEAR). Async, so it sets the request's own context, which the route's thread then runs in."""
+    SELECTED_YEAR.set(fy)
+
+
+FISCAL_YEAR = [Depends(select_year)]  # `dependencies=api.FISCAL_YEAR` on a route that takes `fy`
+
+
 MEDIA_KEY, READS_KEY = (
     "x-media",
     "x-reads",
@@ -195,6 +226,7 @@ REFUSALS: dict[str, str] = {
     "method-not-allowed": "a method other than GET or HEAD, but the one write route; or a method the matched route does not register (405)",
     "headroom-kind": "a headroom request without exactly one kind, reverse or load (the fixed 404)",
     "parameter-not-allowed": "a member named a run_id (400)",
+    "fiscal-year-unknown": "a fiscal year with no sealed build, or an internal run_id whose build is of another year (the 404 problem)",
     "parameter-invalid": "a query name the contract does not declare, a repeat or a value outside its schema (400); a path value outside it (the fixed 404)",
     "refused": "a route refused the caller (403)",
     "logout-token-invalid": "a back-channel logout request whose logout token is missing, repeated or fails validation (400)",
@@ -956,6 +988,11 @@ def create_app(
             content={"code": phrase.replace(" ", "-"), "message": phrase},
             headers=exc.headers,
         )
+
+    @app.exception_handler(FiscalYearUnknown)
+    def year_unknown(request: Request, exc: FiscalYearUnknown) -> Response:
+        """A named fiscal year that no sealed build answers, from any run-scoped route: one 404 problem."""
+        return problem(request, 404, "Not Found", YEAR_UNKNOWN, "fiscal-year-unknown")
 
     # Imported here, not at the top: the route modules import this module's names, and this module is complete by the time an app is made.
     from dt.api.routes import (

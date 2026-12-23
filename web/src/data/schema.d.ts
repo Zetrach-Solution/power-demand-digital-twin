@@ -43,6 +43,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/fiscal-years": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The fiscal years a caller may pin with `fy`, one row per sealed build, and which one a request without `fy` is served.
+         * @description For signed-in callers only: it is not one of the open routes. Newest first: the latest published fiscal year, then the newest build of it, which is the row marked
+         *     `default`. A member is sent `fiscalYear`, `builtAt` and `default`: the build id and the estimate version are the internal view's. Takes no parameter.
+         */
+        get: operations["getFiscalYears"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/files": {
         parameters: {
             query?: never;
@@ -1133,6 +1154,16 @@ export interface components {
                 detail: string;
             }[];
         };
+        YearProblem: {
+            /** @enum {string} */
+            code: "fiscal-year-unknown";
+            message: string;
+            /** @enum {string} */
+            type: "about:blank";
+            title: string;
+            /** @enum {integer} */
+            status: 404;
+        };
         StationSearch: {
             /** @description The text searched, as normalised. */
             query: string;
@@ -1361,6 +1392,24 @@ export interface components {
             /** @description INTERNAL ONLY. Absent from a member response. */
             tierNotesSha256?: string;
             contractVersion: string;
+        };
+        FiscalYears: {
+            /** @description One row per sealed build, newest first (the latest fiscal year, then its newest build). An unsealed build is never listed. */
+            fiscalYears: {
+                /** @description The value of `fy` that pins this year. */
+                fiscalYear: number;
+                /** @description INTERNAL ONLY. The run id; absent from a member response. */
+                buildId?: string;
+                /**
+                 * Format: date-time
+                 * @description The build's time; the seal records no time, so this stands for the published-at.
+                 */
+                builtAt: string;
+                /** @description INTERNAL ONLY. The data vintage label; absent from a member response. */
+                estimateVersion?: string;
+                /** @description True on the one row a request without `fy` is served. */
+                default: boolean;
+            }[];
         };
         ScenarioBaseCase: {
             /** @description The registered estimate model of the newest sealed build; the spec's base_case.model_name. */
@@ -2120,6 +2169,15 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description The 404 of a fiscal year with no sealed build (`fy`), or of an internal `run_id` whose build is of another year, as an RFC 9457 problem. */
+        YearUnknown: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["YearProblem"];
+            };
+        };
     };
     parameters: {
         /** @description Which aggregation. A municipality is the whole designated city (its wards are not separate units); a prefecture is the sum of its municipalities. */
@@ -2130,8 +2188,10 @@ export interface components {
         FrameVariable: "net" | "pv" | "demand";
         /** @description The register key, URL-encoded (the slash becomes %2F). A key outside its pattern is the fixed 404 of an unknown station. */
         Key: components["schemas"]["StationKey"];
-        /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+        /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
         RunId: components["schemas"]["EstimateRunId"];
+        /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+        FiscalYear: number;
         /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
         ScenarioRunId: string;
     };
@@ -2185,11 +2245,34 @@ export interface operations {
             };
         };
     };
+    getFiscalYears: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiscalYears"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getFiles: {
         parameters: {
             query?: {
                 /** @description INTERNAL ONLY. A member's request names no run. */
                 run_id?: components["schemas"]["EstimateRunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
             };
             header?: never;
             path?: never;
@@ -2258,8 +2341,10 @@ export interface operations {
     getBundle: {
         parameters: {
             query?: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
             };
             header?: never;
             path?: never;
@@ -2286,8 +2371,10 @@ export interface operations {
     getServiceAreas: {
         parameters: {
             query?: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
             };
             header?: never;
             path?: never;
@@ -2309,8 +2396,10 @@ export interface operations {
     getServiceAreasByHash: {
         parameters: {
             query?: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
             };
             header?: never;
             path: {
@@ -2338,8 +2427,10 @@ export interface operations {
     getFrame: {
         parameters: {
             query?: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
                 /** @description A single hour. Give hour, or from and to. The run's last hour bounds it: 8759, or 8783 in a fiscal year that holds 29 February; an hour past it is 400. */
                 hour?: number;
                 /** @description First hour of a window (inclusive), bounded by the run's last hour as hour is. */
@@ -2371,8 +2462,10 @@ export interface operations {
     getFrameColumns: {
         parameters: {
             query?: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
                 /** @description Which series the frame holds: net flow (the default, and what a request without this parameter has always got), PV generation, or gross demand. The three frames have the same units, the same columns and the same blank units. A run that holds no frame of the variable answers 404; a value outside the three, or a repeat, is a 400. The ETag is the hash of that variable's file. */
                 variable?: components["parameters"]["FrameVariable"];
             };
@@ -2406,8 +2499,10 @@ export interface operations {
     getFrameFile: {
         parameters: {
             query?: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
                 /** @description Which series the frame holds: net flow (the default, and what a request without this parameter has always got), PV generation, or gross demand. The three frames have the same units, the same columns and the same blank units. A run that holds no frame of the variable answers 404; a value outside the three, or a repeat, is a 400. The ETag is the hash of that variable's file. */
                 variable?: components["parameters"]["FrameVariable"];
             };
@@ -2441,8 +2536,10 @@ export interface operations {
     getLens: {
         parameters: {
             query?: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
             };
             header?: never;
             path: {
@@ -2469,8 +2566,10 @@ export interface operations {
     getLensGeometry: {
         parameters: {
             query?: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
             };
             header?: never;
             path: {
@@ -2497,8 +2596,10 @@ export interface operations {
     getLensFrame: {
         parameters: {
             query?: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
                 /** @description Which series the lens frame holds. A value outside the three, or a repeat, is a 400. The three frames have the same units. */
                 variable?: components["parameters"]["LensVariable"];
             };
@@ -2536,8 +2637,10 @@ export interface operations {
     getYear: {
         parameters: {
             query?: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
             };
             header?: never;
             path: {
@@ -2563,8 +2666,10 @@ export interface operations {
     getYearBinary: {
         parameters: {
             query?: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
             };
             header?: never;
             path: {
@@ -2590,8 +2695,10 @@ export interface operations {
     getTypicalDays: {
         parameters: {
             query?: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
             };
             header?: never;
             path: {
@@ -2617,8 +2724,10 @@ export interface operations {
     getDurationCurve: {
         parameters: {
             query: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
                 variable: components["schemas"]["Variable"];
             };
             header?: never;
@@ -2674,8 +2783,10 @@ export interface operations {
     searchStations: {
         parameters: {
             query: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
                 /** @description 40 characters at most (SEARCH_MAX_QUERY), none a control character. */
                 q: string;
                 limit?: number;
@@ -2731,8 +2842,10 @@ export interface operations {
     getAreaFrame: {
         parameters: {
             query: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
                 hour: number;
                 variable: components["schemas"]["Variable"];
             };
@@ -2758,8 +2871,10 @@ export interface operations {
     getAggregate: {
         parameters: {
             query: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
                 variable: components["schemas"]["Variable"];
                 /** @description Area codes as one comma-separated value (areas=AREA_A,AREA_B); empty or omitted means all. The contract test sends two. At most the register's ten utility areas. */
                 areas?: components["schemas"]["AreaKey"][];
@@ -2790,8 +2905,10 @@ export interface operations {
     getHeadroomMap: {
         parameters: {
             query: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
                 kind: components["schemas"]["HeadroomKind"];
             };
             header?: never;
@@ -2815,8 +2932,10 @@ export interface operations {
     getHeadroomExport: {
         parameters: {
             query: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
                 kind: components["schemas"]["HeadroomKind"];
                 lang?: "en" | "ja";
             };
@@ -2983,8 +3102,10 @@ export interface operations {
     getHeadroom: {
         parameters: {
             query: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
                 kind: components["schemas"]["HeadroomKind"];
             };
             header?: never;
@@ -3015,8 +3136,10 @@ export interface operations {
     getHeadroomSeries: {
         parameters: {
             query: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
                 kind: components["schemas"]["HeadroomKind"];
             };
             header?: never;
@@ -3043,8 +3166,10 @@ export interface operations {
     getOpeningFinding: {
         parameters: {
             query?: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
             };
             header?: never;
             path?: never;
@@ -3067,8 +3192,10 @@ export interface operations {
     getCopy: {
         parameters: {
             query?: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
                 lang?: "en" | "ja";
             };
             header?: never;
@@ -3091,8 +3218,10 @@ export interface operations {
     getKeyNumbers: {
         parameters: {
             query?: {
-                /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
+                /** @description The estimate run to serve; internal only. Omitted, the build `fy` selects. With `fy`, a run of another fiscal year answers the 404 problem `fiscal-year-unknown`. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
+                /** @description The fiscal year whose newest sealed build to serve (GET /v1/fiscal-years lists them). Omitted, the latest published fiscal year: the row of GET /v1/fiscal-years marked `default`. A year with no sealed build answers 404 with the problem `fiscal-year-unknown` (components/responses/YearUnknown); a value that is not an integer in the range is the 400 `parameter-invalid`. Every href the answer builds carries the same `fy`. */
+                fy?: components["parameters"]["FiscalYear"];
             };
             header?: never;
             path?: never;

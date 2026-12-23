@@ -116,6 +116,7 @@ def add_routes(router: APIRouter, store: Any, files: Any = None) -> None:
 
     @router.get(
         "/v1/stations",
+        dependencies=api.FISCAL_YEAR,
         **api.route(
             "area_hourly",
             ["pub.station", "pub.service_area", "metadata.build_info", "metadata.build_definition"],
@@ -147,6 +148,7 @@ def add_routes(router: APIRouter, store: Any, files: Any = None) -> None:
 
     @router.get(
         "/v1/bundle",
+        dependencies=api.FISCAL_YEAR,
         **api.route(
             "station_summary",
             [
@@ -183,6 +185,7 @@ def add_routes(router: APIRouter, store: Any, files: Any = None) -> None:
 
     @router.get(
         "/v1/findings/opening",
+        dependencies=api.FISCAL_YEAR,
         **api.route(
             "area_hourly",
             ["pub.finding", "metadata.build_info", "metadata.build_definition"],

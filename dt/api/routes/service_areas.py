@@ -8,11 +8,13 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from dt.api import app as api
 from dt.api.app import CACHE_KEY, GRAIN_KEY, READS_KEY
+from dt.api.store import with_year
 
 
 def add_routes(router: APIRouter, store: Any) -> None:
     @router.get(
         "/v1/service-areas",
+        dependencies=api.FISCAL_YEAR,
         **api.route(
             "area_hourly", ["pub.service_area", "metadata.build_info", "metadata.build_definition"]
         ),
@@ -26,10 +28,11 @@ def add_routes(router: APIRouter, store: Any) -> None:
                 status_code=404, content={"code": "not-found", "message": "not found"}
             )
         suffix = f"?run_id={quote(run_id, safe='')}" if run_id else ""
-        return RedirectResponse(f"/v1/service-areas/{digest}{suffix}", status_code=307)
+        return RedirectResponse(with_year(f"/v1/service-areas/{digest}{suffix}"), status_code=307)
 
     @router.get(
         "/v1/service-areas/{buildHash}",
+        dependencies=api.FISCAL_YEAR,
         response_model=None,
         openapi_extra={
             GRAIN_KEY: "area_hourly",

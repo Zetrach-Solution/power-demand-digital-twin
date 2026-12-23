@@ -47,6 +47,32 @@ def test_the_bundle_year_is_the_served_runs_own_from_its_build_record_read_once_
     assert call(api.create_app(store, resolve=resolve), "/v1/bundle", audience="partner")["status"] == 500  # a record without a year is an incomplete build
 
 
+def test_fy_pins_the_bundle_to_a_published_year_and_its_service_areas_href_carries_it():
+    """#1935: omitted, the latest published year (FY2025); fy=2024 the FY2024 build, its follow-up href pinned to it; a year without a sealed build the 404 problem."""
+    from test_api_store import make_years_store
+    seen = []
+    app = api.create_app(make_years_store()[1], resolve=resolve, log=seen.append)
+    latest = json.loads(call(app, "/v1/bundle", audience="internal")["body"])
+    assert latest["runId"] == "r25" and latest["year"]["fiscalYear"] == 2025 and latest["serviceAreasHref"] == "/v1/service-areas/3f9c2a1b4d5e"
+    for audience in ("partner", "internal"):
+        pinned = json.loads(call(app, "/v1/bundle", audience=audience, query="fy=2024")["body"])
+        assert pinned["year"]["fiscalYear"] == 2024 and pinned["serviceAreasHref"] == "/v1/service-areas/3f9c2a1b4d5e?fy=2024"
+        assert pinned.get("runId", "r24") == "r24" and not (audience == "partner" and disclose.hidden_paths(pinned))
+    redirect = call(app, "/v1/service-areas", audience="partner", query="fy=2024")
+    assert redirect["status"] == 307 and redirect["headers"][b"location"] == b"/v1/service-areas/3f9c2a1b4d5e?fy=2024"
+    problem = {"code": "fiscal-year-unknown", "message": api.YEAR_UNKNOWN["message"], "type": "about:blank", "title": "Not Found", "status": 404}
+    del seen[:]
+    for path, audience, query in (("/v1/bundle", "partner", "fy=2026"), ("/v1/bundle", "partner", "fy=2031"), ("/v1/findings/opening", "partner", "fy=2026"),
+                                  ("/v1/bundle", "internal", "run_id=r24&fy=2025")):
+        got = call(app, path, audience=audience, query=query)
+        assert got["status"] == 404 and got["headers"][b"content-type"] == b"application/problem+json" and json.loads(got["body"]) == problem, (path, query)
+    assert [e["refusal"] for e in seen] == ["fiscal-year-unknown"] * 4 and "fiscal-year-unknown" in api.REFUSALS
+    del seen[:]
+    for query in ("fy=abc", "fy=1999", "fy=2024&fy=2025"):
+        assert call(app, "/v1/bundle", audience="partner", query=query)["status"] == 400, query
+    assert [e["refusal"] for e in seen] == ["parameter-invalid"] * 3
+
+
 def test_the_bundle_carries_the_export_limits_from_the_policy_and_null_where_the_policy_defines_none(monkeypatch):
     from dt import disclosure
     real = disclosure.policy()

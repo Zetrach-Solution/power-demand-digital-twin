@@ -16,6 +16,7 @@ from dt.core import disclosure_rules as rules
 def add_station_routes(router: APIRouter, store: Any) -> None:
     @router.get(
         "/v1/stations/{key:path}/headroom",
+        dependencies=api.FISCAL_YEAR,
         **api.route(
             "station_hourly",
             [
@@ -40,6 +41,7 @@ def add_station_routes(router: APIRouter, store: Any) -> None:
 def add_routes(router: APIRouter, store: Any) -> None:
     @router.get(
         "/v1/headroom/map",
+        dependencies=api.FISCAL_YEAR,
         **api.route(
             "area_hourly",
             [
@@ -62,6 +64,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
 
     @router.get(
         "/v1/headroom/export",
+        dependencies=api.FISCAL_YEAR,
         response_model=None,
         openapi_extra={
             GRAIN_KEY: "station_summary",

@@ -17,6 +17,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
 
     @router.get(
         "/v1/copy",
+        dependencies=api.FISCAL_YEAR,
         response_model=None,
         openapi_extra={GRAIN_KEY: "area_hourly", READS_KEY: ["pub.product_copy"]},
     )  # text, no station data: the coarsest grain; public by design (PUBLIC_PATHS)
@@ -37,6 +38,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
 
     @router.get(
         "/v1/key-numbers",
+        dependencies=api.FISCAL_YEAR,
         response_model=None,
         openapi_extra={GRAIN_KEY: "area_hourly", READS_KEY: ["pub.key_number"]},
     )  # figures, no station data; public by design (PUBLIC_PATHS)
@@ -56,7 +58,15 @@ def add_routes(router: APIRouter, store: Any) -> None:
         return store.version()
 
     @router.get(
+        "/v1/fiscal-years",
+        **api.route("area_hourly", ["metadata.build_info", "metadata.build_definition"]),
+    )  # the sealed builds a caller may pin with `fy` (#1935): no station data, the grain /v1/version uses; the audience is required
+    def fiscal_years(request: Request) -> Any:
+        return store.fiscal_years(request.scope["audience_view"])
+
+    @router.get(
         "/v1/files",
+        dependencies=api.FISCAL_YEAR,
         response_model=None,
         openapi_extra={
             GRAIN_KEY: "area_hourly",

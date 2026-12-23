@@ -6,10 +6,12 @@ role reads them and still has no privilege on schema pub_internal (the engine la
 runs one statement under the role of the view and returns a list of dict rows; production builds it with `pg_query` from two DSNs read from the environment
 (no password lives in the repository), and the tests give it a fake.
 
-Every read names its run: the caller's `run_id` if it is a known build, else the latest build (by `built_at`, then run id, so the choice is deterministic).
+Every read names its run: the caller's `run_id` if it is a known build, else the newest build of the fiscal year the request names (`fy`, SELECTED_YEAR), else the
+newest build of the latest published year (by fiscal year, `built_at`, then run id, so the choice is deterministic).
 """
 
 import collections
+import contextvars
 import datetime
 import hashlib
 import logging
@@ -33,7 +35,11 @@ from dt.publish import lens_geometry, service_areas
 # Lead's GO, never a loader). An unsealed run is invisible to every route and every view, and answers exactly as no run at all does. The value must equal the run id, so a
 # seal row cannot belong to another run. Unsealing is `seal_run.py --rollback`.
 SEALED = f"JOIN metadata.build_definition d ON d.run_id = i.run_id AND d.name = '{SEAL_NAME}' AND d.value = i.run_id"
-LATEST_RUN = f"SELECT i.run_id FROM metadata.build_info i {SEALED} ORDER BY i.built_at DESC, i.run_id DESC LIMIT 1"  # noqa: S608 (constant: SEALED is built from SEAL_NAME)
+# The sealed builds, newest first: the latest published fiscal year, then the newest build of it (#1935). LATEST_RUN, the default of every run-scoped route, is the first.
+NEWEST_FIRST = "ORDER BY i.fiscal_year DESC, i.built_at DESC, i.run_id DESC"
+LATEST_RUN = f"SELECT i.run_id FROM metadata.build_info i {SEALED} {NEWEST_FIRST} LIMIT 1"  # noqa: S608 (constant: SEALED is built from SEAL_NAME)
+YEAR_RUN = f"SELECT i.run_id FROM metadata.build_info i {SEALED} WHERE i.fiscal_year = %s {NEWEST_FIRST} LIMIT 1"  # noqa: S608 (constant: SEALED is built from SEAL_NAME)
+SEALED_BUILDS = f"SELECT i.run_id, i.fiscal_year, i.built_at, i.estimate_version FROM metadata.build_info i {SEALED} {NEWEST_FIRST}"  # noqa: S608 (constant: SEALED is built from SEAL_NAME)
 KNOWN_RUN = f"SELECT i.run_id FROM metadata.build_info i {SEALED} WHERE i.run_id = %s"  # noqa: S608 (constant: SEALED is built from SEAL_NAME)
 VERSION = f"SELECT run_id, main_sha, estimate_version, built_at, tier_notes_sha256 FROM metadata.build_info WHERE run_id = ({LATEST_RUN})"  # noqa: S608 (constant: LATEST_RUN)
 RUN_YEAR = "SELECT fiscal_year FROM metadata.build_info WHERE run_id = %s"  # a served run's fiscal year, from its build record (#1924)
@@ -131,6 +137,23 @@ SCENARIO_HOURLY_ALL = f"SELECT station_id, {SCENARIO_HOURLY_COLUMNS} FROM scenar
 SCENARIO_HOURLY_SERVED = (
     "SELECT EXISTS (SELECT 1 FROM scenario.scenario_result_hourly WHERE run_id = %s) AS served"
 )
+
+# The fiscal year the request names (`fy`, #1935), set once per request by the routes' dependency (dt/api/app.py, FISCAL_YEAR) and read by `PubStore.run`, so
+# no store method takes it as an argument. None: the request named none, and the latest published year is served.
+SELECTED_YEAR: contextvars.ContextVar[int | None] = contextvars.ContextVar(
+    "fiscal_year", default=None
+)
+
+
+class FiscalYearUnknown(LookupError):
+    """A request named a fiscal year with no sealed build, or an internal run id whose build is of another year: the app answers its 404 problem."""
+
+
+def with_year(href: str) -> str:
+    """An href the answer builds, with the request's `fy` when it named one, so a follow-up call reads the same build."""
+    year = SELECTED_YEAR.get()
+    return href if year is None else f"{href}{'&' if '?' in href else '?'}fy={year}"
+
 
 # A row is one database row, column name to value (psycopg's dict_row); the values are whatever the columns hold.
 Row = dict[str, Any]
@@ -602,9 +625,40 @@ class PubStore:
         self._fiscal_years: dict[str, int] = {}
 
     # ---- run and definitions ---------------------------------------------------------------------------------------------------------------
-    def run(self, run_id: str | None = None, view: str = disclose.MEMBER) -> str | None:
-        rows = self.query(view, KNOWN_RUN, (run_id,)) if run_id else self.query(view, LATEST_RUN)
+    def run(
+        self, run_id: str | None = None, view: str = disclose.MEMBER, fy: int | None = None
+    ) -> str | None:
+        """The sealed run a read serves: `run_id` if it is a known build (and of year `fy`, when one is named), else the newest build of `fy`, else LATEST_RUN.
+        `fy` defaults to the request's (SELECTED_YEAR). None for an unknown run id; FiscalYearUnknown for a named year no sealed build of it answers."""
+        year = SELECTED_YEAR.get() if fy is None else fy
+        if run_id:
+            rows = self.query(view, KNOWN_RUN, (run_id,))
+            if rows and year is not None and self.fiscal_year(rows[0]["run_id"], view) != year:
+                raise FiscalYearUnknown(year)
+        elif year is not None:
+            rows = self.query(view, YEAR_RUN, (year,))
+            if not rows:
+                raise FiscalYearUnknown(year)
+        else:
+            rows = self.query(view, LATEST_RUN)
         return rows[0]["run_id"] if rows else None
+
+    def fiscal_years(self, view: str = disclose.MEMBER) -> dict[str, Any]:
+        """GET /v1/fiscal-years: one row per sealed build, newest first in LATEST_RUN's order; `default` marks the one an omitted `fy` serves. The seal records
+        no time, so `builtAt` stands for the published-at. A member's view drops `buildId` and `estimateVersion` (disclose.MEMBER_HIDDEN)."""
+        rows = self.query(view, SEALED_BUILDS)
+        return {
+            "fiscalYears": [
+                {
+                    "fiscalYear": r["fiscal_year"],
+                    "buildId": r["run_id"],
+                    "builtAt": r["built_at"].isoformat(),
+                    "estimateVersion": r["estimate_version"],
+                    "default": i == 0,
+                }
+                for i, r in enumerate(rows)
+            ]
+        }
 
     def fiscal_year(self, run: str, view: str = disclose.MEMBER) -> int:
         """The fiscal year of a run the store serves, from its build record (metadata.build_info.fiscal_year, #1924), kept per run: a run is sealed, so its year never
@@ -1481,7 +1535,7 @@ class PubStore:
             "units": units,
             "areas": [a["utility"] for a in areas],
             "areaNames": {a["utility"]: {"en": a["name_en"], "ja": a["name_ja"]} for a in areas},
-            "serviceAreasHref": f"/v1/service-areas/{href}",
+            "serviceAreasHref": with_year(f"/v1/service-areas/{href}"),
             "opening": self.opening(run, as_of, view),
             "legendScale": float(scale),
             "asOf": as_of,
@@ -1992,7 +2046,7 @@ class PubStore:
                     "station_hourly",
                     "register",
                     variable,
-                    f"/v1/frames/file?variable={variable}",
+                    with_year(f"/v1/frames/file?variable={variable}"),
                     body["bytes"],
                     sha,
                 )
@@ -2026,7 +2080,7 @@ class PubStore:
                         "area_hourly",
                         lens,
                         variable,
-                        f"/v1/lens/{lens}/frame?variable={variable}",
+                        with_year(f"/v1/lens/{lens}/frame?variable={variable}"),
                         info["bytes"],
                         full,
                     )

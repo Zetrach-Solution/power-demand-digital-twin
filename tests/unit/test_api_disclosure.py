@@ -375,6 +375,18 @@ def test_the_version_needs_a_valid_audience_and_a_member_never_sees_the_main_sha
     assert internal["tierNotesSha256"] == "t" and internal["estimateVersion"] == "e" and internal["buildId"] == "b1"
 
 
+def test_a_member_is_listed_the_fiscal_years_without_any_build_id_or_estimate_version():
+    class Years(FixtureStore):
+        def fiscal_years(self, view=None):
+            return {"fiscalYears": [{"fiscalYear": 2025, "buildId": "b2", "builtAt": "2026-12-20T09:00:00", "estimateVersion": "e2", "default": True}]}
+
+    app = api.create_app(Years(), resolve=resolve)
+    assert call(app, "/v1/fiscal-years")["status"] == 401
+    member = json.loads(call(app, "/v1/fiscal-years", audience="partner")["body"])
+    assert member == {"fiscalYears": [{"fiscalYear": 2025, "builtAt": "2026-12-20T09:00:00", "default": True}]} and not disclose.hidden_paths(member)
+    assert json.loads(call(app, "/v1/fiscal-years", audience="internal")["body"])["fiscalYears"][0]["buildId"] == "b2"
+
+
 def test_one_caching_rule_for_every_route_and_audience_nothing_is_public_and_every_answer_varies_by_credential():
     app = make()
     paths = [("/healthz", ""), ("/v1/version", ""), (f"/v1/stations/{Z1}/headroom", "kind=reverse"), (f"/v1/stations/{Z1}/headroom", "kind=load"),

@@ -33,6 +33,7 @@ def frame_variable(request: Request) -> tuple[str | None, JSONResponse | None]:
 def add_hour_routes(router: APIRouter, store: Any) -> None:
     @router.get(
         "/v1/frames",
+        dependencies=api.FISCAL_YEAR,
         **api.route(
             "station_hourly", ["pub.frames", "metadata.build_info", "metadata.build_definition"]
         ),
@@ -85,6 +86,7 @@ def add_file_routes(router: APIRouter, store: Any) -> None:
     # none holds NaN (dt/publish/station_frames.py, applied by dbt's stg_pub__frames). The grain declared is station_hourly.
     @router.get(
         "/v1/frames/columns",
+        dependencies=api.FISCAL_YEAR,
         **api.route(
             "station_hourly", ["pub.frames", "metadata.build_info", "metadata.build_definition"]
         ),
@@ -108,6 +110,7 @@ def add_file_routes(router: APIRouter, store: Any) -> None:
 
     @router.get(
         "/v1/frames/file",
+        dependencies=api.FISCAL_YEAR,
         response_model=None,
         openapi_extra={
             GRAIN_KEY: "station_hourly",
