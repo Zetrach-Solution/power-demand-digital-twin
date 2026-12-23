@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from dt.core.fiscal_calendar import fiscal_year_hours
+from dt.db.client import ESTIMATES_SCHEMA as E  # named once: the naming registry retires it
 from dt.publish import hourly_export as he
 
 RUN = "stage2_pvaware_fy2024_kansai"
@@ -102,7 +103,7 @@ def test_the_year_is_read_from_the_allowed_runs_rows(monkeypatch):
     seen = []
     monkeypatch.setattr(db, "rows", lambda sql, params=None: seen.append((sql, params)) or [(2027,)])
     assert he.run_year({"r2", "r1"}) == 2027
-    assert seen == [("SELECT DISTINCT fiscal_year FROM lab_data.estimated_demand WHERE run_id = ANY(%s)", [["r1", "r2"]])]
+    assert seen == [(f"SELECT DISTINCT fiscal_year FROM {E}.estimated_demand WHERE run_id = ANY(%s)", [["r1", "r2"]])]
     monkeypatch.setattr(db, "rows", lambda sql, params=None: [(2024,), (2027,)])
     with pytest.raises(he.ExportStop, match="2 fiscal years"):
         he.run_year({"r1", "r2"})
