@@ -1427,8 +1427,9 @@ export interface components {
                 /**
                  * AddStorage
                  * @description Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it,
-                 *     `dispatch` its mode, `reverse_flow` (charge from export, discharge into load) or `peak_shave` (discharge above the operating margin,
-                 *     recharge from the grid below it). The default mode is left out of the canonical JSON, so a spec without it keeps its hash.
+                 *     `dispatch` its mode, `reverse_flow` (charge from export, discharge into load), `peak_shave` (discharge above the operating margin,
+                 *     recharge from the grid below it) or `capture` (charge from the curtailed PV listed before it, discharge under the reverse margin).
+                 *     The default mode is left out of the canonical JSON, so a spec without it keeps its hash.
                  */
                 AddStorage: {
                     /**
@@ -1459,11 +1460,11 @@ export interface components {
                     round_trip_efficiency: number;
                     /**
                      * Dispatch
-                     * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it.
+                     * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it; capture charges only from the curtailed output of the add_pv listed before it and discharges in hours with room under the reverse margin.
                      * @default reverse_flow
                      * @enum {string}
                      */
-                    dispatch: "reverse_flow" | "peak_shave";
+                    dispatch: "reverse_flow" | "peak_shave" | "capture";
                 };
                 /**
                  * BaseCaseRef
@@ -1936,8 +1937,9 @@ export interface components {
         /**
          * AddStorage
          * @description Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it,
-         *     `dispatch` its mode, `reverse_flow` (charge from export, discharge into load) or `peak_shave` (discharge above the operating margin,
-         *     recharge from the grid below it). The default mode is left out of the canonical JSON, so a spec without it keeps its hash.
+         *     `dispatch` its mode, `reverse_flow` (charge from export, discharge into load), `peak_shave` (discharge above the operating margin,
+         *     recharge from the grid below it) or `capture` (charge from the curtailed PV listed before it, discharge under the reverse margin).
+         *     The default mode is left out of the canonical JSON, so a spec without it keeps its hash.
          */
         AddStorage: {
             /**
@@ -1968,11 +1970,11 @@ export interface components {
             round_trip_efficiency: number;
             /**
              * Dispatch
-             * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it.
+             * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it; capture charges only from the curtailed output of the add_pv listed before it and discharges in hours with room under the reverse margin.
              * @default reverse_flow
              * @enum {string}
              */
-            dispatch: "reverse_flow" | "peak_shave";
+            dispatch: "reverse_flow" | "peak_shave" | "capture";
         };
     };
     responses: {
