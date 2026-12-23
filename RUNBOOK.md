@@ -4056,6 +4056,9 @@ for name, permission in (("<engine>", "READ"), ("<engine>-candidates", "EDIT")):
 EOF
 ```
 `register` then finds the candidates model and tags it `engine_class`.
+Every new version carries its validation status, `validation_status` = `pending`, which the promotion gate sets to `validated` or
+`rejected`; the inventory query is `MlflowClient().search_model_versions("tags.validation_status = 'validated'")`, and `promote` refuses
+a version gated before the tag existed until it is gated again ("Comparing @challenger with @champion").
 
 **Promoting and rolling back** (decision 0080 point 4) run as `promotion`, in a release the project lead approves, and nowhere else.
 The release names one gate run: the promotion gate run that `python -m dt challenger compare` left for the version now at
@@ -4108,7 +4111,7 @@ ids (exit 0 passed, 1 failed, 2 refused). It refuses two runs that differ in `kp
 hourly error rate must be strictly below the champion's, and each of the seven other KPIs may be worse than the champion's by at most
 half the width of the champion's bootstrap interval for it. One gate run in the challenger's experiment records the thresholds, both
 run ids, `promotion_gate` = `passed` or `failed`, each KPI's two values and margin, and every stratum's figures of both runs, reported
-and not gated. A registered version named by the challenger's `model_uri` gets the tags `promotion_gate` and `promotion_gate_run_id`.
+and not gated. A registered version named by the challenger's `model_uri` gets the tags `validation_status` (`validated` or `rejected`) and `promotion_gate_run_id`.
 The gate moves no alias. A TEPCO score of an engine calibrated on TEPCO is in-sample: its pass says the challenger fits the data it was
 calibrated on better, not that it generalises to the other areas.
 

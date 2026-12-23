@@ -556,7 +556,7 @@ def test_compare_scores_both_aliases_on_one_set_and_moves_no_alias(arena, promot
     assert f"{R.candidates(CH.NAME)} version {promoted['challenger']}" in report
     version = ring.get_model_version(R.candidates(CH.NAME), promoted["challenger"])
     assert (
-        version.tags["promotion_gate"] == "passed"
+        version.tags["validation_status"] == "validated"
         and version.tags["promotion_gate_run_id"] == result.gate.run_id
     )
 

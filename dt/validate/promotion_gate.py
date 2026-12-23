@@ -38,7 +38,7 @@ the tags `challenger_run_id`, `champion_run_id` and `promotion_gate` (`passed` o
 decides on the figures of `all` only. Every other figure of both runs, the intervals and the strata (`capacity_t*_`, `season_*`, a caller's
 strata), is copied beside the decision as `challenger_<key>` and `champion_<key>`, reported and not gated: decision 0080 never reports a
 KPI as one pooled figure alone. When the challenger run's `model_uri` tag names a registered model version (`models:/<name>/<version>`
-or `models:/<name>@<alias>`), that version gets the tags `promotion_gate` and `promotion_gate_run_id`: the verdict is the promotion
+or `models:/<name>@<alias>`), that version gets the tags `validation_status` (`validated` on a pass, `rejected` on a failure) and `promotion_gate_run_id`: the verdict is the promotion
 recommendation, recorded on the version and acted on only by an approved release.
 
 The comparison report (decision 0080 point 4, #1101) is two artifacts of the gate run, written from its own metrics (each threshold is
@@ -66,6 +66,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
+from dt.registry import model_registry as R
 from dt.validate import evaluation_harness as H
 
 PRIMARY, _, PRIMARY_GREATER_IS_BETTER = H.KPIS[0]
@@ -402,12 +403,9 @@ def gate(
 
     version = _model_version(client, challenger.data.tags.get("model_uri"))
     if version is not None:
-        client.set_model_version_tag(
-            version.name, version.version, "promotion_gate", PASSED if passed else FAILED
-        )
-        client.set_model_version_tag(
-            version.name, version.version, "promotion_gate_run_id", gate_id
-        )
+        status = R.VALIDATED if passed else R.REJECTED
+        client.set_model_version_tag(version.name, version.version, R.VALIDATION_TAG, status)
+        client.set_model_version_tag(version.name, version.version, R.GATE_RUN_TAG, gate_id)
     return GateResult(
         passed=passed,
         run_id=gate_id,
