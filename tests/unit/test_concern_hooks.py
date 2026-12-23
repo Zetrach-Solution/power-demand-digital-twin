@@ -110,7 +110,6 @@ CASES = {
         ("tools/case.sh", "    pg_dump|pg_dumpall) ;;\n", False),
         ("db/archive_warehouse.py", PY_ARGV, False),
         ("db/dev_database_init/restore.sh", "pg_restore -d x /tmp/a\n", False),
-        ("db/rehearsal/lib.sh", "docker exec x pg_dump -d y > z\n", False),
         ("tests/unit/test_plant.py", PY_ARGV, False),
         ("docs/backup.md", "Run pg_dump -Fc.\n", False),
     ],

@@ -12,10 +12,9 @@ FOLDERS = ("conf/deploy", "orchestration", "governance", "db")
 # text by which it removes that container with its anonymous volumes.
 EXEMPT = {
     "db/pub/restore_drill.py": '"docker", "rm", "-f", "-v"',
-    "db/rehearsal/lib.sh": '"$REH_DOCKER" rm -fv',
     "governance/safe_start_docker_selftest.ps1": "& $docker rm -f -v",
 }
-SHELL_RUN = re.compile(r"""(?:docker(?:\.exe)?|\$docker|"\$REH_DOCKER")["']?\s+run\b""")
+SHELL_RUN = re.compile(r"""(?:docker(?:\.exe)?|\$docker)["']?\s+run\b""")
 
 
 def files(*suffixes):

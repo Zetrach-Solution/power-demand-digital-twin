@@ -489,7 +489,7 @@ def check_write_target(env):
     Refused: an unset `DT_DB_CONTAINER` (a default must not pick a database for a writer); any `DT_DSN`, which dt/db
     follows to whatever server it names, whatever the container says; and any other name. The warehouse answers to its pgdt name and to the name the host setting PGDT_DB_CONTAINER_NAME gives it, resolved as
     dt/db's client.container() resolves DT_DB_CONTAINER (retired_names.live); each setting is read from `env` first, then from the host's
-    settings (dt/paths.py). The throwaway rules of db/rehearsal/lib.sh (label, no network) are the rehearsal scripts' job; this is the
+    settings (dt/paths.py). A throwaway's label and network are the rule of the tool that starts it (db/pub/restore_drill.py); this is the
     loader's own list of what it will ever write to."""
     from dt.db import retired_names
 

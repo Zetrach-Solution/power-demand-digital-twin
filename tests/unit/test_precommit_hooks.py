@@ -411,12 +411,10 @@ def test_the_alias_rule_finds_a_planted_retired_name(text, want):
 
 
 def test_live_docker_targets_are_not_throwaway_names():
-    """The separator rule: a live container or volume never matches the throwaway grammar, read from the two places that enforce it."""
+    """The separator rule: a live container or volume never matches the throwaway grammar, read from the place that enforces it."""
     features = (ROOT / "dt" / "grid" / "features.py").read_text(encoding="utf-8")
-    rehearsal = (ROOT / "db" / "rehearsal" / "lib.sh").read_text(encoding="utf-8")
-    grammars = re.findall(r'THROWAWAY_NAME = re\.compile\(r"([^"]+)"\)', features) + re.findall(r'reh_name_ok\(\) \{\n.*?=~ \^?([^ $]+)\$? \]\]',
-                                                                                                  rehearsal, re.S)
-    assert len(grammars) == 2, "the throwaway grammar moved: read it again from dt/grid/features.py and db/rehearsal/lib.sh"
+    grammars = re.findall(r'THROWAWAY_NAME = re\.compile\(r"([^"]+)"\)', features)
+    assert len(grammars) == 1, "the throwaway grammar moved: read it again from dt/grid/features.py"
     live = [e["target"] for e in REGISTRY["retired"] if e["kind"] in ("container", "volume") and e["target"] != "open"]
     assert live == ["pgdt-db", "pgdt-db-data"]
     for g in grammars:

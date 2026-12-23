@@ -79,7 +79,7 @@ server image (the --new-image tag without its -pgbackrest<v> suffix), --upgrade-
       columns with an explicit collation other than C or POSIX (expected: none).
 The small stores' restic snapshots are drilled by conf/deploy/restic/drill.sh (decision 0071), not here.
 Only a drill container is ever written, started or removed (DRILL_CONTAINERS: pgdt_pub_drill, pgdt_kc_drill, pgdt_wh_drill, pgdt_wh_upgrade), by its own
-name, and only when it carries the label pgdt.throwaway=true that db/rehearsal/lib.sh gives every throwaway: an unlabelled container of that name is left alone and the
+name, and only when it carries the label pgdt.throwaway=true (THROWAWAY) that this script gives every drill container: an unlabelled container of that name is left alone and the
 drill stops. `docker rm -v` removes its anonymous data volume with it; the two named volumes of --upgrade-to (WH_VOLUMES) are removed after the containers, by the
 same rule. The staging folder is deleted at the end; an archive is never moved or deleted. The running databases are only read, in read-only
 sessions (default_transaction_read_only, given to the container as apply_pub's read-only mode gives it). Every failure is a line `FAIL: ...` and exit 1; a clean
@@ -120,7 +120,7 @@ DRILL_CONTAINERS = (DRILL, KC_DRILL, WH_DRILL, WH_UPGRADE)   # the only containe
 WH_VOLUME = "pgdt_wh_drill_data"                # --upgrade-to: the copy's named data volume, the 16 PGDATA at its root as on the record's data volume
 WH_UPGRADE_REPO = "pgdt_wh_drill_repo"          # --upgrade-to: a throwaway pgBackRest repository, never the live one
 WH_VOLUMES = (WH_VOLUME, WH_UPGRADE_REPO)       # the only volumes this script creates or removes
-THROWAWAY = ("pgdt.throwaway", "true")          # db/rehearsal/lib.sh's label: a container without it is never removed
+THROWAWAY = ("pgdt.throwaway", "true")          # the label this script gives its drill containers: a container without it is never removed
 DATABASE = "pgdt_pub"
 SCHEMAS = ap.SCHEMAS                            # the schemas the backup holds
 def psql_run(container, data, quiet=False, single_transaction=False, user=None, database=DATABASE, timeout=1800, write=False, env=None):
@@ -148,8 +148,8 @@ def psql_in(container, sql=None, data=None, **session):
 # ---- the drill containers: started and removed here only ------------------------------------------------------------------------------------
 
 def remove_drill(name, volume=False):
-    """None once no container `name` is left, else why it was left alone. Only a drill container (DRILL_CONTAINERS) that carries db/rehearsal/lib.sh's
-    label pgdt.throwaway=true is removed, with its anonymous data volume (docker rm -v); a running database, or any other name, is refused before Docker is asked.
+    """None once no container `name` is left, else why it was left alone. Only a drill container (DRILL_CONTAINERS) that carries this script's
+    label pgdt.throwaway=true (THROWAWAY) is removed, with its anonymous data volume (docker rm -v); a running database, or any other name, is refused before Docker is asked.
     With `volume`, the same rule for one of the upgrade rehearsal's named volumes (WH_VOLUMES), which docker rm -v leaves."""
     allowed, kind = (WH_VOLUMES, "volumes") if volume else (DRILL_CONTAINERS, "containers")
     if name not in allowed:

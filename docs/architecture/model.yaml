@@ -938,8 +938,6 @@ concerns:
         why: "a schema-only snapshot of pgdt_pub for the release bundle (Zetrach-Solution/power-grid-dt-history#1649), not a backup"
       - path: db/pub/restore_check.py
         why: "restores a fresh dump of the live pgdt_pub into a throwaway to prove the grants and migrations survive; the drill restores the archive"
-      - path: db/rehearsal/lib.sh
-        why: "the rehearsal route: the live database is read only by the dump programs, into a labelled throwaway (its rule 5)"
     elsewhere:
       - where: "lab_database's backup/backup.ps1 and restore.ps1 (another repository), which no task runs nightly since the database stack's own backup task was disabled on 2026-12-01"
         second: untracked
@@ -1415,8 +1413,7 @@ names:
   separator:
     docker: >-
       Live Docker objects (containers, volumes, compose projects) are `pgdt-<thing>`, with hyphens: `pgdt-db`, `pgdt-db-data`. `pgdt_`
-      followed by lowercase letters, digits and underscores is the throwaway grammar (THROWAWAY_NAME in dt/grid/features.py; reh_name_ok,
-      reh_leftovers and the compose reader in db/rehearsal/lib.sh), whose tools may write to, create and remove what matches it.
+      followed by lowercase letters, digits and underscores is the throwaway grammar (THROWAWAY_NAME in dt/grid/features.py), whose tools may write to, create and remove what matches it.
     postgres: >-
       Databases, schemas and roles take underscores (`pgdt_db`): a hyphen needs quoting in SQL, and the throwaway grammar names Docker
       objects, not Postgres ones.

@@ -90,7 +90,7 @@ def test_the_shell_reads_the_host_env_file_as_python_does(tmp_path):
     host_env.write_bytes("\ufeffDT_KEYCLOAK_BACKUP_DIR=E:\\keycloak\\backup   # a comment\r\nDT_WATCHDOG_DIR=/srv/first\nDT_WATCHDOG_DIR=/srv/last\n"
                          "  PGDT_RELEASE_DIR=  /srv/releases  \nDT_PUB_BACKUP_DIR=\n".encode("utf-8"))
     expected = {"DT_KEYCLOAK_BACKUP_DIR": "E:\\keycloak\\backup", "DT_WATCHDOG_DIR": "/srv/last", "PGDT_RELEASE_DIR": "/srv/releases",
-                "DT_PUB_BACKUP_DIR": "", "PGDT_REHEARSAL_DIR": "", "DT_BACKUP_DIR": "/srv/from_env"}
+                "DT_PUB_BACKUP_DIR": "","DT_BACKUP_DIR": "/srv/from_env"}
     env = {k: v for k, v in os.environ.items() if k not in expected}
     env.update(PGDT_HOST_ENV=host_env.as_posix(), DT_BACKUP_DIR="/srv/from_env")
     helper = (REPO / "conf" / "deploy" / "host_env.sh").as_posix()
