@@ -412,7 +412,7 @@ def test_a_run_that_is_not_the_members_own_is_the_one_404(audit):
 @pytest.mark.parametrize("body", [
     {"display_name": "x" * 81}, {"display_name": "a\nb"}, {"display_name": "a\u0007"}, {"display_name": "a\u0085b"},
     {"display_name": NAME, "spec": {}}, {}, {"name": NAME}, {"display_name": 7}, {"display_name": ["x"]}, [NAME], NAME, None,
-    b"{", b"\xff", b"{\"display_name\": \"" + b"x" * 2000 + b"\"}",
+    b"{", b"\xff", b"{\"display_name\": \"" + b"x" * 2000 + b"\"}", b'{"display_name": "a", "display_name": "b"}',
 ])
 def test_a_body_that_is_not_a_valid_display_name_is_422_and_the_store_is_never_asked(body, audit):
     runs = FakeRuns()
@@ -1413,6 +1413,9 @@ def test_a_member_submits_a_spec_and_gets_202_with_the_status_route_one_trigger_
     assert got["status"] == 202 and set(body) == {"run_id", "status", "spec_hash"} and body["status"] == "queued"
     assert_security_headers(got, 202)
     assert body["spec_hash"] == spec_hash(ScenarioSpec.model_validate(SPEC))
+    # an integer for a number field (size_kw: 500) still parses in strict mode, to the same spec hash as 500.0 (RFC 8785 writes both as 500)
+    assert isinstance(SPEC["modifications"][0]["size_kw"], int)
+    assert body["spec_hash"] == spec_hash(ScenarioSpec.model_validate({**SPEC, "modifications": [{**SPEC["modifications"][0], "size_kw": 500.0}]}))
     assert got["headers"][b"location"] == f"/api/v1/scenarios/runs/{uuid.UUID(body['run_id'])}".encode()
     assert store.calls == [(ORG, "pseudonym-7", body["spec_hash"], ScenarioSpec.model_validate(SPEC).model_dump(mode="json"), 1, 1, "b1")]  # the newest build
     tokens_asked, dag = airflow.posts[0], airflow.posts[1:]
@@ -1492,6 +1495,16 @@ def _over_the_cost_cap():
     {**SPEC, "modifications": [{"type": "add_nothing", "station_id": "A/1"}]},
     {"base_case": {"model_name": "estimate"}},
     b"not json",
+    # strict at the boundary: no lax coercion of what the published schema types as number or integer
+    {**SPEC, "modifications": [{**SPEC["modifications"][0], "size_kw": "500"}]},
+    {**SPEC, "modifications": [{**SPEC["modifications"][0], "size_kw": True}]},
+    {**SPEC, "base_case": {**SPEC["base_case"], "weather_year": 2024.0}},
+    {**SPEC, "base_case": {**SPEC["base_case"], "weather_year": "2024"}},
+    # a repeated member name (I-JSON, RFC 7493 §2.3), nested and at the top
+    b'{"base_case": {"model_name": "estimate", "weather_year": 2024}, "modifications": '
+    b'[{"type": "add_pv", "station_id": "A/1", "size_kw": 0, "size_kw": 500}]}',
+    b'{"base_case": {"model_name": "estimate", "weather_year": 2024}, "base_case": {"model_name": "estimate", "weather_year": 2024}, '
+    b'"modifications": [{"type": "add_pv", "station_id": "A/1", "size_kw": 500}]}',
 ])
 def test_a_body_out_of_bounds_or_of_the_wrong_shape_is_422_and_nothing_is_stored(tmp_path, audit, body):
     store, airflow = FakeStore(), FakeAirflow()

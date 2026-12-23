@@ -2,9 +2,27 @@
 (ASVS 5.0 V15.2.2), as nginx `client_max_body_size` or ASP.NET Core `MaxRequestBodySize` do. A body is refused from its `Content-Length` before
 anything is read, or at the first chunk that takes the count past the bound; it is never buffered whole and never drained."""
 
+import json
+from typing import Any
+
 from fastapi import Request
 
 from dt.api.app import _ascii_digits
+
+
+def _no_repeat(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    if len({name for name, _ in pairs}) != len(pairs):
+        raise ValueError("a member name is repeated")
+    return dict(pairs)
+
+
+def loads_unique(raw: bytes) -> Any:
+    """`raw` parsed as JSON, or ValueError when it is not JSON, nests deeper than the parser's recursion limit, or repeats a member name in any
+    object at any depth (I-JSON, RFC 7493 §2.3: names MUST be unique)."""
+    try:
+        return json.loads(raw, object_pairs_hook=_no_repeat)
+    except RecursionError as too_deep:
+        raise ValueError("the body nests too deep") from too_deep
 
 
 async def read_bounded(request: Request, limit: int) -> bytes | None:
