@@ -571,6 +571,14 @@ first. The rows live here, not in a file of their own, because the tab is part o
   marks the efficiency entered. Each other column is "What-if, efficiency sensitivity, column" (`{kpi}` a "What-if,
   kpi" row, `{unit}` "What-if, unit, hours" or "What-if, unit, energy, large"). A run without storage, or one stored
   before the table, shows none. Figures only: no verdict on any efficiency.
+- **Input sensitivity** ([#1821](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1821)): under
+  the curve, "What-if, tornado" heads the same project with one input moved at a time, the rest as entered;
+  "What-if, tornado, intro" says how. "What-if, tornado, measure, overload" captions a table, or "What-if, tornado,
+  measure, curtailed" for a run of added PV alone, and heads its chart. One row per input, its "What-if, tornado,
+  input" row ("size", "efficiency", "duration", "profile", "non_firm"), under the columns "What-if, assumptions, item",
+  "What-if, tornado, low", "What-if, tornado, high" and "What-if, tornado, entered". The rows go widest swing first:
+  an order of this substation's inputs, never of substations. A run with fewer than two inputs moved shows none.
+  Figures only: no verdict, no recommendation.
 - **Flexible connection** ([#1681](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1681)): an
   added load's "What-if, connection" select offers "What-if, connection, firm" (the default) and "What-if, connection,
   flexible". Under a succeeded run, "What-if, flexible" captions one table per added load, headed by its project row:
@@ -726,6 +734,18 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, efficiency sensitivity, intro | Screened with this run with every store at each round-trip efficiency and the rest of the project as entered. The loss is counted on charge. |
 | What-if, efficiency sensitivity, entered | {efficiency} (as entered) |
 | What-if, efficiency sensitivity, column | {kpi} ({unit}) |
+| What-if, tornado | One input at a time |
+| What-if, tornado, intro | Screened with this run: each input moved alone to a lower and a higher value, the rest of the project as entered. The widest swing comes first. |
+| What-if, tornado, measure, overload | Overload hours (h) with one input moved |
+| What-if, tornado, measure, curtailed | Curtailed energy (MWh) with one input moved |
+| What-if, tornado, low | Lower value |
+| What-if, tornado, high | Higher value |
+| What-if, tornado, entered | As entered |
+| What-if, tornado, input, size | Project size, at half and one and a half times |
+| What-if, tornado, input, efficiency | Round-trip efficiency, at 80 and 100 percent |
+| What-if, tornado, input, duration | Storage duration, at half and one and a half times |
+| What-if, tornado, input, profile | Load profile, as entered and the other one |
+| What-if, tornado, input, non_firm | Non-firm share, at 50 and 100 percent |
 | What-if, flexible | Firm size and curtailment |
 | What-if, flexible, firm size | Firm size: the largest load of this shape that adds no hour above the operating margin |
 | What-if, pv, firm size | Firm size: the largest PV of this shape that is never curtailed at the operating margin |
@@ -932,6 +952,18 @@ JA UI copy:
 | What-if, efficiency sensitivity, intro | この試算とあわせて、すべての蓄電池の往復効率をそれぞれの値に変え、ほかの要素は入力したままで試算しました。損失は充電時に計上します。 |
 | What-if, efficiency sensitivity, entered | {efficiency}(入力した効率) |
 | What-if, efficiency sensitivity, column | {kpi}({unit}) |
+| What-if, tornado | 入力をひとつずつ変えた場合 |
+| What-if, tornado, intro | この試算とあわせて、入力をひとつだけ低い値と高い値に変え、ほかは入力したままで試算しました。振れ幅の大きい入力から並べています。 |
+| What-if, tornado, measure, overload | 入力をひとつ変えたときの過負荷の時間(時間) |
+| What-if, tornado, measure, curtailed | 入力をひとつ変えたときの出力抑制の電力量(MWh) |
+| What-if, tornado, low | 低い値 |
+| What-if, tornado, high | 高い値 |
+| What-if, tornado, entered | 入力したまま |
+| What-if, tornado, input, size | 事業の規模(0.5倍と1.5倍) |
+| What-if, tornado, input, efficiency | 往復効率(80%と100%) |
+| What-if, tornado, input, duration | 蓄電池の継続時間(0.5倍と1.5倍) |
+| What-if, tornado, input, profile | 負荷の形(入力した形ともう一方の形) |
+| What-if, tornado, input, non_firm | ノンファーム比率(50%と100%) |
 | What-if, flexible | ファーム容量と抑制 |
 | What-if, flexible, firm size | ファーム容量:運用マージンを超える時間を生じない、この形の負荷の最大の規模 |
 | What-if, pv, firm size | ファーム容量:運用マージンで一度も抑制されない、この形の太陽光発電の最大の規模 |

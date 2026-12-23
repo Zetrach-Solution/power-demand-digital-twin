@@ -103,7 +103,7 @@ const EFFICIENCY_COLUMNS: [string, string, (p: EfficiencyPoint) => number | null
 ];
 
 /**
- * The efficiency sensitivity of a run with added storage (#1785): one row per efficiency `pddt_scenarios.engine.efficiency_sweep` ran, the one entered marked as
+ * The efficiency sensitivity of a run with added storage (#1785): one row per efficiency `pddt_scenarios.engine.one_at_a_time` ran, the one entered marked as
  * the curve marks its size. A table only, no chart, and no verdict on any efficiency.
  */
 function EfficiencyTable({ points, lang }: { points: EfficiencyPoint[]; lang: Lang }) {

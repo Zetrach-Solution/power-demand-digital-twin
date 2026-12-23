@@ -32,16 +32,19 @@ it could be curtailed more by a larger store. `ScenarioSpec` refuses an `add_pv`
 the store acts, the store cannot raise curtailed energy, and decision 0081's storage property holds by construction. A run with the store
 listed last, at the storage sizing hint's power and energy, keeps every hour at or under the margin within rounding.
 
-Two sensitivities run the spec again with one thing changed (decision 0081 point 5, tier 1): `sweep` scales every part's size, and
-`efficiency_sweep` sets every storage part's round-trip efficiency. In peak-shaving dispatch a lower efficiency recharges less, so it never
-lowers the overload energy; in reverse-flow dispatch the store takes more of the export before it is full.
+The sensitivities run the spec again with one input changed at a time (decision 0081 point 5, tier 1): `sweep` scales every part's size,
+and `one_at_a_time` moves each input of `ONE_AT_A_TIME` alone: every storage part's round-trip efficiency and duration, every added load's
+profile and every flexible load's non-firm share. In peak-shaving dispatch a lower efficiency recharges less, so it never lowers the
+overload energy; in reverse-flow dispatch the store takes more of the export before it is full. A higher non-firm share curtails more of a
+flexible load, so it never raises the overload energy of loads alone.
 """
 
 from __future__ import annotations
 
-from dataclasses import replace
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from pddt_scenarios.base_case import BaseCase, Delta, Side, apply_delta, flow_kpis
 from pddt_scenarios.contract import DISCRIMINATOR, apply_modification, modification_types
@@ -188,29 +191,87 @@ EFFICIENCY_PERCENT = (80, 85, 90, 95, 100)
 """The round-trip efficiencies of the efficiency sensitivity, in percent. The point every storage part was entered at is the run's own
 scenario KPIs, so it is not run again."""
 
+DURATION_PERCENT = (50, 150)
+"""The storage durations of the duration sensitivity, in percent of each storage part's own."""
 
-def efficiency_sweep(base_case: BaseCase, spec: ScenarioSpec) -> dict[str, float]:
-    """The efficiency sensitivity of `spec` at the base case's station (decision 0081 point 5, tier 1): for each percent of
-    `EFFICIENCY_PERCENT`, the spec with every storage part's (D3's) `round_trip_efficiency` set to it, the other parts unchanged and every
-    part in its order, run again by `run`; of each, the scenario-level `SWEEP_KPIS` the run has, named `efficiency.<percent>.<kpi>`.
+NON_FIRM_PERCENT = (50, 100)
+"""The non-firm shares of the non-firm sensitivity, in percent. The point every flexible load was entered at is not run again."""
 
-    The point every storage part was entered at is left out: the run's own KPIs are that point. A spec without a storage part has no
-    efficiency sensitivity: the empty dict.
+Point = int | str
+"""A point of one input: a percent, or a name (`other`, the other load profile)."""
+
+
+@dataclass(frozen=True)
+class Input:
+    """One input of the one-at-a-time sensitivity: its row prefix, its points, and `vary`, the fields a part takes at a point, or None
+    for a part the input does not move."""
+
+    prefix: str
+    points: tuple[Point, ...]
+    vary: Callable[[BaseModel, Point], dict[str, object] | None]
+
+
+def _efficiency(part: BaseModel, point: Point) -> dict[str, object] | None:
+    return {"round_trip_efficiency": int(point) / 100} if isinstance(part, AddStorage) else None
+
+
+def _duration(part: BaseModel, point: Point) -> dict[str, object] | None:
+    return (
+        {"duration_h": part.duration_h * int(point) / 100} if isinstance(part, AddStorage) else None
+    )
+
+
+def _profile(part: BaseModel, point: Point) -> dict[str, object] | None:
+    if not isinstance(part, AddLoad):
+        return None
+    return {"profile": "demand" if part.profile == "flat" else "flat"}
+
+
+def _non_firm(part: BaseModel, point: Point) -> dict[str, object] | None:
+    flexible = isinstance(part, AddLoad) and part.connection == "flexible"
+    return {"non_firm_share": int(point) / 100} if flexible else None
+
+
+ONE_AT_A_TIME = (
+    Input("efficiency", EFFICIENCY_PERCENT, _efficiency),
+    Input("duration", DURATION_PERCENT, _duration),
+    Input("profile", ("other",), _profile),
+    Input("non_firm", NON_FIRM_PERCENT, _non_firm),
+)
+"""The inputs of the one-at-a-time sensitivity, each moved alone with the rest as entered:
+
+- `efficiency`: every storage part's (D3's) round-trip efficiency set to each percent of `EFFICIENCY_PERCENT`;
+- `duration`: every storage part's duration at each percent of `DURATION_PERCENT` of its own;
+- `profile`: every added load (D2) with the other profile, `flat` for `demand` and `demand` for `flat`, the one point `other`;
+- `non_firm`: every flexible load's non-firm share set to each percent of `NON_FIRM_PERCENT`.
+
+The size, the fifth input, is the sensitivity curve's (`sweep`)."""
+
+
+def one_at_a_time(base_case: BaseCase, spec: ScenarioSpec) -> dict[str, float]:
+    """The one-at-a-time sensitivity of `spec` at the base case's station (decision 0081 point 5, tier 1): for each input of
+    `ONE_AT_A_TIME` and each of its points, the spec with the parts that input moves changed, the other parts unchanged and every part in
+    its order, run again by `run`; of each, the scenario-level `SWEEP_KPIS` the run has, named `<prefix>.<point>.<kpi>`.
+
+    An input the spec has no part for gives no rows, and a point that changes no part (the point entered) is the run's own KPIs, so it is
+    not run again. A point a part's model refuses (ValidationError), or whose run cannot shape a load (ValueError, `load_shape`), is left
+    out, never clipped.
     """
-    entered = {m.round_trip_efficiency for m in spec.modifications if isinstance(m, AddStorage)}
-    if not entered:
-        return {}
+    entered = list(spec.modifications)
     rows: dict[str, float] = {}
-    for percent in EFFICIENCY_PERCENT:
-        efficiency = percent / 100
-        if entered == {efficiency}:
-            continue
-        parts = [
-            m.model_copy(update={"round_trip_efficiency": efficiency})
-            if isinstance(m, AddStorage)
-            else m
-            for m in spec.modifications
-        ]
-        kpis = run(base_case, spec.model_copy(update={"modifications": parts})).kpis
-        rows |= {f"efficiency.{percent}.{k}": kpis[k] for k in SWEEP_KPIS if k in kpis}
+    for one in ONE_AT_A_TIME:
+        for point in one.points:
+            try:  # a ValidationError is a ValueError
+                parts = [
+                    m
+                    if (u := one.vary(m, point)) is None
+                    else type(m).model_validate(m.model_dump() | u)
+                    for m in entered
+                ]
+                if parts == entered:
+                    continue
+                kpis = run(base_case, spec.model_copy(update={"modifications": parts})).kpis
+            except ValueError:
+                continue
+            rows |= {f"{one.prefix}.{point}.{k}": kpis[k] for k in SWEEP_KPIS if k in kpis}
     return rows

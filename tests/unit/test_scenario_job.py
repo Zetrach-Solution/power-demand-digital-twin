@@ -25,7 +25,7 @@ from pyiceberg.catalog.sql import SqlCatalog  # noqa: E402
 
 from pddt_scenarios import job, lake, tracking  # noqa: E402
 from pddt_scenarios.base_case import HOURS, BaseCase, Delta, apply_delta  # noqa: E402
-from pddt_scenarios.engine import SWEEP_PERCENT, efficiency_sweep, run, sweep  # noqa: E402
+from pddt_scenarios.engine import ONE_AT_A_TIME, SWEEP_PERCENT, one_at_a_time, run, sweep  # noqa: E402
 from pddt_scenarios.sizing import EFFICIENCY, storage_hint  # noqa: E402
 from pddt_scenarios.spec import SIZE_KW_MAX, ScenarioSpec, canonical_json, spec_hash  # noqa: E402
 from pddt_scenarios.tracking import ResolvedBaseCase  # noqa: E402
@@ -199,9 +199,13 @@ def test_a_queued_run_goes_through_plan_every_area_and_succeed(
         assert hint == storage_hint(apply_delta(base, expected), EFFICIENCY), d.station_id
         # the efficiency sensitivity only at the station with storage, entered at 1.0: the four other points
         efficiency = {k: v for k, v in d.kpis.items() if k.startswith("efficiency.")}
-        assert efficiency == efficiency_sweep(base, here), d.station_id
+        oat = one_at_a_time(base, here)
+        assert efficiency == {k: v for k, v in oat.items() if k.startswith("efficiency.")}
         assert len(efficiency) == (16 if d.station_id == "kanto-2" else 0), d.station_id
-        rows = curve | hint | efficiency
+        # every one-at-a-time row is the engine's
+        prefixes = {i.prefix for i in ONE_AT_A_TIME}
+        assert {k: v for k, v in d.kpis.items() if k.split(".")[0] in prefixes} == oat
+        rows = curve | hint | oat
         trimmed = replace(d, kpis={k: v for k, v in d.kpis.items() if k not in rows})
         assert _same(trimmed, expected), d.station_id  # the run's own rows as before
     assert [m.type for m in job.station_spec(spec, "kanto-1").modifications] == [
