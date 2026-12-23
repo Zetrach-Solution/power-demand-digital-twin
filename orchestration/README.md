@@ -34,8 +34,8 @@ freshness_published.yaml the by-hand record of the utilities' pages, read by dbt
 archive/               finished change notes (the SQLite lock timeout, retired when the metadata moved to PostgreSQL)
 (the heartbeat DAG `pgdt_heartbeat` and the team-health, retention and role-waker tools live in the agents' operating space,
  the private repository pgdt-ops, `$PGDT_OPS/orchestration/`)
-wsl/                   running Airflow, and the MLflow tracking server, in WSL2
-                         Ubuntu-24.04 on this host
+wsl/                   running Airflow in WSL2 Ubuntu-24.04 on this host
+                         (MLflow runs on ESI: RUNBOOK, "MLflow on ESI")
   airflow_env.sh         the environment every Airflow command uses (source it)
   install_airflow.sh     install Airflow into ~/airflow-pgdt, pinned by the official constraints
   install_linux_env.sh   the Linux clone (~/pgdt/repo) and its .venv, from requirements_lock.txt;
@@ -44,13 +44,6 @@ wsl/                   running Airflow, and the MLflow tracking server, in WSL2
   status_airflow.sh      is it running, and is every listener local
   stop_airflow.sh        stop it from any window
   check_listeners.sh     the loopback check the two above run
-  mlflow_env.sh           the environment every MLflow command uses (source it)
-  start_mlflow.sh         start the tracking server in the foreground; loopback-checked
-  status_mlflow.sh        is it running, and is its listener local
-  stop_mlflow.sh          stop it from any window
-  check_mlflow_listener.sh  the loopback check the two above run
-                         (the five MLflow scripts retire once the platform's MLflow on ESI, RUNBOOK "MLflow on ESI",
-                          has served the research lane for a week)
 ```
 
 Airflow runs from the Linux clone, and its tasks run the clone's Linux `.venv`. They

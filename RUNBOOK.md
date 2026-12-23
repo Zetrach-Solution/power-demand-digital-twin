@@ -4157,9 +4157,6 @@ run: drop the area from `areas`, or score another year. Any other year-bearing f
 duplicate-series list means no duplicate series that year. The calibration area's truth is one fiscal year;
 for another year the engine skips the load-factor recompute, uses the version's value and records why in the run's fit report.
 
-**Retire condition** of the research lane's WSL MLflow (`orchestration/wsl/mlflow_env.sh`, `start_mlflow.sh`, `status_mlflow.sh`,
-`stop_mlflow.sh`, `check_mlflow_listener.sh`): when this server has served the research lane for a week. They go in one change.
-
 ## Observability on ESI (decision 0058)
 
 The one metrics store (decision 0058, to-do E28): Prometheus 3 of `pgdt-svc` keeps the host's metrics and the members' API's request
