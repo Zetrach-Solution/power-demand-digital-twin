@@ -4,7 +4,17 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { createApiData, setTokenProvider } from "@/data/api";
 import { leakedIdentifier } from "@/data/identifierGuard";
 import { mockHandlers } from "@/data/mockApi";
-import { audienceOfToken, authSettings, claimsOf, organisationOf, signinArgs } from "./session";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  audienceOfToken,
+  authSettings,
+  claimsOf,
+  idTokenFault,
+  LEEWAY_S,
+  organisationOf,
+  signinArgs,
+} from "./session";
 
 const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const token = (claims: object) => `${b64({ alg: "none" })}.${b64(claims)}.sig`;
@@ -36,11 +46,50 @@ describe("reading the token", () => {
 
 describe("the redirect to the identity provider", () => {
   it("asks for the sign-in page in the language the page is read in: Japanese unless ?lang=en", () => {
-    expect(signinArgs("/headroom?x=1", "")).toEqual({ state: "/headroom?x=1", ui_locales: "ja" });
-    expect(signinArgs("/", "?lang=en")).toEqual({ state: "/", ui_locales: "en" });
-    expect(signinArgs("/", "?lang=ja")).toEqual({ state: "/", ui_locales: "ja" });
-    expect(signinArgs("/", "?lang=fr")).toEqual({ state: "/", ui_locales: "ja" }); // a language the page does not have is the default, never passed on
+    const nonce = expect.stringMatching(/^[A-Za-z0-9_-]{22,}$/);
+    expect(signinArgs("/headroom?x=1", "")).toEqual({ state: "/headroom?x=1", ui_locales: "ja", nonce });
+    expect(signinArgs("/", "?lang=en")).toEqual({ state: "/", ui_locales: "en", nonce });
+    expect(signinArgs("/", "?lang=ja")).toEqual({ state: "/", ui_locales: "ja", nonce });
+    expect(signinArgs("/", "?lang=fr")).toEqual({ state: "/", ui_locales: "ja", nonce }); // a language the page does not have is the default, never passed on
     expect(signinArgs("/", "?lang=en&ui_locales=xx").ui_locales).toBe("en"); // nothing but the page's own language reaches the provider
+  });
+  it("carries a new nonce of 16 random bytes on every redirect", () => {
+    const nonces = new Set(Array.from({ length: 50 }, () => signinArgs("/", "").nonce));
+    expect(nonces.size).toBe(50);
+    for (const n of nonces) expect(n).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  });
+});
+
+describe("the ID token", () => {
+  const rp = { issuer: "https://idp/realms/pgdt", clientId: "pgdt-web" };
+  const NOW = 1_800_000_000;
+  const good = { iss: rp.issuer, aud: "pgdt-web", azp: "pgdt-web", sub: "s", exp: NOW + 300 };
+  const fault = (claims: object) => idTokenFault(token(claims), rp, NOW, LEEWAY_S);
+  it("is accepted from the provider, for this client and in date", () => {
+    expect(fault(good)).toBeNull();
+    expect(fault({ ...good, aud: ["pgdt-web"] })).toBeNull();
+    expect(fault({ ...good, aud: ["pgdt-web", "pgdt-api"] })).toBeNull(); // several audiences, issued to this client
+  });
+  it("is refused without claims, from another issuer, for another client, or expired", () => {
+    expect(idTokenFault(undefined, rp, NOW, LEEWAY_S)).toBe("payload");
+    expect(idTokenFault("not-a-token", rp, NOW, LEEWAY_S)).toBe("payload");
+    expect(fault({ ...good, iss: "https://elsewhere/realms/pgdt" })).toBe("iss");
+    expect(fault({ ...good, iss: `${rp.issuer}/` })).toBe("iss"); // exactly the issuer
+    expect(fault({ ...good, aud: "someone-else" })).toBe("aud");
+    expect(fault({ ...good, aud: ["someone-else", "pgdt-api"] })).toBe("aud");
+    expect(fault({ ...good, aud: undefined })).toBe("aud");
+    expect(fault({ ...good, aud: ["pgdt-web", "someone-else"], azp: "someone-else" })).toBe("azp");
+    expect(fault({ ...good, aud: ["pgdt-web", "someone-else"], azp: undefined })).toBe("azp");
+    expect(fault({ ...good, exp: undefined })).toBe("exp");
+    expect(fault({ ...good, exp: String(NOW + 300) })).toBe("exp");
+  });
+  it("is in date up to the leeway past exp, and no further", () => {
+    expect(fault({ ...good, exp: NOW - LEEWAY_S })).toBeNull();
+    expect(fault({ ...good, exp: NOW - LEEWAY_S - 1 })).toBe("exp");
+  });
+  it("is allowed the API's own clock skew, LEEWAY_SECONDS in dt/api/tokens.py, which owns the number", () => {
+    const tokens = readFileSync(join(__dirname, "../../../dt/api/tokens.py"), "utf8");
+    expect(Number(/^LEEWAY_SECONDS = (\d+)$/m.exec(tokens)?.[1])).toBe(LEEWAY_S);
   });
 });
 
@@ -150,6 +199,51 @@ describe("signing out", () => {
   });
 });
 
+describe("the returning sign-in", () => {
+  async function callback(claims: object) {
+    vi.resetModules();
+    vi.stubGlobal("window", { location: { pathname: "/oidc/callback", search: "?code=c&state=s" }, history: { replaceState() {} } });
+    const steps: string[] = [];
+    vi.doMock("oidc-client-ts", () => ({
+      WebStorageStateStore: class {},
+      UserManager: class {
+        events = { addUserLoaded() {}, addUserUnloaded() {}, addAccessTokenExpiring() {}, addAccessTokenExpired() {} };
+        signinCallback = async () => {
+          steps.push("signinCallback");
+          const id_token = token({ iss: "https://idp/", aud: "pgdt-web", sub: "s", exp: Date.now() / 1000 + 300, ...claims });
+          return { expired: false, access_token: partner, id_token, state: "/", profile: { name: "Test User" } };
+        };
+        removeUser = async () => void steps.push("removeUser");
+      },
+    }));
+    const m = await import("./session");
+    const session = m.createSession(m.authSettings({ VITE_OIDC_AUTHORITY: "https://idp" }, "https://x", {} as Storage)!);
+    return { m, steps, failure: await m.signIn(session, "/oidc/callback", "?code=c&state=s") };
+  }
+  afterEach(() => {
+    vi.doUnmock("oidc-client-ts");
+    vi.unstubAllGlobals();
+  });
+
+  it("signs in with an ID token that passes", async () => {
+    const { m, steps, failure } = await callback({});
+    expect(failure).toBeNull();
+    expect(steps).toEqual(["signinCallback"]);
+    expect(m.getSignedIn()?.account).toBe("Test User");
+  });
+
+  it.each([
+    ["another audience", { aud: "someone-else" }],
+    ["another issuer", { iss: "https://elsewhere" }],
+    ["an expiry in the past", { exp: 1 }],
+  ])("with %s, removes the stored user and is refused, with no signed-in line", async (_, claims) => {
+    const { m, steps, failure } = await callback(claims);
+    expect(failure).toBe("refused");
+    expect(steps).toEqual(["signinCallback", "removeUser"]);
+    expect(m.getSignedIn()).toBeNull();
+  });
+});
+
 describe("an expired session", () => {
   it("clears who is signed in, says it has expired, and signs in again to the page the address names", async () => {
     vi.resetModules();
@@ -186,6 +280,7 @@ describe("an expired session", () => {
     expect(signinRedirect).toHaveBeenCalledWith({
       state: "/map?layer=headroom&lang=en&st=AREA_A%2FS01&t=12",
       ui_locales: "en",
+      nonce: expect.any(String),
     });
     vi.doUnmock("oidc-client-ts");
     vi.unstubAllGlobals();
@@ -269,6 +364,31 @@ describe("renewal before the token expires", () => {
     expect(s.removeUser).toHaveBeenCalledTimes(1);
     expect(s.m.getSignedIn()).toBeNull();
     expect(s.m.getExpired()).not.toBeNull();
+  });
+
+  // The ID token a renewal brings is checked; one copied over from the stored user ("i") or none at all is not checked again.
+  const idToken = (claims: object) =>
+    token({ iss: "https://idp/", aud: "pgdt-web", sub: "s", exp: Date.now() / 1000 + 300, ...claims });
+  it.each([
+    ["no ID token", {}],
+    ["the held ID token, copied over", { id_token: "i" }],
+    ["a new ID token that passes", { id_token: idToken({}) }],
+  ])("a renewal with %s carries on", async (_, answer) => {
+    const s = await sessionAt(60, async () => answer);
+    s.expiring();
+    await settle();
+    expect(s.silent).toHaveBeenCalledTimes(1);
+    expect(s.removeUser).not.toHaveBeenCalled();
+    expect(s.m.sessionExpired()).toBe(false);
+  });
+
+  it("a renewal whose new ID token is refused lapses the session", async () => {
+    const s = await sessionAt(60, async () => ({ id_token: idToken({ aud: "someone-else" }) }));
+    s.expiring();
+    await settle();
+    expect(s.steps).toEqual(["removeUser, expired=false"]);
+    expect(s.m.getSignedIn()).toBeNull();
+    expect(s.m.sessionExpired()).toBe(true);
   });
 
   it("a renewal that fails lapses the session", async () => {
