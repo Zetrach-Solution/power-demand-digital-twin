@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PlaceName } from "@/components/PlaceName";
 import { useBundle, useScenarioStations } from "@/data/hooks";
 import type { Lang, ScenarioScreenKpi } from "@/data/types";
 import { button } from "@/lib/controlStyles";
@@ -62,7 +63,7 @@ export function SitesField({
               data-testid="whatif-site"
               data-key={key}
             >
-              {nameOf(key)}
+              <PlaceName text={nameOf(key)} />
               <button
                 type="button"
                 className="px-1 max-desk:min-h-11"
@@ -107,7 +108,7 @@ export function SitesField({
                 data-testid="whatif-sites-hit"
                 data-key={unit.key}
               >
-                {unit.name} · {unit.key}
+                <PlaceName text={unit.name} /> · {unit.key}
               </button>
             </li>
           ))}
@@ -201,7 +202,7 @@ export function ScreenedStations({
                       onClick={() => onOpen(r.station_id)}
                       data-testid="whatif-screened-open"
                     >
-                      {units.find((u) => u.key === r.station_id)?.name ?? r.station_id}
+                      <PlaceName text={units.find((u) => u.key === r.station_id)?.name ?? r.station_id} />
                     </button>
                     {!r.counted && <span className="block text-mute">{reasonOf(r.reason)}</span>}
                   </th>
