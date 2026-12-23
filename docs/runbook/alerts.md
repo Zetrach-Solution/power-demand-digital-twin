@@ -443,7 +443,8 @@ A `ticket` of `data-platform`, service the DAG's id. The data the DAG makes is n
 ### Diagnosis
 
 The DAG's task logs in the Airflow UI say why. For `pgdt_verify`, a red `host_drift` names each host item that differs from git, and a
-red `dag_states` names the step that could not read Airflow's DAG list or git's (a DAG that differs is `PgdtAirflowDagDrift`'s, not this).
+red `dag_states` names the step that could not read Airflow's DAG list, Marquez's jobs or git's (a DAG that differs is
+`PgdtAirflowDagDrift`'s or `PgdtLineageNotReceived`'s, not this).
 
 ### Mitigation
 
@@ -553,6 +554,33 @@ the import errors; a `missing` DAG with an import error is `PgdtAirflowDagImport
 A `paused` DAG: a person unpauses it in the UI, or with `airflow dags unpause <dag_id>` (docs/runbook/airflow_wsl.md); nothing does it
 automatically. A `missing` or `extra` DAG: deploy main, or change git. The next morning sends no gauge, and the series expires a day
 after the last one.
+
+## PgdtLineageNotReceived
+
+### Meaning
+
+The named DAG's newest finished run on `pgdt-svc` (state `success` or `failed`, started within the last 26 hours, ended at least
+10 minutes ago) left no run in Marquez: no job of the provider's namespace named `<dag_id>` or `<dag_id>.<task_id>` has a latest run that
+started from 5 minutes before it. Git declares that every DAG emits lineage (`pgdt_pins.enable`). `pgdt_verify`'s task `dag_states` sends
+the gauge each morning it lasts (`dt/publish/dag_states.py`, state `no_lineage`). On a host with `PGDT_LINEAGE=off` nothing is judged.
+
+### Impact
+
+A `ticket` of `data-platform`, service `lineage`, one issue per DAG. The run's inputs, outputs and code version cannot be traced from
+Marquez, and the data lineage row of `docs/MODEL_CARD.md` does not hold for it. Nothing else stops: the provider only logs a failed send.
+
+### Diagnosis
+
+The log of the task `dag_states` names each DAG (`no_lineage: pgdt_dbt`). A task log of the DAG's run shows the provider's send errors.
+Compare `AIRFLOW__OPENLINEAGE__CONFIG_PATH`, `AIRFLOW__OPENLINEAGE__NAMESPACE` and `AIRFLOW__OPENLINEAGE__DISABLED` in the unit's
+environment with `orchestration/wsl/airflow_env.sh`, and the transport of `orchestration/lineage/openlineage.yml` with Marquez's port;
+`curl -fsS http://127.0.0.1:15000/api/v1/namespaces/pgdt/jobs` lists what Marquez holds. Every DAG at once points to the provider or
+Marquez; one DAG alone to that DAG's `pgdt_pins.enable(dag)`. A red `dag_states` that cannot read Marquez is `PgdtAirflowDagRunFailed`'s.
+
+### Mitigation
+
+Fix the provider's config, transport or namespace in git, then deploy; never a hand edit on the host. The next morning's run that
+reaches Marquez sends no gauge, and the series expires a day after the last one.
 
 ## PgdtSourceStale
 

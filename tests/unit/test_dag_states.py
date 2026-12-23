@@ -69,18 +69,157 @@ def test_a_missing_an_extra_and_a_paused_dag_are_each_named():
 def test_main_prints_and_sends_one_gauge_per_difference_and_stays_green(monkeypatch, capsys):
     sent = []
     live = dict.fromkeys(GIT, False) | {"scenario_run": True, "x.y": False}
+    judged = []
     monkeypatch.setattr(ds, "live_dags", lambda: live)
+    monkeypatch.setattr(ds, "no_lineage", lambda dags: judged.append(set(dags)) or ["pgdt_dbt"])
     monkeypatch.setattr(ds, "statsd_sender", lambda: sent.append)
     assert ds.main([]) == 0
-    assert sent == ["pgdt.airflow_dag_drift.extra.x_y", "pgdt.airflow_dag_drift.paused.scenario_run"]
+    assert judged == [GIT]                                                  # only DAGs git declares and Airflow lists
+    assert sent == ["pgdt.airflow_dag_drift.extra.x_y", "pgdt.airflow_dag_drift.paused.scenario_run",
+                    "pgdt.airflow_dag_drift.no_lineage.pgdt_dbt"]
     out = capsys.readouterr().out
-    assert "extra: x.y\npaused: scenario_run\n" in out and "2 DAG(s) differ" in out
+    assert "extra: x.y\npaused: scenario_run\nno_lineage: pgdt_dbt\n" in out and "3 difference(s)" in out
 
 
 def test_no_difference_sends_nothing_and_needs_no_statsd(monkeypatch):
     monkeypatch.setattr(ds, "live_dags", lambda: dict.fromkeys(GIT, False))
+    monkeypatch.setattr(ds, "no_lineage", lambda dags: [])
     monkeypatch.setattr(ds, "statsd_sender", lambda: pytest.fail("no gauge to send"))
     assert ds.main([]) == 0
+
+
+NOW = ds.datetime.datetime(2026, 12, 23, 6, 0, tzinfo=ds.datetime.UTC)
+
+
+def _at(minutes_ago):
+    return (NOW - ds.datetime.timedelta(minutes=minutes_ago)).isoformat().replace("+00:00", "Z")
+
+
+@pytest.fixture
+def lineage_env(env, tmp_path):
+    config = tmp_path / "openlineage.yml"
+    config.write_text("transport:\n  type: http\n  url: http://127.0.0.1:15000\n", encoding="utf-8")
+    return env | {"AIRFLOW__OPENLINEAGE__CONFIG_PATH": str(config), "AIRFLOW__OPENLINEAGE__NAMESPACE": "pgdt"}
+
+
+def _lineage_api(runs, jobs, *, runs_status=200, jobs_status=200, page=None, asked=None):
+    """A stand-in Airflow API ({dag_id: [run, ...]}, newest first) and Marquez ([job, ...] of the namespace `pgdt`, in pages of `page`)."""
+
+    def request(method, url, body, headers):
+        assert method in ("POST", "GET")
+        if asked is not None:
+            asked.append(url)
+        if url.endswith("/auth/token"):
+            return 200, {"access_token": "t0k"}
+        if url.startswith("http://127.0.0.1:15000/"):
+            assert method == "GET" and headers == {} and "/api/v1/namespaces/pgdt/jobs?" in url
+            offset = int(url.rsplit("offset=", 1)[1])
+            size = page or int(url.split("limit=")[1].split("&")[0])
+            return jobs_status, {"jobs": jobs[offset : offset + size], "totalCount": len(jobs)}
+        assert headers == {"authorization": "Bearer t0k"} and "/dagRuns?order_by=-start_date&limit=" in url
+        dag_id = url.split("/api/v2/dags/")[1].split("/")[0]
+        return runs_status, {"dag_runs": runs.get(dag_id, []), "total_entries": len(runs.get(dag_id, []))}
+
+    return request
+
+
+def _run(state, started, ended):
+    return {"state": state, "start_date": _at(started), "end_date": None if ended is None else _at(ended)}
+
+
+def _job(name, started=None, created=None):
+    return {"name": name, "latestRun": None if started is created is None else {"startedAt": started and _at(started),
+                                                                                 "createdAt": created and _at(created)}}
+
+
+def test_a_run_marquez_holds_is_received_one_it_does_not_is_no_lineage(lineage_env):
+    runs = {"pgdt_dbt": [_run("success", 120, 60)], "pgdt_verify": [_run("failed", 300, 200)],
+            "estimate_run": [_run("success", 90, 30)]}
+    jobs = [_job("pgdt_dbt", started=122),                                 # the DAG-level job, within the 5-minute skew
+            _job("pgdt_verify", started=900),                               # an older run: this one never arrived
+            _job("estimate_run.plan", created=85),                          # a task-level job counts; createdAt stands in
+            _job("estimate_run_old", started=80)]                           # another DAG's name is not this one's
+    assert ds.no_lineage(["pgdt_dbt", "pgdt_verify", "estimate_run"], lineage_env, _lineage_api(runs, jobs), NOW) == ["pgdt_verify"]
+    jobs[1] = _job("pgdt_verify.check_contracts", started=299)
+    assert ds.no_lineage(["pgdt_dbt", "pgdt_verify", "estimate_run"], lineage_env, _lineage_api(runs, jobs), NOW) == []
+
+
+def test_a_dag_with_no_recent_finished_run_is_not_judged_and_marquez_is_not_asked(lineage_env):
+    runs = {"a": [_run("running", 20, None), _run("success", 27 * 60, 26 * 60)],   # running, then older than 26 hours
+            "b": [_run("success", 15, 5)],                                          # ended under 10 minutes ago
+            "c": [_run("queued", 3, None), _run("upstream_failed", 50, 40)], "d": []}
+    asked = []
+    assert ds.no_lineage("abcd", lineage_env, _lineage_api(runs, [], asked=asked), NOW) == []
+    assert not any("15000" in u for u in asked)
+    runs["b"].append(_run("failed", 100, 50))                                       # the newest *finished* run is the one judged
+    assert ds.no_lineage("abcd", lineage_env, _lineage_api(runs, [_job("b", started=200)]), NOW) == ["b"]
+
+
+def test_marquez_is_read_across_pages_at_the_provider_s_own_transport_url(lineage_env):
+    jobs = [_job(f"other_{i}", started=5) for i in range(7)] + [_job("pgdt_dbt.build", started=100)]
+    asked = []
+    request = _lineage_api({"pgdt_dbt": [_run("success", 100, 50)]}, jobs, page=3, asked=asked)
+    assert ds.no_lineage(["pgdt_dbt"], lineage_env, request, NOW) == []
+    assert [u for u in asked if "15000" in u] == [
+        f"http://127.0.0.1:15000/api/v1/namespaces/pgdt/jobs?limit=100&offset={n}" for n in (0, 3, 6)]
+
+
+def test_the_repository_s_own_config_is_read_as_the_provider_reads_it(lineage_env):
+    env = lineage_env | {"AIRFLOW__OPENLINEAGE__CONFIG_PATH": str(check_result.DAGS.parent / "lineage" / "openlineage.yml")}
+    assert ds._marquez(env) == ("http://127.0.0.1:15000", "pgdt")
+
+
+def test_lineage_off_on_this_host_judges_nothing_and_says_so(lineage_env, monkeypatch, capsys):
+    off = {"AIRFLOW__OPENLINEAGE__DISABLED": "True"}
+    request = lambda *a: pytest.fail("nothing is asked")  # noqa: E731
+    assert ds.no_lineage(["pgdt_dbt"], off, request, NOW) is None
+    monkeypatch.setattr(ds, "live_dags", lambda: dict.fromkeys(GIT, False))
+    monkeypatch.setenv("AIRFLOW__OPENLINEAGE__DISABLED", "True")             # the default env is os.environ itself
+    assert ds.main([]) == 0
+    assert "lineage is off on this host" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("why", "step"), [
+    ("no settings", "AIRFLOW__OPENLINEAGE__CONFIG_PATH and AIRFLOW__OPENLINEAGE__NAMESPACE"),
+    ("no config", "names no transport.url (FileNotFoundError)"),
+    ("no url", "names no transport.url (KeyError)"),
+    ("another host", "is on marquez.example, not 127.0.0.1"),
+    ("runs refused", "did not list the runs of pgdt_dbt (status 500)"),
+    ("jobs refused", "Marquez did not list the jobs of pgdt (status 503)"),
+    ("no latestRun", "Marquez listed a job without a name and a latestRun"),
+    ("unreachable", "Marquez cannot be reached (ConnectionRefusedError)"),
+])
+def test_a_lineage_that_cannot_be_read_fails_closed_naming_the_step(lineage_env, why, step, monkeypatch, capsys):
+    runs, jobs, kw = {"pgdt_dbt": [_run("success", 100, 50)]}, [_job("pgdt_dbt", started=100)], {}
+    config = ds.pathlib.Path(lineage_env["AIRFLOW__OPENLINEAGE__CONFIG_PATH"])
+    if why == "no settings":
+        del lineage_env["AIRFLOW__OPENLINEAGE__NAMESPACE"]
+    elif why == "no config":
+        config.unlink()
+    elif why == "no url":
+        config.write_text("transport:\n  type: http\n", encoding="utf-8")
+    elif why == "another host":
+        config.write_text("transport:\n  url: http://marquez.example:15000\n", encoding="utf-8")
+    elif why == "runs refused":
+        kw = {"runs_status": 500}
+    elif why == "jobs refused":
+        kw = {"jobs_status": 503}
+    elif why == "no latestRun":
+        jobs = [{"name": "pgdt_dbt"}]
+    request = _lineage_api(runs, jobs, **kw)
+    if why == "unreachable":
+        def request(m, u, b, h, inner=request):
+            if "15000" in u:
+                raise ConnectionRefusedError
+            return inner(m, u, b, h)
+    with pytest.raises(ReportError) as e:
+        ds.no_lineage(["pgdt_dbt"], lineage_env, request, NOW)
+    assert step in str(e.value) and "s3cret" not in str(e.value)
+    judge = ds.no_lineage
+    monkeypatch.setattr(ds, "live_dags", lambda: dict.fromkeys(GIT, False))
+    monkeypatch.setattr(ds, "no_lineage", lambda dags: judge(["pgdt_dbt"], lineage_env, request, NOW))
+    assert ds.main([]) == 1
+    assert step in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(("why", "step"), [

@@ -425,11 +425,19 @@ groups:
       # #1892: one DAG Airflow's API lists otherwise than git declares, missing, extra or paused, a gauge each morning (dt/publish/dag_states.py,
       # pgdt_verify's task dag_states; ttl 26h). One issue per DAG; the task stays green, and no machine ever unpauses a DAG.
       - alert: PgdtAirflowDagDrift
-        expr: max by (dag_id, state) (pgdt_airflow_dag_drift) == 1
+        expr: max by (dag_id, state) (pgdt_airflow_dag_drift{state!="no_lineage"}) == 1
         labels: {severity: ticket, team: data-platform, service: "{{ $labels.dag_id }}"}
         annotations:
           summary: "Airflow on pgdt-svc holds the DAG {{ $labels.dag_id }} otherwise than git declares: {{ $labels.state }}; deploy main, unpause it by hand, or change git, never a machine's unpause"
           runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagdrift"
+      # #1960: git declares that every DAG emits lineage; the same task's state no_lineage is a DAG whose newest finished run left no run in
+      # Marquez. One issue per DAG, of the lineage service.
+      - alert: PgdtLineageNotReceived
+        expr: max by (dag_id) (pgdt_airflow_dag_drift{state="no_lineage"}) == 1
+        labels: {severity: ticket, team: data-platform, service: lineage}
+        annotations:
+          summary: "Marquez on pgdt-svc holds no run of the Airflow DAG {{ $labels.dag_id }}'s newest finished run: check the OpenLineage provider's config, transport and namespace in git, then deploy; never a hand edit on the host"
+          runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtlineagenotreceived"
 
   # Every partition dbt source freshness holds past its error threshold (#1816; data-observability alerting per partition, apart from the
   # job-failure alerts above): pgdt_verify's task source_freshness sends one gauge per source, utility and period each night

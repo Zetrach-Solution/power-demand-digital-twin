@@ -7,36 +7,56 @@ runbook names a DAG that stays paused on pgdt-svc. The live state is Airflow's o
 `pgdt.airflow_dag_drift.<state>.<dag_id>`, where the state is
     missing  in git, not in Airflow (a file that does not import, or a deploy that did not land);
     extra    in Airflow, not in git (a renamed DAG's old id, or a DAG git never held);
-    paused   in git and in Airflow, but paused (a run triggered now, `scenario_run`'s from the API among them, stays queued).
-The store's PgdtAirflowDagDrift opens one issue per DAG (conf/observability/rules.yaml). Nothing is ever paused or unpaused here: unpausing is a
-person's act.
+    paused   in git and in Airflow, but paused (a run triggered now, `scenario_run`'s from the API among them, stays queued);
+    no_lineage  in git and in Airflow, and its newest finished run left no run in Marquez (#1960): git declares that every DAG emits lineage
+             (`pgdt_pins.enable`), so a provider that is off, or a wrong transport, namespace or config path, which it only logs, is a drift.
+The first three open PgdtAirflowDagDrift, the fourth PgdtLineageNotReceived, one issue per DAG (conf/observability/rules.yaml). Nothing is
+ever paused, unpaused or triggered here (unpausing is a person's act), and nothing is written to Marquez.
 
-Product: the Airflow 3 REST API (`POST /auth/token`, then `GET /api/v2/dags`), reached with `urllib.request` as dt/api/dag_runs.py does, and the
-Prometheus statsd_exporter through Airflow's own StatsD settings (freshness_rows.statsd_sender).
+Lineage is judged per DAG on Airflow's newest run in state success or failed that started within the last 26 hours and ended at least
+10 minutes ago (`GET /api/v2/dags/{dag_id}/dagRuns`); a DAG with no such run is not judged (PgdtAirflowDagStale owns it). The run was received
+when a job of the provider's namespace (`AIRFLOW__OPENLINEAGE__NAMESPACE`) named `<dag_id>` or `<dag_id>.<task_id>` has a latest run that
+started (else was created) no earlier than 5 minutes before the Airflow run's start. Marquez is the `transport.url` of the provider's own
+client file (`AIRFLOW__OPENLINEAGE__CONFIG_PATH`), on 127.0.0.1 only. `AIRFLOW__OPENLINEAGE__DISABLED=True` (PGDT_LINEAGE=off): nothing
+is judged, and one line says so.
 
-Settings from the environment every task inherits from orchestration/wsl/airflow_env.sh: `AIRFLOW__API__PORT` (the API on 127.0.0.1) and
-`AIRFLOW_HOME`, whose `simple_auth_manager_passwords.json.generated` holds the user's password (never printed). The exit is 0 when every
-difference was reported, none included, and 1 when the live state could not be read: the task, and so the run, is red for a fault of the
-reader alone, and a drift is never a pass by omission.
+Product: the Airflow 3 REST API (`POST /auth/token`, then `GET /api/v2/dags` and `/dagRuns`), Marquez's API (`GET /api/v1/namespaces/{ns}/jobs`),
+reached with `urllib.request` as dt/api/dag_runs.py does, and the Prometheus statsd_exporter through Airflow's own StatsD settings
+(freshness_rows.statsd_sender).
+
+Settings from the environment every task inherits from orchestration/wsl/airflow_env.sh: `AIRFLOW__API__PORT` (the API on 127.0.0.1),
+`AIRFLOW_HOME`, whose `simple_auth_manager_passwords.json.generated` holds the user's password (never printed), and the provider's
+`AIRFLOW__OPENLINEAGE__*`. The exit is 0 when every difference was reported, none included, and 1 when Airflow, Marquez or git could not be
+read: the task, and so the run, is red for a fault of the reader alone, and a drift is never a pass by omission.
 """
 
+import datetime
 import json
 import os
 import pathlib
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
+
+import yaml
 
 from dt.publish import check_result
 from dt.publish.freshness_rows import ReportError, statsd_sender
 
 TIMEOUT = 10  # seconds, per request
-PAGE = 100  # Airflow's default maximum page size
+PAGE = 100  # Airflow's default maximum page size, and the page asked of Marquez
 PASSWORDS = "simple_auth_manager_passwords.json.generated"
-STATES = ("missing", "extra", "paused")
+STATES = ("missing", "extra", "paused", "no_lineage")
+RUNS = 25  # the newest runs of a DAG read for its newest finished one
+WINDOW = datetime.timedelta(hours=26)  # a run started earlier is not judged
+# A run that ended later than SETTLE ago is not judged yet (the provider sends after the end); a Marquez run may start SKEW before
+# Airflow's own start_date.
+SETTLE = datetime.timedelta(minutes=10)
+SKEW = datetime.timedelta(minutes=5)
 
 # A request takes (method, url, JSON body or None, headers) and returns (status, parsed JSON body or None). Injectable for tests.
 Request = Callable[[str, str, dict[str, Any] | None, dict[str, str]], tuple[int, Any]]
@@ -64,8 +84,8 @@ def git_dags(folder: pathlib.Path | str = check_result.DAGS) -> set[str]:
     return {dag.get("dag_id") or name.removesuffix(".py") for name, dag in dags.items()}
 
 
-def live_dags(env: Mapping[str, str] = os.environ, request: Request = _request) -> dict[str, bool]:
-    """{dag_id: is_paused} for every DAG Airflow's API lists. ReportError naming the step, never a credential, for anything else."""
+def _token(env: Mapping[str, str], request: Request) -> tuple[str, dict[str, str]]:
+    """(the API's base URL, its authorization header) for the one SimpleAuthManager user."""
     port, home = (env.get(n, "").strip() for n in ("AIRFLOW__API__PORT", "AIRFLOW_HOME"))
     if not port or not home:
         raise ReportError(
@@ -79,35 +99,55 @@ def live_dags(env: Mapping[str, str] = os.environ, request: Request = _request) 
             f"{PASSWORDS} in AIRFLOW_HOME cannot be read as one user ({type(e).__name__})"
         ) from None
     base = f"http://127.0.0.1:{port}"
+    status, answer = _reached(
+        "the Airflow API",
+        request,
+        "POST",
+        f"{base}/auth/token",
+        {"username": username, "password": password},
+    )
+    token = answer.get("access_token") if isinstance(answer, dict) else None
+    if status not in (200, 201) or not isinstance(token, str) or not token:
+        raise ReportError(f"no token from the Airflow API (status {status})")
+    return base, {"authorization": f"Bearer {token}"}
+
+
+def _reached(
+    what: str,
+    request: Request,
+    method: str,
+    url: str,
+    body: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, Any]:
+    """One request; a timeout, a refused connection or an answer that is not JSON is a ReportError naming `what`."""
     try:
-        status, answer = request(
-            "POST", f"{base}/auth/token", {"username": username, "password": password}, {}
-        )
-        token = answer.get("access_token") if isinstance(answer, dict) else None
-        if status not in (200, 201) or not isinstance(token, str) or not token:
-            raise ReportError(f"no token from the Airflow API (status {status})")
-        dags: dict[str, bool] = {}
-        while True:
-            url = f"{base}/api/v2/dags?limit={PAGE}&offset={len(dags)}"
-            status, answer = request("GET", url, None, {"authorization": f"Bearer {token}"})
-            page = answer.get("dags") if isinstance(answer, dict) else None
-            total = answer.get("total_entries") if isinstance(answer, dict) else None
-            if status != 200 or not isinstance(page, list) or not isinstance(total, int):
-                raise ReportError(f"the Airflow API did not list the DAGs (status {status})")
-            for dag in page:
-                if not (
-                    isinstance(dag, dict)
-                    and isinstance(dag.get("dag_id"), str)
-                    and isinstance(dag.get("is_paused"), bool)
-                ):
-                    raise ReportError("the Airflow API listed a DAG without a dag_id and is_paused")
-                dags[dag["dag_id"]] = dag["is_paused"]
-            if not page or len(dags) >= total:
-                return dags
-    except ReportError:
-        raise
-    except Exception as e:  # a timeout, a refused connection, an answer that is not JSON
-        raise ReportError(f"the Airflow API cannot be reached ({type(e).__name__})") from None
+        return request(method, url, body, headers or {})
+    except Exception as e:
+        raise ReportError(f"{what} cannot be reached ({type(e).__name__})") from None
+
+
+def live_dags(env: Mapping[str, str] = os.environ, request: Request = _request) -> dict[str, bool]:
+    """{dag_id: is_paused} for every DAG Airflow's API lists. ReportError naming the step, never a credential, for anything else."""
+    base, auth = _token(env, request)
+    dags: dict[str, bool] = {}
+    while True:
+        url = f"{base}/api/v2/dags?limit={PAGE}&offset={len(dags)}"
+        status, answer = _reached("the Airflow API", request, "GET", url, None, auth)
+        page = answer.get("dags") if isinstance(answer, dict) else None
+        total = answer.get("total_entries") if isinstance(answer, dict) else None
+        if status != 200 or not isinstance(page, list) or not isinstance(total, int):
+            raise ReportError(f"the Airflow API did not list the DAGs (status {status})")
+        for dag in page:
+            if not (
+                isinstance(dag, dict)
+                and isinstance(dag.get("dag_id"), str)
+                and isinstance(dag.get("is_paused"), bool)
+            ):
+                raise ReportError("the Airflow API listed a DAG without a dag_id and is_paused")
+            dags[dag["dag_id"]] = dag["is_paused"]
+        if not page or len(dags) >= total:
+            return dags
 
 
 def differences(git: Iterable[str], live: Mapping[str, bool]) -> list[tuple[str, str]]:
@@ -118,6 +158,107 @@ def differences(git: Iterable[str], live: Mapping[str, bool]) -> list[tuple[str,
     return sorted(found, key=lambda f: (STATES.index(f[0]), f[1]))
 
 
+def _time(value: Any) -> datetime.datetime | None:
+    """An ISO 8601 timestamp with its offset, as both APIs write it; None for anything else."""
+    try:
+        t = datetime.datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return t if t is not None and t.tzinfo is not None else None
+
+
+def _finished(
+    base: str, auth: dict[str, str], dag_id: str, now: datetime.datetime, request: Request
+) -> datetime.datetime | None:
+    """The start of the DAG's newest run in state success or failed that started within WINDOW and ended SETTLE ago, else None."""
+    quoted = urllib.parse.quote(dag_id, safe="")
+    url = f"{base}/api/v2/dags/{quoted}/dagRuns?order_by=-start_date&limit={RUNS}"
+    status, answer = _reached("the Airflow API", request, "GET", url, None, auth)
+    runs = answer.get("dag_runs") if isinstance(answer, dict) else None
+    if status != 200 or not isinstance(runs, list):
+        raise ReportError(f"the Airflow API did not list the runs of {dag_id} (status {status})")
+    for run in runs:
+        if not isinstance(run, dict) or run.get("state") not in ("success", "failed"):
+            continue
+        start, end = _time(run.get("start_date")), _time(run.get("end_date"))
+        if start and end and start >= now - WINDOW and end <= now - SETTLE:
+            return start
+    return None
+
+
+def _marquez(env: Mapping[str, str]) -> tuple[str, str]:
+    """(Marquez's base URL, the provider's job namespace), from the provider's own settings: no second address."""
+    names = ("AIRFLOW__OPENLINEAGE__CONFIG_PATH", "AIRFLOW__OPENLINEAGE__NAMESPACE")
+    path, namespace = (env.get(n, "").strip() for n in names)
+    if not path or not namespace:
+        raise ReportError(
+            f"{' and '.join(names)} (orchestration/wsl/airflow_env.sh) are not both set"
+        )
+    try:
+        url = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))["transport"]["url"]
+        host = urllib.parse.urlsplit(url).hostname
+    except (OSError, yaml.YAMLError, LookupError, TypeError, AttributeError, ValueError) as e:
+        raise ReportError(
+            f"the OpenLineage config names no transport.url ({type(e).__name__})"
+        ) from None
+    if host != "127.0.0.1":
+        raise ReportError(f"the OpenLineage transport.url is on {host}, not 127.0.0.1")
+    return url.rstrip("/"), namespace
+
+
+def _marquez_runs(
+    url: str, namespace: str, request: Request
+) -> dict[str, datetime.datetime | None]:
+    """{job name: when its latest run started, else was created; None without one} for every job of the namespace, paged by totalCount."""
+    jobs: dict[str, datetime.datetime | None] = {}
+    quoted = urllib.parse.quote(namespace, safe="")
+    while True:
+        page_url = f"{url}/api/v1/namespaces/{quoted}/jobs?limit={PAGE}&offset={len(jobs)}"
+        status, answer = _reached("Marquez", request, "GET", page_url)
+        page = answer.get("jobs") if isinstance(answer, dict) else None
+        total = answer.get("totalCount") if isinstance(answer, dict) else None
+        if status != 200 or not isinstance(page, list) or not isinstance(total, int):
+            raise ReportError(f"Marquez did not list the jobs of {namespace} (status {status})")
+        for job in page:
+            if not (
+                isinstance(job, dict) and isinstance(job.get("name"), str) and "latestRun" in job
+            ):
+                raise ReportError("Marquez listed a job without a name and a latestRun")
+            run = job["latestRun"]
+            at = (run.get("startedAt") or run.get("createdAt")) if isinstance(run, dict) else None
+            jobs[job["name"]] = _time(at)
+        if not page or len(jobs) >= total:
+            return jobs
+
+
+def no_lineage(
+    dags: Iterable[str],
+    env: Mapping[str, str] = os.environ,
+    request: Request = _request,
+    now: datetime.datetime | None = None,
+) -> list[str] | None:
+    """The sorted dag_ids whose newest finished run left no run in Marquez; None when lineage is off on this host, and nothing is judged."""
+    if env.get("AIRFLOW__OPENLINEAGE__DISABLED", "").strip().lower() == "true":
+        return None
+    now = now or datetime.datetime.now(datetime.UTC)
+    url, namespace = _marquez(env)
+    base, auth = _token(env, request)
+    started = {d: s for d in sorted(dags) if (s := _finished(base, auth, d, now, request))}
+    if not started:
+        return []
+    runs = _marquez_runs(url, namespace, request)
+
+    def received(dag_id: str, start: datetime.datetime) -> bool:
+        return any(
+            (name == dag_id or name.startswith(f"{dag_id}."))
+            and t is not None
+            and t >= start - SKEW
+            for name, t in runs.items()
+        )
+
+    return [d for d, s in started.items() if not received(d, s)]
+
+
 def gauge(state: str, dag_id: str) -> str:
     """The StatsD name of one difference; a character StatsD or the exporter's glob would split on becomes `_`."""
     return f"pgdt.airflow_dag_drift.{state}.{re.sub(r'[^A-Za-z0-9_-]', '_', dag_id)}"
@@ -125,21 +266,28 @@ def gauge(state: str, dag_id: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     """`python -c 'from dt.publish.dag_states import main; main()'` [--dags FOLDER]: report each live DAG that differs from git; exit 1 when
-    the live state or git cannot be read."""
+    Airflow, Marquez or git cannot be read."""
     import argparse
 
     ap = argparse.ArgumentParser(description=(main.__doc__ or "").split("\n")[0])
     ap.add_argument("--dags", default=str(check_result.DAGS))
     args = ap.parse_args(argv)
     try:
-        found = differences(git_dags(args.dags), live_dags())
+        git, live = git_dags(args.dags), live_dags()
+        found = differences(git, live)
+        lineage = no_lineage(git & set(live))
+        found += [("no_lineage", d) for d in lineage or ()]
         send = statsd_sender() if found else None
     except (ReportError, OSError, SyntaxError) as e:
         print(f"dag_states: {e}", file=sys.stderr)
         return 1
+    if lineage is None:
+        print(
+            "dag_states: lineage is off on this host (AIRFLOW__OPENLINEAGE__DISABLED); no DAG judged for it"
+        )
     for state, dag_id in found:
         print(f"{state}: {dag_id}")
         if send:
             send(gauge(state, dag_id))
-    print(f"dag_states: {len(found)} DAG(s) differ from git")
+    print(f"dag_states: {len(found)} difference(s) from git")
     return 0

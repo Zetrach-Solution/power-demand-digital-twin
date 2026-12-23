@@ -915,3 +915,26 @@ tests:
       - eval_time: 40m
         alertname: PgdtAirflowDagDrift
         exp_alerts: []
+
+  # #1960 PgdtLineageNotReceived. pgdt_dbt's newest finished run left no Marquez run (a gauge until 30m): it fires at once, one issue of the
+  # lineage service, and PgdtAirflowDagDrift does not. The near miss: estimate_run's series is 0, never 1. By 40m the series has expired.
+  - interval: 1m
+    input_series:
+      - series: 'pgdt_airflow_dag_drift{job="airflow", instance="127.0.0.1:19102", state="no_lineage", dag_id="pgdt_dbt"}'
+        values: '1+0x30'
+      - series: 'pgdt_airflow_dag_drift{job="airflow", instance="127.0.0.1:19102", state="no_lineage", dag_id="estimate_run"}'
+        values: '0+0x30'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PgdtLineageNotReceived
+        exp_alerts:
+          - exp_labels: {dag_id: pgdt_dbt, severity: ticket, team: data-platform, service: lineage}
+            exp_annotations:
+              summary: "Marquez on pgdt-svc holds no run of the Airflow DAG pgdt_dbt's newest finished run: check the OpenLineage provider's config, transport and namespace in git, then deploy; never a hand edit on the host"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtlineagenotreceived"
+      - eval_time: 1m
+        alertname: PgdtAirflowDagDrift
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: PgdtLineageNotReceived
+        exp_alerts: []
