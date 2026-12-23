@@ -3,6 +3,7 @@ import { Download, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
+import { PanelSkeleton } from "@/components/Skeleton";
 import { gridData } from "@/data";
 import { useDatasets } from "@/data/hooks";
 import { langFromSearch } from "@/i18n";
@@ -392,7 +393,10 @@ export default function DatasetsPage() {
               })}
             </div>
           </>
-        ) : null}
+        ) : (
+          // The list has not arrived yet: the shared loading pattern, a busy status region with the loading words for a screen reader, never an empty area (WCAG 2.2 SC 4.1.3).
+          <PanelSkeleton lines={6} />
+        )}
       </div>
     </div>
   );

@@ -196,14 +196,15 @@ const screenData: GridData =
         : registerData;
 
 // A development build can play the dataset catalogue's states, to see that the Data page draws what the route lists and nothing else: ?datasets=extra (one more dataset, in a group the
-// fixture has none of), less (one dataset fewer), empty (no dataset ready), refused (the route answers 503), download-500 (a file request that fails), slow (a file that takes a moment)
-// or zip (each hourly dataset's CSV file packed as a ZIP of a CSV per area, as the route packs it; the fixture's own files are single CSVs).
+// fixture has none of), less (one dataset fewer), empty (no dataset ready), refused (the route answers 503), download-500 (a file request that fails), slow (the list, and then a file,
+// each taking a moment) or zip (each hourly dataset's CSV file packed as a ZIP of a CSV per area, as the route packs it; the fixture's own files are single CSVs).
 const playedDatasets = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("datasets") : null;
 const datasetData: GridData = playedDatasets
   ? {
       ...screenData,
       getDatasets: async () => {
         if (playedDatasets === "refused") throw new ApiError(503, { code: "not-available", message: "x" });
+        if (playedDatasets === "slow") await new Promise((done) => setTimeout(done, 1500));
         const c = await screenData.getDatasets();
         if (playedDatasets === "empty") return { ...c, datasets: [] };
         if (playedDatasets === "less") return { ...c, datasets: c.datasets.filter((d) => d.id !== "estimated_pv") };
