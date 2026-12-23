@@ -33,7 +33,7 @@ Airflow DAG `scenario_run` calls its steps and it imports nothing of Airflow.
   A run with D3 at the hinted sizes in `peak_shave` mode, listed last, reproduces the hint within rounding (`sizing.ROUNDING`).
   The same backward pass answers the inverse query, `storage_backed_firm_size(frame, shape, side, power_kw, energy_kwh, efficiency)`:
   the largest added PV or added load of a shape that a co-located store keeps uncurtailed and under the margin, bisected from the
-  plain firm size (`sizing.firm_size`, D1's and D2's) to `sizing.TOLERANCE`. When a spec holds added storage, `engine.run` reports it
+  plain firm size (`base_case.firm_size`, D1's and D2's) to `sizing.TOLERANCE`. When a spec holds added storage, `engine.run` reports it
   for each added PV and added load as `<position>.<type>.storage_backed_firm_size_kw`, at the storage parts' summed power and energy
   and their lowest round-trip efficiency.
 

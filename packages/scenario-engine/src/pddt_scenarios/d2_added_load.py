@@ -46,10 +46,9 @@ from typing import Literal, Self
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from pddt_scenarios.base_case import BaseCase, Delta, Series, apply_delta, flow_kpis
+from pddt_scenarios.base_case import BaseCase, Delta, Series, apply_delta, firm_size, flow_kpis
 from pddt_scenarios.contract import ModificationType
 from pddt_scenarios.limits import SIZE_KW_MAX, STATION_ID_MAX, STATION_ID_PATTERN
-from pddt_scenarios.sizing import firm_size
 
 
 class AddLoad(BaseModel):

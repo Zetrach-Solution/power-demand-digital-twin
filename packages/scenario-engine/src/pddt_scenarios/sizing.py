@@ -5,7 +5,7 @@ listed last, at these sizes, keeps every hour at or under the operating margin w
 
 The storage-backed firm size asks the other way round with the same backward pass: the largest added PV or added load of a given shape
 that a given store keeps uncurtailed and under the margin (`storage_backed_firm_size`). It is never below the plain firm size
-(`firm_size`, the one D1 and D2 report).
+(`base_case.firm_size`, the one D1 and D2 report).
 
 A screening figure at one station, not a connection study, a dispatch optimisation or a recommendation.
 """
@@ -13,11 +13,10 @@ A screening figure at one station, not a connection study, a dispatch optimisati
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Literal
 
 import numpy as np
 
-from pddt_scenarios.base_case import BaseCase, Series
+from pddt_scenarios.base_case import BaseCase, Series, Side, firm_size
 from pddt_scenarios.d3_added_storage import AddStorage
 from pddt_scenarios.limits import SIZE_KW_MAX
 
@@ -71,27 +70,6 @@ def storage_hint(frame: BaseCase, efficiency: float) -> dict[str, float]:
     if short > 0:
         return out | {"storage_hint.recharge_short_kwh": short}
     return out | {"storage_hint.power_kw": power, "storage_hint.energy_kwh": _need(excess, kept)}
-
-
-Side = Literal["pv", "load"]
-"""The side a size is added on: `pv` moves the flow towards reverse (D1), `load` towards forward (D2)."""
-
-
-def firm_size(frame: BaseCase, shape: Series, side: Side) -> float:
-    """The firm size in kW: the largest size of `shape` (1 kW at its peak) that the operating margin never binds on `frame`.
-
-    With `L = frame.limit_kw` and `net` the frame's net flow, `min((net + L) / shape)` on the `pv` side and `min((L - net) / shape)` on the
-    `load` side, over the hours the shape is above zero; floored at 0 and capped at `limits.SIZE_KW_MAX`, the cap when the shape is never
-    above zero. D1 and D2 report it as `firm_size_kw`."""
-    net, limit = frame.net_flow_kw, frame.limit_kw
-    adds = shape > 0
-    if not np.any(adds):
-        return SIZE_KW_MAX
-    room = net[adds] + limit if side == "pv" else limit - net[adds]
-    # An hour of a vanishing share of the peak bounds nothing: its quotient overflows to infinity.
-    with np.errstate(over="ignore"):
-        firm = float(np.min(room / shape[adds]))
-    return min(max(firm, 0.0), SIZE_KW_MAX)
 
 
 def _kept(

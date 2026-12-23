@@ -43,12 +43,12 @@ from dataclasses import replace
 
 from pydantic import ValidationError
 
-from pddt_scenarios.base_case import BaseCase, Delta, apply_delta, flow_kpis
+from pddt_scenarios.base_case import BaseCase, Delta, Side, apply_delta, flow_kpis
 from pddt_scenarios.contract import DISCRIMINATOR, apply_modification, modification_types
 from pddt_scenarios.d1_added_pv import AddPV, pv_shape
 from pddt_scenarios.d2_added_load import AddLoad, load_shape
 from pddt_scenarios.d3_added_storage import AddStorage
-from pddt_scenarios.sizing import Side, storage_backed_firm_size
+from pddt_scenarios.sizing import storage_backed_firm_size
 from pddt_scenarios.spec import ScenarioSpec
 
 CURTAILED = "curtailed_energy_kwh"

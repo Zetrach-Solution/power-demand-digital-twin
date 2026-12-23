@@ -9,7 +9,7 @@ import numpy as np
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from pddt_scenarios.base_case import OPERATING_MARGIN, BaseCase, Delta, apply_delta
+from pddt_scenarios.base_case import OPERATING_MARGIN, BaseCase, Delta, apply_delta, firm_size
 from pddt_scenarios.d1_added_pv import pv_shape
 from pddt_scenarios.d2_added_load import AddLoad, apply, load_shape
 from pddt_scenarios.d3_added_storage import AddStorage, peak_shave
@@ -19,7 +19,6 @@ from pddt_scenarios.sizing import (
     EFFICIENCY,
     ROUNDING,
     TOLERANCE,
-    firm_size,
     storage_backed_firm_size,
     storage_hint,
 )
