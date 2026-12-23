@@ -40,7 +40,7 @@ def add_routes(router: APIRouter, store: Any, files: Any = None) -> None:
         """The whole-year file of one published dataset, as the catalogue (`/v1/datasets`) lists it: `format` is parquet or csv. The file is an export of the
         latest sealed run (dt/api/dataset_export.py), built once and then served as stored; it is checked against its recorded sha256 before it is sent, and
         each delivery is recorded with dt.disclosure.release, with the run id and the sha256, by the token's pseudonymous subject. The route's grain is the
-        finest a dataset has (station_hourly); the release records the dataset's own. Signed-in members and the lab; no run id in the file, its name or a header.
+        finest a dataset has (station_hourly); the release records the dataset's own. Signed-in members and the internal audience; no run id in the file, its name or a header.
         At most `dataset_export.max_concurrent` files are sent at once (governance/policies/disclosure.yaml); above it the answer is 503 busy. HEAD answers the
         headers from the file's record, its Content-Length included, and builds, reads, hashes and records nothing."""
 

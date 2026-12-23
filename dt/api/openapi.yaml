@@ -459,7 +459,7 @@ paths:
         extension; no run id is in the file, its name or a header. Every delivery is recorded by the disclosure audit with the run id and the SHA-256. HEAD answers the headers
         from the file's record, Content-Length included, and records no delivery. 503 until the deployment has switched the downloads on (a manifest, an export folder, a kept
         audit location and `dataset_export.max_concurrent` in the disclosure policy), when the run cannot give the file, or with code `busy` while that many files are being
-        sent. Signed-in members and the lab.
+        sent. Signed-in members and the internal audience.
       parameters:
         - {name: dataset, in: query, required: true, schema: {type: string, maxLength: 63, pattern: "^[a-z_][a-z0-9_]{0,62}$"}, description: "A dataset id: an identifier as datasets.IDENTIFIER writes one."}
         - {name: format, in: query, required: true, schema: {type: string, enum: [parquet, csv]}}
@@ -482,7 +482,7 @@ paths:
         variable, the substation and row counts, the substations left out and why (no series of their own), the
         caveat and the terms. Estimates only; measured flows are not in this file. Grain station_hourly: every substation with a series goes in, whatever its capacity;
         one without a series is counted as left out. Every request is recorded by the disclosure audit. 503 until the deployment has
-        switched the export on (a kept audit location and a size limit); 413 above the size limit. Signed-in members and the lab; UTF-8 with a byte order mark.
+        switched the export on (a kept audit location and a size limit); 413 above the size limit. Signed-in members and the internal audience; UTF-8 with a byte order mark.
       parameters:
         - {name: scope, in: query, required: true, schema: {type: string, enum: [station, area]}}
         - {name: key, in: query, required: false, schema: {$ref: "#/components/schemas/StationKey"}}
@@ -510,7 +510,7 @@ paths:
         count, caveat, terms) and has a byte order mark. GeoJSON is a FeatureCollection whose features carry the same properties and the service area (a Polygon or MultiPolygon, the point
         for a unit that has none, null for an unplaced one), with the header block in a top-level `pgdt` member. The file name is `pgdt_list_<scope>_<build date>.csv` or `.geojson`.
         Grain station_summary. Every file made is recorded by the disclosure audit. 503 until the deployment has switched it on (a kept audit location), or when the build lacks the
-        file's copy rows; 413 above the size limit; 409 for a list from an earlier build. Signed-in members and the lab.
+        file's copy rows; 413 above the size limit; 409 for a list from an earlier build. Signed-in members and the internal audience.
       parameters:
         - {name: scope, in: query, required: true, schema: {type: string, enum: [list, area, station]}}
         - {name: units, in: query, required: false, schema: {type: string, maxLength: 995, pattern: "^[A-Za-z0-9_-]+$"}, description: "scope=list only. The bundle's unit indexes as a base64url bitmask (no padding): bit i of byte i//8, least significant first, is unit i. 995 characters at most for 5,968 units."}
