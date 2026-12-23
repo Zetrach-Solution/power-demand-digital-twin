@@ -7,7 +7,6 @@ merge_clauses, and the Python model is called with a DuckDB session.
 Parity: the stage's row is the retired loader's, db/pub/load_build_record.py at BASE, read through git show. The loader's main() is driven in its dry run
 with apply_pub.psql replaced by a fake database and champion_provenance faked, and its row is read from the INSERT it sent; the stage reads the same files
 and the same provenance, as the champion file. Both are equal, and both stop alike. A clone without BASE skips."""
-import contextlib
 import importlib.util
 import json
 import pathlib

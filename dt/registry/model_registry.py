@@ -430,7 +430,9 @@ def main(argv: list[str] | None = None) -> int:
     image.add_argument("--image-digest", help="sha256:<64 hex>, for a test store only")
     res = sub.add_parser("resolve", help="the version, run and logged model an alias points at")
     res.add_argument(
-        "name", nargs="?", help="required but with --provenance, whose default is the engine registry's champion"
+        "name",
+        nargs="?",
+        help="required but with --provenance, whose default is the engine registry's champion",
     )
     res.add_argument("--alias", default=CHAMPION)
     res.add_argument(
