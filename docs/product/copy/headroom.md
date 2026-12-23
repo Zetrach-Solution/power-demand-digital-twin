@@ -572,7 +572,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
   it. "What-if, curtailment grid, caption" (`{side}`, "What-if, curtailment grid, flexible" or "pv"; `{unit}`, "What-if,
   unit, energy") captions it. With both profiles, a switch labelled "What-if, curtailment grid, side" opens on the side
   with more curtailed energy. Each cell is its energy, then "What-if, curtailment grid, hours", read as "What-if,
-  curtailment grid, hours, read". A run stored before the profiles shows "What-if, curtailment grid, before"; a run
+  curtailment grid, hours, read", when its hours are above zero; a cell with none is 0 with no hours. A run stored before the profiles shows "What-if, curtailment grid, before"; a run
   curtailed in no hour, "What-if, curtailment grid, none"; neither draws a table. A screening estimate at one
   substation: no best hour, no order.
 - **Scenario report** ([#1667](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1667)): "What-if,
