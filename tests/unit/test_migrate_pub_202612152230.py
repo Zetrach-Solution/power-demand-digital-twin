@@ -81,14 +81,14 @@ def test_grants_yml_declares_the_runner_as_the_migration_creates_it():
     _, _, roles = end_state()  # migrate_pub_202612181611 adds the base case's reads after this file
     assert roles["pub_scenario_runner"]["usage"][0] == "scenario" and roles["pub_scenario_runner"]["select"][0] == "scenario.scenario_run"
     assert "scenario.scenario_run" not in roles["pub_scenario_runner"]["insert"]       # it appends only the served KPIs (migrate_pub_202612211600)
-    assert GRANTS["roles"]["pub_scenario_runner"]["update"] == {"scenario.scenario_run": COLUMNS + ["base_build"]}   # base_build: migrate_pub_202612231800
+    assert GRANTS["roles"]["pub_scenario_runner"]["update"] == {"scenario.scenario_run": COLUMNS + ["base_build"]}   # base_build: migrate_pub_202612231900
     assert GRANTS["roles"]["pub_scenario_runner"]["login"] is True
 
 
 def test_the_job_updates_only_the_columns_the_runner_may_update_and_logs_in_as_it():
     joined = re.sub(r'"\s*\n\s*"', "", JOB)  # the statements are adjacent string literals, one per line
     sets = re.findall(r"UPDATE scenario\.scenario_run SET (.+?) WHERE", joined)
-    assert len(sets) == 3   # the claim, the finish and the base build's record (migrate_pub_202612231800)
+    assert len(sets) == 3   # the claim, the finish and the base build's record (migrate_pub_202612231900)
     for s in sets:
         assert {part.split("=")[0].strip() for part in s.split(",")} <= {*COLUMNS, "base_build"}, s
     assert 'RUNNER_ROLE = "pub_scenario_runner"' in JOB and "INSERT" not in JOB and "DELETE" not in JOB

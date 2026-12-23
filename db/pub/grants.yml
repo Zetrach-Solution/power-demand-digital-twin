@@ -94,7 +94,7 @@ roles:
              {pub_internal.station_internal: [run_id, station_key, load_eligible, layer, series_basis, ineligible_reason, radius_km]},   # column-level SELECT: no validation_tier, no rank_eligible_strict
              scenario.scenario_result_kpi, scenario.scenario_result_hourly]
     insert: [scenario.scenario_result_kpi, scenario.scenario_result_hourly]
-    update: {scenario.scenario_run: [status, updated_at, dag_run_id, error, base_build]}   # column-level UPDATE, and only these five (base_build: migrate_pub_202612231800)
+    update: {scenario.scenario_run: [status, updated_at, dag_run_id, error, base_build]}   # column-level UPDATE, and only these five (base_build: migrate_pub_202612231900)
   pub_build_w:         # dbt target pub (dbt/models/pub_build/, migrate_pub_202612212000, 202612221200, 202612221500, 202612222000, 202612222201, 202612222300,
     login: true        # 202612230100, 202612230300, 202612230400, 202612230500, 202612230600, 202612230800, 202612230900, 202612231301): replaces one
                        # unsealed run's rows of the tables it builds, merges the run's station roster, areas, service areas and series and means from its

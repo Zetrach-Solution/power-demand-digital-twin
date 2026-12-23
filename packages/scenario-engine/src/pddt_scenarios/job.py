@@ -104,7 +104,7 @@ class RunStore(Protocol):
         ...
 
     def record_base(self, run_id: str, build: str) -> None:
-        """Record the build the `running` row's base case is read from (`base_build`, migrate_pub_202612231800); any other row is left."""
+        """Record the build the `running` row's base case is read from (`base_build`, migrate_pub_202612231900); any other row is left."""
         ...
 
 

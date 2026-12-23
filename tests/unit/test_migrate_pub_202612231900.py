@@ -1,4 +1,4 @@
-"""db/pub/migrate_pub_202612231800_scenario_run_base_build.sql: a scenario run records the build its base case was read from (#1742). Read as text;
+"""db/pub/migrate_pub_202612231900_scenario_run_base_build.sql: a scenario run records the build its base case was read from (#1742). Read as text;
 nothing runs against a database.
 
 What is held here: the version is the newest of both databases; the file refuses any database but pgdt_pub, one without the run table and a second run;
@@ -19,7 +19,7 @@ sys.path.insert(0, str(REPO / "db" / "flyway"))
 import apply_pub  # noqa: E402
 import migrate  # noqa: E402
 
-FILE = PUB / "migrate_pub_202612231800_scenario_run_base_build.sql"
+FILE = PUB / "migrate_pub_202612231900_scenario_run_base_build.sql"
 SQL = FILE.read_text(encoding="utf-8")
 CODE = "\n".join(re.sub(r"--.*$", "", line) for line in SQL.splitlines())
 FLAT = " ".join(CODE.split())
@@ -27,9 +27,9 @@ TABLE = "scenario.scenario_run"
 
 
 def test_the_version_is_the_newest_of_both_databases_and_flyway_takes_it():
-    assert apply_pub.version_of(FILE) == "pub_202612231800" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
+    assert apply_pub.version_of(FILE) == "pub_202612231900" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
     versions = [int(v) for p in REPO.joinpath("db").rglob("migrate_*.sql") for v in re.findall(r"(?<!\d)(2026\d{8})(?!\d)", p.name)]
-    assert versions.count(202612231800) == 1 and max(v for v in versions if v < 202612231800) == 202612231700   # the newest on main when it was written
+    assert versions.count(202612231900) == 1 and max(v for v in versions if v < 202612231900) == 202612231800   # migrate_202612231800, the newest on main when it was written
     above = [p.name for p in migrate.files_above_baseline("pub")]
     assert above[-1] == FILE.name and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
 
