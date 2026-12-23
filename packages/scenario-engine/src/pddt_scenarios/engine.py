@@ -26,6 +26,10 @@ A peak-shaving store (D3's `peak_shave` mode) recharges from the grid in any hou
 it could be curtailed more by a larger store. `ScenarioSpec` refuses an `add_pv` listed after one: every curtailment is then set before
 the store acts, the store cannot raise curtailed energy, and decision 0081's storage property holds by construction. A run with the store
 listed last, at the storage sizing hint's power and energy, keeps every hour at or under the margin within rounding.
+
+Two sensitivities run the spec again with one thing changed (decision 0081 point 5, tier 1): `sweep` scales every part's size, and
+`efficiency_sweep` sets every storage part's round-trip efficiency. In peak-shaving dispatch a lower efficiency recharges less, so it never
+lowers the overload energy; in reverse-flow dispatch the store takes more of the export before it is full.
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ from pydantic import ValidationError
 
 from pddt_scenarios.base_case import BaseCase, Delta, apply_delta, flow_kpis
 from pddt_scenarios.contract import DISCRIMINATOR, apply_modification, modification_types
+from pddt_scenarios.d3_added_storage import AddStorage
 from pddt_scenarios.spec import ScenarioSpec
 
 CURTAILED = "curtailed_energy_kwh"
@@ -132,3 +137,35 @@ def sweep(base_case: BaseCase, spec: ScenarioSpec) -> dict[str, float]:
         kpis = run(base_case, spec.model_copy(update={"modifications": scaled})).kpis
         curve |= {f"sweep.{percent}.{k}": kpis[k] for k in SWEEP_KPIS if k in kpis}
     return curve
+
+
+EFFICIENCY_PERCENT = (80, 85, 90, 95, 100)
+"""The round-trip efficiencies of the efficiency sensitivity, in percent. The point every storage part was entered at is the run's own
+scenario KPIs, so it is not run again."""
+
+
+def efficiency_sweep(base_case: BaseCase, spec: ScenarioSpec) -> dict[str, float]:
+    """The efficiency sensitivity of `spec` at the base case's station (decision 0081 point 5, tier 1): for each percent of
+    `EFFICIENCY_PERCENT`, the spec with every storage part's (D3's) `round_trip_efficiency` set to it, the other parts unchanged and every
+    part in its order, run again by `run`; of each, the scenario-level `SWEEP_KPIS` the run has, named `efficiency.<percent>.<kpi>`.
+
+    The point every storage part was entered at is left out: the run's own KPIs are that point. A spec without a storage part has no
+    efficiency sensitivity: the empty dict.
+    """
+    entered = {m.round_trip_efficiency for m in spec.modifications if isinstance(m, AddStorage)}
+    if not entered:
+        return {}
+    rows: dict[str, float] = {}
+    for percent in EFFICIENCY_PERCENT:
+        efficiency = percent / 100
+        if entered == {efficiency}:
+            continue
+        parts = [
+            m.model_copy(update={"round_trip_efficiency": efficiency})
+            if isinstance(m, AddStorage)
+            else m
+            for m in spec.modifications
+        ]
+        kpis = run(base_case, spec.model_copy(update={"modifications": parts})).kpis
+        rows |= {f"efficiency.{percent}.{k}": kpis[k] for k in SWEEP_KPIS if k in kpis}
+    return rows

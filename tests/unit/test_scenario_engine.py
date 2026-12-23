@@ -16,7 +16,15 @@ from pddt_scenarios.contract import ModificationType, apply_modification
 from pddt_scenarios.d1_added_pv import AddPV
 from pddt_scenarios.d2_added_load import AddLoad
 from pddt_scenarios.d3_added_storage import AddStorage
-from pddt_scenarios.engine import LOAD_CURTAILED, SWEEP_KPIS, SWEEP_PERCENT, run, sweep
+from pddt_scenarios.engine import (
+    EFFICIENCY_PERCENT,
+    LOAD_CURTAILED,
+    SWEEP_KPIS,
+    SWEEP_PERCENT,
+    efficiency_sweep,
+    run,
+    sweep,
+)
 from pddt_scenarios.spec import SIZE_KW_MAX, BaseCaseRef, ScenarioSpec
 from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
 from tests.unit.test_scenario_contract import EMPTY
@@ -385,9 +393,13 @@ def test_the_curtailment_profile_of_a_flexible_load_by_hand():
     # The station of the test above: a flat flexible 60 kW load loses 10 kW in the 19 hours outside 10 to 14 and nothing in them.
     delta = run(_station(), _spec(AddLoad(station_id="S1", size_kw=60, connection="flexible")))
     day = delta.load_curtailed_kw.reshape(DAYS, 24)
-    assert np.allclose(day, tile_day([0.0 if 10 <= h <= 14 else 10.0 for h in range(24)]).reshape(DAYS, 24))
+    assert np.allclose(
+        day, tile_day([0.0 if 10 <= h <= 14 else 10.0 for h in range(24)]).reshape(DAYS, 24)
+    )
     assert not np.any(delta.pv_curtailed_kw)
-    assert not np.any(run(_station(), _spec(AddLoad(station_id="S1", size_kw=60))).load_curtailed_kw)
+    assert not np.any(
+        run(_station(), _spec(AddLoad(station_id="S1", size_kw=60))).load_curtailed_kw
+    )
 
 
 def test_a_sweep_step_over_the_size_bound_is_left_out_not_clipped():
@@ -403,6 +415,57 @@ def test_a_spec_with_a_type_without_a_size_field_or_with_no_part_has_no_curve(
     sizeless = ModificationType(model=AddLoad, apply=d2_added_load.apply)
     monkeypatch.setattr(engine, "modification_types", lambda: {"add_load": sizeless})
     assert sweep(base, _spec(AddLoad(station_id="S1", size_kw=60))) == {}
+
+
+def test_the_efficiency_sensitivity_names_its_points_and_skips_the_one_entered():
+    base = _station()
+    pv, store = (
+        AddPV(station_id="S1", size_kw=150),
+        AddStorage(station_id="S1", power_kw=30, duration_h=2, round_trip_efficiency=0.9),
+    )
+    rows = efficiency_sweep(base, _spec(pv, store))
+    kpis = [k for k in SWEEP_KPIS if k != LOAD_CURTAILED]
+    assert set(rows) == {f"efficiency.{p}.{k}" for p in (80, 85, 95, 100) for k in kpis}
+    at_80 = run(base, _spec(pv, store.model_copy(update={"round_trip_efficiency": 0.8}))).kpis
+    assert {k: rows[f"efficiency.80.{k}"] for k in kpis} == {k: at_80[k] for k in kpis}
+    # Two stores entered at different efficiencies: no point is either's alone, so every point runs.
+    other = store.model_copy(update={"round_trip_efficiency": 0.8})
+    assert {k.split(".")[1] for k in efficiency_sweep(base, _spec(pv, store, other))} == {
+        str(p) for p in EFFICIENCY_PERCENT
+    }
+
+
+def test_a_spec_without_storage_has_no_efficiency_sensitivity():
+    base = _station()
+    assert efficiency_sweep(base, _spec()) == {}
+    assert efficiency_sweep(base, _spec(AddPV(station_id="S1", size_kw=150))) == {}
+
+
+def test_the_100_point_is_a_run_entered_at_1():
+    base = _station()
+    store = AddStorage(station_id="S1", power_kw=30, duration_h=2, round_trip_efficiency=0.85)
+    lossless = run(base, _spec(store.model_copy(update={"round_trip_efficiency": 1.0}))).kpis
+    rows = efficiency_sweep(base, _spec(store))
+    assert {k: rows[f"efficiency.100.{k}"] for k in SWEEP_KPIS if k in lossless} == {
+        k: lossless[k] for k in SWEEP_KPIS if k in lossless
+    }
+    # Entered at the default, lossless: the 100 point is the run's own and is skipped.
+    assert "efficiency.100.overload_hours" not in efficiency_sweep(
+        base, _spec(store.model_copy(update={"round_trip_efficiency": 1.0}))
+    )
+
+
+@given(base_cases(), _size, _size, _duration)
+def test_a_lower_efficiency_never_lowers_a_peak_shaving_stores_overload_energy(
+    base: BaseCase, load: float, power: float, duration: float
+):
+    store = AddStorage(station_id="S1", power_kw=power, duration_h=duration, dispatch="peak_shave")
+    rows = efficiency_sweep(base, _spec(AddLoad(station_id="S1", size_kw=load), store))
+    energy = [rows[f"efficiency.{p}.overload_energy_kwh"] for p in EFFICIENCY_PERCENT[:-1]]
+    energy.append(
+        run(base, _spec(AddLoad(station_id="S1", size_kw=load), store)).kpis["overload_energy_kwh"]
+    )
+    assert all(lower >= higher - 1e-6 for lower, higher in zip(energy, energy[1:], strict=False))
 
 
 def test_a_modification_for_another_station_is_refused():
