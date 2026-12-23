@@ -54,6 +54,8 @@ class Fake:
 
     def __call__(self, view, sql, params=()):
         self.calls.append((view, sql))
+        if sql == pubstore.RUN_YEAR:
+            return [{"fiscal_year": 2024}]  # the build record's year (#1924)
         if sql == pubstore.LATEST_RUN:
             return [{"run_id": "r1"}]
         if "FROM pub.station s LEFT JOIN pub.station_series" in sql:

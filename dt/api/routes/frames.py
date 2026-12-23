@@ -10,7 +10,6 @@ from fastapi.responses import JSONResponse, Response
 
 from dt.api import app as api
 from dt.api.app import FRAME_VARIABLES, GRAIN_KEY, MEDIA_KEY, READS_KEY
-from dt.api.store import HOURS
 
 
 def frame_variable(request: Request) -> tuple[str | None, JSONResponse | None]:
@@ -58,15 +57,17 @@ def add_hour_routes(router: APIRouter, store: Any) -> None:
                 first = last = -1
         except ValueError:
             first = last = -1
-        if not (0 <= first <= last <= HOURS - 1):
+        view = request.scope["audience_view"]
+        # the run's own hours (its build record's fiscal year); an unknown run is bounded by the hour only and answers 404 below
+        hours = store.run_hours(run_id, view) if 0 <= first <= last else None
+        if not (0 <= first <= last) or (hours is not None and last > hours - 1):
             return JSONResponse(
                 status_code=400,
                 content={
                     "code": "bad-request",
-                    "message": "give hour, or from and to, as whole hours 0 to 8759 with from not after to",
+                    "message": "give hour, or from and to, as whole hours 0 to the year's last (8759, 8783 in a leap year) with from not after to",
                 },
             )
-        view = request.scope["audience_view"]
         got = store.frame(first, last, run_id, view, variable)
         if got is None:
             return JSONResponse(

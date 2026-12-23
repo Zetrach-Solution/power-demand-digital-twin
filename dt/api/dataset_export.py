@@ -47,7 +47,7 @@ import pyarrow.parquet as pq
 
 from dt.api import datasets, disclose, export
 from dt.api.store import SERIES_COLUMN
-from dt.publish.hourly_export import FISCAL_YEAR, HOURS
+from dt.core.fiscal_calendar import fiscal_year_hours
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 EXPORT_ENV = "PGDT_EXPORT_DIR"
@@ -61,7 +61,6 @@ CHUNK = 256  # substations per chunk of an hourly dataset (about 2.2 million row
 BOM = chr(0xFEFF)
 RUN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")  # a run id that is also a plain folder name
 JST = datetime.timedelta(hours=9)
-FIRST_HOUR_UTC = np.datetime64(f"{FISCAL_YEAR}-03-31T15:00:00", "s")  # 1 April 00:00 in Japan time
 HEADROOM_KINDS = ("reverse", "load")
 HEADROOM_COLUMNS = export.MEMBER_COLUMNS  # the member headroom export's columns: the build date and the caveat on every row (docs/product/copy/headroom.md)
 HEADROOM_FROM = {
@@ -172,7 +171,10 @@ def hour_strings(utc_seconds: np.ndarray) -> np.ndarray:
     return np.char.add(np.datetime_as_string(local, unit="s").astype("U19"), "+09:00")
 
 
-HOURS_UTC = FIRST_HOUR_UTC + np.arange(HOURS) * np.timedelta64(1, "h")
+def hours_utc(fiscal_year: int) -> np.ndarray:
+    """Every hour of the fiscal year (the run's, from its build record) as UTC seconds, from 1 April 00:00 in Japan time."""
+    first = np.datetime64(f"{fiscal_year}-03-31T15:00:00", "s")
+    return first + np.arange(fiscal_year_hours(fiscal_year)) * np.timedelta64(1, "h")
 
 
 def schema(ds: datasets.Dataset, metadata: dict[str, str] | None = None) -> pa.Schema:
@@ -477,7 +479,7 @@ class DatasetFiles:
         temporary: list[pathlib.Path],
     ) -> dict[str, dict[str, Any]]:
         """Give the two written files their own names, hash them and write their records, the record last, so a file without one is never served."""
-        period = self._period(ds, built, writer)
+        period = self._period(ds, built, writer, self.store.fiscal_year(run, disclose.MEMBER))
         out = {}
         for fmt in FORMATS:
             final = self.path(run, ds, fmt)
@@ -516,7 +518,9 @@ class DatasetFiles:
         return out
 
     @staticmethod
-    def _period(ds: datasets.Dataset, built: str, writer: _Writer) -> dict[str, Any]:
+    def _period(
+        ds: datasets.Dataset, built: str, writer: _Writer, fiscal_year: int
+    ) -> dict[str, Any]:
         """The period the file covers, counted from it: the dates of its first and last hour; the fiscal year of the run's series; or the build date."""
         if ds.period == "hours":
             if writer.first is None:
@@ -537,9 +541,9 @@ class DatasetFiles:
             }
         if ds.period == "fiscal_year":
             return {
-                "start": f"{FISCAL_YEAR}-04-01",
-                "end": f"{FISCAL_YEAR + 1}-03-31",
-                "fiscalYear": FISCAL_YEAR,
+                "start": f"{fiscal_year}-04-01",
+                "end": f"{fiscal_year + 1}-03-31",
+                "fiscalYear": fiscal_year,
             }
         return {"asOf": built}
 
@@ -566,21 +570,21 @@ class DatasetFiles:
         for s in stations:
             by_area.setdefault(s["utility"], []).append(s["station_key"])
         sch = schema(ds)
+        stamps = hours_utc(self.store.fiscal_year(run, disclose.MEMBER))
+        hours = len(stamps)
         for area, keys in by_area.items():
             for i in range(0, len(keys), CHUNK):
                 part = keys[i : i + CHUNK]
                 arrays = self.store.series_export_arrays(
                     run, part, disclose.MEMBER, stored=(stored,)
                 )
-                blank = np.full(HOURS, np.nan, dtype=np.float32)
+                blank = np.full(hours, np.nan, dtype=np.float32)
                 vals = np.concatenate([arrays[k][stored] if k in arrays else blank for k in part])
-                idx = np.repeat(np.arange(len(part), dtype=np.int32), HOURS)
+                idx = np.repeat(np.arange(len(part), dtype=np.int32), hours)
                 key_col = pa.DictionaryArray.from_arrays(
                     pa.array(idx), pa.array(part, pa.string())
                 ).cast(pa.string())
-                hour_col = pa.array(
-                    np.tile(HOURS_UTC, len(part)), ARROW["timestamp with time zone"]
-                )
+                hour_col = pa.array(np.tile(stamps, len(part)), ARROW["timestamp with time zone"])
                 val_col = pa.array(vals, pa.float32(), mask=np.isnan(vals))
                 yield pa.Table.from_arrays([key_col, hour_col, val_col], schema=sch), area
 

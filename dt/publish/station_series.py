@@ -46,7 +46,8 @@ def plan(notes, manifest, fetch):
     except SystemExit as stop:
         raise SeriesStop(str(stop)) from None
     manifest_files, size = manifest["files"], he.block_bytes(year)
-    run_bytes = size // len(he.VARIABLES)  # one variable: one float16 value per hour of the export's year
+    # one variable: one float16 value per hour of the export's year
+    run_bytes = size // len(he.VARIABLES)
     rows = []
     for key, area, engine_id in drawn(notes):
         path = he.station_path(area, engine_id)

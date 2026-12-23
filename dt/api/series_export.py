@@ -25,7 +25,7 @@ from typing import Any
 import numpy as np
 
 from dt.api import export
-from dt.publish.hourly_export import FISCAL_YEAR, HOURS
+from dt.core.fiscal_calendar import fiscal_year_hours
 
 SCOPES = ("station", "area")
 LANGS = export.LANGS
@@ -50,7 +50,6 @@ COPY_ROWS = (
 )
 MODEL_ESTIMATE = "model estimate"
 CHUNK_STATIONS = 4  # stations rendered per chunk of the streamed body
-START = datetime.datetime(FISCAL_YEAR, 4, 1)
 
 
 def variables(text: str | None) -> tuple[str, ...] | None:
@@ -67,9 +66,10 @@ def columns(names: Sequence[str]) -> tuple[str, ...]:
     return FIXED + tuple(VARIABLES[n][1] for n in names) + (BASIS,)
 
 
-def hour_jst(index: int) -> str:
-    """The start of hour `index` of the fiscal year as an ISO timestamp in Japan time, derived from the index and the year."""
-    return (START + datetime.timedelta(hours=index)).strftime("%Y-%m-%dT%H:%M:%S+09:00")
+def hour_jst(index: int, fiscal_year: int) -> str:
+    """The start of hour `index` of the fiscal year (the run's, from its build record) as an ISO timestamp in Japan time, derived from the index and the year."""
+    start = datetime.datetime(fiscal_year, 4, 1)
+    return (start + datetime.timedelta(hours=index)).strftime("%Y-%m-%dT%H:%M:%S+09:00")
 
 
 def fill(template: str, **values: object) -> str:
@@ -101,13 +101,15 @@ def header_lines(
     stations: Sequence[Mapping[str, Any]],
     left_out: Mapping[str, int],
     empties: Mapping[str, int],
+    fiscal_year: int,
 ) -> list[str]:
     """The `#` block at the head of the file. Every figure is counted from the request and the arrays; every sentence is a copy row."""
     n_model = sum(1 for s in stations if s["basis"] == MODEL_ESTIMATE)
-    counts = {"stations": len(stations), "rows": len(stations) * HOURS}
+    hours = fiscal_year_hours(fiscal_year)
+    counts = {"stations": len(stations), "rows": len(stations) * hours}
     lines = [
         fill(copy["Series export, title"], built=built),
-        f"scope={scope} {'key' if scope == 'station' else 'area'}={target} vars={','.join(names)} hours={HOURS} fiscal_year={FISCAL_YEAR} unit=MW",
+        f"scope={scope} {'key' if scope == 'station' else 'area'}={target} vars={','.join(names)} hours={hours} fiscal_year={fiscal_year} unit=MW",
         fill(copy["Series export, columns"]),
         fill(copy["Series export, sign"]),
         fill(
@@ -139,9 +141,12 @@ def chunks(
     stations: Sequence[Mapping[str, Any]],
     arrays: Mapping[str, Mapping[str, np.ndarray]],
     left_out: Mapping[str, int],
+    fiscal_year: int,
 ) -> Iterator[bytes]:
-    """The body as byte chunks, the first with the UTF-8 byte order mark. `stations` are the ones that are in the file, in key order; `arrays` is {key: {net, gross, pv}}."""
+    """The body as byte chunks, the first with the UTF-8 byte order mark. `stations` are the ones that are in the file, in key order; `arrays` is {key: {net, gross, pv}};
+    `fiscal_year` is the run's, from its build record (`PubStore.fiscal_year`), and sets the hours and their timestamps."""
     empties = empty_hours(arrays, names)
+    hours = fiscal_year_hours(fiscal_year)
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\r\n")
     for line in header_lines(
@@ -153,18 +158,19 @@ def chunks(
         stations=stations,
         left_out=left_out,
         empties=empties,
+        fiscal_year=fiscal_year,
     ):
         out.write(line + "\r\n")
     writer.writerow(columns(names))
     yield (export.BOM + out.getvalue()).encode("utf-8")
-    stamps = [hour_jst(h) for h in range(HOURS)]
+    stamps = [hour_jst(h, fiscal_year) for h in range(hours)]
     for i in range(0, len(stations), CHUNK_STATIONS):
         out = io.StringIO()
         writer = csv.writer(out, lineterminator="\r\n")
         for s in stations[i : i + CHUNK_STATIONS]:
             key, series = s["station_key"], arrays[s["station_key"]]
             cols = [series[VARIABLES[n][0]] for n in names]
-            for h in range(HOURS):
+            for h in range(hours):
                 writer.writerow(
                     [export.cell(key), stamps[h]]
                     + [("" if np.isnan(c[h]) else export.cell(float(c[h]))) for c in cols]

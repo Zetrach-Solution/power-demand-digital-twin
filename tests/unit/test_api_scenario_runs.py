@@ -1056,6 +1056,8 @@ class HourlyDb(ExportDb):
             self.calls.append((view, sql))
             return [{"run_id": "r1", "main_sha": "c0ffee", "estimate_version": SEALED_VERSION, "tier_notes_sha256": "x",
                      "built_at": datetime.datetime(2026, 10, 22, tzinfo=datetime.UTC)}]
+        if sql == pubstore.RUN_YEAR:
+            return [{"fiscal_year": 2024}]  # the build record's year (#1924)
         if "FROM pub.station_series" in sql:
             self.calls.append((view, sql))
             return [{"station_key": "A/1", "net": SERVED_NET_MW.tobytes()}] if "A/1" in params[1] else []
@@ -1428,7 +1430,7 @@ def test_a_flexible_runs_hourly_file_names_its_connection_and_carries_its_curtai
     stored = [{"station_id": "A/1", "hour": h, "net_flow_kw": 4000.0, "demand_kw": 5000.0 if h % 24 < 10 else 4000.0, "pv_kw": 0.0,
                "pv_curtailed_kw": 0.0, "load_curtailed_kw": 0.0 if h % 24 < 10 else 1000.0} for h in range(8760)]
     spec = {"modifications": [{"type": "add_load", "station_id": "A/1", "size_kw": 5000.0, "connection": "flexible"}]}
-    body, _ = scenario_export.render_hourly(HOURLY_COPY, spec, built="2026-12-22", digest="h6", hourly_rows=stored, base=None, register=[])
+    body, _ = scenario_export.render_hourly(HOURLY_COPY, spec, built="2026-12-22", digest="h6", hourly_rows=stored, base=None, register=[], fiscal_year=2024)
     notes, rows = hourly_file(body)
     assert notes[1:3] == ["# Project as entered: Added load at A/1, 5000 kW.", "# Connection: Flexible"]
     assert tuple(rows[0]) == scenario_export.HOURLY_COLUMNS
@@ -1451,7 +1453,7 @@ def test_a_storage_runs_hourly_file_carries_its_operating_profile_summing_to_its
     stored = [{"station_id": "A/1", "hour": h, "net_flow_kw": float(delta.net_flow_kw[h]), "demand_kw": 0.0, "pv_kw": 0.0, "pv_curtailed_kw": 0.0,
                "load_curtailed_kw": 0.0, "storage_kw": float(delta.storage_kw[h]), "storage_soc_kwh": float(delta.storage_soc_kwh[h])} for h in range(8760)]
     spec = {"modifications": [{"type": "add_storage", "station_id": "A/1", "power_kw": 30.0, "duration_h": 2.0}]}
-    common = {"built": "2026-12-22", "digest": "h8", "base": None, "register": []}
+    common = {"built": "2026-12-22", "digest": "h8", "base": None, "register": [], "fiscal_year": 2024}
     notes, rows = hourly_file(scenario_export.render_hourly(HOURLY_COPY, spec, hourly_rows=stored, **common)[0])
     assert "# The storage columns: the store's flow and what it holds." in notes and tuple(rows[0][-2:]) == ("storage_kw", "storage_soc_kwh")
     flow, soc = [float(r[9]) for r in rows[1:]], [float(r[10]) for r in rows[1:]]

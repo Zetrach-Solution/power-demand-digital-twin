@@ -65,7 +65,9 @@ def check_year(years):
     """years: the distinct fiscal years of the allowed runs' rows. Exactly one, or the export stops naming what it found."""
     found = sorted(set(years))
     if len(found) != 1:
-        raise ExportStop(f"stop: the allowed runs hold {len(found)} fiscal years ({found}); an export is of exactly one")
+        raise ExportStop(
+            f"stop: the allowed runs hold {len(found)} fiscal years ({found}); an export is of exactly one"
+        )
     return int(found[0])
 
 
@@ -97,7 +99,9 @@ def station_block(values, year):
     """values: array-like (hours of `year`, 3) in MW, columns net, gross, pv -> bytes of block_bytes(year)."""
     a = np.asarray(values, dtype=np.float64)
     if a.shape != (fiscal_year_hours(year), len(VARIABLES)):
-        raise ExportStop(f"stop: a station has shape {a.shape}, expected {(fiscal_year_hours(year), len(VARIABLES))}")
+        raise ExportStop(
+            f"stop: a station has shape {a.shape}, expected {(fiscal_year_hours(year), len(VARIABLES))}"
+        )
     if not np.isfinite(a).all():
         raise ExportStop("stop: a station has NaN or infinite values")
     half = a.T.astype("<f2")
@@ -211,8 +215,14 @@ def station_files(stations, year):
 def decode_block(data, year):
     """bytes of one station file of `year` -> array (3, hours of `year`) of float32 MW."""
     if len(data) != block_bytes(year):
-        raise ExportStop(f"stop: a station file has {len(data)} bytes, expected {block_bytes(year)}")
-    return np.frombuffer(data, dtype="<f2").reshape(len(VARIABLES), fiscal_year_hours(year)).astype(np.float32)
+        raise ExportStop(
+            f"stop: a station file has {len(data)} bytes, expected {block_bytes(year)}"
+        )
+    return (
+        np.frombuffer(data, dtype="<f2")
+        .reshape(len(VARIABLES), fiscal_year_hours(year))
+        .astype(np.float32)
+    )
 
 
 def read_station(fetch, utility, station_id, year, expected_sha256=None):
@@ -322,7 +332,8 @@ def run_year(run_ids):
     return check_year(
         y
         for (y,) in db.rows(
-            "SELECT DISTINCT fiscal_year FROM lab_data.estimated_demand WHERE run_id = ANY(%s)", params=[sorted(run_ids)]
+            "SELECT DISTINCT fiscal_year FROM lab_data.estimated_demand WHERE run_id = ANY(%s)",
+            params=[sorted(run_ids)],
         )
     )
 

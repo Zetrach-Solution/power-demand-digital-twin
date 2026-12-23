@@ -778,6 +778,7 @@ def add_routes(
                 base=base,
                 register=register["rows"] if isinstance(register, dict) else [],
                 assumed=assumptions_of(copy, base_case_of(spec), lang),
+                fiscal_year=store.fiscal_year(run, view),
             )
             disclosure.release(
                 name,

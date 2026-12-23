@@ -13,6 +13,7 @@ from test_api_store import make_store  # noqa: E402
 
 from dt.api import app as api  # noqa: E402
 from dt.api import disclose  # noqa: E402
+from dt.api import store as pubstore  # noqa: E402
 
 
 def get(audience, path="/v1/bundle", query=""):
@@ -30,6 +31,20 @@ def test_the_member_bundle_is_the_contract_shape_with_nothing_internal():
     assert b["year"] == {"fiscalYear": 2024, "start": "2024-04-01", "hours": 24 * 365}  # FY2024, April 2024 to March 2025
     assert "runId" not in b and "runId" not in b["opening"] and all("layer" not in u for u in b["units"])
     assert not disclose.hidden_paths(b)
+
+
+def test_the_bundle_year_is_the_served_runs_own_from_its_build_record_read_once_per_run():
+    """#1924: a FY2027 run (a leap February) serves its own year and 8,784 hours, in the same shape; the year is read from metadata.build_info once and kept."""
+    db, store = make_store()
+    db.fiscal_year = 2027
+    app = api.create_app(store, resolve=resolve)
+    for _ in range(2):
+        reply = call(app, "/v1/bundle", audience="partner")
+        assert reply["status"] == 200 and json.loads(reply["body"])["year"] == {"fiscalYear": 2027, "start": "2027-04-01", "hours": 8784}
+    assert [sql for _, sql in db.calls].count(pubstore.RUN_YEAR) == 1  # a sealed run's year never changes
+    db, store = make_store()
+    db.fiscal_year = None
+    assert call(api.create_app(store, resolve=resolve), "/v1/bundle", audience="partner")["status"] == 500  # a record without a year is an incomplete build
 
 
 def test_the_bundle_carries_the_export_limits_from_the_policy_and_null_where_the_policy_defines_none(monkeypatch):

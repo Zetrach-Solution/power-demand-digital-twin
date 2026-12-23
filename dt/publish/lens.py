@@ -313,7 +313,9 @@ def prepare(inputs, geometry, series_rows, register, year):
         pairs.setdefault(station, {})[unit] = (n, w_demand, w_pv)
     municipalities = [u["key"] for u in inputs["units"]]
     prefecture_of = {u["key"]: u["pref_code"] for u in inputs["units"]}
-    built = build(sorted(keys), series, pairs, municipalities, prefecture_of, year, register=register)
+    built = build(
+        sorted(keys), series, pairs, municipalities, prefecture_of, year, register=register
+    )
     shapes, report = lens_geometry.build(geometry["municipality"], municipalities)
     pref_codes = built["prefecture"]["units"]
     pref_names = {p["code"]: p["name_ja"] for p in inputs["prefectures"]}

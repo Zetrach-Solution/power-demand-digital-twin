@@ -16,7 +16,9 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 from dt.api import disclose  # noqa: E402
 from dt.api import store as pubstore  # noqa: E402
-from dt.publish.hourly_export import HOURS  # noqa: E402
+from dt.core.fiscal_calendar import fiscal_year_hours  # noqa: E402
+
+HOURS = fiscal_year_hours(2024)  # the fixtures' fiscal year (the build record's, metadata.build_info)
 
 AREAS = {"NORTH": 24, "MIDDLE": 31, "SOUTH": 6}                    # SOUTH is a small area: it is summed like any other
 COLUMN_OF = {"net": "net", "pv": "pv", "demand": "gross"}
@@ -40,6 +42,8 @@ class FakeSeries:
                 self.stations[key] = {"utility": area, "eligible": bool(i % 5 != 4), "cols": cols}
 
     def __call__(self, view, sql, params=()):
+        if sql == pubstore.RUN_YEAR:
+            return [{"fiscal_year": 2024}]  # the build record's year (#1924)
         if sql == pubstore.LATEST_RUN:
             return [{"run_id": self.run}]
         if sql.startswith("SELECT i.run_id FROM metadata.build_info i") and "WHERE i.run_id = %s" in sql:
