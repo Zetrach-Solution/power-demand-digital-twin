@@ -97,7 +97,8 @@ def release(audience, grain, *, what, actor="pipeline", **kw):
     return d
 
 
-WRITE_DECISIONS = ("accepted", "reused", "no-organisation", "invalid", "quota", "unavailable")
+# a submit's decisions, and a rename's (#1727): renamed, cleared, not-found; a rename's line never holds the name
+WRITE_DECISIONS = ("accepted", "reused", "no-organisation", "invalid", "quota", "unavailable", "renamed", "cleared", "not-found")
 
 
 def record_write(*, subject, organisation, spec_hash, decision, run_id, actor="api"):

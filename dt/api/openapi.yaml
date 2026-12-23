@@ -706,6 +706,29 @@ paths:
         "403": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
         "503": {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [scenarios]
+      operationId: updateScenarioRun
+      summary: Name or rename one of the caller's own scenario runs.
+      description: |
+        The partial update of a run (#1727; Google AIP-134) for its one member-set field, `display_name` (AIP-148), so a member tells several options at
+        one substation apart. The name is never part of the spec or its hash. Surrounding whitespace is stripped; an empty name, or null, clears it. A name
+        is at most 80 characters and holds no control character; a body that is not exactly `{"display_name": ...}` is 422. Only the run's own submitter
+        may name it: a colleague's run, another organisation's run, an unknown run and a run id that is not a UUID all answer the status route's one 404.
+        The status route's 403 and 503. Every request is recorded in the disclosure audit without the name. 200 answers the run as the status route does.
+        Declared grain area_hourly, the coarsest: the answer carries no station data but the stations the member entered.
+      parameters:
+        - {$ref: "#/components/parameters/ScenarioRunId"}
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: "#/components/schemas/ScenarioRunUpdate"}}
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRun"}}}}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
   /v1/scenarios/runs/{run_id}/kpis:
     get:
       tags: [scenarios]
@@ -1156,8 +1179,9 @@ components:
     ScenarioRun:
       type: object
       additionalProperties: false
-      required: [run_id, status, spec_hash, created_at, updated_at, modifications, base_case]
+      required: [run_id, status, spec_hash, created_at, updated_at, modifications, base_case, display_name]
       properties:
+        display_name: {type: [string, "null"], maxLength: 80, description: "The member's name of the run (#1727, Google AIP-148), set with the update route; null until one is given. Not part of the spec or its hash."}
         run_id: {type: string, format: uuid}
         status: {type: string, enum: [queued, running, succeeded, failed]}
         spec_hash: {type: string, description: "The hash of the run's scenario specification, as the write half recorded it."}
@@ -1167,6 +1191,12 @@ components:
         base_case:
           description: "The base case the run's spec names, as it was submitted; null when it names none."
           anyOf: [{$ref: "#/components/schemas/ScenarioSpec/$defs/BaseCaseRef"}, {type: "null"}]
+    ScenarioRunUpdate:
+      type: object
+      additionalProperties: false
+      required: [display_name]
+      properties:
+        display_name: {type: [string, "null"], maxLength: 200, description: "The run's new name, 80 characters at most once surrounding whitespace is stripped; empty or null clears it."}
     ScenarioRunList:
       type: object
       additionalProperties: false

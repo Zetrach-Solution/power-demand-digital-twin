@@ -1,7 +1,7 @@
-"""The API application: GET and HEAD only but the one write route, one disclosure middleware in front of every route, one declared grain on every route.
+"""The API application: GET and HEAD only but the write routes, one disclosure middleware in front of every route, one declared grain on every route.
 
 The middleware runs on every request, before and after the handler, so nothing depends on a route remembering to ask:
-  1. any method but GET or HEAD is 405, but the one method and path of WRITE_ROUTES;
+  1. any method but GET or HEAD is 405, but the methods and paths of WRITE_ROUTES;
   2. the audience comes from the verified token (`resolve`, injected; the default refuses everything), never from a header on its own;
   3. a request on a headroom path is answered with one fixed 404 before any handler or lookup runs unless its `kind` is exactly one of the two values
      `reverse` or `load` (an allow-list: any other spelling, a repeat or a missing kind is the same 404; decision 0038 lets a signed-in member ask for both);
@@ -54,8 +54,17 @@ HEADROOM_PATHS = (
     "/headroom/export",
 )  # a path ending in one of these takes a `kind`, and only reverse or load
 ALLOWED_METHODS = ("GET", "HEAD")
-# The one exception to read-only: a member submits a scenario run (decision 0081 point 5.3). Every other method and path stays 405.
-WRITE_ROUTES = frozenset({("POST", "/v1/scenarios/runs")})
+# The exceptions to read-only: a member submits a scenario run (decision 0081 point 5.3) and names a run of their own (#1727). Every other method and
+# path stays 405. A path is the contract's template; a `{name}` segment is one path segment.
+WRITE_ROUTES = frozenset({("POST", "/v1/scenarios/runs"), ("PATCH", "/v1/scenarios/runs/{run_id}")})
+WRITE_ROUTE_PATTERNS = tuple(
+    (m, re.compile(re.sub(r"\\\{\w+\\\}", "[^/]+", re.escape(p)))) for m, p in sorted(WRITE_ROUTES)
+)
+
+
+def is_write_route(method: str, path: str) -> bool:
+    """Whether the method and the request's path are one of WRITE_ROUTES."""
+    return any(m == method and rx.fullmatch(path) for m, rx in WRITE_ROUTE_PATTERNS)
 # Set in the scope of a HEAD request, which the handler sees as GET: a byte route may then answer with its headers alone, its Content-Length the length the
 # GET would send, without reading, hashing or recording a delivery (the dataset files).
 HEAD_KEY = "pgdt.head"
@@ -416,7 +425,7 @@ class DisclosureMiddleware:
                 )
 
         unsupported = (
-            method not in ALLOWED_METHODS and (method, path) not in WRITE_ROUTES
+            method not in ALLOWED_METHODS and not is_write_route(method, path)
         )  # answered 405 before anything else, and logged like every other request (probing is what the log is for)
         opened = path in self.open_paths and not unsupported
         public = path in PUBLIC_PATHS and not unsupported

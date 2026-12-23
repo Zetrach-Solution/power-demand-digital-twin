@@ -1,6 +1,6 @@
 """The implemented routes sit inside the contract: dt/api/openapi.yaml is the file under contract (the draft of PGDT_state/platform/openapi_draft.yaml).
 
-Every route the application serves is a path of the contract, GET only but the one write route (POST /v1/scenarios/runs), and every operation id is unique. The reverse (every contract path implemented)
+Every route the application serves is a path of the contract, GET only but the write routes (POST /v1/scenarios/runs, PATCH /v1/scenarios/runs/{run_id}), and every operation id is unique. The reverse (every contract path implemented)
 is not asserted yet: the endpoints land in slices, and the list below says which are still to come, so a forgotten one cannot hide.
 Every route also has the shape `api.route` gives a new one (its grain and the tables it reads declared) and a description in the contract, or is a known gap.
 """
@@ -33,23 +33,26 @@ def _implemented():
     return out
 
 
-WRITE_PATH = "/v1/scenarios/runs"   # the one write route (dt/api/app.py WRITE_ROUTES): POST, beside the GET that lists the caller's runs (#1478)
+WRITE_PATH = "/v1/scenarios/runs"   # the submit (dt/api/app.py WRITE_ROUTES): POST, beside the GET that lists the caller's runs (#1478)
+RENAME_PATH = "/v1/scenarios/runs/{run_id}"   # the rename (#1727): PATCH, beside the GET of the run's status
+WRITES = {WRITE_PATH: {"get", "post"}, RENAME_PATH: {"get", "patch"}}
 
 
-def test_every_implemented_route_is_a_path_of_the_contract_and_get_only_but_the_one_post():
+def test_every_implemented_route_is_a_path_of_the_contract_and_get_only_but_the_write_routes():
     impl = _implemented()
     assert impl and set(impl) <= set(SPEC["paths"]), sorted(set(impl) - set(SPEC["paths"]))
     for path, methods in impl.items():
-        want = {"get", "post"} if path == WRITE_PATH else {"get"}
+        want = WRITES.get(path, {"get"})
         assert methods == sorted(m.upper() for m in want) and set(SPEC["paths"][path]) == want, path
     assert {(m, p) for p, ms in impl.items() for m in ms if m != "GET"} == set(api.WRITE_ROUTES)
 
 
-def test_the_contract_has_only_get_operations_but_the_one_post_with_unique_operation_ids_and_a_security_story():
+def test_the_contract_has_only_get_operations_but_the_write_routes_with_unique_operation_ids_and_a_security_story():
     ids = [op["operationId"] for item in SPEC["paths"].values() for op in item.values()]
     assert len(ids) == len(set(ids)) >= 18
-    assert all(set(item) == {"get"} for path, item in SPEC["paths"].items() if path != WRITE_PATH)
-    assert set(SPEC["paths"][WRITE_PATH]) == {"get", "post"} and SPEC["paths"][WRITE_PATH]["post"]["operationId"] == "submitScenarioRun"
+    assert all(set(item) == WRITES.get(path, {"get"}) for path, item in SPEC["paths"].items())
+    assert SPEC["paths"][WRITE_PATH]["post"]["operationId"] == "submitScenarioRun"
+    assert SPEC["paths"][RENAME_PATH]["patch"]["operationId"] == "updateScenarioRun"
     assert SPEC["openapi"].startswith("3.1") and SPEC["security"] == [{"bearer": []}]
 
 

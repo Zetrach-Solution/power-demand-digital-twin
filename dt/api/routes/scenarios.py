@@ -4,6 +4,7 @@ succeeded, its KPIs (GET /v1/scenarios/runs/{run_id}/kpis; 409 `not_ready` befor
 and one station's hourly delta (GET .../stations/{key}/hourly, #1564, from scenario.scenario_result_hourly), and every served station's hours as one
 CSV file (GET .../hourly/export, #1650).
 A member finds their own runs again in GET /v1/scenarios/runs (#1478): the token's subject's runs, newest first, in pages with an opaque page token.
+A member names a run of their own with PATCH /v1/scenarios/runs/{run_id} (#1727): its display_name, never part of the spec or its hash.
 
 The submit validates the body with `pddt_scenarios.spec.ScenarioSpec` (its bounds and its cost cap; 422 otherwise), then, in one transaction of the
 caller's organisation, reuses that organisation's open or succeeded run of the same spec hash or inserts a queued one, and triggers `scenario_run` in
@@ -33,6 +34,7 @@ import hashlib
 import json
 import logging
 import threading
+import unicodedata
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -73,6 +75,9 @@ NOT_SERVED = {
     "code": "not_served",
     "message": "the run's hours are not served: it holds more stations than the serving bound",
 }
+INVALID_NAME = {"code": "invalid", "message": "the body is not a valid display name"}
+# a run's name (#1727): the column's bound, and the rename body's bytes (80 characters of up to 4 bytes, JSON-escaped, with the key)
+DISPLAY_NAME_MAX, DISPLAY_NAME_BODY_MAX = 80, 1024
 KPI_LIMIT_DEFAULT, KPI_LIMIT_MAX = 1000, 5000  # KPI rows per page
 RUNS_PAGE_DEFAULT, RUNS_PAGE_MAX = 20, 100  # a member's runs per page of the list
 STATUS_ROUTE = "/api/v1/scenarios/runs/{run_id}"  # as the client sees it: the gateway strips /api
@@ -123,11 +128,13 @@ def run_answer(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def run_listed(row: dict[str, Any]) -> dict[str, Any]:
-    """A run as the list and the status route both answer it (#1726, Google AIP-131): its status's five fields, its modifications and its base case."""
+    """A run as the list and the status route both answer it (#1726, Google AIP-131): its status's five fields, its modifications, its base case and
+    the member's name of it, null when none (#1727)."""
     return {
         **run_answer(row),
         "modifications": modifications_of(row),
         "base_case": base_case_of(row),
+        "display_name": row.get("display_name"),
     }
 
 
@@ -316,6 +323,49 @@ def add_routes(
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         if row is None:
             return run_not_found(request)
+        return run_listed(row)
+
+    @router.patch(
+        "/v1/scenarios/runs/{run_id}",
+        **api.route("area_hourly", [], organisation_writes=["scenario.scenario_run"]),
+    )  # the status route's answer: the same grain
+    async def update_scenario_run(request: Request, run_id: str) -> Any:
+        """Name or rename one of the caller's own runs (#1727, AIP-134 partial update of the AIP-148 display_name): the body is {"display_name": a
+        string or null}, surrounding whitespace stripped, an empty name stored as null. 200 with the run as the list names it; 403 when the token names
+        no single organisation or subject; 422 for a body that is not valid; the one 404 for a run that is not the caller's own; 503 as the submit route.
+        Each request is one line of the disclosure audit, which never holds the name."""
+        organisation, subject = request.scope.get("organisation"), request.scope.get("subject")
+
+        def audit(decision: str, found: str | None = None) -> None:
+            disclosure.record_write(
+                subject=subject,
+                organisation=organisation,
+                spec_hash=None,
+                decision=decision,
+                run_id=found,
+            )
+
+        if disclosure.audit_problem() is not None:  # no line can be kept: nothing is written
+            return JSONResponse(status_code=503, content=UNAVAILABLE)
+        if not all(isinstance(v, str) and v for v in (organisation, subject)):
+            audit("no-organisation")
+            return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
+        name = display_name_of(await read_bounded(request, DISPLAY_NAME_BODY_MAX))
+        if name is False:
+            audit("invalid")
+            return JSONResponse(status_code=422, content=INVALID_NAME)
+        try:
+            row = await run_in_threadpool(
+                lambda: runs().rename(organisation, subject, run_id, name or None)
+            )
+        except Exception as e:  # as the submit route
+            log.warning("the scenario run rename is unavailable: %s", type(e).__name__)
+            audit("unavailable")
+            return JSONResponse(status_code=503, content=UNAVAILABLE)
+        if row is None:
+            audit("not-found")
+            return run_not_found(request)
+        audit("renamed" if name else "cleared", str(row["run_id"]))
         return run_listed(row)
 
     @router.get(
@@ -604,6 +654,27 @@ def kpi_page(query: Any) -> tuple[int, tuple[str, str]] | None:
             return None
         after = (pair[0], pair[1])
     return int(text), after
+
+
+def display_name_of(raw: bytes | None) -> str | None | bool:
+    """The name a rename body sets, stripped: a string, "" or None to clear it; or False for a body that is not exactly {"display_name": string or
+    null} (`additionalProperties: false`), over its byte bound, or a name over DISPLAY_NAME_MAX characters or with a control character (the column's
+    CHECK, migrate_pub_202612231700)."""
+    try:
+        body = json.loads(raw) if raw is not None else None
+    except (ValueError, UnicodeDecodeError):
+        return False
+    if not isinstance(body, dict) or set(body) != {"display_name"}:
+        return False
+    name = body["display_name"]
+    if name is None:
+        return None
+    if not isinstance(name, str):
+        return False
+    name = name.strip()
+    if len(name) > DISPLAY_NAME_MAX or any(unicodedata.category(c) == "Cc" for c in name):
+        return False
+    return name
 
 
 def modifications_of(row: dict[str, Any]) -> list[Any]:

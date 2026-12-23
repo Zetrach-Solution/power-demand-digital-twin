@@ -1885,6 +1885,47 @@
      "x-reads-organisation": [
       "scenario.scenario_run"
      ]
+    },
+    "patch": {
+     "description": "Name or rename one of the caller's own runs (#1727, AIP-134 partial update of the AIP-148 display_name): the body is {\"display_name\": a\nstring or null}, surrounding whitespace stripped, an empty name stored as null. 200 with the run as the list names it; 403 when the token names\nno single organisation or subject; 422 for a body that is not valid; the one 404 for a run that is not the caller's own; 503 as the submit route.\nEach request is one line of the disclosure audit, which never holds the name.",
+     "operationId": "update_scenario_run_v1_scenarios_runs__run_id__patch",
+     "parameters": [
+      {
+       "in": "path",
+       "name": "run_id",
+       "required": true,
+       "schema": {
+        "title": "Run Id",
+        "type": "string"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {}
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Update Scenario Run",
+     "x-grain": "area_hourly",
+     "x-reads": [],
+     "x-writes-organisation": [
+      "scenario.scenario_run"
+     ]
     }
    },
    "/v1/scenarios/runs/{run_id}/export": {
@@ -3137,6 +3178,13 @@
     "GET"
    ],
    "scenario_run_status"
+  ],
+  [
+   "/v1/scenarios/runs/{run_id}",
+   [
+    "PATCH"
+   ],
+   "update_scenario_run"
   ],
   [
    "/v1/scenarios/runs/{run_id}/kpis",
