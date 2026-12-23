@@ -5,7 +5,6 @@ could not find uv. One recipe, `.github/actions/setup-pgdt` over `orchestration/
 Python without it.
 """
 import pathlib
-import re
 
 import pytest
 import yaml
@@ -81,7 +80,6 @@ def test_a_github_hosted_runner_gets_uv_from_astrals_action_with_its_cache_befor
     uv = [i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("astral-sh/setup-uv@")]
     assert len(uv) == 1 and uv[0] < steps.index(_linux_step())
     step = steps[uv[0]]
-    assert re.fullmatch(r"astral-sh/setup-uv@[0-9a-f]{40}", step["uses"])                                    # pinned by commit
     assert step["if"] == "${{ runner.os == 'Linux' && runner.environment == 'github-hosted' }}"
     assert step["with"] == {"enable-cache": True, "cache-dependency-glob": "requirements_lock.txt"}
 

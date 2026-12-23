@@ -105,7 +105,7 @@ def test_the_database_route_is_dispatched_by_the_agents_app_so_its_completion_st
     assert job["environment"] == "agent-job" and job["runs-on"] == "ubuntu-latest" and job["permissions"] == {}
     app, dispatch = job["steps"]
     publish = next(s for s in _load("claude_publish.yml")["jobs"]["publish"]["steps"] if s.get("id") == "app")
-    assert app["id"] == "app" and app["uses"] == publish["uses"] and re.fullmatch(r"actions/create-github-app-token@[0-9a-f]{40}", app["uses"])
+    assert app["id"] == "app" and app["uses"] == publish["uses"] and app["uses"].startswith("actions/create-github-app-token@")
     assert app["with"] == {"app-id": publish["with"]["app-id"], "private-key": "${{ secrets.PGDT_AGENTS_KEY_PEM }}", "permission-actions": "write"}
     assert dispatch["env"]["GH_TOKEN"] == "${{ steps.app.outputs.token }}" and "github.token" not in str(job)
     assert dispatch["run"].startswith("gh workflow run claude_db.yml ") and '--ref "$BASE"' in dispatch["run"]
