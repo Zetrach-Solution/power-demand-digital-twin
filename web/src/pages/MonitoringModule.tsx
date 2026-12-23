@@ -1,5 +1,5 @@
 import { Crosshair, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { useBundle, useKeyNumbers } from "@/data/hooks";
@@ -8,6 +8,7 @@ import { langFromSearch } from "@/i18n";
 import { bandSide, coverageRows, STATE_ROW, type CountCell, type CoverageRow } from "@/lib/monitoring";
 import { longDate, nf } from "@/lib/time";
 import { trustFigures, trustRows } from "@/lib/trustFigures";
+import { useModal } from "@/lib/useModal";
 import { useBand } from "@/shell/band";
 import { RouteTabs } from "@/shell/RouteTabs";
 import { at, AreaCardBody, useAccuracyPanel, ValidationPage } from "@/pages/ValidationPage";
@@ -318,21 +319,18 @@ function StatusView({ lang, qs }: { lang: Lang; qs: string }) {
 /**
  * The area card, one click from a grid row (spec-monitoring.md, "The area card"): a modal side sheet from the window's top to its bottom, a bottom sheet on a phone, over a scrim
  * that covers the whole window, top bar and rail included (Designer, Zetrach-Solution/power-grid-dt-history#1542). It holds the card of the Validation view with the monthly
- * ratios drawn as a range, and the year's capture against the key's tolerance band in words, with one neutral shape for either side. Escape and the close button shut it, and the focus
- * goes back to the row that opened it.
+ * ratios drawn as a range, and the year's capture against the key's tolerance band in words, with one neutral shape for either side. Escape, the scrim and the close button shut it, and the focus
+ * goes back to the row that opened it. While it is open the page behind is inert and Tab stays inside it (useModal).
  */
 function AreaSheet({ area, name, lang, onClose }: { area: string; name: string; lang: Lang; onClose: () => void }) {
   const { t } = useTranslation("workbench");
   const { t: ts } = useTranslation("shell");
   const panel = useAccuracyPanel();
   const kn = useKeyNumbers().data;
-  const closeRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  // The scrim and the sheet are the modal's one root: the page behind is inert while it is open, and Tab wraps inside the sheet. Held in state, so the modal rule takes hold
+  // when the root mounts, also when the panel's data comes after the first render.
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const close = useModal(root, onClose);
   const a = panel?.areas.find((x) => x.area === area);
   if (!a) return null;
   const band = (kn as { capture?: { tolerance_band_pct?: unknown } } | undefined)?.capture?.tolerance_band_pct;
@@ -341,11 +339,11 @@ function AreaSheet({ area, name, lang, onClose }: { area: string; name: string; 
     Array.isArray(band) && band.every((v) => typeof v === "number") ? (band as number[]) : undefined,
   );
   return (
-    <>
+    <div ref={setRoot}>
       <div
         className="fixed inset-0 z-40 bg-scrim"
         aria-hidden="true"
-        onClick={onClose}
+        onClick={close}
         data-testid="monitoring-sheet-backdrop"
       />
       <section
@@ -360,11 +358,10 @@ function AreaSheet({ area, name, lang, onClose }: { area: string; name: string; 
             {name}
           </h2>
           <button
-            ref={closeRef}
             type="button"
             className="inline-flex min-h-11 min-w-11 items-center justify-center text-mute hover:text-ink"
             aria-label={ts("Panel, close")}
-            onClick={onClose}
+            onClick={close}
             data-testid="monitoring-sheet-close"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -393,6 +390,6 @@ function AreaSheet({ area, name, lang, onClose }: { area: string; name: string; 
           )}
         </div>
       </section>
-    </>
+    </div>
   );
 }
