@@ -39,10 +39,23 @@ def test_a_files_shard_depends_on_its_path_alone():
 
 def test_pytest_collects_no_other_files_than_the_default_rule():
     """The shards follow pytest's default python_files; a configured pattern would collect files the shard rule does not know."""
+    import tomllib
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "python_files" not in text and "[tool.pytest" not in text
+    assert "python_files" not in text and set(tomllib.loads(text)["tool"]["pytest"]["ini_options"]) == {"addopts"}
     assert not [p for p in ("pytest.ini", "tox.ini", "setup.cfg", "tests/pytest.ini") if (ROOT / p).exists()]
     assert ci_shard.is_test_file("test_a.py") and ci_shard.is_test_file("a_test.py") and not ci_shard.is_test_file("conftest.py")
+
+
+def test_every_run_steals_work_and_names_its_slowest_tests_and_sets_no_worker_count():
+    """addopts reach gates.yml, full_suite.yml and governance/verify.py alike; `-n` stays with them, since a pytest run inside this repository for one test
+    (tests/unit/test_db_test_target.py) would otherwise start workers. worksteal ignores xdist_group, so no test may rely on one (#1733)."""
+    import shlex
+    import tomllib
+    opts = shlex.split(tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["pytest"]["ini_options"]["addopts"])
+    assert opts == ["--dist", "worksteal", "--durations=20", "--durations-min=1"]
+    assert not [o for o in opts if o in ("-n", "--numprocesses") or o.startswith(("-n", "--numprocesses="))]
+    marked = [p.name for p in (ROOT / "tests").rglob("*.py") if p.name != "test_ci_shard.py" and "xdist_group" in p.read_text(encoding="utf-8", errors="replace")]
+    assert not marked, marked
 
 
 @pytest.mark.parametrize("spec", ["0/4", "5/4", "1/0", "a/4", "2", "", "-1/4"])

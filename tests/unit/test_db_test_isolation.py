@@ -54,7 +54,7 @@ def test_no_tool_or_test_writes_to_a_fixed_path_under_the_temp_directory():
             if p.name == "test_db_test_isolation.py":
                 continue
             for ln, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                # A lock file is shared across processes by design (test_dbt_project._lock_path, #855), so it is not a scratch path.
-                if "gettempdir" in line and not re.search(r"getpid|uuid|token|mkdtemp|resolve\(\)\)|\.lock\"", line):
+                # A lock folder is shared across processes by design (test_dbt_project._system_temp, #855), so it is not a scratch path.
+                if "gettempdir" in line and not re.search(r"getpid|uuid|token|mkdtemp|resolve\(\)\)|# a lock folder", line):
                     bad.append(f"{rel}:{ln}: {line.strip()}")
     assert not bad, bad

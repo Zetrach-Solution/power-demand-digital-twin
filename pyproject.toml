@@ -250,6 +250,13 @@ module = ["dt.core.pdf_read", "dt.ingest.fetch_flow_fy2024", "dt.validate.covera
 check_untyped_defs = false
 disable_error_code = ["arg-type", "assignment", "attr-defined", "call-overload", "index", "misc", "type-var", "union-attr", "var-annotated"]
 
+# pytest-xdist work stealing (an idle worker takes queued tests from a busy one) and the slowest tests in every log, which the CI shards are balanced from
+# (#1733). No `-n` here: the workflows and governance/verify.py pass it, and tests/unit/test_db_test_target.py runs pytest inside this repository, where
+# `-n` would start workers for one test; `--dist` with no `-n` runs in one process as before. tests/unit/test_ci_shard.py's pytest runs under a
+# pyproject.toml of its own, so its `-p no:xdist` never meets `--dist`. No test-file pattern either: tests/ci_shard.py follows pytest's default rule.
+[tool.pytest.ini_options]
+addopts = "--dist worksteal --durations=20 --durations-min=1"
+
 # Unit-test coverage (2026-11-24). The full suite (.github/workflows/full_suite.yml: push to main, nightly, by hand) runs under pytest-cov with these
 # settings, prints coverage.py's own report (one row per file; `coverage report --format=markdown` to the step summary) and keeps coverage.xml as a
 # workflow artifact. It is measured and reported, never a gate: there is no fail_under here and none on the command line. Code a test runs in a
