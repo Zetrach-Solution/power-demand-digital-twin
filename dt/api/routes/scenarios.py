@@ -96,7 +96,7 @@ log = logging.getLogger(__name__)
 CURTAILED = ("pv_curtailed_kw", "load_curtailed_kw")
 
 
-def curtailed(rows: list[dict[str, Any]], column: str) -> list[float] | None:
+def curtailed(rows: list[dict[str, Any]], column: str) -> list[Any] | None:
     """The column's values in hour order, or None when any row holds none: an empty column never becomes zeros."""
     values = [r.get(column) for r in rows]
     return None if any(v is None for v in values) else values
