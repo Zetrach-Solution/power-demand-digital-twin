@@ -12,7 +12,10 @@ export const setRequestedYear = (fy: number | null) => {
   requested = fy;
 };
 
-/** The routes that take `fy`, as the contract names them. Scenario routes, `/v1/version` and `/v1/fiscal-years` take none. */
+/**
+ * The routes the web sends `fy` on: every route the contract gives `fy` but `/v1/key-numbers`, whose figures are the published year's whatever year is selected (CLAUDE.md discipline 2:
+ * published figures come only from `docs/key_numbers.json`). Scenario routes, `/v1/version` and `/v1/fiscal-years` take none.
+ */
 export const FY_PATHS = [
   "/v1/files",
   "/v1/bundle",
@@ -37,10 +40,12 @@ export const FY_PATHS = [
   "/v1/stations/{key}/headroom/series",
   "/v1/findings/opening",
   "/v1/copy",
-  "/v1/key-numbers",
 ] as const;
 
-// The list is the contract's: a route whose GET takes `fy` and is missing here, or a listed route that takes none, fails the type check.
+/** The one route the contract gives `fy` that the web never sends it on: the key numbers stay on the published year. */
+type PublishedYearOnly = "/v1/key-numbers";
+
+// The list is the contract's, less `PublishedYearOnly`: a route whose GET takes `fy` and is missing here, or a listed route that takes none, fails the type check.
 type QueryOf<P extends keyof paths> = paths[P] extends { get: { parameters: { query?: infer Q } } }
   ? NonNullable<Q>
   : never;
@@ -49,7 +54,7 @@ type TakesFy = {
 }[keyof paths];
 type Listed = (typeof FY_PATHS)[number];
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
-const fyPathsMatchContract: Same<Listed, TakesFy> = true;
+const fyPathsMatchContract: Same<Listed, Exclude<TakesFy, PublishedYearOnly>> = true;
 void fyPathsMatchContract;
 
 const FY_SET: ReadonlySet<string> = new Set(FY_PATHS);

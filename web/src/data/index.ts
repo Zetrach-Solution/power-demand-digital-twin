@@ -50,7 +50,6 @@ const YEAR_SCOPED = [
   "getHeadroomExport",
   "getHeadroomSeries",
   "getHeadroom",
-  "getKeyNumbers",
   "getCopy",
 ] as const satisfies readonly (keyof GridData)[];
 const base: GridData = earlier

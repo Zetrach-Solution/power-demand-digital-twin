@@ -57,12 +57,11 @@ describe("the pinned fiscal year on the wire", () => {
       () => api.getHeadroomSeries("AREA_A/S01", "reverse"),
       () => api.getHeadroomExport("reverse", "en"),
       () => api.getServiceAreas("/v1/service-areas/abc"),
-      () => api.getKeyNumbers(),
       () => api.getCopy(),
     ])
       expect(await fyOf(call), String(call)).toEqual([["2022"]]);
   });
-  it("never goes on a scenario route, /v1/version, /v1/fiscal-years or a route that takes none", async () => {
+  it("never goes on a scenario route, /v1/version, /v1/fiscal-years, /v1/key-numbers or a route that takes none", async () => {
     setRequestedYear(2022);
     for (const call of [
       () => api.getScenarioBaseCase(),
@@ -73,6 +72,8 @@ describe("the pinned fiscal year on the wire", () => {
       () => api.getScenarioRunHourlyExport(run, "en"),
       () => api.getBuild(),
       () => api.getFiscalYears(),
+      // The key numbers are the published year's whatever year is selected (CLAUDE.md discipline 2), and `useKeyNumbers`'s key carries no year.
+      () => api.getKeyNumbers(),
       () => api.getStationStatistics("net", "max"),
       () => api.getStationExportCount({ scope: "area", area: "AREA_A" }),
       // Their query keys (`useDatasets`, `useRegisterSources`) carry no year: these pins keep that right.

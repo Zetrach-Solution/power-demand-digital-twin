@@ -314,7 +314,9 @@ glossary term: *fiscal-year selector*.
 **Rows that name the served year.** A row that states the year of the build on screen reads `{fy}`, filled by the page
 with the selected year: the titles, the time bar, the statistics over the hours on screen, headroom over the year and
 `Period, FY2024` (a key is a name, so it keeps its year). A row that carries a `{kn:…}` figure or a validation result
-keeps the year that figure was computed for, as do the rows that name a source vintage or a load plan. A row the API
+keeps the year that figure was computed for, as do the rows that name a source vintage or a load plan. The key numbers
+are the published `docs/key_numbers.json` year's whatever year is selected (the page sends no `fy` for them), so a
+`{kn:…}` figure and the year its row names never change with the selector. A row the API
 writes into a file ("Series export, title", "Export file, list, units", `headroom.md`'s "memberReason.negativeDemand")
 keeps its year too: the export routes take no `fy` and fill no `{fy}`. The screen's year statistics, the substation
 export and the series download read routes that take no `fy`, so the page offers them only while the API's default

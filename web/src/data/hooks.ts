@@ -78,8 +78,12 @@ export const useAreaFrame = (hour: number, variable: Variable) =>
     staleTime: Infinity,
     placeholderData: (previous) => previous,
   });
+/**
+ * The key numbers: the published year's whatever year is selected (CLAUDE.md discipline 2). GET /v1/key-numbers is sent no `fy` (it is not in `FY_PATHS`), so the key carries no
+ * year.
+ */
 export const useKeyNumbers = () =>
-  useQuery({ queryKey: useYearKey()(["key-numbers"]), queryFn: () => gridData.getKeyNumbers(), ...FOREVER });
+  useQuery({ queryKey: ["key-numbers"], queryFn: () => gridData.getKeyNumbers(), ...FOREVER });
 /**
  * The register's sources: rows only where the build serves them to this caller; a refusal or a missing route is no rows, so the tab is not drawn. GET /v1/register-sources takes no
  * `fy` (it is not in `FY_PATHS`), so the key carries no year.

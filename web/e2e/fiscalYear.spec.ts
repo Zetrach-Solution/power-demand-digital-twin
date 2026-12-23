@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "./base";
 import { mapArrives, show } from "./helpers";
+import { createFixtureData } from "../src/data/fixture";
+import { SERVED_COPY } from "../src/data/strings.served";
+import { trustFigures } from "../src/lib/trustFigures";
 
 // The fiscal-year selector (#1946): the shell lists the published years, opens on the latest, keeps the choice in the address as `fy`, and every row that states the
 // served year names the selected one. The default fixture serves one year; `?fiscalYears=two` (src/data/index.ts) also serves an FY2022 build.
@@ -16,7 +19,8 @@ const timeText = async (page: Page) => {
   return page.getByTestId("cursor-text").or(page.getByTestId("phone-hour")).first();
 };
 // The Method page's line on the values' year and build, a row that states the served year. The Japanese is written as escapes (the language rule).
-const methodYear = (page: Page) => page.getByText(/The values are for FY\d{4}|\u{5024}\u{306f}\d{4}\u{5e74}\u{5ea6}\u{306e}\u{3082}\u{306e}/u);
+const methodYear = (page: Page) =>
+  page.getByText(/The values are for FY\d{4}|\u{5024}\u{306f}\d{4}\u{5e74}\u{5ea6}\u{306e}\u{3082}\u{306e}/u);
 
 for (const { lang, named } of LANGS) {
   test.describe(`the fiscal-year selector, ${lang}`, () => {
@@ -50,6 +54,23 @@ for (const { lang, named } of LANGS) {
       // Another page on that year names it in its rows.
       await page.goto(`/docs/method?lang=${lang}&fiscalYears=two&fy=2022`);
       await expect(methodYear(page)).toContainText(named(2022));
+    });
+
+    test("on FY2022 the key numbers stay on the published year: the headline figure and its FY2024 label are unchanged", async ({
+      page,
+    }) => {
+      // GET /v1/key-numbers is sent no `fy` (CLAUDE.md discipline 2: published figures come only from docs/key_numbers.json).
+      const f = trustFigures(await createFixtureData("member").getKeyNumbers(), lang);
+      // The row up to its first slot after the headline figure: "Of the {headline} substations in the register, ".
+      const copy = SERVED_COPY.workbench![lang]!;
+      const headline = copy["Method, trust, tiers"]!.split("{compared}")[0]!.replace("{headline}", f.headline!);
+      await page.goto(`/docs/method?lang=${lang}&fiscalYears=two&fy=2022`);
+      await expect(methodYear(page)).toContainText(named(2022));
+      await expect(page.getByTestId("method-trust")).toContainText(headline);
+      await page.goto(`/monitoring/validation?lang=${lang}&fiscalYears=two&fy=2022`);
+      await expect(page.getByTestId("accuracy-header")).toContainText(copy["Accuracy, scope"]!);
+      await expect(page.getByTestId("accuracy-header")).toContainText(named(2024));
+      expect(fyOf(page)).toBe("2022");
     });
 
     test("on FY2022 the readers of routes without fy are off: no year statistic to choose, no export, and they are back on the default year", async ({
