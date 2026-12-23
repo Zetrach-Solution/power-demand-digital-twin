@@ -157,6 +157,9 @@ def database(case=None):
     con = duckdb.connect()
     con.execute("attach ':memory:' as pgdt_pub")
     con.execute("create schema pgdt_pub.pub")
+    con.execute("create schema pgdt_pub.metadata")
+    con.execute("create table pgdt_pub.metadata.build_info (run_id varchar primary key, fiscal_year integer not null)")
+    con.execute("insert into pgdt_pub.metadata.build_info values ('r0', 2024), ('r1', 2024)")          # the fixtures' year, FY2024
     con.execute("create table pgdt_pub.pub.station_series (run_id varchar, station_key varchar, net blob, gross blob, pv blob, primary key (run_id, station_key))")
     con.execute("create table pgdt_pub.pub.station_typical (run_id varchar not null, station_key varchar not null, month smallint not null, daytype varchar not null,"
                 " net float[] not null, gross float[] not null, pv float[] not null, primary key (run_id, station_key, month, daytype))")
@@ -172,7 +175,8 @@ def database(case=None):
 
 def run_stage(con, run="r1"):
     """The Python model with dbt's object, without the dt package: source resolves to the attached table, as the pub target resolves it."""
-    dbt = types.SimpleNamespace(config=Config(run), source=lambda s, t: con.table({("pgdt_pub", "estimated_net_flow"): "pgdt_pub.pub.station_series"}[s, t]))
+    dbt = types.SimpleNamespace(config=Config(run), source=lambda s, t: con.table({("pgdt_pub", "estimated_net_flow"): "pgdt_pub.pub.station_series",
+                                                                                   ("pgdt_pub", "build_info"): "pgdt_pub.metadata.build_info"}[s, t]))
     with without_dt():
         return stage.model(dbt, con), dbt.config
 
@@ -215,12 +219,24 @@ def test_the_chunks_are_read_in_key_order_and_the_run_alone():
     assert [len(p) for p in stage.series(con, "r1", chunk=5)] == [5, 0] and stage.CHUNK == 250
 
 
-def test_the_rules_are_unchanged_since_base_and_load_on_the_standard_library_and_numpy():
-    """station_typical is BASE's. hourly_export is not since #1397: its hours and its first hour come from dt/core/fiscal_calendar.py, the same FY2024
-    calendar, which the parity tests above hold value for value."""
+def test_a_run_without_a_record_stops_and_an_fy2027_record_takes_its_own_calendar():
+    with pytest.raises(ValueError, match="run r9 is not in metadata.build_info"):
+        run_stage(database(), run="r9")
+    leap = [{"key": "A/1", **{v: np.ones(8784, dtype="<f2").tobytes() for v in VARIABLES}}]
+    con = database(leap)
+    con.execute("update pgdt_pub.metadata.build_info set fiscal_year = 2027 where run_id = 'r1'")
+    assert len(run_stage(con)[0].fetchall()) == 24
+    with pytest.raises(RuntimeError, match="shape"):
+        run_stage(database(leap))                                               # an 8,784-hour series under an FY2024 record
+
+
+def test_the_rules_are_bases_but_the_runs_year_and_load_on_the_standard_library_and_numpy():
+    """station_typical is BASE's but the run's year (#1924), which it passes to hourly_export.typical_days. hourly_export is not since #1397: its hours
+    and its first hour come from dt/core/fiscal_calendar.py, the same FY2024 calendar, which the parity tests above hold value for value."""
     got = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE}:dt/publish/station_typical.py"], capture_output=True, text=True, encoding="utf-8")
     if got.returncode == 0:
-        assert got.stdout == RULES["station_typical"].read_text(encoding="utf-8")
+        new = RULES["station_typical"].read_text(encoding="utf-8")
+        assert "he.typical_days(decode(r[v]))" in got.stdout and "he.typical_days(decode(r[v]), year)" in new and "def rows(series_rows, year):" in new
     own = {"dt.core.fiscal_calendar"}                                             # the one dt module hourly_export imports, which the stage places first
     for path in (STAGE, RULES["hourly_export"], CALENDAR):                        # what a module imports when it loads: its top-level statements
         body = ast.parse(path.read_text(encoding="utf-8")).body

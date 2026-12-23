@@ -190,8 +190,10 @@ def database(case=FIXTURE):
     its ranks in both tables."""
     con = duckdb.connect()
     con.execute("attach ':memory:' as pgdt_pub")
-    for schema in ("pub", "pub_internal"):
+    for schema in ("pub", "pub_internal", "metadata"):
         con.execute(f"create schema pgdt_pub.{schema}")
+    con.execute("create table pgdt_pub.metadata.build_info (run_id varchar primary key, fiscal_year integer not null)")    # the stop tests' year
+    con.execute("insert into pgdt_pub.metadata.build_info values ('r0', 2024), ('r1', 2024)")
     con.execute("create table pgdt_pub.pub.station (run_id varchar, station_key varchar, utility varchar, rank_eligible_member boolean, primary key (run_id, station_key))")
     con.execute("create table pgdt_pub.pub_internal.station_internal (run_id varchar, station_key varchar, rank_eligible_strict boolean, primary key (run_id, station_key))")
     con.execute("create table pgdt_pub.pub.station_series (run_id varchar, station_key varchar, net blob, gross blob, pv blob, primary key (run_id, station_key))")

@@ -51,7 +51,7 @@ PUB = VARS["pub_target"]
 BASE = "2aba68c878c273195c01cf38221077deb9c8dd60"                              # main before #1591 retired the loader
 FILES = {"hourly_export_file": DBT / PUB["hourly_export_file"], "disclosure_rules_file": DBT / PUB["disclosure_rules_file"],
          "station_frames_file": DBT / PUB["station_frames_file"], "fiscal_calendar_file": DBT / PUB["fiscal_calendar_file"]}
-HOURS = 8760
+FY, HOURS = 2024, 8760                                                          # the fixtures' year, as the run's record holds it
 VARIABLES = ("net", "pv", "demand")
 
 
@@ -106,13 +106,16 @@ NAN = {**FIXTURE, "series": [_row("B/2", np.random.default_rng(1), nan=True) if 
 def base(tmp_path_factory):
     """The loader and its rule as they were at BASE, imported from copies; the loader imports the rule at BASE."""
     folder, files = tmp_path_factory.mktemp("base"), {}
-    for name, path in (("station_frames", "dt/publish/station_frames.py"), ("load_frames", "db/pub/load_frames.py")):
+    for name, path in (("hourly_export", "dt/publish/hourly_export.py"), ("station_frames", "dt/publish/station_frames.py"), ("load_frames", "db/pub/load_frames.py")):
         got = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE}:{path}"], capture_output=True, text=True, encoding="utf-8")
         if got.returncode != 0:
             pytest.skip(f"this clone does not hold {BASE}")
         files[name] = folder / f"{name}_at_base.py"
         files[name].write_text(got.stdout, encoding="utf-8")
     with pytest.MonkeyPatch.context() as mp:
+        export = _load("hourly_export_at_base", files["hourly_export"])            # BASE's rule read the year's hours from BASE's export (#1924 removed them)
+        mp.setattr(dt.publish, "hourly_export", export, raising=False)
+        mp.setitem(sys.modules, "dt.publish.hourly_export", export)
         rule = _load("station_frames_at_base", files["station_frames"])
         mp.setattr(dt.publish, "station_frames", rule, raising=False)
         mp.setitem(sys.modules, "dt.publish.station_frames", rule)
@@ -211,6 +214,8 @@ def database(case=FIXTURE, coverage=None):
     con.execute("create table pgdt_pub.pub.frames (run_id varchar not null, variable varchar not null, frame blob not null, column_order varchar[] not null,"
                 " primary key (run_id, variable))")
     con.execute("create table pgdt_pub.metadata.build_definition (run_id varchar, name varchar, value varchar, unit varchar, primary key (run_id, name))")
+    con.execute("create table pgdt_pub.metadata.build_info (run_id varchar primary key, fiscal_year integer not null)")
+    con.execute(f"insert into pgdt_pub.metadata.build_info values ('r0', {FY}), ('r1', {FY})")
     con.executemany("insert into pgdt_pub.pub.station values ('r1', ?)", [[k] for k in case["roster"]])
     con.executemany("insert into pgdt_pub.pub.service_area values ('r1', ?, ?, ?)", [[k, geometry(t), c] for k, c, t in case["units"]])
     con.executemany("insert into pgdt_pub.pub.station_series values (?, ?, ?, ?, ?)", [["r1", r["key"], r["net"], r["gross"], r["pv"]] for r in case["series"]]
@@ -228,7 +233,8 @@ def database(case=FIXTURE, coverage=None):
 def run_stage(con, run="r1"):
     refs = {"stg_pub__key_number": "key_number_stage", "pub_service_area": "pgdt_pub.pub.service_area", "pub_station": "pgdt_pub.pub.station"}
     dbt = types.SimpleNamespace(config=Config(run), ref=lambda name: con.table(refs[name]),
-                                source=lambda s, t: con.table({("pgdt_pub", "estimated_net_flow"): "pgdt_pub.pub.station_series"}[s, t]))
+                                source=lambda s, t: con.table({("pgdt_pub", "estimated_net_flow"): "pgdt_pub.pub.station_series",
+                                                               ("pgdt_pub", "build_info"): "pgdt_pub.metadata.build_info"}[s, t]))
     with without_dt():
         return stage.model(dbt, con), dbt.config
 
@@ -273,8 +279,8 @@ def test_both_stop_on_a_frame_col_gap_and_on_nan_hours_of_a_placed_unit(base, tm
 
 def test_both_stop_on_a_pv_frame_whose_counts_differ_from_the_net_frames(base, tmp_path, monkeypatch):
     def short(build):
-        def wrapped(keys, series_by_key, placed_by_key, variable="net"):
-            return build(keys, {k: s for k, s in series_by_key.items() if variable != "pv" or k != "B/2"}, placed_by_key, variable=variable)
+        def wrapped(keys, series_by_key, placed_by_key, *year, variable="net"):                  # BASE's build had no year (#1924)
+            return build(keys, {k: s for k, s in series_by_key.items() if variable != "pv" or k != "B/2"}, placed_by_key, *year, variable=variable)
         return wrapped
     monkeypatch.setattr(base.rule, "build", short(base.rule.build))
     with pytest.raises(SystemExit) as was:
@@ -284,7 +290,7 @@ def test_both_stop_on_a_pv_frame_whose_counts_differ_from_the_net_frames(base, t
     by_field = {f: {r["key"]: r[f] for r in FIXTURE["series"]} for f in ("net", "pv", "gross")}
     keys, placed = stage.units([(k, c, t or "") for k, c, t in FIXTURE["units"]], 8, FIXTURE["roster"])     # as the stage reads them: '' for a JSON null
     with pytest.raises(ValueError) as now:
-        stage.frames(types.SimpleNamespace(**{**vars(rule), "build": short(rule.build)}), keys, placed, by_field)
+        stage.frames(types.SimpleNamespace(**{**vars(rule), "build": short(rule.build)}), keys, placed, by_field, FY)
     assert str(was.value) == str(now.value) == "stop: the pv frame and the net frame differ in their blank units, which one rule over the same units cannot produce"
 
 
@@ -308,10 +314,11 @@ def test_the_series_are_read_in_chunks_in_key_order_for_the_run_alone():
     assert all(got[f][r["key"]] == r[f] for r in FIXTURE["series"] for f in ("net", "pv", "gross"))
 
 
-def test_the_rule_is_unchanged_since_base_and_the_stage_loads_on_the_standard_library_and_numpy():
+def test_the_rule_is_bases_but_the_runs_year_and_the_stage_loads_on_the_standard_library_and_numpy():
     got = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE}:dt/publish/station_frames.py"], capture_output=True, text=True, encoding="utf-8")
-    if got.returncode == 0:
-        assert got.stdout == FILES["station_frames_file"].read_text(encoding="utf-8")
+    if got.returncode == 0:                                                     # #1924: the hours are the run's recorded year's, not hourly_export's constant;
+        new = FILES["station_frames_file"].read_text(encoding="utf-8")          # the parity tests above hold the bytes BASE's rule gave
+        assert "he.HOURS" in got.stdout and "HOURS" not in new and "def build(keys, series_by_key, placed_by_key, year, variable=\"net\"):" in new
     for path in (STAGE, *FILES.values()):
         imported = set(re.findall(r"(?m)^(?:import|from) (\w+)", path.read_text(encoding="utf-8")))
         assert imported <= set(sys.stdlib_module_names) | {"numpy", "dt"}, (path.name, imported)

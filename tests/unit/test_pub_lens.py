@@ -140,13 +140,17 @@ def write(tmp_path, case):
 def base(tmp_path_factory):
     """The loader and its rules as they were at BASE, imported from copies; the loader imports the rules at BASE."""
     folder, files = tmp_path_factory.mktemp("base"), {}
-    for name, path in (("lens", "dt/publish/lens.py"), ("lens_geometry", "dt/publish/lens_geometry.py"), ("load_lens", "db/pub/load_lens.py")):
+    for name, path in (("hourly_export", "dt/publish/hourly_export.py"), ("lens", "dt/publish/lens.py"), ("lens_geometry", "dt/publish/lens_geometry.py"),
+                       ("load_lens", "db/pub/load_lens.py")):
         got = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE}:{path}"], capture_output=True, text=True, encoding="utf-8")
         if got.returncode != 0:
             pytest.skip(f"this clone does not hold {BASE}")
         files[name] = folder / f"{name}_at_base.py"
         files[name].write_text(got.stdout, encoding="utf-8")
     with pytest.MonkeyPatch.context() as mp:
+        export = _load("hourly_export_at_base", files["hourly_export"])            # BASE's rule read the year's hours from BASE's export (#1924 removed them)
+        mp.setattr(dt.publish, "hourly_export", export, raising=False)
+        mp.setitem(sys.modules, "dt.publish.hourly_export", export)
         geometry_rule = _load("lens_geometry_at_base", files["lens_geometry"])
         mp.setattr(dt.publish, "lens_geometry", geometry_rule, raising=False)
         mp.setitem(sys.modules, "dt.publish.lens_geometry", geometry_rule)
@@ -253,7 +257,7 @@ def database(tmp_path, case=FIXTURE, build=True):
     con.execute("attach ':memory:' as pgdt_pub")
     for schema in ("pub", "metadata"):
         con.execute(f"create schema pgdt_pub.{schema}")
-    con.execute("create table pgdt_pub.metadata.build_info (run_id varchar primary key)")
+    con.execute("create table pgdt_pub.metadata.build_info (run_id varchar primary key, fiscal_year integer not null)")
     con.execute("create table pgdt_pub.metadata.build_definition (run_id varchar, name varchar, value varchar, unit varchar, primary key (run_id, name))")
     con.execute("create table pgdt_pub.pub.station (run_id varchar, station_key varchar, primary key (run_id, station_key))")
     con.execute("create table pgdt_pub.pub.station_series (run_id varchar, station_key varchar, net blob, gross blob, pv blob, primary key (run_id, station_key))")
@@ -262,7 +266,7 @@ def database(tmp_path, case=FIXTURE, build=True):
                 " geometry json, primary key (run_id, lens, unit_index))")
     con.execute("create table pgdt_pub.pub.lens_frame (run_id varchar not null, lens varchar not null, variable varchar not null, frame blob not null,"
                 " primary key (run_id, lens, variable))")
-    con.execute("insert into pgdt_pub.metadata.build_info values ('r0')" + (", ('r1')" if build else ""))
+    con.execute("insert into pgdt_pub.metadata.build_info values ('r0', 2024)" + (", ('r1', 2024)" if build else ""))      # the fixtures' year
     con.execute("insert into pgdt_pub.metadata.build_definition values ('r0', 'lens_inputs_sha256', 'ab', 'sha256')")
     con.executemany("insert into pgdt_pub.pub.station values (?, ?)", [("r0", "Z/9")] + [("r1", k) for k in case["roster"]])
     for run, r in [("r0", {"key": "Z/9", "net": b"\0\0", "gross": b"\0\0", "pv": b"\0\0"})] + [("r1", r) for r in reversed(case["series"])]:   # out of key order
@@ -360,7 +364,7 @@ def test_the_series_are_read_in_chunks_in_key_order_for_the_run_alone(tmp_path):
 def test_the_rules_are_base_and_prepare_moved_unchanged_and_the_stage_loads_on_the_standard_library_numpy_and_shapely(base):
     got = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE}:dt/publish/lens_geometry.py"], capture_output=True, text=True, encoding="utf-8")
     assert got.stdout == FILES["lens_geometry_file"].read_text(encoding="utf-8")
-    for name in ("build", "shares", "accumulate", "weight_by_unit", "definition_names", "stop"):
+    for name in ("shares", "weight_by_unit", "definition_names", "stop"):          # build and accumulate take the run's year since #1924; the parity tests hold their bytes
         assert inspect.getsource(getattr(base.rule, name)) == inspect.getsource(getattr(lens, name)), name
     assert lens.run_definition_names() == base.loader.definition_names() and base.loader.lens.LensStop.__name__ == lens.LensStop.__name__
     for path in (STAGE, *FILES.values()):

@@ -128,6 +128,8 @@ def old(base, values, tmp_path, monkeypatch, changelog=None):
     monkeypatch.setenv("DT_PUB_CONTAINER", "pgdt_pub_rehearsal")
     monkeypatch.delenv("ALLOW_DB_WRITE", raising=False)
     monkeypatch.setattr(br, "champion_provenance", lambda engine, client=None: ("a" * 40, f"{engine}.3"))
+    real = br.info                                                              # BASE's info had no year (#1924 added it): the loader gets BASE's five fields
+    monkeypatch.setattr(br, "info", lambda *a: {k: v for k, v in real(*a, 2024).items() if k != "fiscal_year"})
     fake = Db()
     monkeypatch.setattr(apply_pub, "psql", fake)
     assert base.main(["--run-id", "r1", "--values", str(tmp_path / "values.txt"), "--tier-notes", str(tmp_path / "tier.json"),
@@ -235,8 +237,9 @@ def test_the_stage_stops_on_a_run_without_a_record_no_values_file_and_a_bad_run_
 
 def test_the_rule_is_bases_and_the_stage_loads_on_the_standard_library_and_numpy():
     got = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE}:dt/publish/build_record.py"], capture_output=True, text=True, encoding="utf-8")
-    if got.returncode == 0:                                                     # the docstring changed; no line below it did
-        assert got.stdout.split('\n"""\n', 1)[1] == RULE.read_text(encoding="utf-8").split('\n"""\n', 1)[1]
+    if got.returncode == 0:                                                     # the docstring changed, and #1924 added the record's year; no other line did
+        from test_build_record import without_the_records_year
+        assert got.stdout.split('\n"""\n', 1)[1] == without_the_records_year(RULE.read_text(encoding="utf-8"))
     for path in (STAGE, RULE, EXPORT):
         imported = {line.split()[1] for line in path.read_text(encoding="utf-8").splitlines() if line.startswith(("import ", "from "))}
         own = {"dt.core.fiscal_calendar"} if path == EXPORT else set()             # the one dt module hourly_export imports, which the stage places first

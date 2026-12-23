@@ -311,7 +311,7 @@ class Config:                                                                   
     def __init__(self, champion, tier, key, run="r1", export=None):
         self.seen = {}
         self.values = {"run_id": run, "champion_file": champion, "tier_notes_file": tier, "key_number_file": key, "build_record_file": str(RULE),
-                       "export_dir": export_dir(pathlib.Path(key).parent) if export is None else export}
+                       "export_dir": export_dir(pathlib.Path(tier).parent) if export is None else export}   # the tier file is the test's own
 
     def __call__(self, **kw):
         self.seen.update(kw)
@@ -390,13 +390,18 @@ def test_a_missing_export_manifest_or_one_without_a_fiscal_year_stops_the_stage(
         run_stage(duckdb.connect(), str(champion_file(tmp_path)), str(tier), str(key), export=str(export))
 
 
+def without_the_records_year(text):
+    """The rule's code below its docstring without what #1924 added (export_year and info's fiscal_year): what a BASE before it held."""
+    body = text.split('\n"""\n', 1)[1]
+    body = body.replace(body[body.index("def export_year("):body.index("def info(")], "").replace(", fiscal_year):\n", "):\n")
+    body = body.replace('    if type(fiscal_year) is not int:\n        raise RecordStop(f"stop: the fiscal year {fiscal_year!r} is not an integer")\n', "")
+    return body.replace('        "fiscal_year": fiscal_year,\n', "")
+
+
 def test_the_rule_is_bases_but_the_records_year_and_the_stage_loads_on_the_standard_library():
     got = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE}:dt/publish/build_record.py"], capture_output=True, text=True, encoding="utf-8")
     if got.returncode == 0:                                                     # the docstring changed, and #1924 added the record's fiscal year; no other line did
-        body = RULE.read_text(encoding="utf-8").split('\n"""\n', 1)[1]
-        body = body.replace(body[body.index("def export_year("):body.index("def info(")], "").replace(", fiscal_year):\n", "):\n")
-        body = body.replace('    if type(fiscal_year) is not int:\n        raise RecordStop(f"stop: the fiscal year {fiscal_year!r} is not an integer")\n', "")
-        assert got.stdout.split('\n"""\n', 1)[1] == body.replace('        "fiscal_year": fiscal_year,\n', "")
+        assert got.stdout.split('\n"""\n', 1)[1] == without_the_records_year(RULE.read_text(encoding="utf-8"))
     for path in (STAGE, RULE):
         imported = {line.split()[1].split(".")[0] for line in path.read_text(encoding="utf-8").splitlines() if line.startswith(("import ", "from "))}
         assert imported <= set(sys.stdlib_module_names), (path.name, imported)

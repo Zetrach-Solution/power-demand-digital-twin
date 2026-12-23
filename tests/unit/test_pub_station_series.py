@@ -47,7 +47,8 @@ MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612230900_station_series_build
 PUB = VARS["pub_target"]
 BASE = "d3675558ebfc599122770db554f6285ebcac5cea"                              # main before #1613 retired the loader
 FILES = {k: DBT / PUB[k] for k in ("product_text_file", "station_card_file", "hourly_export_file", "station_series_file", "fiscal_calendar_file")}
-HOURS = he.HOURS
+FY = 2024                                                                       # the fixtures' year, the export's and the record's
+HOURS = he.fiscal_year_hours(FY)
 
 
 def _load(name, path):
@@ -93,16 +94,16 @@ NOTES = {"version": 1, "stations": {
 DRAWN = ["KANSAI/Alpha", "KANSAI/beta", "KANSAI/z9", "TEPCO/B1", "TEPCO/b2"]                                  # byte order
 
 
-def block(base, extremes=False):
-    """A station file: net, gross and pv, each 8,760 float16 values."""
-    ramp = np.arange(HOURS, dtype=np.float64) / 100.0
+def block(base, extremes=False, hours=HOURS):
+    """A station file: net, gross and pv, each one float16 value per hour of the year."""
+    ramp = np.arange(hours, dtype=np.float64) / 100.0
     net = ramp - base
     if extremes:
         net[:3] = (65504.0, 2.0 ** -24, -0.0)
     return np.stack([net, ramp + 2 * base, ramp * 0 + base / 10]).astype("<f2").tobytes()
 
 
-def write_export(folder, files=None, notes_bytes=None, manifest_files=None, tier_sha=None):
+def write_export(folder, files=None, notes_bytes=None, manifest_files=None, tier_sha=None, year=FY):
     """The export folder as dt/publish/hourly_export.py writes it, and the tier file beside it: (export folder, tier file)."""
     files = files if files is not None else {he.station_path("TEPCO", "e1"): block(1.0, extremes=True), he.station_path("TEPCO", "e2"): block(2.0),
                                              he.station_path("KANSAI", "ez"): block(3.0), he.station_path("KANSAI", "es"): block(4.0),
@@ -115,8 +116,8 @@ def write_export(folder, files=None, notes_bytes=None, manifest_files=None, tier
     manifest = {n: {"sha256": hashlib.sha256(b).hexdigest(), "bytes": len(b)} for n, b in files.items()} if manifest_files is None else manifest_files
     notes = folder / "tier_notes.json"
     notes.write_bytes(notes_bytes)
-    (export / "manifest.json").write_text(json.dumps({"tier_notes_sha256": tier_sha or hashlib.sha256(notes_bytes).hexdigest(), "files": manifest}),
-                                          encoding="utf-8")
+    (export / "manifest.json").write_text(json.dumps({"tier_notes_sha256": tier_sha or hashlib.sha256(notes_bytes).hexdigest(), "files": manifest,
+                                                      "fiscal_year": year}), encoding="utf-8")
     return export, notes
 
 
@@ -124,13 +125,17 @@ def write_export(folder, files=None, notes_bytes=None, manifest_files=None, tier
 def base(tmp_path_factory):
     """The loader and its rule as they were at BASE, imported from copies; the loader imports the rule at BASE."""
     folder, files = tmp_path_factory.mktemp("base"), {}
-    for name, path in (("station_series", "dt/publish/station_series.py"), ("load_station_series", "db/pub/load_station_series.py")):
+    for name, path in (("hourly_export", "dt/publish/hourly_export.py"), ("station_series", "dt/publish/station_series.py"),
+                       ("load_station_series", "db/pub/load_station_series.py")):
         got = subprocess.run(["git", "-C", str(REPO), "show", f"{BASE}:{path}"], capture_output=True, text=True, encoding="utf-8")
         if got.returncode != 0:
             pytest.skip(f"this clone does not hold {BASE}")
         files[name] = folder / f"{name}_at_base.py"
         files[name].write_text(got.stdout, encoding="utf-8")
     with pytest.MonkeyPatch.context() as mp:
+        export = _load("hourly_export_at_base", files["hourly_export"])            # BASE's rule read the year's hours from BASE's export (#1924 removed them)
+        mp.setattr(dt.publish, "hourly_export", export, raising=False)
+        mp.setitem(sys.modules, "dt.publish.hourly_export", export)
         rule = _load("station_series_at_base", files["station_series"])
         mp.setattr(dt.publish, "station_series", rule, raising=False)
         mp.setitem(sys.modules, "dt.publish.station_series", rule)
@@ -197,20 +202,20 @@ class Config:                                                                   
         return self.values[name]
 
 
-def database(roster=None, build=True):
-    """An in-memory DuckDB with pgdt_pub attached as the pub target attaches it: the run r1's record and roster (out of key order), and another run r0
-    with a station, its series and its mean."""
+def database(roster=None, build=True, year=FY):
+    """An in-memory DuckDB with pgdt_pub attached as the pub target attaches it: the run r1's record (of fiscal year `year`) and roster (out of key
+    order), and another run r0 of FY2024 with a station, its series and its mean."""
     con = duckdb.connect()
     con.execute("attach ':memory:' as pgdt_pub")
     for schema in ("pub", "metadata"):
         con.execute(f"create schema pgdt_pub.{schema}")
-    con.execute("create table pgdt_pub.metadata.build_info (run_id varchar primary key)")
+    con.execute("create table pgdt_pub.metadata.build_info (run_id varchar primary key, fiscal_year integer not null)")
     con.execute("create table pgdt_pub.pub.station (run_id varchar, station_key varchar, primary key (run_id, station_key))")
     con.execute("create table pgdt_pub.pub.station_series (run_id varchar not null, station_key varchar not null, net blob not null, gross blob not null,"
                 " pv blob not null, primary key (run_id, station_key))")
     con.execute("create table pgdt_pub.pub.station_mean (run_id varchar not null, station_key varchar not null, mean_net_mw real not null,"
                 " mean_pv_mw real not null, primary key (run_id, station_key))")
-    con.execute("insert into pgdt_pub.metadata.build_info values ('r0')" + (", ('r1')" if build else ""))
+    con.execute("insert into pgdt_pub.metadata.build_info values ('r0', 2024)" + (f", ('r1', {int(year)})" if build else ""))
     con.executemany("insert into pgdt_pub.pub.station values (?, ?)", [("r0", "Z/9")] + [("r1", k) for k in (roster or list(NOTES["stations"]))])
     zero = bytes(2 * HOURS)
     con.execute("insert into pgdt_pub.pub.station_series values ('r0', 'Z/9', ?, ?, ?)", [zero, zero, zero])
@@ -290,6 +295,19 @@ def test_both_stop_alike(base, tmp_path, monkeypatch, name, message):
     assert re.search(message, str(was.value)) and re.search(message, str(now.value)), (str(was.value), str(now.value))
     if name != "another roster":                                                # the loader's remedy named its own order; the stage's names dbt's
         assert str(now.value) == str(was.value)
+
+
+def test_a_two_station_fy2027_export_builds_series_of_8784_hours_and_its_stops_hold_them_to_the_records_year(tmp_path):
+    notes = {"version": 1, "stations": {k: NOTES["stations"][k] for k in ("TEPCO/B1", "TEPCO/b2")}}
+    write_export(tmp_path, {he.station_path("TEPCO", "e1"): block(1.0, hours=8784), he.station_path("TEPCO", "e2"): block(2.0, hours=8784)},
+                 notes_bytes=json.dumps(notes).encode("utf-8"), year=2027)
+    con = database(roster=list(notes["stations"]), year=2027)
+    assert build(con, tmp_path) == {"pub_station_series": 2, "pub_station_mean": 2} and problems(con, STOPS, SERVED) == []
+    assert [(r[1], len(r[2])) for r in tables(con, "r1")] == [("TEPCO/B1", 2 * 8784), ("TEPCO/b2", 2 * 8784)]
+    con.execute("update pgdt_pub.metadata.build_info set fiscal_year = 2024 where run_id = 'r1'")                 # a record of another year
+    assert problems(con, STOPS) == [("stg_pub__station_series: net, gross or pv is not the year's hours of two-byte values", k) for k in ("TEPCO/B1", "TEPCO/b2")]
+    with pytest.raises(ValueError, match="the export is of fiscal year 2027 and run r1's build record of 2024"):
+        run_stage(con, tmp_path)
 
 
 def test_the_stage_alone_stops_on_a_run_without_a_record_no_export_and_a_tier_file_the_card_cannot_read(tmp_path):
