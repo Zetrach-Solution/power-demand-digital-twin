@@ -80,18 +80,24 @@ SCENARIO_SAME_SPEC = (
     "SELECT run_id, status, spec_hash, created_at, updated_at FROM scenario.scenario_run WHERE spec_hash = %s "
     "AND status IN ('queued', 'running', 'succeeded') ORDER BY created_at DESC LIMIT 1"
 )
-# One run, as the list names it: the five status fields, the project as entered and the base case it names (#1726)
-SCENARIO_READ = (
-    "SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
-    "spec_json->'base_case' AS base_case FROM scenario.scenario_run WHERE run_id = %s"
+# One run, as the list names it: the five status fields, the project as entered, the base case it names (#1726) and the member's name of it (#1727)
+SCENARIO_RUN_FIELDS = (
+    "run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
+    "spec_json->'base_case' AS base_case, display_name"
+)
+SCENARIO_READ = f"SELECT {SCENARIO_RUN_FIELDS} FROM scenario.scenario_run WHERE run_id = %s"
+# A member names a run of their own (migrate_pub_202612231700): the one column pub_scenario_w may update, under row-level security on the organisation;
+# the subject narrows it to the member's own runs. No row: an unknown run, another organisation's run and a colleague's run alike.
+SCENARIO_RENAME = (
+    "UPDATE scenario.scenario_run SET display_name = %s WHERE run_id = %s AND subject = %s "
+    f"RETURNING {SCENARIO_RUN_FIELDS}"
 )
 SCENARIO_SPEC = "SELECT spec_json FROM scenario.scenario_run WHERE run_id = %s"  # the project as entered, for a result's file header
 # One subject's runs, newest first, a page at a time after the keyset (created_at, run_id) of the last row of the previous page (#1478). The subject is
 # the token's `sub`; row-level security bounds the organisation. The project as entered is the spec's list of modifications, and the base case it was
 # screened on is the spec's base_case, so two runs are compared only on one (#1488).
 SCENARIO_LIST_COLUMNS = (
-    "SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
-    "spec_json->'base_case' AS base_case FROM scenario.scenario_run WHERE subject = %s"
+    f"SELECT {SCENARIO_RUN_FIELDS} FROM scenario.scenario_run WHERE subject = %s"
 )
 SCENARIO_LIST_ORDER = " ORDER BY created_at DESC, run_id DESC LIMIT %s"
 SCENARIO_LIST_FIRST = SCENARIO_LIST_COLUMNS + SCENARIO_LIST_ORDER
@@ -385,6 +391,25 @@ class ScenarioRuns:
             organisation, lambda conn: list(conn.execute(SCENARIO_SPEC, (key,)).fetchall())
         )
         return rows[0]["spec_json"] if rows else None
+
+    def rename(
+        self, organisation: str, subject: str, run_id: str, display_name: str | None
+    ) -> Row | None:
+        """Sets the subject's own run's display name (None clears it) in the organisation's transaction and returns the run as the list gives it, or
+        None: for a run id that is not a UUID, an unknown run, another organisation's run and a colleague's run alike."""
+        if not isinstance(subject, str) or not subject:
+            raise ValueError("a subject is required")
+        try:
+            key = uuid.UUID(run_id)
+        except (ValueError, TypeError, AttributeError):
+            return None
+        rows = self._as_organisation(
+            organisation,
+            lambda conn: list(
+                conn.execute(SCENARIO_RENAME, (display_name, key, subject)).fetchall()
+            ),
+        )
+        return cast(Row, rows[0]) if rows else None
 
     def list(
         self,

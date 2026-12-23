@@ -57,9 +57,9 @@ def end_state(g=GRANTS):
     expand = {"pub.*": [f"pub.{t}" for t in tables], "pub_internal.*": [f"pub_internal.{t}" for t in internal]}
     out = {}
     for role, spec in g["roles"].items():
-        # column-level UPDATE is the scenario runner's, of a run's progress (migrate_pub_202612152230), and the build role's, of the station roster's
-        # columns (migrate_pub_202612221500 and 202612222000); DELETE is the build role's alone
-        allowed = ({"login", "usage", "select", "insert"} | ({"update"} if role in ("pub_scenario_runner", "pub_build_w") else set())
+        # column-level UPDATE is the scenario runner's, of a run's progress (migrate_pub_202612152230), the scenario writer's, of a run's name
+        # (migrate_pub_202612231700), and the build role's, of the station roster's columns (migrate_pub_202612221500 and 202612222000); DELETE is the build role's alone
+        allowed = ({"login", "usage", "select", "insert"} | ({"update"} if role in ("pub_scenario_runner", "pub_scenario_w", "pub_build_w") else set())
                    | ({"delete"} if role == "pub_build_w" else set()))
         assert not set(spec) - allowed, role
         # column-level SELECT, {table: [columns]} as `update` takes it, is the scenario runner's alone (migrate_pub_202612211300): the table is listed, its columns kept apart
@@ -78,6 +78,7 @@ def end_state(g=GRANTS):
     # the scenario write role: reads and inserts runs, reads their served KPIs, and no schema of the read models; no other role touches schema scenario
     assert out["pub_scenario_w"] == {"usage": ["scenario"], "select": ["scenario.scenario_run", "scenario.scenario_result_kpi", "scenario.scenario_result_hourly"],
                                      "insert": ["scenario.scenario_run"]}
+    assert g["roles"]["pub_scenario_w"]["update"] == {"scenario.scenario_run": ["display_name"]}   # a run's name and nothing else (migrate_pub_202612231700)
     # the scenario runner: reads the runs and updates the four columns of a run's progress, appends their served KPIs, reads a build's base case and its
     # headroom's inputs, nothing else
     assert out["pub_scenario_runner"] == {"usage": ["scenario", "pub", "metadata", "pub_internal"],
@@ -327,7 +328,8 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
                                                                       "pub_202612212000", "pub_202612212359", "pub_202612221200", "pub_202612221500", "pub_202612221801", "pub_202612222000",
                                                                       "pub_202612222201", "pub_202612222300", "pub_202612230100", "pub_202612230200",
                                                                       "pub_202612230300", "pub_202612230400", "pub_202612230500", "pub_202612230600",
-                                                                      "pub_202612230800", "pub_202612230900", "pub_202612231301", "pub_202612231500"]
+                                                                      "pub_202612230800", "pub_202612230900", "pub_202612231301", "pub_202612231500",
+                                                                      "pub_202612231700"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():
