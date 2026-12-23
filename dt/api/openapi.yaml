@@ -27,6 +27,7 @@ info:
     form would break agreement between the map, the card and the export (Lead, 2026-10-22). Every response, whatever its route, status or audience, is
     Cache-Control no-store or private (never public) with Vary Authorization, and carries `Content-Security-Policy: default-src 'none'; object-src 'none';
     base-uri 'none'; frame-ancestors 'none'; form-action 'none'; sandbox` and `X-Content-Type-Options: nosniff`, so no answer renders or frames in a browser.
+    Every answer carries `X-Request-ID`, a server-made UUID that is the key of its access-log row; a member quotes it to report a failure.
     Every file answer carries `Content-Disposition: attachment` with a server-made ASCII filename from one allow-list, never a caller's raw input.
 
     **Nothing is computed in the client.** Every value the screens show (reached90, legend scale, typical days, caps) is a build value.

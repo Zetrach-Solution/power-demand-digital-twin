@@ -154,6 +154,11 @@ def get(app, run_id, method="GET", **claims):
     return call(app, PATH.format(run_id=run_id), method=method, headers=bearer(**({"organization": [ORG]} | claims)))
 
 
+def answered(got):
+    """An answer's body and headers to compare byte for byte: all but the X-Request-ID, which is new on every request (#1792)."""
+    return got["body"], tuple(sorted((k, v) for k, v in got["headers"].items() if k != b"x-request-id"))
+
+
 # ---- the claim -----------------------------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize(
     "claim, want",
@@ -212,7 +217,7 @@ def test_the_status_answers_a_runs_project_to_its_member_and_to_a_colleague_as_t
         theirs = call(app, "/v1/scenarios/runs", headers=bearer(organization=[ORG], sub="u2"))
         assert json.loads(theirs["body"])["runs"] == []                                     # the list keeps its subject filter
     other, unknown = get(app, THEIRS_DONE, sub=sub), get(app, UNKNOWN, sub=sub)
-    assert other["status"] == 404 and (other["body"], other["headers"]) == (unknown["body"], unknown["headers"])
+    assert other["status"] == 404 and answered(other) == answered(unknown)
 
 
 def test_another_organisations_run_an_unknown_run_and_a_malformed_id_answer_the_same_bytes():
@@ -220,7 +225,7 @@ def test_another_organisations_run_an_unknown_run_and_a_malformed_id_answer_the_
     app = make_app(runs)
     answers = [get(app, run_id) for run_id in (THEIRS, UNKNOWN, "not-a-uuid", "1")]
     assert {a["status"] for a in answers} == {404}
-    assert len({(a["body"], tuple(sorted(a["headers"].items()))) for a in answers}) == 1
+    assert len({answered(a) for a in answers}) == 1
     assert json.loads(answers[0]["body"]) == {"code": "not-found", "message": "not found"}
     assert {o for o, _ in runs.calls} == {ORG}                          # asked as the token's organisation, and nothing else
     assert get(app, THEIRS, organization=[OTHER])["status"] == 200     # the run is there, for its own organisation
@@ -480,7 +485,7 @@ def test_another_organisations_run_an_unknown_run_and_a_malformed_id_answer_the_
     app = make_app(runs)
     answers = [call(app, KPIS.format(run_id=r), headers=bearer(organization=[ORG])) for r in (THEIRS_DONE, THEIRS, UNKNOWN, "not-a-uuid")]
     answers.append(get(app, UNKNOWN))
-    assert {a["status"] for a in answers} == {404} and len({(a["body"], tuple(sorted(a["headers"].items()))) for a in answers}) == 1
+    assert {a["status"] for a in answers} == {404} and len({answered(a) for a in answers}) == 1
     assert {o for o, _ in runs.calls} == {ORG}
     assert kpis(app, THEIRS_DONE, organization=[OTHER])[0] == 200                       # there, for its own organisation
 
@@ -1638,7 +1643,7 @@ def _refused(tmp_path, audit, **sent):
 def test_the_over_bound_answer_is_the_bytes_of_an_invalid_spec(tmp_path, audit):
     over = _refused(tmp_path, audit, length=SPEC_JSON_BYTES_MAX + 1)
     invalid = post(write_app(tmp_path), b"not json")
-    assert (over["body"], over["headers"]) == (invalid["body"], invalid["headers"])
+    assert answered(over) == answered(invalid)
 
 
 def test_a_content_length_over_the_bound_is_refused_before_any_read_so_no_middleware_drains_the_body(tmp_path, audit):
