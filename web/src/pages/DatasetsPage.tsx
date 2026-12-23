@@ -11,7 +11,7 @@ import { copyKeys, fileOf, fold, GRAIN_ROW, GROUP_ROW, groupsOf, matches, sizeLa
 import { downloadBlob } from "@/lib/export";
 import { longDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { DataTabs } from "./DataTabs";
+import { DataTabs, dataPanel } from "./DataTabs";
 
 const FORMATS: { id: DatasetFormat; label: string }[] = [
   { id: "parquet", label: "Parquet" },
@@ -169,7 +169,11 @@ export default function DatasetsPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <DataTabs />
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4 md:p-6" data-testid="datasets-page">
+      <div
+        {...dataPanel("download")}
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4 md:p-6"
+        data-testid="datasets-page"
+      >
         <div className="flex flex-wrap items-baseline gap-x-3">
           <h2 className="text-xl font-semibold">{t("Navigation, data")}</h2>
           {catalogue.data && rows.length > 0 && (

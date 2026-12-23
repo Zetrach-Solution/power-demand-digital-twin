@@ -1,15 +1,15 @@
 import { Crosshair, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate, NavLink, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { useBundle, useKeyNumbers } from "@/data/hooks";
 import type { Lang } from "@/data/types";
 import { langFromSearch } from "@/i18n";
 import { bandSide, coverageRows, STATE_ROW, type CountCell, type CoverageRow } from "@/lib/monitoring";
 import { longDate, nf } from "@/lib/time";
 import { trustFigures, trustRows } from "@/lib/trustFigures";
-import { cn } from "@/lib/utils";
 import { useBand } from "@/shell/band";
+import { RouteTabs } from "@/shell/RouteTabs";
 import { at, AreaCardBody, useAccuracyPanel, ValidationPage } from "@/pages/ValidationPage";
 
 /** The views of Monitoring that are drawn, in the spec's order. Data freshness joins when the platform serves its sources and checks (it is not in the DOM until then). */
@@ -42,31 +42,28 @@ export default function MonitoringModule() {
   if (!view) return <Navigate to={{ pathname: "/monitoring", search }} replace />;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-auto" data-testid="monitoring">
+      <RouteTabs
+        tabs={views.map((v) => ({
+          id: `monitoring-tab-${v.id}`,
+          label: t(v.row),
+          to: { pathname: v.path, search: qs },
+          selected: view === v.id,
+          testId: `monitoring-tab-${v.id}`,
+        }))}
+        panelId="monitoring-panel"
+        testId="monitoring-tabs"
+        fit="scroll"
+      />
       <div
-        role="tablist"
-        className="flex shrink-0 gap-1 overflow-x-auto border-b border-line px-4 md:px-6"
-        data-testid="monitoring-tabs"
+        id="monitoring-panel"
+        role="tabpanel"
+        aria-labelledby={`monitoring-tab-${view}`}
+        className="flex flex-1 flex-col"
       >
-        {views.map((v) => (
-          <NavLink
-            key={v.id}
-            to={{ pathname: v.path, search: qs }}
-            end
-            role="tab"
-            aria-selected={view === v.id}
-            className={cn(
-              "relative inline-flex h-9 shrink-0 items-center whitespace-nowrap border-b-2 px-2.5 text-xs max-desk:h-11",
-              view === v.id ? "border-mute font-semibold text-ink" : "border-transparent text-mute",
-            )}
-            data-testid={`monitoring-tab-${v.id}`}
-          >
-            {t(v.row)}
-          </NavLink>
-        ))}
+        {view === "status" && <StatusView lang={lang} qs={qs} />}
+        {view === "validation" && <ValidationPage lang={lang} />}
+        {view === "how-to-read" && <HowToRead lang={lang} />}
       </div>
-      {view === "status" && <StatusView lang={lang} qs={qs} />}
-      {view === "validation" && <ValidationPage lang={lang} />}
-      {view === "how-to-read" && <HowToRead lang={lang} />}
     </div>
   );
 }

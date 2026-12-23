@@ -1,8 +1,8 @@
 // Layer: web (presentation). Single source: the copy rows "Data, tab, download" (workbench) and `Shell, navigation, register` (shell); the routes are App.tsx's.
 import { useTranslation } from "react-i18next";
-import { NavLink, useLocation, useMatch } from "react-router-dom";
+import { useLocation, useMatch } from "react-router-dom";
 import { langFromSearch } from "@/i18n";
-import { cn } from "@/lib/utils";
+import { RouteTabs, type RouteTab } from "@/shell/RouteTabs";
 
 /** Which of the Data section's two tabs are drawn: Download needs its tab row and the page's own rows; Register needs its tab row. */
 export function useDataTabs(): { download: boolean; register: boolean } {
@@ -15,8 +15,11 @@ export function useDataTabs(): { download: boolean; register: boolean } {
   };
 }
 
-const TAB =
-  "relative inline-flex h-9 items-center border-b-2 px-2.5 text-xs before:absolute before:inset-x-0 before:top-0 before:-bottom-2.5 before:content-['']";
+const PANEL = "data-panel";
+
+/** The attributes of the page body under the Data tabs: the tab panel, named by its tab (each page draws its own body, so each spreads these on it). */
+export const dataPanel = (tab: "download" | "register") =>
+  ({ id: PANEL, role: "tabpanel", "aria-labelledby": `data-tab-${tab}` }) as const;
 
 /**
  * The Data section's tabs: Download (/data, the published datasets) and Register (/data/stations, the station grid). Each is a route, so a link opens on its tab, and the grid is
@@ -29,25 +32,23 @@ export function DataTabs() {
   const onDownload = useMatch("/data") !== null;
   if (!tabs.download && !tabs.register) return null;
   const keep = new URLSearchParams({ lang: langFromSearch(search) }).toString();
-  const tab = (to: string, label: string, id: string, selected: boolean) => (
-    <NavLink
-      to={{ pathname: to, search: keep }}
-      end
-      role="tab"
-      aria-selected={selected}
-      className={({ isActive }) =>
-        cn(TAB, isActive ? "border-mute font-semibold text-ink" : "border-transparent text-mute")
-      }
-      data-testid={`data-tab-${id}`}
-    >
-      {label}
-    </NavLink>
-  );
+  const tab = (pathname: string, label: string, id: string, selected: boolean): RouteTab => ({
+    id: `data-tab-${id}`,
+    label,
+    to: { pathname, search: keep },
+    selected,
+    testId: `data-tab-${id}`,
+  });
   return (
-    <div role="tablist" className="flex shrink-0 gap-1 border-b border-line px-4 md:px-6" data-testid="data-tabs">
-      {tabs.download && tab("/data", t("Data, tab, download"), "download", onDownload)}
-      {tabs.register &&
-        tab("/data/stations", t("Shell, navigation, register", { ns: "shell" }), "register", !onDownload)}
-    </div>
+    <RouteTabs
+      tabs={[
+        ...(tabs.download ? [tab("/data", t("Data, tab, download"), "download", onDownload)] : []),
+        ...(tabs.register
+          ? [tab("/data/stations", t("Shell, navigation, register", { ns: "shell" }), "register", !onDownload)]
+          : []),
+      ]}
+      panelId={PANEL}
+      testId="data-tabs"
+    />
   );
 }
