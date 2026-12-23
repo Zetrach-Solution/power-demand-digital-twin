@@ -53,12 +53,12 @@ def test_dropping_a_dependency_file_from_the_database_job_rule_is_caught(name):
     assert not scope_runs_the_database_job(_drop(src, name), name), f"the mutant without {name} still runs the database job: the rule is not load-bearing"
 
 
-def test_the_unit_job_runs_the_tests_the_change_reaches_on_every_pull_request():
-    """gates.yml's `unit` job: no `needs` and no path condition that could skip it, and its one pytest step runs the folder `tests` with no selection but
-    the change's (`--changed-from`, tests/unit/test_ci_shard.py)."""
-    job = yaml.safe_load(_text(GATES))["jobs"]["unit"]
+def test_the_unit_shards_run_the_tests_the_change_reaches_on_every_pull_request():
+    """gates.yml's `unit_pytest` shards: no `needs` and no path condition that could skip them, and their one pytest step runs the folder `tests` with no selection
+    but the shard's and the change's (`--ci-shard`, `--changed-from`; tests/unit/test_ci_shard.py)."""
+    job = yaml.safe_load(_text(GATES))["jobs"]["unit_pytest"]
     assert "needs" not in job and "outputs." not in str(job.get("if", "")), job.get("if")
     runs = [str(st.get("run", "")) for st in job["steps"] if "-m pytest" in str(st.get("run", ""))]
     assert len(runs) == 1 and re.search(r"-m pytest tests\s", runs[0]), runs
     assert not re.search(r"\s(-k|-m|--deselect|--ignore|--ignore-glob|--lf|--sw)\b", runs[0].split("-m pytest", 1)[1]), runs
-    assert "--ci-shard" not in runs[0]
+    assert '--ci-shard "$SHARD/$SHARDS"' in runs[0]
