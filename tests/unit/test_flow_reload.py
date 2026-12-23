@@ -922,7 +922,7 @@ def test_stage_then_publish_leaves_flow_measured_and_the_flags_as_a_direct_reloa
 
 # ---- the leaf years come from the catalogue, never a list (#1904) -----------------------------------------------------------
 def test_the_years_a_utility_may_load_are_its_leaves_in_the_catalogue_and_the_years_around_them_are_refused():
-    assert not hasattr(fr, "LEAF_YEARS")
+    assert not re.search(r"range\(\d{4}", _src("flow_reload.py"))                    # no year list in the loader
     query = fr.catalogue_years_query("CHUBU", "fr_test")
     assert "pg_inherits" in query and "pg_get_expr(c.relpartbound, c.oid)" in query and "'fr_test.flow_measured_chubu'" in query
     with pytest.raises(ValueError):
