@@ -1,7 +1,8 @@
 """Changelog fragments (decision 0072, issue #772): each product's towncrier configuration, its fragments, and the release entry its template
 renders. The entry's heading must be one conf/deploy/promote.py accepts, and C42's fixed sentence must come out once, byte for byte as the
-newest released data-platform entry carries it. The template is rendered as towncrier renders it (Jinja2, trim_blocks) in every run; the
-end-to-end `towncrier build --draft` runs where towncrier is installed."""
+newest released data-platform entry carries it. Every assertion on the entry is on the output of the real `towncrier build --draft`
+(26.9.0, requirements_lock.txt), one run per product over a copy of changelog.d/. A stray file in a fragments folder is towncrier's own
+refusal: each configuration ignores only towncrier.toml, so that build fails on any other file that is not a fragment."""
 import importlib.util
 import pathlib
 import re
@@ -10,7 +11,6 @@ import subprocess
 import sys
 import tomllib
 
-import jinja2
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -38,18 +38,6 @@ def _released_sentence():
     return lines[0]
 
 
-def _render(product, fragments, version="9.9.9", date="2026-12-31"):
-    """What `towncrier build` writes for these fragments ({type: [text]}): the title from title_format, then the template rendered as
-    towncrier renders it (a jinja2.Template with trim_blocks, each fragment's later lines indented under its bullet)."""
-    cfg = _config(product)
-    definitions = {t["directory"]: {"name": t["name"], "showcontent": t["showcontent"]} for t in cfg["type"]}
-    sections = {"": {kind: {"\n  ".join(text.strip().splitlines()): [] for text in texts} for kind, texts in fragments.items()}}
-    body = jinja2.Template(TEMPLATE.read_text(encoding="utf-8"), trim_blocks=True).render(
-        render_title=False, sections=sections, definitions=definitions, underlines=["", "", ""],
-        versiondata={"name": cfg["name"], "version": version, "date": date}, top_underline="=", get_indent=lambda text: "  ")
-    return cfg["title_format"].format(name=cfg["name"], version=version, project_date=date) + "\n" + body
-
-
 @pytest.mark.parametrize("product", PRODUCTS)
 def test_each_product_has_its_configuration(product):
     cfg = _config(product)
@@ -63,15 +51,7 @@ def test_each_product_has_its_configuration(product):
     assert [t["directory"] for t in cfg["type"]] == KEEP_A_CHANGELOG
     assert [t["name"] for t in cfg["type"]] == [k.capitalize() for k in KEEP_A_CHANGELOG]
     assert all(t["showcontent"] is True for t in cfg["type"])
-
-
-@pytest.mark.parametrize("product", PRODUCTS)
-def test_every_file_in_a_fragments_folder_is_a_fragment_of_a_configured_type(product):
-    types = "|".join(t["directory"] for t in _config(product)["type"])
-    pattern = re.compile(rf"[0-9]+\.({types})(\.[0-9]+)?\.md")
-    folder = ROOT / "changelog.d" / product
-    strays = [p.name for p in folder.iterdir() if p.name != "towncrier.toml" and not (p.is_file() and pattern.fullmatch(p.name))]
-    assert strays == [], f"not <issue>.<type>[.<n>].md with a configured type: {strays}"
+    assert cfg["ignore"] == ["towncrier.toml"], "towncrier refuses every other file that is not a fragment"
 
 
 @pytest.mark.parametrize("product", PRODUCTS)
@@ -83,43 +63,31 @@ def test_unreleased_holds_only_the_pointer_and_the_marker(product):
     assert [line for line in unreleased.splitlines() if line.strip()] == [pointer, MARKER]
 
 
-@pytest.mark.parametrize("product", PRODUCTS)
-def test_the_rendered_entry_has_a_heading_promote_accepts_and_the_fixed_sentence_once(product):
-    entry = _render(product, {"added": ["**A planted change** (#1).\nIts second line."], "fixed": ["**A planted fix** (#2)."]})
-    assert promote.changelog_has_entry(entry, f"{product}-9.9.9")
-    assert promote.changelog_releases(entry) == [f"{product}-9.9.9"]
-    assert entry.count(_released_sentence()) == 1
-    assert entry.splitlines()[1] == "", "a blank line under the heading, as in the released entries"
-    assert "\n### Added\n- **A planted change** (#1).\n  Its second line.\n\n### Fixed\n- **A planted fix** (#2).\n" in entry
-    assert entry.index("<summary:") < entry.index(_released_sentence()) < entry.index("### Added")
-    baseline = [line for line in entry.splitlines() if line.startswith("<characterization baseline:")]
-    assert len(baseline) == (product == "data-platform"), "a data-platform release names its baseline run (decision 0082 point 1)"
-
-
 def test_the_fixed_sentence_in_the_template_is_the_released_one_byte_for_byte():
     assert TEMPLATE.read_text(encoding="utf-8").splitlines().count(_released_sentence()) == 1
 
 
-def _towncrier():
-    if importlib.util.find_spec("towncrier") is None:
-        pytest.skip("towncrier is not installed in this environment (requirements_lock.txt)")
-
-
 @pytest.mark.parametrize("product", PRODUCTS)
-def test_towncrier_build_draft_over_a_copy_with_a_planted_fragment(product, tmp_path):
-    _towncrier()
+def test_the_build_draft_over_a_copy_with_planted_fragments(product, tmp_path):
     shutil.copytree(ROOT / "changelog.d", tmp_path / "changelog.d")
     (tmp_path / "docs" / "changelog").mkdir(parents=True)
     shutil.copy(ROOT / "docs" / "changelog" / f"{product}.md", tmp_path / "docs" / "changelog" / f"{product}.md")
     folder = tmp_path / "changelog.d" / product
+    (folder / "9998.added.md").write_text("**A planted change** (#9998).\nIts second line.\n", encoding="utf-8")
     (folder / "9999.fixed.md").write_text("**A planted fix** (#9999).\n", encoding="utf-8")
     run = subprocess.run([sys.executable, "-m", "towncrier", "build", "--draft", "--config", str(folder / "towncrier.toml"),
-                          "--version", "9.9.9"], cwd=tmp_path, capture_output=True, text=True, timeout=120)
+                          "--version", "9.9.9", "--date", "2026-12-31"], cwd=tmp_path, capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stdout + run.stderr
     out = run.stdout
     assert promote.changelog_has_entry(out, f"{product}-9.9.9"), out
+    assert promote.changelog_releases(out) == [f"{product}-9.9.9"], out
     assert out.count(_released_sentence()) == 1, out
+    assert out.splitlines()[1] == "", "a blank line under the heading, as in the released entries"
+    assert "\n- **A planted change** (#9998).\n  Its second line.\n" in out, out
     assert out.count("**A planted fix** (#9999).") == 1, out
+    assert out.index("<summary:") < out.index(_released_sentence()) < out.index("### Added") < out.index("### Fixed"), out
+    baseline = [line for line in out.splitlines() if line.startswith("<characterization baseline:")]
+    assert len(baseline) == (product == "data-platform"), "a data-platform release names its baseline run (decision 0082 point 1)"
     for fragment in sorted(ROOT.joinpath("changelog.d", product).glob("*.md")):
         lead = fragment.read_text(encoding="utf-8").splitlines()[0]
         assert out.count(lead) == 1, f"{fragment.name} is listed once"
