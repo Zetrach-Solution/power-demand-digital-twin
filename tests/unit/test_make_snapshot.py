@@ -59,6 +59,21 @@ def test_the_request_log_and_the_tenants_are_left_out_and_say_why():
     assert "check_result" not in ms.checks_sql(classes, "R1") and "check_result" not in ms.extra_sql(classes, "R1")
 
 
+def test_every_table_declaring_a_column_of_a_personal_data_class_is_left_out_of_the_snapshot():
+    """Column-level classification (#1780): a table of pgdt_pub whose dbt declaration (the sources of dbt/models/published/) gives any column a
+    personal-data class other than `none` has its rows left out, so the hand list EXCLUDED_DATA is tied to the classified data."""
+    classified = set()
+    for path in sorted((REPO / "dbt" / "models" / "published").glob("*.yml")):
+        for s in yaml.safe_load(path.read_text(encoding="utf-8"))["sources"]:
+            for t in s["tables"]:
+                if any(((c.get("config") or {}).get("meta") or {}).get("personal_data") not in (None, "none") for c in t.get("columns") or []):
+                    classified.add(f"{s['schema']}.{t.get('identifier') or t['name']}")
+    assert {"metadata.access_log", "scenario.scenario_run"} <= classified
+    assert classified <= set(ms.EXCLUDED_DATA), sorted(classified - set(ms.EXCLUDED_DATA))
+    modes = dict(ms.classify(classified, classified))           # a run_id column (scenario_run has one) never brings the rows back
+    assert set(modes.values()) == {"none"}
+
+
 def test_the_proof_has_a_line_per_copied_table_then_the_privileges_and_the_seal():
     classes = [("pub.station", "run"), ("metadata.schema_migrations", "whole"), ("tenancy.tenant", "none")]
     lines = ms.checks_sql(classes, "fill9.2026-01-01").strip().splitlines()

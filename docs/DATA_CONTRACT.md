@@ -18,6 +18,8 @@ Estimation tables other than `estimated_demand_fy2024` (the historical versions 
 
 **A run or a season added to a shared table constrains every consumer.** A new run id in `estimated_demand` pollutes anything that groups without filtering by run, the map's weekly series among them. Constrain every consumer in the same change, and confirm afterwards that known stable values have not moved. The web repository's emitter does not filter by run id today, so a trial run would silently double its figures. For the measured flows the constraint is a test: every reader of `public_data.flow_measured` or of `public_data.flow_estimation_input` under `dbt/models/`, `dbt/tests/`, `dt/engine/`, `dt/foundation/` and `dt/publish/` names `fiscal_year` in a predicate or groups by it, or is listed with its reason (`tests/unit/test_dbt_project.py`, `test_every_reader_of_the_measured_flows_is_year_scoped_or_listed_with_its_reason`).
 
+**Personal data.** Every column of the publication database that holds a member's data carries a personal-data class in its dbt declaration (`config.meta.personal_data`; `docs/GLOSSARY.md`), and the columns of a class other than `none` are listed in the doc block `personal_data_inventory` of `dbt/models/catalogue_inputs.md`, which `dbt/catalogue_facts.py` writes.
+
 **Capacity concepts.** Each capacity concept has one authoritative column, named by its meaning and its unit, and one system of record
 (decision 0082 point 7; `docs/GLOSSARY.md`). The conformed dimension `dim_substation` (`dbt/models/conformed/`) carries the three that are
 attributes of a substation; the others are derived quantities, each with its own home. Other columns that hold the same values under other

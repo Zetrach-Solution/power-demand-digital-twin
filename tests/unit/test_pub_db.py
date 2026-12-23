@@ -132,12 +132,40 @@ def _tables(sql, schema):
 
 def _body(sql, schema, table):
     code = _code(sql)
-    start = code.index(f"CREATE TABLE {schema}.{table} (")
+    start = re.search(rf"CREATE TABLE (?:IF NOT EXISTS )?{schema}[.]{table} [(]", code).start()
     return code[start:code.index(NL + ");", start)]
 
 
 def _columns(sql, schema, table):
     return re.findall(r"^  ([a-z_0-9]+) +[a-z]", _body(sql, schema, table), re.M)
+
+
+def _migrated_columns(schema, table):
+    """The columns the pub migrations leave the table with, in order: its CREATE TABLE body (`_columns`), then every later ALTER TABLE ... ADD COLUMN
+    and DROP COLUMN of the table, migration by migration. Read from the files' text, comments stripped; no database."""
+    cols = None
+    for path in sorted(PUB.glob("migrate_pub_*.sql")):
+        sql = path.read_text(encoding="utf-8")
+        if cols is None and re.search(rf"CREATE TABLE (?:IF NOT EXISTS )?{schema}[.]{table} [(]", _code(sql)):
+            cols = _columns(sql, schema, table)
+        for statement in re.findall(rf"ALTER TABLE (?:IF EXISTS )?{schema}[.]{table}\b([^;]*);", _code(sql)):
+            for action, name in re.findall(r"\b(ADD|DROP) COLUMN (?:IF (?:NOT )?EXISTS )?([a-z_0-9]+)", statement):
+                assert cols is not None, (path.name, name)
+                cols = cols + [name] if action == "ADD" else [c for c in cols if c != name]
+    assert cols, f"no pub migration creates {schema}.{table}"
+    return cols
+
+
+def test_the_member_tables_declared_columns_are_the_columns_their_migrations_create():
+    """Column-level classification (#1780): each of pgdt_pub's member tables declares, in dbt/models/published/metadata.yml, exactly the columns the
+    pub migrations give it, each with a personal-data class, so a column a later migration adds fails here until it is declared and classified."""
+    doc = yaml.safe_load((REPO / "dbt" / "models" / "published" / "metadata.yml").read_text(encoding="utf-8"))
+    declared = {f"{s['schema']}.{t['name']}": t["columns"] for s in doc["sources"] for t in s["tables"]}
+    for rel in ("metadata.access_log", "scenario.scenario_run", "tenancy.tenant"):
+        assert [c["name"] for c in declared[rel]] == _migrated_columns(*rel.split(".")), rel
+        assert all(c["config"]["meta"]["personal_data"] for c in declared[rel]), rel
+    assert _migrated_columns("metadata", "access_log")[-2:] == ["subject", "response_bytes"]            # migrate_pub_007's ADD COLUMN was read
+    assert _migrated_columns("scenario", "scenario_run")[-2:] == ["display_name", "base_build"]         # and the two later ones of scenario_run
 
 
 def test_the_frozen_grants_migration_is_the_one_the_databases_record():
