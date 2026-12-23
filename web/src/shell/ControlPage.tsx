@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
+import { sessionExpired, subscribeExpired } from "@/auth/session";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
 import { langFromSearch } from "@/i18n";
@@ -20,18 +21,22 @@ export function ControlPage({ title, children }: { title: string; children: Reac
   const more = useRailMore();
   const qs = new URLSearchParams({ lang }).toString();
   const statusBar = useStatusBar(qs);
+  // Once the session has ended its pages are unmounted: the top bar keeps the notice and "Sign in again", and nothing of the session stays behind it.
+  const ended = useSyncExternalStore(subscribeExpired, sessionExpired);
   return (
     <ControlFrame
       theme={theme}
       topBar={<ControlTopBar title={title} />}
       rail={<Rail items={items} label={t("Shell, navigation, label")} search={qs} more={more} />}
       main={
-        <div
-          className="flex h-full min-h-0 min-w-0 flex-col overflow-auto print:block print:overflow-visible"
-          data-testid="control-page"
-        >
-          {children}
-        </div>
+        !ended && (
+          <div
+            className="flex h-full min-h-0 min-w-0 flex-col overflow-auto print:block print:overflow-visible"
+            data-testid="control-page"
+          >
+            {children}
+          </div>
+        )
       }
       statusBar={statusBar}
     />
