@@ -301,6 +301,15 @@ def test_fetch_lands_every_ended_month_not_held_with_its_record_and_a_second_run
         "last_modified": "Mon, 01 Dec 2026 00:00:00 GMT",
         "etag": '"abc"',
         "method": "ingest_area_jukyu --fetch",
+        "layout": {
+            "anchor": "DATE,TIME",
+            "pv": True,
+            "curtailment": False,
+            "multiplier": 1.0,
+            "slot_minutes": None,
+            "slot_end": False,
+            "encoding": "cp932",
+        },
     }
     templated = json.loads((tmp_path / "eria_jukyu_202505_05.json").read_text(encoding="utf-8"))
     assert (
@@ -426,3 +435,127 @@ def test_a_templated_month_that_answers_404_is_refused_by_name_and_nothing_is_wr
 def test_fetch_takes_no_year_and_no_area(tmp_path):
     with pytest.raises(SystemExit):
         jukyu.main(["--fetch", "--fiscal-year", "2025"], folder=tmp_path, client=Client(), now=NOW)
+
+
+# ---- schema drift (#1865): a month's layout against its utility's newest held month, a year's months against one another ----
+CUT_HEADER = ONE_ROW.splitlines()[0]  # DATE, TIME, demand, PV, PV curtailment
+NO_CUT_HEADER = NO_CURTAILMENT.splitlines()[0]  # DATE, TIME, demand, PV
+REWORDED = (
+    f"DATE,TIME,{AREA_DEMAND},{PV}{ACTUAL},{PV}{CURTAILED}"  # other words, the same columns found
+)
+UNIT_LINE = PARENT_CHILD.splitlines()[0]  # the 10 MW unit line
+
+
+def _month_text(header, ym, step=30, unit=None):
+    """Four rows of the month `ym`, `step` minutes apart, under `header`, with the unit line above when given."""
+    rows = [
+        f"{ym[:4]}/{int(ym[4:])}/1,{t // 60}:{t % 60:02d},7000,100,0"
+        for t in range(0, 4 * step, step)
+    ]
+    return "".join(f"{line}\n" for line in ([unit] if unit else []) + [header, *rows])
+
+
+def _drift_fetch(tmp_path, text):
+    """--fetch of Tohoku's 202505 holding `text`, its 202504 held in the one-row layout with curtailment, in MW, every 30 minutes."""
+    folder = tmp_path / "area"
+    folder.mkdir()
+    _file(folder, "eria_jukyu_202504_02.csv", _month_text(CUT_HEADER, "202504"))
+    pages = {u: "<html></html>" for u in jukyu.LISTINGS.values()}
+    pages[jukyu.LISTINGS["tohoku"]] = '<a href="common/demand/eria_jukyu_202505_02.csv">x</a>'
+    code = jukyu.main(
+        ["--fetch"], folder=folder, client=Client(pages, lambda url: text.encode("cp932")), now=NOW
+    )
+    return code, folder
+
+
+@pytest.mark.usefixtures("untemplated")
+@pytest.mark.parametrize(
+    "text, said",
+    [
+        (_month_text(NO_CUT_HEADER, "202505"), "curtailment column lost"),
+        (_month_text(CUT_HEADER, "202505", unit=UNIT_LINE), "unit changed from MW to 10 MW"),
+        (_month_text(CUT_HEADER, "202505", step=60), "slot changed from 30 to 60 minutes"),
+        (  # one DATE_TIME column and no PV column
+            f"DATE_TIME,{AREA_DEMAND}\n2025/5/1 0:00,7000\n2025/5/1 0:30,7000\n",
+            "anchor changed from DATE,TIME to DATE_TIME, PV column lost, curtailment column lost",
+        ),
+    ],
+)
+def test_a_month_whose_layout_changed_writes_nothing_and_is_named(tmp_path, capsys, text, said):
+    code, folder = _drift_fetch(tmp_path, text)
+    assert code == 1
+    assert sorted(p.name for p in folder.iterdir()) == ["eria_jukyu_202504_02.csv"]
+    err = capsys.readouterr().err
+    assert f"eria_jukyu_202505_02.csv: layout changed from the held 202504: {said}" in err
+    assert "nothing written" in err
+
+
+@pytest.mark.usefixtures("untemplated")
+def test_a_reworded_header_whose_columns_are_still_found_lands_and_its_record_carries_the_layout(
+    tmp_path,
+):
+    code, folder = _drift_fetch(tmp_path, _month_text(REWORDED, "202505"))
+    assert code == 0
+    record = json.loads((folder / "eria_jukyu_202505_02.json").read_text(encoding="utf-8"))
+    assert record["layout"] == {
+        "anchor": "DATE,TIME",
+        "pv": True,
+        "curtailment": True,
+        "multiplier": 1.0,
+        "slot_minutes": 30,
+        "slot_end": False,
+        "encoding": "cp932",
+    }
+
+
+@pytest.mark.usefixtures("untemplated")
+def test_an_accepted_layout_change_lands(tmp_path, monkeypatch):
+    monkeypatch.setattr(jukyu, "ACCEPTED_LAYOUT_CHANGES", {("TOHOKU", "202505"): "a test"})
+    code, folder = _drift_fetch(tmp_path, _month_text(NO_CUT_HEADER, "202505"))
+    assert code == 0 and (folder / "eria_jukyu_202505_02.csv").exists()
+
+
+def test_drift_ignores_the_encoding_and_an_unknown_slot():
+    a = jukyu.Layout("DATE,TIME", True, True, 1.0, 30, False, "cp932")
+    assert jukyu.drift(a, jukyu.Layout("DATE,TIME", True, True, 1.0, None, False, "utf-8")) == []
+
+
+def _year(folder, changed_from=None, header=NO_CUT_HEADER):
+    """Tohoku's twelve FY2025 months in `folder`, in the one-row layout with curtailment; from `changed_from` on, under `header`."""
+    for ym in jukyu.fiscal_months(2025):
+        drifted = changed_from is not None and ym >= changed_from
+        _file(folder, f"eria_jukyu_{ym}_02.csv", _month_text(header if drifted else CUT_HEADER, ym))
+
+
+def test_a_year_whose_months_mix_layouts_is_refused_before_the_database(tmp_path, monkeypatch):
+    monkeypatch.setattr(jukyu._db, "psql", lambda *a, **k: pytest.fail("the database was called"))
+    _year(tmp_path, changed_from="202510")
+    with pytest.raises(SystemExit) as e:
+        jukyu.main(["--fiscal-year", "2025", "tohoku"], folder=tmp_path)
+    said = str(e.value.code)
+    assert (
+        "eria_jukyu_202510_02.csv differs from eria_jukyu_202504_02.csv: curtailment column lost"
+        in said
+    )
+    assert "eria_jukyu_202603_02.csv" in said and "eria_jukyu_202509_02.csv" not in said
+
+
+@pytest.mark.parametrize("accepted", [False, True])
+def test_a_year_of_one_layout_or_an_accepted_change_loads_the_same_script(
+    tmp_path, monkeypatch, accepted
+):
+    if accepted:
+        monkeypatch.setattr(jukyu, "ACCEPTED_LAYOUT_CHANGES", {("TOHOKU", "202510"): "a test"})
+    _year(tmp_path, changed_from="202510" if accepted else None)
+    scripts = []
+
+    class Out:
+        stdout, stderr = b"COMMIT", b""
+
+    monkeypatch.setattr(
+        jukyu._db, "psql", lambda *a, **k: scripts.append(k["input"].decode()) or Out()
+    )
+    assert jukyu.main(["--fiscal-year", "2025", "tohoku"], folder=tmp_path) == 0
+    files, _ = jukyu.year_files(2025, "tohoku", tmp_path)
+    rows = jukyu.in_year([r for f in files for r in jukyu.parse(f)], 2025)
+    assert scripts == [jukyu.load_script("tohoku", 2025, rows)]
