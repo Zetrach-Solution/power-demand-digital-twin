@@ -36,6 +36,8 @@ import {
   shownParts,
   SWEEP_PERCENT,
   curveOf,
+  EFFICIENCY_PERCENT,
+  efficiencyOf,
   hourlyWithProject,
   limitingHour,
   monthHourCurtailment,
@@ -371,6 +373,81 @@ describe("the sensitivity curve (#1544)", () => {
     expect(points.map((p) => p.percent)).toEqual([0, 25, 50, 75, 100, ...SWEEP_PERCENT.slice(3)]);
     const hours = points.map((p) => p.overloadHours!);
     expect(hours).toEqual([...hours].sort((a, b) => a - b));
+  });
+});
+
+describe("the efficiency sensitivity (#1785)", () => {
+  const row = (kpi: string, value: number, station_id = "A/1"): ScenarioKpiRow => ({ station_id, kpi, value });
+  const at = (p: number, hours: number) => [
+    row(`efficiency.${p}.overload_hours`, hours),
+    row(`efficiency.${p}.overload_energy_kwh`, hours * 10),
+    row(`efficiency.${p}.reverse_flow_hours`, 3),
+    row(`efficiency.${p}.curtailed_energy_kwh`, 0),
+  ];
+  it("gives one point per efficiency, the one entered from the run's own rows and marked, at the station only", () => {
+    const rows = [
+      row("overload_hours", 40),
+      row("overload_energy_kwh", 400),
+      row("reverse_flow_hours", 3),
+      row("curtailed_energy_kwh", 0),
+      ...at(80, 60),
+      ...at(85, 55),
+      ...at(95, 45),
+      ...at(100, 41),
+      row("efficiency.90.overload_hours", 1, "B/2"),
+    ];
+    const points = efficiencyOf(rows, "A/1", 0.9)!;
+    expect(points.map((p) => [p.percent, p.entered, p.overloadHours])).toEqual([
+      [80, false, 60],
+      [85, false, 55],
+      [90, true, 40],
+      [95, false, 45],
+      [100, false, 41],
+    ]);
+    expect(points[2]).toEqual({
+      percent: 90,
+      entered: true,
+      overloadHours: 40,
+      overloadKwh: 400,
+      reverseHours: 3,
+      curtailedKwh: 0,
+    });
+    expect(compareRows(rows, "A/1").map((r) => r.kpi)).toEqual([
+      "reverse_flow_hours",
+      "overload_hours",
+      "overload_energy_kwh",
+      "curtailed_energy_kwh",
+    ]);
+  });
+  it("marks no point when every point was run: an efficiency entered between them", () => {
+    const rows = EFFICIENCY_PERCENT.flatMap((p) => at(p, 100 - p));
+    expect(efficiencyOf(rows, "A/1", 0.92)!.every((p) => !p.entered)).toBe(true);
+  });
+  it("is null without storage, for a run stored before the sensitivity, and with a point missing", () => {
+    const rows = [...at(80, 60), ...at(85, 55), ...at(90, 50), ...at(95, 45)];
+    expect(efficiencyOf(rows, "A/1", undefined)).toBeNull();
+    expect(efficiencyOf([row("overload_hours", 1)], "A/1", 1)).toBeNull();
+    expect(efficiencyOf(rows, "A/1", 0.9)).toBeNull();
+    expect(efficiencyOf(rows, "B/2", 1)).toBeNull();
+  });
+  it("comes from the fixture's run of added storage, and a PV run has none", async () => {
+    const data = createFixtureData("member");
+    const base = await data.getScenarioBaseCase();
+    const rowsOf = async (kind: Kind) => {
+      const { run_id } = await data.submitScenario(specOf(base, "AREA_A/S01", [part(kind)]));
+      for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
+      return (await allKpis(data, run_id))!;
+    };
+    // `part` enters a store at 0.9, so the fixture runs the four other points.
+    const store = efficiencyOf(await rowsOf("add_storage"), "AREA_A/S01", 0.9)!;
+    expect(store.map((p) => [p.percent, p.entered])).toEqual([
+      [80, false],
+      [85, false],
+      [90, true],
+      [95, false],
+      [100, false],
+    ]);
+    expect(efficiencyOf(await rowsOf("add_pv"), "AREA_A/S01", 1)).toBeNull();
   });
 });
 

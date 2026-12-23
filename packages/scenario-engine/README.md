@@ -120,7 +120,8 @@ catalogue and base case source, and each with a `main()`-style function that `pg
   MLflow run with `tracking.scenario_run` (above), and returns the sorted areas of the spec's stations;
 - `run_area(run_id, area)` finds that MLflow run (`tracking.find_run`) and reads the resolution back (`ResolvedBaseCase.from_run`), so
   every area reads the same model version however the alias moves. It runs `engine.run` at each station of the area, on that station's
-  own modifications in the spec's order, with its sensitivity curve (`engine.sweep`) and the storage sizing hint of the scenario's frame
+  own modifications in the spec's order, with its sensitivity curve (`engine.sweep`), its efficiency sensitivity (`engine.efficiency_sweep`:
+  a spec with added storage run again at each round-trip efficiency of `EFFICIENCY_PERCENT`, as `efficiency.<percent>.<kpi>`) and the storage sizing hint of the scenario's frame
   (`sizing.storage_hint`) among the delta's KPIs, writes the area's deltas with one `lake.write_result` under the row's `run_id`, and logs the
   hourly table's snapshot to the MLflow run (`tracking.resume`, `log_snapshots`); `run_area_main` exits 99 (skipped) for an area with no
   station;

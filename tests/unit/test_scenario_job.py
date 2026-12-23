@@ -25,7 +25,7 @@ from pyiceberg.catalog.sql import SqlCatalog  # noqa: E402
 
 from pddt_scenarios import job, lake, tracking  # noqa: E402
 from pddt_scenarios.base_case import HOURS, BaseCase, Delta, apply_delta  # noqa: E402
-from pddt_scenarios.engine import SWEEP_PERCENT, run, sweep  # noqa: E402
+from pddt_scenarios.engine import SWEEP_PERCENT, efficiency_sweep, run, sweep  # noqa: E402
 from pddt_scenarios.sizing import EFFICIENCY, storage_hint  # noqa: E402
 from pddt_scenarios.spec import SIZE_KW_MAX, ScenarioSpec, canonical_json, spec_hash  # noqa: E402
 from pddt_scenarios.tracking import ResolvedBaseCase  # noqa: E402
@@ -159,7 +159,9 @@ def test_a_queued_run_goes_through_plan_every_area_and_succeed(
         run_id, store=store, catalog=catalog, source=source, client=client, dag_run_id="manual__1"
     )
     assert areas == ["kanto", "kyushu"] and store.rows[run_id]["status"] == "running"
-    assert store.rows[run_id]["base_build"] == "build-of-m.1"  # the champion's build, recorded at plan
+    assert (
+        store.rows[run_id]["base_build"] == "build-of-m.1"
+    )  # the champion's build, recorded at plan
     written = {
         a: job.run_area(run_id, a, store=store, catalog=catalog, source=source, client=client)
         for a in areas
@@ -195,7 +197,12 @@ def test_a_queued_run_goes_through_plan_every_area_and_succeed(
         assert curve == sweep(base, here) and len(curve) == len(SWEEP_PERCENT) * 4, d.station_id
         hint = {k: v for k, v in d.kpis.items() if k.startswith("storage_hint.")}
         assert hint == storage_hint(apply_delta(base, expected), EFFICIENCY), d.station_id
-        trimmed = replace(d, kpis={k: v for k, v in d.kpis.items() if k not in curve | hint})
+        # the efficiency sensitivity only at the station with storage, entered at 1.0: the four other points
+        efficiency = {k: v for k, v in d.kpis.items() if k.startswith("efficiency.")}
+        assert efficiency == efficiency_sweep(base, here), d.station_id
+        assert len(efficiency) == (16 if d.station_id == "kanto-2" else 0), d.station_id
+        rows = curve | hint | efficiency
+        trimmed = replace(d, kpis={k: v for k, v in d.kpis.items() if k not in rows})
         assert _same(trimmed, expected), d.station_id  # the run's own rows as before
     assert [m.type for m in job.station_spec(spec, "kanto-1").modifications] == [
         "add_pv",
@@ -211,14 +218,24 @@ def test_the_kpi_snapshot_is_the_one_the_last_hourly_snapshot_names_and_none_wit
 ):
     monkeypatch.setattr(job, "_catalog", lambda: catalog)
     store, source = MemoryRuns(), Synthetic()
-    run_id, empty = store.add(_spec()), store.add(ScenarioSpec.model_validate({"base_case": {"model_name": "m", "weather_year": 2024}}))
+    run_id, empty = (
+        store.add(_spec()),
+        store.add(
+            ScenarioSpec.model_validate({"base_case": {"model_name": "m", "weather_year": 2024}})
+        ),
+    )
     for a in job.plan(run_id, store=store, catalog=catalog, source=source, client=client):
         job.run_area(run_id, a, store=store, catalog=catalog, source=source, client=client)
     kpis = catalog.load_table(lake.KPI_TABLE)
-    assert len(kpis.snapshots()) == 2                                          # one append per area: the last holds both areas' KPIs
-    assert job.kpi_snapshot(run_id, catalog=catalog, client=client) == kpis.current_snapshot().snapshot_id
+    assert len(kpis.snapshots()) == 2  # one append per area: the last holds both areas' KPIs
+    assert (
+        job.kpi_snapshot(run_id, catalog=catalog, client=client)
+        == kpis.current_snapshot().snapshot_id
+    )
     assert job.plan(empty, store=store, catalog=catalog, source=source, client=client) == []
-    assert job.kpi_snapshot(empty, catalog=catalog, client=client) is None    # no area wrote: nothing to read at
+    assert (
+        job.kpi_snapshot(empty, catalog=catalog, client=client) is None
+    )  # no area wrote: nothing to read at
     for rid, line in ((run_id, str(kpis.current_snapshot().snapshot_id)), (empty, "")):
         assert job.kpi_snapshot_main(["--run-id", rid]) == 0
         assert capsys.readouterr().out.splitlines()[-1] == line
@@ -492,6 +509,11 @@ def test_a_run_goes_end_to_end_on_the_published_build_source(
     for a in areas:
         job.run_area(run_id, a, store=store, catalog=catalog, source=source, client=client)
     job.succeed(run_id, store=store, catalog=catalog, client=client)
-    assert store.rows[run_id]["status"] == "succeeded" and store.rows[run_id]["base_build"] == BUILD_RUN
-    assert [d.station_id for d in lake.read_result(catalog, spec_hash(spec), run_id)] == sorted(keys)
+    assert (
+        store.rows[run_id]["status"] == "succeeded"
+        and store.rows[run_id]["base_build"] == BUILD_RUN
+    )
+    assert [d.station_id for d in lake.read_result(catalog, spec_hash(spec), run_id)] == sorted(
+        keys
+    )
     assert [p for s, p in conn.seen if s == PubBaseCaseSource.BUILD] == [("m.1",)]
