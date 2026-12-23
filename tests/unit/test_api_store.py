@@ -416,3 +416,49 @@ def test_warm_opens_one_connection_for_each_view_whose_dsn_is_set_and_logs_a_fai
         raise OSError("down")
 
     pubstore.pg_query({"PGDT_PUB_DSN_RO": "ro"}, connect=refuse).warm()           # a failed warm is logged, never raised
+
+
+class LogConn:
+    """A pub_log_w connection: `script` lists what each INSERT does in turn (None writes, an exception raises)."""
+
+    def __init__(self, script):
+        self.script, self.inserts = script, []
+
+    def execute(self, sql, params=()):
+        if sql.startswith("INSERT"):
+            step = self.script.pop(0)
+            if step is not None:
+                raise step
+            self.inserts.append((sql, params))
+        rows = ([{"who": "pub_log_w"}] if "current_user" in sql
+                else [{"column_name": c} for c in ("entry_id", "subject", "response_bytes")] if "information_schema" in sql else [])
+        return type("R", (), {"fetchall": lambda s: rows})()
+
+    def close(self):
+        pass
+
+
+ROW = {"audience": "partner", "method": "GET", "path": "/v1/version", "status": 200, "refusal": None, "subject": "u1", "bytes": 10}
+
+
+class UniqueViolation(Exception):
+    sqlstate = "23505"
+
+
+def test_the_access_row_binds_the_request_id_as_its_entry_id_and_a_row_without_one_keeps_the_database_default():
+    script = [None, None]
+    conn = LogConn(script)
+    log = pubstore.pg_access_log({pubstore.LOG_ENV: "postgresql://fake/log"}, connect=lambda dsn: conn)
+    assert log({**ROW, "request_id": "6f1c0e8a-3b5d-4f2e-9a7c-1d2e3f4a5b6c"}) and log(ROW)
+    (sql, first), (_, second) = conn.inserts
+    assert "entry_id" in sql and "gen_random_uuid()" in sql and first[-1] == "6f1c0e8a-3b5d-4f2e-9a7c-1d2e3f4a5b6c" and second[-1] is None
+
+
+def test_a_duplicate_entry_id_on_the_retry_means_the_first_insert_committed_and_is_written_not_refused():
+    conns = [LogConn([OSError("connection lost")]), LogConn([UniqueViolation("duplicate key value violates unique constraint")])]
+    log = pubstore.pg_access_log({pubstore.LOG_ENV: "postgresql://fake/log"}, connect=lambda dsn: conns.pop(0))
+    assert log({**ROW, "request_id": "6f1c0e8a-3b5d-4f2e-9a7c-1d2e3f4a5b6c"}) is True
+    conns = [LogConn([OSError("connection lost")]), LogConn([UniqueViolation("duplicate")])]
+    log = pubstore.pg_access_log({pubstore.LOG_ENV: "postgresql://fake/log"}, connect=lambda dsn: conns.pop(0))
+    with pytest.raises(UniqueViolation):                                                    # a row without an id cannot be matched: still refused
+        log(ROW)

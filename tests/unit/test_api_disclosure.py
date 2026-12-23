@@ -286,7 +286,7 @@ def test_the_log_carries_the_real_audience_name_and_a_401_is_logged_without_the_
     assert [(e["audience"], e["status"], e["refusal"]) for e in seen] == [
         ("partner", 200, None), ("authenticated", 404, "headroom-kind"), ("internal", 200, None), ("public", 401, "unauthorised:unresolved")]
     assert all(e["audience"] in ("internal", "authenticated", "partner", "public") for e in seen)          # what metadata.access_log accepts
-    assert all(set(e) == {"audience", "method", "path", "status", "refusal", "subject", "bytes"} for e in seen)
+    assert all(set(e) == {"audience", "method", "path", "status", "refusal", "subject", "bytes", "request_id"} for e in seen)
     assert all(e["subject"] is None for e in seen) and all(isinstance(e["bytes"], int) and e["bytes"] > 0 for e in seen)      # this test resolver names no caller; every row says how much was sent
 
 
@@ -489,6 +489,79 @@ def test_a_handler_that_raises_leaves_exactly_one_audit_row_with_status_500():
     assert call(app, "/v1/boom", audience="nobody")["status"] == 401 and [e["status"] for e in seen] == [401]          # a failed sign-in is still one row, and the handler never ran
 
 
+def _request_id(got):
+    """The answer's one X-Request-ID, checked to be a server-made UUID4."""
+    import uuid
+    values = [v for k, v in got["raw"] if k.lower() == b"x-request-id"]
+    assert len(values) == 1, got["raw"]
+    assert uuid.UUID(values[0].decode()).version == 4
+    return values[0].decode()
+
+
+def test_every_answer_carries_exactly_one_server_made_request_id_and_it_is_the_access_rows_key():
+    """ASVS 5.0 V16.2.1, V16.2.4: one id per request, on the response, the access row and (below) every JSON log line; a client's id is never used."""
+    from fastapi import FastAPI
+    from fastapi.responses import JSONResponse
+
+    seen = []
+    app = make(log=seen.append)
+    answers = [call(app, "/healthz"), call(app, "/v1/version"), call(app, "/v1/version", audience="partner"),
+               call(app, "/v1/version", audience="partner", method="HEAD"), call(app, "/v1/stations/NOPE/headroom", audience="partner", query="kind=reverse"),
+               call(app, "/healthz", method="POST"), call(make(log=lambda e: 1 / 0), "/v1/version", audience="partner")]
+    assert [a["status"] for a in answers] == [200, 401, 200, 200, 404, 405, 503]
+    ids = [_request_id(a) for a in answers]
+    assert len(set(ids)) == len(ids)                                                          # two requests never share an id
+    assert [e["request_id"] for e in seen] == ids[1:6]                                        # /healthz is open and unlogged; the 503's log raised
+
+    planted = call(app, "/v1/version", audience="partner", headers={"X-Request-ID": "chosen-by-caller"})
+    assert _request_id(planted) != "chosen-by-caller" and seen[-1]["request_id"] == _request_id(planted)
+
+    a = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+
+    @a.get("/v1/own", openapi_extra={api.GRAIN_KEY: "area_hourly"})
+    def own():
+        return JSONResponse({"x": 1}, headers={"X-Request-ID": "set-by-route"})
+
+    got = call(api.finish_app(a, resolve, None), "/v1/own", audience="partner")
+    assert got["status"] == 200 and _request_id(got) != "set-by-route"
+
+
+def test_a_500_leaves_one_json_line_and_one_access_row_with_the_id_the_client_sees_and_a_sync_route_logs_it_too():
+    import io
+    import logging
+
+    from fastapi import FastAPI
+
+    from dt.api import logjson
+
+    seen = []
+    a = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+
+    @a.get("/v1/boom", openapi_extra={api.GRAIN_KEY: "area_hourly"})
+    def boom():                                                                               # sync: runs in AnyIO's worker thread
+        logging.getLogger("dt.api.test_boom").warning("about to fail")
+        raise RuntimeError("the store went away")
+
+    app = api.finish_app(a, resolve, seen.append)
+    buf = io.StringIO()
+    handler = logging.StreamHandler(buf)
+    handler.setFormatter(logjson.JsonFormatter())
+    root = logging.getLogger()
+    root.addHandler(handler)
+    try:
+        got = call(app, "/v1/boom", audience="partner")
+    finally:
+        root.removeHandler(handler)
+    lines = [json.loads(x) for x in buf.getvalue().splitlines()]
+    rid = _request_id(got)
+    assert got["status"] == 500 and got["body"] == api.INTERNAL and rid.encode() not in got["body"]
+    assert [x["msg"] for x in lines if x["logger"] == "dt.api.test_boom"] == ["about to fail"]
+    unhandled = [x for x in lines if x["msg"].startswith("unhandled exception")]
+    assert len(unhandled) == 1 and {x["request_id"] for x in lines} == {rid}
+    assert [(e["status"], e["request_id"]) for e in seen] == [(500, rid)]
+    assert logjson.REQUEST_ID.get() is None                                                  # reset when the request ends
+
+
 def test_the_row_carries_the_status_the_client_received_on_the_two_500_paths_of_the_middleware():
     """The immutable-body and the member-bytes refusals are decided after the handler returned 200; the row must say 500, once."""
     from fastapi import FastAPI
@@ -525,7 +598,7 @@ def test_a_refused_method_is_logged_once_as_405_by_a_caller_nobody_resolved_open
         seen.clear()
         got = call(app, path, method=method, audience="internal")
         assert got["status"] == 405 and got["headers"][b"allow"] == b"GET, HEAD"
-        assert [{k: v for k, v in e.items() if k != "bytes"} for e in seen] == [{"audience": "public", "method": method, "path": path, "status": 405, "refusal": "method-not-allowed", "subject": None}], (method, path)
+        assert [{k: v for k, v in e.items() if k not in ("bytes", "request_id")} for e in seen] == [{"audience": "public", "method": method, "path": path, "status": 405, "refusal": "method-not-allowed", "subject": None}], (method, path)
     seen.clear()
     assert call(app, "/healthz")["status"] == 200 and call(app, "/healthz", method="HEAD")["status"] == 200 and seen == []             # an open path that is served is not logged
 
@@ -563,7 +636,7 @@ def test_a_member_that_sends_run_id_gets_one_fixed_400_whatever_the_value_and_in
         for query in ("kind=reverse&run_id=r1", "kind=reverse&run_id=", "kind=reverse&run_id=nope", "kind=reverse&run_id=a&run_id=b", "run_id=%72%31&kind=reverse"):
             got = call(app, f"/v1/stations/{Z1}/headroom", audience=audience, query=query)
             assert got["status"] == 400, (audience, query)
-            answers.add((got["status"], got["body"], tuple(sorted(got["headers"].items()))))
+            answers.add((got["status"], got["body"], tuple(sorted((k, v) for k, v in got["headers"].items() if k != b"x-request-id"))))
     assert len(answers) == 1                                                                   # byte-identical, whatever the value, the spelling or the audience class
     (status, body, _), = answers
     assert body == b'{"code":"parameter-not-allowed","message":"parameter not allowed"}'

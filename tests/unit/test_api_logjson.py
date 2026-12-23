@@ -35,6 +35,17 @@ def test_extra_fields_are_added_under_their_own_names_and_never_overwrite_a_stan
     assert got["status"] == 200 and got["msg"] == "served"
 
 
+def test_the_request_id_is_written_inside_a_request_absent_outside_and_an_extra_cannot_overwrite_it():
+    assert "request_id" not in _line((logging.INFO, "outside"))
+    token = logjson.REQUEST_ID.set("6f1c0e8a-3b5d-4f2e-9a7c-1d2e3f4a5b6c")
+    try:
+        got = _line((logging.INFO, "inside"), extra={"fields": {"request_id": "chosen-by-caller"}})
+    finally:
+        logjson.REQUEST_ID.reset(token)
+    assert got["request_id"] == "6f1c0e8a-3b5d-4f2e-9a7c-1d2e3f4a5b6c"
+    assert "request_id" not in _line((logging.INFO, "after"))
+
+
 def test_configure_writes_json_to_the_stream_once_however_often_it_is_called():
     root = logging.getLogger()
     before = list(root.handlers), root.level

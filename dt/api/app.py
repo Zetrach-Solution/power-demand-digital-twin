@@ -9,7 +9,9 @@ The middleware runs on every request, before and after the handler, so nothing d
      estimate version, the build id, the engine layer, the series basis, the provenance block) whatever the route returned;
   5. the request is written to the access log, refused ones too (a 401 is logged with audience "public", the log's word for a caller with no valid
      audience, with refusal `unauthorised:<reason>`; every refusal word is a key of REFUSALS; the token is never logged); if the write of an answered request fails the request is refused (fail closed);
-  6. every answer carries SECURITY_HEADERS (a deny-all Content-Security-Policy with frame-ancestors 'none', and nosniff), replacing any a route set.
+  6. every answer carries SECURITY_HEADERS (a deny-all Content-Security-Policy with frame-ancestors 'none', and nosniff), replacing any a route set;
+  7. every request gets a server-made UUID, never one a client sent: the access log row's `entry_id`, the `request_id` of every JSON log line written
+     while answering it, and the `X-Request-ID` response header (ASVS 5.0 V16.2.1, V16.2.4).
 HEAD is served as GET with the same disclosure path and an empty body.
 Every file answer names itself through `attachment`, one allow-listed ASCII filename rule; no route builds a Content-Disposition of its own.
 `check_routes` fails at startup if a route has no declared grain and is not on the open list, or if a parameter of its contract has no bound.
@@ -23,6 +25,7 @@ import json
 import logging
 import pathlib
 import re
+import uuid
 from collections.abc import Callable, Iterable, Mapping
 from collections.abc import Set as AbstractSet
 from http import HTTPStatus
@@ -39,6 +42,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from dt import disclosure
 from dt.api import audience as claim_audience
 from dt.api import disclose
+from dt.api.logjson import REQUEST_ID
 from dt.api.store import SERIES_COLUMN
 from dt.core import disclosure_rules as rules
 
@@ -109,6 +113,7 @@ SECURITY_HEADERS = (
     (b"x-content-type-options", b"nosniff"),
 )
 SECURITY_HEADER_NAMES = frozenset(k for k, _ in SECURITY_HEADERS)
+REQUEST_ID_HEADER = b"x-request-id"  # the request's id, made here; a route's or a client's value is never passed on
 DOWNLOAD_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(csv|geojson|parquet|zip)")
 
 
@@ -441,6 +446,15 @@ class DisclosureMiddleware:
             scope["type"] != "http"
         ):  # lifespan passes through. No websocket route exists; a future one must be logged and disclosed before it is added (test_no_route_is_a_websocket)
             return await self.app(scope, receive, send)
+        request_id = str(uuid.uuid4())  # never read from a header: a caller must not choose its own audit key
+        scope["request_id"] = request_id
+        token = REQUEST_ID.set(request_id)
+        try:
+            await self._serve(scope, receive, send, request_id)
+        finally:
+            REQUEST_ID.reset(token)
+
+    async def _serve(self, scope: Scope, receive: Receive, send: Send, request_id: str) -> None:
         method, path = scope["method"], scope["path"]
         if method == "HEAD":  # every answer to HEAD, early refusals included, has no body
             real_send = send
@@ -505,12 +519,18 @@ class DisclosureMiddleware:
                 503, json.dumps({"code": "unavailable", "message": "unavailable"}).encode()
             )
         # one security rule for every answer, beside the caching rule: a route's own policy is replaced by the API's deny-all one
-        headers = [(k, v) for k, v in reply.headers if k.lower() not in SECURITY_HEADER_NAMES]
+        headers = [
+            (k, v)
+            for k, v in reply.headers
+            if k.lower() not in SECURITY_HEADER_NAMES and k.lower() != REQUEST_ID_HEADER
+        ]
         await send(
             {
                 "type": "http.response.start",
                 "status": reply.status,
-                "headers": headers + list(SECURITY_HEADERS),
+                "headers": headers
+                + list(SECURITY_HEADERS)
+                + [(REQUEST_ID_HEADER, request_id.encode())],
             }
         )
         await send({"type": "http.response.body", "body": b"" if method == "HEAD" else reply.body})
@@ -544,6 +564,7 @@ class DisclosureMiddleware:
                     "refusal": refusal,
                     "subject": scope.get("subject"),
                     "bytes": sent,
+                    "request_id": scope.get("request_id"),
                 }
             )
         except Exception:

@@ -1,6 +1,9 @@
 """JSON log lines for the API: one object per line on stderr, so a log reader can parse them without a pattern.
 
-    {"ts": "2026-11-22T07:41:02.123Z", "level": "WARNING", "logger": "dt.api.store", "msg": "publication database connect failed (OperationalError); trying once more"}
+    {"ts": "2026-11-22T07:41:02.123Z", "level": "WARNING", "logger": "dt.api.store", "msg": "publication database connect failed (OperationalError); trying once more", "request_id": "6f1c0e8a-3b5d-4f2e-9a7c-1d2e3f4a5b6c"}
+
+A line written while the API answers a request carries "request_id", the server-made UUID of that request (REQUEST_ID, set by the disclosure middleware):
+the same value is the request's access log row key (`entry_id`) and its `X-Request-ID` response header. A line written outside a request has none.
 
 A record that carries an exception adds "exc" with the exception's type and its message cut at 200 characters, never a traceback: a message may quote caller input (a key id from a token), so
 it is cut and has its line breaks escaped by JSON itself. Fields given as `extra={"fields": {...}}` are added under their own names. Standard library only.
@@ -8,6 +11,7 @@ it is cut and has its line breaks escaped by JSON itself. Fields given as `extra
 
 from __future__ import annotations
 
+import contextvars
 import datetime
 import json
 import logging
@@ -17,6 +21,7 @@ from collections.abc import Mapping
 from typing import TextIO
 
 LEVEL_ENV = "PGDT_LOG_LEVEL"
+REQUEST_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("pgdt_request_id", default=None)
 
 
 class JsonFormatter(logging.Formatter):
@@ -28,6 +33,9 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "msg": record.getMessage(),
         }
+        request_id = REQUEST_ID.get()
+        if request_id is not None:  # before `fields`, so an extra cannot overwrite it
+            out["request_id"] = request_id
         fields = getattr(record, "fields", None)
         if isinstance(fields, dict):
             for k, v in fields.items():

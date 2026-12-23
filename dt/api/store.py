@@ -59,7 +59,12 @@ CONNECT_SLOTS = 4  # connects in flight at once: a burst of calls waits for a sl
 CONNECT_RETRY_PAUSE = 0.3  # seconds before the one retry of a connect that failed in transit
 ROLE_OF_VIEW = {disclose.MEMBER: "pub_api_ro", disclose.INTERNAL: "pub_api_internal"}
 LOG_ENV, LOG_ROLE = "PGDT_PUB_DSN_LOG", "pub_log_w"
-INSERT_LOG = "INSERT INTO metadata.access_log (audience, method, path, status, refusal, subject, response_bytes) VALUES (%s, %s, %s, %s, %s, %s, %s)"
+# entry_id is the request's id (the X-Request-ID the client is sent, the request_id of its JSON log lines); a row written without one takes a new UUID
+INSERT_LOG = (
+    "INSERT INTO metadata.access_log (audience, method, path, status, refusal, subject, response_bytes, entry_id) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, COALESCE(%s::uuid, gen_random_uuid()))"
+)
+UNIQUE_VIOLATION = "23505"  # SQLSTATE; on the retry, entry_id already written means the first insert committed before its connection dropped
 LOG_COLUMNS = frozenset({"subject", "response_bytes"})  # added by migrate_pub_007
 LOG_PATH_MAX = (
     2048  # a path is what the caller typed: the row keeps its start, not all of a very long one
@@ -147,7 +152,7 @@ def pg_access_log(
 ) -> Callable[[dict[str, Any]], bool]:
     """The production `log` for the disclosure middleware: one insert into metadata.access_log per request, as the insert-only role pub_log_w (DSN from
     PGDT_PUB_DSN_LOG). The connection is asked `current_user` first and refused unless it is pub_log_w, so a swapped DSN cannot write the log as a role that
-    can read data. One connection is kept and re-opened once if it has dropped; a write that still fails raises, which the middleware turns into a refused
+    can read data. One connection is kept and re-opened once if it has dropped (a retry that finds the request's entry_id already written counts as written); a write that still fails raises, which the middleware turns into a refused
     request (it fails closed). `connect` is injectable."""
     if connect is None:
         import psycopg
@@ -200,6 +205,7 @@ def pg_access_log(
             row.get("refusal"),
             row.get("subject"),
             row.get("bytes"),
+            row.get("request_id"),
         )
         with lock:
             for attempt in (1, 2):
@@ -208,7 +214,13 @@ def pg_access_log(
                         state[0] = opened()
                     state[0].execute(INSERT_LOG, values)
                     return True
-                except BaseException:
+                except BaseException as exc:
+                    if (
+                        attempt == 2
+                        and values[-1] is not None
+                        and getattr(exc, "sqlstate", None) == UNIQUE_VIOLATION
+                    ):
+                        return True  # the row of this request is there: written once, not refused
                     if state[0] is not None:
                         try:
                             state[0].close()

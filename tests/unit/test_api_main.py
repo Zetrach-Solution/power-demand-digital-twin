@@ -157,9 +157,10 @@ def test_every_request_writes_one_access_log_row_as_the_log_role_and_a_refused_o
     assert get(app, "/v1/version")["status"] == 401
     first, second = conn.log.inserts
     assert first[:5] == ("authenticated", "GET", "/v1/version", 200, None) and first[5] == "u1" and first[6] > 0          # the verified token's sub, and the body size
-    audience, method, path, status, refusal, subject, sent = second
+    audience, method, path, status, refusal, subject, sent, entry_id = second
     assert (audience, method, path, status, subject) == ("public", "GET", "/v1/version", 401, None) and sent > 0     # no token, no caller
     assert refusal == "unauthorised:missing"                                                                     # the refusal names why: no bearer token
+    assert entry_id and entry_id != first[7]                                                                     # each row's key is its own request id
     assert not any(s.startswith("INSERT") for s in conn.statements)                                              # the member connection never writes
 
 
