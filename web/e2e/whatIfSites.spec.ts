@@ -1,5 +1,6 @@
+import type { Locator } from "@playwright/test";
 import { expect, test, type Page } from "./base";
-import { createFixtureData } from "../src/data/fixture";
+import { JAPANESE_NAME, createFixtureData } from "../src/data/fixture";
 import { SERVED_COPY } from "../src/data/strings.served";
 import type { ScenarioScreenKpi } from "../src/data/types";
 import { open, show, signInWithOrganisation } from "./helpers";
@@ -100,5 +101,54 @@ for (const lang of ["en", "ja"] as const) {
     const png = info.outputPath(`sites-${lang}.png`);
     await page.getByTestId("whatif").screenshot({ path: png });
     await info.attach(`sites-${lang}.png`, { path: png, contentType: "image/png" });
+  });
+}
+
+/** The language of the nearest element around the text that declares one, below the page's own `<html lang>`; null when none does (nameLanguage.spec.ts). */
+const langAround = (scope: Locator, text: string) =>
+  scope
+    .getByText(text)
+    .first()
+    .evaluate((e) => {
+      for (let n: Element | null = e; n && n !== document.documentElement; n = n.parentElement)
+        if (n.hasAttribute("lang")) return n.getAttribute("lang");
+      return null;
+    });
+
+// A Japanese name under "Also screen at" and in "Substations screened" is tagged `lang="ja"` in either interface language, an English one carries no tag
+// (WCAG 2.2 SC 3.1.2, Language of Parts; technique H58).
+for (const lang of ["en", "ja"] as const) {
+  test(`a Japanese name is tagged ja in the hits, the chips and the screened rows, an English one is not: ${lang}`, async ({
+    page,
+  }, info) => {
+    test.skip(info.project.name !== "desktop", "one layout carries the table; desktop");
+    const units = (await data.getBundle()).units;
+    const [first, second] = await stations();
+    const focus = first === JAPANESE_NAME.key ? second : first;
+    const en = units.find(
+      (u) => u.rankingEligible && u.key !== focus && u.key !== JAPANESE_NAME.key && u.name.startsWith("Substation "),
+    )!;
+    const site = (testid: string, key: string) => page.locator(`[data-testid="${testid}"][data-key="${key}"]`);
+    await open(page, `/map?layer=headroom&lang=${lang}&st=${encodeURIComponent(focus)}`);
+    await show(page, "display");
+    await signInWithOrganisation(page);
+    await page.getByTestId("inspector-tab-whatif").click();
+
+    await page.getByTestId("whatif-sites-search").fill(JAPANESE_NAME.key);
+    const hit = site("whatif-sites-hit", JAPANESE_NAME.key);
+    expect(await langAround(hit, JAPANESE_NAME.name), "the hit").toBe("ja");
+    await hit.click();
+    await page.getByTestId("whatif-sites-search").fill(en.key);
+    await site("whatif-sites-hit", en.key).click();
+    expect(await langAround(site("whatif-site", JAPANESE_NAME.key), JAPANESE_NAME.name), "the chip").toBe("ja");
+    expect(await langAround(site("whatif-site", en.key), en.name), "the English chip").toBeNull();
+
+    await page.getByTestId("whatif-size_kw").fill(String(SIZE));
+    await page.getByTestId("whatif-submit").click();
+    await expect(page.getByTestId("whatif-status")).toHaveAttribute("data-status", "succeeded", { timeout: 30_000 });
+    const row = (key: string) => site("whatif-screened-row", key).getByTestId("whatif-screened-open");
+    await expect(row(JAPANESE_NAME.key)).toBeVisible();
+    expect(await langAround(row(JAPANESE_NAME.key), JAPANESE_NAME.name), "the row").toBe("ja");
+    expect(await langAround(row(en.key), en.name), "the English row").toBeNull();
   });
 }
