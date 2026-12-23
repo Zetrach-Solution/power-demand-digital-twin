@@ -246,6 +246,35 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
     assert "airflow_dag_processing_import_errors" in sync and "airflow_scheduler_heartbeat_total" in sync
 
 
+RUNBOOK_BASE = "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#"
+ALERT_PAGE = REPO / "docs" / "runbook" / "alerts.md"
+PARTS = ["Meaning", "Impact", "Diagnosis", "Mitigation"]
+
+
+def test_every_alert_names_its_own_section_of_the_alert_runbook():
+    """#1777, the kube-prometheus runbook_url convention: a static link per alert, to the section of docs/runbook/alerts.md GitHub anchors
+    by its name lower-cased; the page has one section per alert, in rules.yaml's order, none for a name that is no alert, and each section
+    the four parts Meaning, Impact, Diagnosis and Mitigation."""
+    for name, rule in ALERTS.items():
+        assert set(rule["annotations"]) == {"summary", "runbook_url"}, name
+        assert rule["annotations"]["runbook_url"] == RUNBOOK_BASE + name.lower(), name
+    sections = re.split(r"(?m)^## ", ALERT_PAGE.read_text(encoding="utf-8"))[1:]
+    names = [s.split("\n", 1)[0].strip() for s in sections]
+    assert names == list(ALERTS)
+    for name, section in zip(names, sections, strict=True):
+        assert re.findall(r"(?m)^### (.+)$", section) == PARTS, name
+
+
+def test_every_promtool_case_carries_the_runbook_url_of_the_alert_it_tests():
+    """promtool compares exp_annotations exactly, so each firing case holds the rule's annotations; checked here where promtool is absent."""
+    tests = yaml.safe_load((OBS / "rules.test.yaml").read_text(encoding="utf-8"))
+    cases = [(t["alertname"], a) for g in tests["tests"] for t in g.get("alert_rule_test", []) for a in t["exp_alerts"]]
+    assert cases
+    for name, case in cases:
+        assert set(case["exp_annotations"]) == {"summary", "runbook_url"}, name
+        assert case["exp_annotations"]["runbook_url"] == ALERTS[name]["annotations"]["runbook_url"], name
+
+
 def _name_matchers(expr):
     """The matchers on the label `name` of an expression's hc_check_up selectors, as predicates of a check's name."""
     tests = {"=": lambda v, n: n == v, "!=": lambda v, n: n != v,

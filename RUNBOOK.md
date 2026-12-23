@@ -1399,14 +1399,16 @@ The `team` is `grid` for a check of the production account (its name ends `-prd`
 
 Every alert of `conf/observability/rules.yaml` carries three labels: `severity` (`page` or `ticket`), `team` (the owning product, `data-platform` or `grid`) and `service` (what is affected). Alertmanager groups alerts by `alertname` and `service` and routes them by `severity`. Both routes, and the root for an alert that lacks a severity, go to the one receiver there is, the incident issue receiver: an issue labelled `incident/alert` and titled `[<severity>] <alertname> on <service>`, reused while it is open and closed when the alert resolves. No route drops an alert. A paging product (an on-call rota with phone push) is a later choice of the project lead; adopting one changes only the page route's receiver.
 
-| severity | wait before the first notice | repeat while firing | alerts | the responder |
-|---|---|---|---|---|
-| `page` | 30 s | every hour | `PgdtFilesystemNearlyFull` (90 % or more, 10 min), `PgdtTargetDown` (a scrape target of the store, 10 min), `PgdtMembersApiErrorBudgetFastBurn` (14.4 times the budget over 1 h and 5 min), `PgdtPitrCheckDown` (the PITR check down) | acts within the hour: takes the issue (assignee), restores the service first (free the disk, restart the unit, roll back the last promotion), then records the cause and the fix in the issue; the issue closes itself when the alert resolves |
-| `ticket` | 5 min | every 24 hours | `PgdtMemoryAvailableLow` (under 10 %, 10 min), `PgdtMembersApiSlow` (p95 over 250 ms, 15 min), `PgdtCheckDown` (any other Healthchecks check down), `PgdtCheckGone` (a check unread for 30 min), `PgdtChecksUnseen` (no check read for 30 min), `PgdtAirflowDagRunFailed` (a scheduled DAG's newest run failed), `PgdtAirflowDagStale` (no success of a scheduled DAG within its window), `PgdtAirflowMetricsUnseen` (no heartbeat of Airflow's scheduler for 15 min), `PgdtAirflowDagImportErrors` (a DAG file fails to import on `pgdt-svc` for 15 min; the Airflow UI's import errors name the file; fix it in git and deploy), `PgdtAirflowDagsOutOfSync` (the live DAG bag differs from the DAG count `orchestration/dags/` declares for 30 min, with no import error; deploy main, or change git) | acts within the working day: takes the issue, finds the cause and fixes it through a pull request that names the issue; a cause that needs more than a day becomes an issue of its own |
+| severity | wait before the first notice | repeat while firing | the responder |
+|---|---|---|---|
+| `page` | 30 s | every hour | acts within the hour: takes the issue (assignee), restores the service first (free the disk, restart the unit, roll back the last promotion), then records the cause and the fix in the issue; the issue closes itself when the alert resolves |
+| `ticket` | 5 min | every 24 hours | acts within the working day: takes the issue, finds the cause and fixes it through a pull request that names the issue; a cause that needs more than a day becomes an issue of its own |
+
+Each alert, its severity and what to do about it: [`docs/runbook/alerts.md`](docs/runbook/alerts.md), one section per alert, which the alert's `runbook_url` annotation links from its issue.
 
 **Silencing** is for planned work only, from the router's API or UI through the store's login (`ssh -L 19093:127.0.0.1:19093`), with an end time and a comment that names the issue or the change; never to quiet an alert that is right.
 
-**A new alert** names its `severity`, `team` and `service` in `rules.yaml`; `tests/unit/test_observability_config.py` fails on an alert without them.
+**A new alert** names its `severity`, `team` and `service` in `rules.yaml`, and a `runbook_url` annotation pointing at its own section of `docs/runbook/alerts.md` (Meaning, Impact, Diagnosis, Mitigation), added in the same pull request; `tests/unit/test_observability_config.py` fails on an alert without them, and on a firing case of `rules.test.yaml` whose annotations differ.
 
 ## Promoting to the members' site (2026-11-24)
 

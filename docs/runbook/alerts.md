@@ -1,0 +1,453 @@
+# Alert runbook
+
+One section per alert of `conf/observability/rules.yaml`, in the file's group order. Every alert's `runbook_url` annotation points at its
+own section here, and the incident issue the alert opens (RUNBOOK.md, "Alert handling (decision 0077)") shows that link.
+`tests/unit/test_observability_config.py` fails when an alert has no section, when a section names no alert, or when a section lacks one
+of its four parts: Meaning, Impact, Diagnosis, Mitigation.
+
+The severity says how soon to act: a `page` within the hour (restore the service first, then record the cause and the fix in the issue),
+a `ticket` within the working day (find the cause and fix it through a pull request that names the issue). The issue closes itself when
+the alert resolves. Read the store with its login from a workstation: `ssh -L 19090:127.0.0.1:19090 <pgdt-svc on ESI>`, then
+`http://localhost:19090` (RUNBOOK.md, "Observability on ESI (decision 0058)", "Read it").
+
+## PgdtFilesystemNearlyFull
+
+### Meaning
+
+A filesystem of the ESI host (the gateway collector's hostmetrics receiver) has been 90 % full or more for 10 minutes. The issue names
+the mount point.
+
+### Impact
+
+A `page` of `data-platform`, service `esi-host`. A full filesystem stops every writer on it: the stores, their backups and the logs.
+
+### Diagnosis
+
+The ESI host dashboard of Grafana shows each filesystem's use over time. Otherwise: not yet recorded.
+
+### Mitigation
+
+Restore the service first: free the disk. Then record in the issue what filled it and the fix that keeps it from filling again.
+
+## PgdtMemoryAvailableLow
+
+### Meaning
+
+The ESI host's available memory has been under 10 % of its total for 10 minutes.
+
+### Impact
+
+A `ticket` of `data-platform`, service `esi-host`. Under memory pressure the kernel may kill a process; every unit of the stack has a
+`MemoryMax` (RUNBOOK.md, "Observability on ESI (decision 0058)") that bounds its own share.
+
+### Diagnosis
+
+The ESI host dashboard of Grafana shows memory over time. Otherwise: not yet recorded.
+
+### Mitigation
+
+Find the process that holds the memory and fix its cause through a pull request that names the issue.
+
+## PgdtTargetDown
+
+### Meaning
+
+A scrape target of the metrics store (`up == 0`) has not answered for 10 minutes. The issue's service is the target's job, and the
+summary names its instance.
+
+### Impact
+
+A `page` of `data-platform`. Each target is the store's own feed: while it is down, the alerts that read its series cannot fire.
+
+### Diagnosis
+
+The store's targets page names the last scrape error. The target's unit journal names the reason: `journalctl --user -u <the unit>` as
+the account that runs it (the units are in `conf/deploy/host_tasks.yaml`, `svc_host_services`).
+
+### Mitigation
+
+Restore the service first: restart the target's unit (`systemctl --user restart <the unit>`). Then record the cause and the fix in the
+issue.
+
+## PgdtMembersApiErrorBudgetFastBurn
+
+### Meaning
+
+The production members' API spends its 30-day error budget at 14.4 times the sustainable rate: its 5xx ratio is over 14.4 times the
+budget of objective 1 (RUNBOOK.md, "Service levels") over both 1 hour and 5 minutes, with at least 20 requests in the hour. `/healthz`
+and the exports are left out.
+
+### Impact
+
+A `page` of `grid`, service the API's job. Members get errors; at this rate the month's budget is gone in about two days.
+
+### Diagnosis
+
+The members' API dashboard of Grafana shows the error ratio by route. The API's journal names the errors: `journalctl --user -u
+pgdt-prd-api` as `pgdt-prd`.
+
+### Mitigation
+
+Restore the service first: restart the unit or roll back the last promotion (RUNBOOK.md, "Promoting to the members' site"). Then
+record the cause and the fix in the issue.
+
+## PgdtMembersApiSlow
+
+### Meaning
+
+The production members' API's p95 request duration has been over 250 ms for 15 minutes (objective 2 of RUNBOOK.md, "Service levels").
+
+### Impact
+
+A `ticket` of `grid`, service the API's job. Members wait; the 30-day good-request ratio
+(`pgdt:members_api_latency_good:ratio_30d`) falls.
+
+### Diagnosis
+
+The members' API dashboard of Grafana shows the p95 by route. Otherwise: not yet recorded.
+
+### Mitigation
+
+Find the slow route and fix its cause through a pull request that names the issue.
+
+## PgdtMembersSiteDown
+
+### Meaning
+
+A probe of the members' site (`/healthz` or `/api/v1/copy`, through the site, by the blackbox exporter) has not answered 200 for 5
+minutes. The summary names the probe.
+
+### Impact
+
+A `page` of `grid`, service `members-site`. Members cannot reach the site or its API; objective 1's availability falls.
+
+### Diagnosis
+
+The production API's journal: `journalctl --user -u pgdt-prd-api` as `pgdt-prd`. Otherwise: not yet recorded.
+
+### Mitigation
+
+Restore the service first: restart the unit or roll back the last promotion (RUNBOOK.md, "Promoting to the members' site"). Then
+record the cause and the fix in the issue.
+
+## PgdtMembersSiteUnseen
+
+### Meaning
+
+The metrics store has had no probe result of the members' site for 15 minutes (`probe_success{job="blackbox-members"}` absent).
+
+### Impact
+
+A `ticket` of `data-platform`, service `members-site`. The site is unwatched: `PgdtMembersSiteDown` cannot fire, and the intervals with
+no probe are not counted in objective 1.
+
+### Diagnosis
+
+The probe exporter's journal: `journalctl --user -u pgdt-blackbox` as `pgdt-svc`. Check that the targets file
+`~/.config/pgdt/prometheus/blackbox.targets.yml` exists (RUNBOOK.md, "Observability on ESI (decision 0058)", "The members' site's
+probe").
+
+### Mitigation
+
+Put the targets file back from its template, or restart `pgdt-blackbox.service`; fix the cause through a pull request that names the
+issue.
+
+## PgdtWatchdog
+
+### Meaning
+
+Always firing, by design (`vector(1)`): the dead-man's switch of the alerting path. Alertmanager routes it by its severity `deadman` to
+the Healthchecks check `pgdt-alerting-svc` every 5 minutes, and each delivery is a success ping.
+
+### Impact
+
+**It is never an issue**: no route sends it to the issue receiver. When rule evaluation, the store's sending, Alertmanager's routing or
+its webhook stops, or the host is down, the pings stop and Healthchecks e-mails the project lead. `PgdtAlertDeliveryFailing` withholds
+it on purpose, so a broken issue receiver reaches the same e-mail.
+
+### Diagnosis
+
+A silent `pgdt-alerting-svc` on Healthchecks: check that the store and the router run (`systemctl --user is-active
+pgdt-prometheus.service pgdt-alertmanager.service`), then their journals (`journalctl --user -u pgdt-prometheus`, `journalctl --user -u
+pgdt-alertmanager`) and whether `PgdtAlertDeliveryFailing` fires.
+
+### Mitigation
+
+Nothing to do while it fires. When Healthchecks says the check is down, restore the part of the path that stopped (RUNBOOK.md, "The
+outside dead-man switch (Healthchecks.io)").
+
+## PgdtAlertDeliveryFailing
+
+### Meaning
+
+The alert router's webhook deliveries fail (`alertmanager_notifications_failed_total` rises), so incidents open no issue, and the
+inhibit rule of `alertmanager.yml` withholds `PgdtWatchdog`.
+
+### Impact
+
+A `page` of `data-platform`, service `alerting`. Every other alert is invisible until it is fixed; this one reaches a person through
+Healthchecks' e-mail of the withheld Watchdog.
+
+### Diagnosis
+
+`journalctl --user -u pgdt-alert-github` as `pgdt-svc` names the reason, often a refused token in the file
+`PGDT_ALERT_GITHUB_TOKEN_FILE`.
+
+### Mitigation
+
+Restore the service first: replace a refused token (RUNBOOK.md, "A red production check (decision 0076)", "Setup", step 1), then
+`systemctl --user restart pgdt-alert-github.service`. Then record the cause in the issue.
+
+## PgdtMetricsStoreReloadFailed
+
+### Meaning
+
+The metrics store's last configuration reload has failed for 10 minutes, so its old configuration still runs.
+
+### Impact
+
+A `ticket` of `data-platform`, service `metrics-store`. The merged change to the rules or the scrape jobs is not in effect.
+
+### Diagnosis
+
+`journalctl --user -u pgdt-prometheus` as `pgdt-svc` names the bad line.
+
+### Mitigation
+
+Fix the file in git through a pull request that names the issue; the deploy's installer reloads the store once the clone is at that
+release.
+
+## PgdtAlertRouterReloadFailed
+
+### Meaning
+
+The alert router's last configuration reload has failed for 10 minutes, so its old configuration still runs.
+
+### Impact
+
+A `ticket` of `data-platform`, service `alerting`. The merged change to the routes is not in effect.
+
+### Diagnosis
+
+`journalctl --user -u pgdt-alertmanager` as `pgdt-svc` names the bad line.
+
+### Mitigation
+
+Fix `conf/observability/alertmanager.yml` in git through a pull request that names the issue; the deploy's installer reloads the router
+once the clone is at that release.
+
+## PgdtRuleEvaluationFailing
+
+### Meaning
+
+A rule of the named group fails to evaluate (`prometheus_rule_evaluation_failures_total` rises), so its alerts cannot fire.
+
+### Impact
+
+A `page` of `data-platform`, service `metrics-store`: the dark rule may itself be a paging rule.
+
+### Diagnosis
+
+The store's `/rules` page (`lastError`) and `journalctl --user -u pgdt-prometheus` name the rule.
+
+### Mitigation
+
+Fix the rule in `conf/observability/rules.yaml` and its case in `rules.test.yaml` through a pull request that names the issue.
+
+## PgdtRuleEvaluationsMissed
+
+### Meaning
+
+The named rule group takes longer than its evaluation interval and skips evaluations
+(`prometheus_rule_group_iterations_missed_total` rises) for 15 minutes.
+
+### Impact
+
+A `ticket` of `data-platform`, service `metrics-store`. The group's alerts fire late or not at all.
+
+### Diagnosis
+
+The store's `/rules` page shows each group's evaluation time. Otherwise: not yet recorded.
+
+### Mitigation
+
+Make the group's slow expression cheaper through a pull request that names the issue.
+
+## PgdtCheckDown
+
+### Meaning
+
+Healthchecks holds a production check down: a `/fail` ping, or no ping within its grace. The issue's service is the check's name. Every
+check but `pgdt-alerting-svc` (the dead-man of this path) and `pgdt-warehouse-pitr-check-svc` (`PgdtPitrCheckDown`).
+
+### Impact
+
+A `ticket`, of `grid` for a check of the production account (its name ends `-prd`) and of `data-platform` for the rest. The job the
+check watches failed or did not run.
+
+### Diagnosis
+
+**The check's description** (`desc` in `infra/terraform/healthchecks/main.tf`, also shown on Healthchecks) names the unit's journal,
+the log file or the Airflow task logs that hold the reason (RUNBOOK.md, "A red production check (decision 0076)"; "The outside dead-man
+switch (Healthchecks.io)" for each check's job).
+
+### Mitigation
+
+Fix the job's cause through a pull request that names the issue; the issue closes when the check is up again.
+
+## PgdtPitrCheckDown
+
+### Meaning
+
+Healthchecks holds `pgdt-warehouse-pitr-check-svc` down: WAL archiving or the warehouse's backup is late or failed.
+
+### Impact
+
+A `page` of `data-platform`. The warehouse is the only irreplaceable store, and its recovery point grows every hour the check is red.
+
+### Diagnosis
+
+**The check's description** (`desc` in `infra/terraform/healthchecks/main.tf`) names the log with the reason; RUNBOOK.md, "What a failed
+`check` means" and "Reading `info`", read it.
+
+### Mitigation
+
+Restore WAL archiving and the backup first (RUNBOOK.md, "Point-in-time recovery of the warehouse (pgBackRest)"). Then record the cause
+and the fix in the issue.
+
+## PgdtCheckGone
+
+### Meaning
+
+The metrics store read a check's state from Healthchecks and has not read it for 30 minutes, though it reads other checks: the check
+was deleted, renamed, or not scraped.
+
+### Impact
+
+A `ticket`, of `grid` for a `-prd` check and of `data-platform` for the rest. While it is gone, its `PgdtCheckDown` cannot fire. It
+resolves when the check is read again, or a day after its last reading.
+
+### Diagnosis
+
+Compare the check on the Healthchecks account with `local.checks` in `infra/terraform/healthchecks/main.tf`. Otherwise: not yet
+recorded.
+
+### Mitigation
+
+Put the check back by the next Terraform apply (RUNBOOK.md, "The outside dead-man switch (Healthchecks.io)", "Applying the checks"), or
+record in the issue that its removal was intended.
+
+## PgdtChecksUnseen
+
+### Meaning
+
+The metrics store has read no check's state from Healthchecks for 30 minutes: the scrape file is missing or its key is refused.
+
+### Impact
+
+A `ticket` of `data-platform`, service `healthchecks`. No check can open an issue; `PgdtCheckGone` stays quiet, so this is the one issue.
+
+### Diagnosis
+
+The store's targets page shows the job `healthchecks` and its last error. Check that `~/.config/pgdt/prometheus/healthchecks.scrape.yml`
+exists as `pgdt-svc`.
+
+### Mitigation
+
+Put the scrape file back with the project's read-only key (RUNBOOK.md, "A red production check (decision 0076)", "Setup", step 2).
+
+## PgdtAirflowMetricsUnseen
+
+### Meaning
+
+The metrics store has seen no heartbeat of Airflow's scheduler for 15 minutes, while the exporter's target answers: the scheduler is
+stopped or sends no StatsD.
+
+### Impact
+
+A `ticket` of `data-platform`, service `airflow`. No DAG runs, and `PgdtAirflowDagStale` and `PgdtAirflowDagsOutOfSync` are held quiet
+while it fires.
+
+### Diagnosis
+
+Check that Airflow runs: `systemctl --user is-active pgdt-airflow.service` as `pgdt-svc`. The StatsD settings are in
+`orchestration/wsl/airflow_env.sh`. Otherwise: not yet recorded.
+
+### Mitigation
+
+Restart `pgdt-airflow.service` when the Airflow UI shows no running DAG run (RUNBOOK.md, "Observability on ESI (decision 0058)",
+"Airflow's DAGs").
+
+## PgdtAirflowDagRunFailed
+
+### Meaning
+
+The newest recorded run of the named daily Airflow DAG failed.
+
+### Impact
+
+A `ticket` of `data-platform`, service the DAG's id. The data the DAG makes is not fresh. The DAG's next success resolves it.
+
+### Diagnosis
+
+The DAG's task logs in the Airflow UI say why.
+
+### Mitigation
+
+Fix the cause through a pull request that names the issue, then let the next scheduled run succeed (docs/runbook/airflow_wsl.md).
+
+## PgdtAirflowDagStale
+
+### Meaning
+
+The named Airflow DAG has no successful run recorded within its expected window, a day plus its task limits: it is paused, failing or
+not scheduled.
+
+### Impact
+
+A `ticket` of `data-platform`, service the DAG's id. The data the DAG makes is older than its schedule promises.
+
+### Diagnosis
+
+The Airflow UI shows whether the DAG is paused and its last runs. Otherwise: not yet recorded.
+
+### Mitigation
+
+Unpause or fix the DAG through a pull request that names the issue (docs/runbook/airflow_wsl.md).
+
+## PgdtAirflowDagImportErrors
+
+### Meaning
+
+One or more DAG files of `orchestration/dags/` have failed to import on `pgdt-svc` for 15 minutes.
+
+### Impact
+
+A `ticket` of `data-platform`, service `airflow`. The broken DAG does not run; `PgdtAirflowDagsOutOfSync` stays quiet while this fires.
+
+### Diagnosis
+
+The Airflow UI's import errors name the file and the error.
+
+### Mitigation
+
+Fix it in git and deploy, never by hand on the host.
+
+## PgdtAirflowDagsOutOfSync
+
+### Meaning
+
+Airflow on `pgdt-svc` has loaded a number of DAGs other than the one `orchestration/dags/` declares
+(`pgdt:airflow_dags_declared:count`), for 30 minutes, with no import error and a live heartbeat.
+
+### Impact
+
+A `ticket` of `data-platform`, service `airflow`. The host runs DAGs that git does not hold, or lacks some it does.
+
+### Diagnosis
+
+Compare the DAG list of the Airflow UI with the files of `orchestration/dags/`. Otherwise: not yet recorded.
+
+### Mitigation
+
+Deploy main, or change git; never the host by hand.
