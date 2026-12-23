@@ -4,6 +4,7 @@ with dt.disclosure.release once it exists."""
 
 import hashlib
 import logging
+import re
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -86,8 +87,7 @@ def add_routes(router: APIRouter, store: Any, files: Any = None) -> None:
             return refuse(403, "refused", "refused", refusedBy="disclosure")
 
         def disposition(record: dict[str, Any]) -> dict[str, str]:
-            saved = dataset_export.download_name(ds, format, record["built"])
-            return {"Content-Disposition": f'attachment; filename="{saved}"'}
+            return api.attachment(dataset_export.download_name(ds, format, record["built"]))
 
         if request.scope.get(HEAD_KEY):
             # Headers alone, from the record: nothing is built, read, hashed or recorded as delivered, and no delivery slot is taken.
@@ -236,11 +236,10 @@ def add_routes(router: APIRouter, store: Any, files: Any = None) -> None:
             )
         except OSError:
             return refuse(503, "not-available", "the series export is not switched on")
-        filename = "series-" + "".join(c if c.isalnum() else "-" for c in target) + ".csv"
         return Response(
             content=body,
             media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            headers=api.attachment("series-" + re.sub(r"[/_]", "-", target) + ".csv"),
         )
 
     def _station_list(
@@ -432,7 +431,5 @@ def add_routes(router: APIRouter, store: Any, files: Any = None) -> None:
         return Response(
             content=body,
             media_type=media,
-            headers={
-                "Content-Disposition": f'attachment; filename="{station_list_export.file_name(ctx["scope"], found["built"], fmt)}"'
-            },
+            headers=api.attachment(station_list_export.file_name(ctx["scope"], found["built"], fmt)),
         )

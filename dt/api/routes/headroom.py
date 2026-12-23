@@ -105,5 +105,5 @@ def add_routes(router: APIRouter, store: Any) -> None:
         return Response(
             content=body,
             media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="headroom-{kind}.csv"'},
+            headers=api.attachment(f"headroom-{kind}.csv"),
         )
