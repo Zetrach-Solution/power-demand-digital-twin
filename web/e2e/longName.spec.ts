@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { createFixtureData, LONG_NAMES } from "../src/data/fixture";
-import { clipped, mapArrives, projectStable, show } from "./helpers";
+import { clipped, mapArrives, openNational, projectStable, show } from "./helpers";
 
 // A station's full name is the one thing that tells a member they have the right station: wherever the workbench shows it (the inspector's title, the search results and the nearby
 // list) a long name wraps, and none is cut by an ellipsis (WCAG 2.2 SC 1.4.10). The fixture's two long names share all but their last word, so a cut name reads the same for both.
@@ -79,5 +79,35 @@ for (const lang of ["en", "ja"] as const) {
     await expect(row).toBeVisible();
     expect(await clipped(page, '[data-testid="nearby"]'), "the nearby list").toEqual([]);
     expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test(`${lang}: the net-flow inspector's same-municipality list and selection list show both long names whole and different`, async ({
+    page,
+  }) => {
+    await openNational(page, `/map?lang=${lang}&st=${KEY}`);
+    await show(page, "display");
+    const add = page.getByTestId("same-municipality-add").and(page.locator(`[data-key="${OTHER}"]`));
+    await expect(add).toContainText(OTHER_NAME);
+    expect(await clipped(page, '[data-testid="same-municipality"]'), "the same-municipality list").toEqual([]);
+    await add.click();
+    const rows = page.getByTestId("selected-row");
+    const mine = rows.and(page.locator(`[data-key="${KEY}"]`));
+    const other = rows.and(page.locator(`[data-key="${OTHER}"]`));
+    await expect(mine).toContainText(NAME);
+    await expect(other).toContainText(OTHER_NAME);
+    expect(await clipped(page, '[data-testid="compared"]'), "the selection list").toEqual([]);
+    // What the member sees of the two names' first lines differs, the measure of the search test above.
+    const seen = async (row: typeof mine) =>
+      row
+        .getByTestId("station-name")
+        .locator("span:not([data-testid])")
+        .first()
+        .evaluate((e) => ({ text: e.textContent, wide: e.scrollWidth <= e.clientWidth + 1 }));
+    const [a, b] = [await seen(mine), await seen(other)];
+    expect(a.wide && b.wide, "both names fit their row").toBe(true);
+    expect(a.text).not.toBe(b.text);
+    const least = page.viewportSize()!.width < 640 ? 44 : 32;
+    for (const row of [mine, other])
+      expect((await row.getByTestId("station-name").boundingBox())!.height).toBeGreaterThanOrEqual(least);
   });
 }

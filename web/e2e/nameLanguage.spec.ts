@@ -1,7 +1,7 @@
 import type { Locator } from "@playwright/test";
 import { expect, test, type Page } from "./base";
 import { JAPANESE_NAME } from "../src/data/fixture";
-import { mapArrives } from "./helpers";
+import { mapArrives, show } from "./helpers";
 
 // Station and municipality names are Japanese in both interface languages. Each is inside an element tagged `lang="ja"`, so a screen reader says it with a Japanese voice
 // (WCAG 2.2 SC 3.1.2, Language of Parts; technique H58). An English name carries no tag of its own and is read in the page's language.
@@ -42,6 +42,8 @@ async function walk(page: Page, s: Station, ui: "en" | "ja", phone: boolean) {
   await expectLang(page.getByTestId("inspector-name"), s.name, s.lang, "the inspector's name");
   // The breadcrumb is the desktop's (max-md:hidden); its last segment is the station.
   if (!phone) await expectLang(page.getByTestId("breadcrumb"), s.name, s.lang, "the breadcrumb's last segment");
+  await show(page, "display");
+  await expectLang(page.getByTestId("compared"), s.name, s.lang, "the selection list's name");
 
   await page.goto(`/data/stations?lang=${ui}&g.q=${encodeURIComponent(s.key)}`);
   const row = page.getByTestId(phone ? `grid-card-${s.key}` : `grid-row-${s.key}`);
