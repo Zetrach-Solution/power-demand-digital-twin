@@ -700,6 +700,7 @@ approved mock's, for the product manager to confirm.
 | Datasets, download, whole year | Whole year |
 | Datasets, download, all rows | All rows |
 | Datasets, download, name | Download {dataset}: {format}, {size} |
+| Datasets, download, name, labelled | {label}: download {dataset}, {format}, {size} |
 | Datasets, packaging, zip | ZIP, a CSV per area |
 | Datasets, packaging, zip, phone | Too large for a phone: download it on a computer |
 | Datasets, result | {shown} of {total} datasets |
@@ -749,6 +750,7 @@ JA UI copy:
 | Datasets, download, whole year | 年度全体 |
 | Datasets, download, all rows | 全件 |
 | Datasets, download, name | {dataset}をダウンロード({format}、{size}) |
+| Datasets, download, name, labelled | {label}:{dataset}をダウンロード({format}、{size}) |
 | Datasets, packaging, zip | ZIP(エリア別 CSV) |
 | Datasets, packaging, zip, phone | スマートフォンには大きすぎます。パソコンでダウンロードしてください |
 | Datasets, result | {total} 件中 {shown} 件 |
