@@ -53,11 +53,9 @@ export default function DataModule() {
   const load = useHeadroomMap("load").data;
   const generation = useHeadroomMap("reverse").data;
   const share = useReachedShare();
-  // The row's caveat phrase has the card's full caveat as its tooltip: one source for both.
+  // The card's full caveat, as a visible line above the grid: one source for both.
   const { t: th } = useTranslation("headroom");
-  const caveatTip = i18n.exists("Headroom, caveat, member, lead", { ns: "headroom" })
-    ? th("Headroom, caveat, member, lead")
-    : undefined;
+  const hasCaveat = i18n.exists("Headroom, caveat, member, lead", { ns: "headroom" });
   const [params, setParams] = useSearchParams();
   const state = useMemo(() => paramsToState(params), [params]);
   const setState = (next: GridState) => setParams(stateToParams(next, new URLSearchParams(params)), { replace: true });
@@ -273,6 +271,16 @@ export default function DataModule() {
             {t("Grid, column, headroom note", { share })}
           </p>
         )}
+        {has("Grid, column, operating capacity, note") && (
+          <p className="text-xs text-mute" data-testid="grid-capacity-note">
+            {t("Grid, column, operating capacity, note")}
+          </p>
+        )}
+        {hasCaveat && (
+          <p className="text-xs text-mute" data-testid="grid-caveat-note">
+            {th("Headroom, caveat, member, lead")}
+          </p>
+        )}
         {shown.length === 0 && rows.length > 0 ? (
           <div className="space-y-2" data-testid="grid-empty">
             {has("Grid, empty") && <p className="text-sm">{t("Grid, empty", { filters: filterLabels.join(", ") })}</p>}
@@ -298,7 +306,6 @@ export default function DataModule() {
                 lang={lang}
                 t={t}
                 has={has}
-                share={share}
                 areaName={areaName}
                 sortState={sortState}
                 sortBy={sortBy}
@@ -308,7 +315,6 @@ export default function DataModule() {
                 setTicked={setTicked}
                 showOnMap={showOnMap}
                 active={drawer}
-                caveatTip={caveatTip}
               />
             </div>
             <CardList
@@ -596,7 +602,6 @@ export function Table({
   lang,
   t,
   has,
-  share,
   areaName,
   sortState,
   sortBy,
@@ -606,14 +611,12 @@ export function Table({
   setTicked,
   showOnMap,
   active,
-  caveatTip,
 }: {
   rows: Row[];
   total: number;
   lang: Lang;
   t: T;
   has: (k: string) => boolean;
-  share: number | undefined;
   areaName: (a: string) => string;
   sortState: (c: SortColumn) => "ascending" | "descending" | "none";
   sortBy: (c: SortColumn) => void;
@@ -623,7 +626,6 @@ export function Table({
   setTicked: (s: ReadonlySet<string>) => void;
   showOnMap: (keys: string[]) => void;
   active: string | null;
-  caveatTip: string | undefined;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
@@ -653,16 +655,7 @@ export function Table({
   );
   // The two headroom columns: a value or the hatched no-value state, and a sort control (spec-station-grid.md rule 5).
   const headroomHead = (c: SortColumn, label: string) => (
-    <th
-      scope="col"
-      className="px-3 py-2 font-medium"
-      aria-sort={orderServed ? sortState(c) : undefined}
-      title={
-        has("Grid, column, headroom note") && share !== undefined
-          ? t("Grid, column, headroom note", { share })
-          : undefined
-      }
-    >
+    <th scope="col" className="px-3 py-2 font-medium" aria-sort={orderServed ? sortState(c) : undefined}>
       {orderServed ? (
         <button
           type="button"
@@ -714,11 +707,6 @@ export function Table({
                 type="button"
                 className="min-h-11 text-left font-medium"
                 onClick={() => sortBy("capacity")}
-                title={
-                  has("Grid, column, operating capacity, note")
-                    ? t("Grid, column, operating capacity, note")
-                    : undefined
-                }
                 data-testid="grid-sort-capacity"
               >
                 {t("Grid, column, operating capacity")}
@@ -802,9 +790,7 @@ export function Table({
                 <Value v={r.generation} lang={lang} t={t} />
               </td>
               {has("Grid, column, caveat") && (
-                <td className="px-3 text-xs text-mute" title={caveatTip}>
-                  {has("Card, screening") ? t("Card, screening") : ""}
-                </td>
+                <td className="px-3 text-xs text-mute">{has("Card, screening") ? t("Card, screening") : ""}</td>
               )}
               {has("Grid, show on map") && (
                 <td className="px-3">

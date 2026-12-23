@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.hoisted(() => {
   (globalThis as { window?: unknown }).window = { location: { search: "" } };
 });
+import { createFixtureData } from "@/data/fixture";
+import { buildRows } from "@/lib/stationGrid";
 import { Table } from "./DataModule";
 
 type Props = Parameters<typeof Table>[0];
@@ -15,7 +17,6 @@ const props = (orderServed: boolean): Props => ({
   lang: "en",
   t: ((k: string) => k) as Props["t"],
   has: () => true,
-  share: undefined,
   areaName: (a) => a,
   sortState: () => "none",
   sortBy: () => {},
@@ -25,7 +26,6 @@ const props = (orderServed: boolean): Props => ({
   setTicked: () => {},
   showOnMap: () => {},
   active: null,
-  caveatTip: undefined,
 });
 
 const header = (orderServed: boolean) => renderToStaticMarkup(<Table {...props(orderServed)} />);
@@ -43,5 +43,15 @@ describe("the table header where the order's rows are not served", () => {
     const html = header(true);
     for (const c of ["station", "area", "municipality", "load", "generation"])
       expect(html, c).toContain(`data-testid="grid-sort-${c}"`);
+  });
+});
+
+describe("the table keeps no fact in a tooltip", () => {
+  it("draws the header and a row with no title attribute: the notes are visible lines above the grid", async () => {
+    const units = (await createFixtureData("member").getBundle()).units.slice(0, 1);
+    const rows = buildRows(units, undefined, undefined);
+    const html = renderToStaticMarkup(<Table {...props(true)} rows={rows} total={rows.length} />);
+    expect(html).toContain(`data-testid="grid-row-${units[0]!.key}"`);
+    expect(html).not.toContain("title=");
   });
 });

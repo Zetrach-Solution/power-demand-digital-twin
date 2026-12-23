@@ -19,7 +19,7 @@ Default set, in order; a column chooser adds or removes the rest, and the choice
 | Station | name, with the stable station key on a second line in a muted small size |
 | Area | utility area |
 | Municipality | |
-| Operating capacity | with its unit, as-of in the column tooltip |
+| Operating capacity | with its unit; its note ("Grid, column, operating capacity, note") is a line above the grid at every width, as are the headroom statistic and the card's caveat |
 | Headroom, load direction | indicative headroom, the value at the share of hours the copy fills from `headroom.share_of_hours` in `docs/key_numbers.json` (never typed); the hatched no-value state where there is none |
 | Headroom, generation direction | same |
 | Caveat | a short fixed phrase per row (the card's caveat key), never free text |
