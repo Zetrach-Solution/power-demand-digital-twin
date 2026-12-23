@@ -14,6 +14,7 @@ import MonitoringModule from "@/pages/MonitoringModule";
 import Overview from "@/pages/Overview";
 import { ControlPage } from "@/shell/ControlPage";
 import { FrameSkeleton } from "@/shell/FrameSkeleton";
+import { Boundary } from "@/shell/SlotFrame";
 
 // The map page is loaded on demand (with its map libraries); it is fetched ahead when the browser is idle and when the Map rail item is approached (lib/prefetch.ts).
 const MapPage = lazy(loadMapPage);
@@ -47,7 +48,7 @@ function Shell() {
       <Suspense fallback={<FrameSkeleton />}>
         <Routes>
           <Route path="/" element={<Page title="Navigation, overview" page={<Overview />} />} />
-          <Route path="/map" element={<MapPage />} />
+          <Route path="/map" element={<MapRoute />} />
           {SlotsHarness && (
             <Route
               path="/__slots"
@@ -80,7 +81,47 @@ function Shell() {
   );
 }
 
-const Page = ({ title, page }: { title: string; page: ReactNode }) => <ControlPage title={title}>{page}</ControlPage>;
+/** The route's own sentence when its page fails to load (a rejected import) or throws while drawing: the frame stays, so the member can navigate away or reload. */
+function LoadFailed() {
+  const { t } = useTranslation("shell");
+  return (
+    <p role="alert" data-testid="route-load-failed" className="p-4 text-sm">
+      {t("Shell, load failed")}
+    </p>
+  );
+}
+
+/** A route's error boundary, keyed by the path so that leaving the route clears the failure. It does not reload: the sentence says to. */
+function RouteBoundary({ fallback, children }: { fallback: ReactNode; children: ReactNode }) {
+  const { pathname } = useLocation();
+  return (
+    <Boundary
+      key={pathname}
+      fallback={fallback}
+      onError={(e) => console.error(`route ${pathname} failed: ${e instanceof Error ? e.message : String(e)}`)}
+    >
+      {children}
+    </Boundary>
+  );
+}
+
+const Page = ({ title, page }: { title: string; page: ReactNode }) => (
+  <ControlPage title={title}>
+    <RouteBoundary fallback={<LoadFailed />}>{page}</RouteBoundary>
+  </ControlPage>
+);
+
+/** The map route: its page is loaded on demand, so a failed load is reported in the page frame, under the title the map page gives the address (MapPage's layer). */
+function MapRoute() {
+  const { search } = useLocation();
+  const headroom = new URLSearchParams(search).get("layer") === "headroom";
+  const title = headroom ? "Scope bar, cell, headroom" : "Navigation, net-flow analysis";
+  return (
+    <RouteBoundary fallback={<Page title={title} page={<LoadFailed />} />}>
+      <MapPage />
+    </RouteBoundary>
+  );
+}
 
 function Gate() {
   const kn = useKeyNumbers();
