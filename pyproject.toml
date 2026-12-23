@@ -120,10 +120,11 @@ exclude = [
 # package (packages/scenario-engine/src, decision 0081, in the strict set) and the substation load engine's (packages/substation-load/src,
 # decision 0080): it type-checks them and is
 # the check that their imports resolve (#876), so a module that is not yet typed is relaxed by name below, never left out.
-# code_structure_rules (decision 0059): only dt.db imports a database driver (db-layer), and dt.db imports nothing else of dt (db-leaf).
+# code_structure_rules (decision 0059): only dt.db imports a database driver (db-layer), dt.db imports nothing else of dt (db-leaf), and dt.api
+# imports no model code of the scenario engine (api-no-model-code), which is why pddt_scenarios is a root package: import-linter sees its modules.
 # `lint-imports` reads the source and runs nothing; the unit job runs it on every pull request through tests/unit/test_import_contracts.py.
 [tool.importlinter]
-root_package = "dt"
+root_packages = ["dt", "pddt_scenarios"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -174,6 +175,25 @@ forbidden_modules = [
     "dt.registry",
     "dt.training",
     "dt.validate",
+]
+
+# Decision 0081 point 5.2: model code never enters the API image. The spec model and its own closure (spec, base_case, contract, limits and the
+# modification types) may; the engine, the job, the lake, the tracking, the published base case, the sizing, PyIceberg and MLflow may not.
+# tests/unit/test_api_scenario_runs.py reads this list to check what the API loads at run time, which a static graph cannot see.
+[[tool.importlinter.contracts]]
+id = "api-no-model-code"
+name = "dt.api imports no model code, only the scenario spec"
+type = "forbidden"
+source_modules = ["dt.api"]
+forbidden_modules = [
+    "pddt_scenarios.engine",
+    "pddt_scenarios.job",
+    "pddt_scenarios.lake",
+    "pddt_scenarios.tracking",
+    "pddt_scenarios.pub_source",
+    "pddt_scenarios.sizing",
+    "pyiceberg",
+    "mlflow",
 ]
 
 [tool.mypy]
