@@ -30,6 +30,13 @@ and the Kyushu slot-end label) is compared with the last accepted one. At landin
 held month before it is refused by name and writes nothing; at load, an area's year whose months do not share one layout exits before any
 database call. A change is accepted in a pull request: confirm that the parser reads the new layout, then add (utility, YYYYMM) with the
 reason to ACCEPTED_LAYOUT_CHANGES; that month is compared with nothing earlier and becomes the baseline.
+Product: none fits (searched dlt schema contracts in freeze mode, dbt model contracts, pandera and Great Expectations). All four check
+the parsed table's columns, types and values; the drift here lives in the CSV's header before parsing: a lost PV or curtailment column
+reaches the table as a NULL column of the right type, and a move to 10 MW units or 60-minute slots gives values of the right type and a
+plausible range. The header words and the time column, which this parser already reads, name the unit, the slot and the lost column,
+so the check is the parser's own Layout compared with the last accepted one.
+Pattern: a frozen schema contract at the landing (bronze) layer with an explicit, reviewed evolution step (dlt's freeze mode, the
+schema clause of a data contract).
 Usage: python ingest_area_jukyu.py --fetch
        python ingest_area_jukyu.py --fiscal-year N <area_name> <csv...>
        (e.g. python ingest_area_jukyu.py --fiscal-year 2025 tepco data/_area_jukyu/tepco_area-2025.csv)
