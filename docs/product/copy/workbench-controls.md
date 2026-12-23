@@ -109,6 +109,9 @@ JA UI copy:
 | Map shows, headroom | Headroom reached or exceeded in at least {share}% of FY2024 hours |
 | Map, net flow, label | Map of estimated net flow by estimated service area. Arrow keys move between substations. |
 | Map, headroom, label | Map of indicative headroom. Arrow keys move between substations. |
+| Map, step, selected | Selected: {name}, {place} |
+| Map, step, headroom | Indicative headroom: {value} |
+| Map, step, cleared | Selection cleared |
 | Map, hour note | The map shows the hour at the time cursor. |
 | Map, whole-year note | The map shows a value for the whole year, so it does not follow the time cursor. The cursor marks the hour on the day's chart. |
 | Station, no service area | This substation has no estimated service area and is not drawn on the map; search finds it. |
@@ -134,6 +137,9 @@ JA UI copy:
 | Map shows, headroom | 2024年度の時間の{share}%以上で確保される余地 |
 | Map, net flow, label | 推定供給区域ごとの推計ネット潮流の地図です。矢印キーで配変を移動できます。 |
 | Map, headroom, label | 接続余地の目安の地図です。矢印キーで配変を移動できます。 |
+| Map, step, selected | 選択中:{name}、{place} |
+| Map, step, headroom | 接続余地の目安:{value} |
+| Map, step, cleared | 選択を解除しました |
 | Map, hour note | 地図には、時刻カーソルの時刻の値を示しています。 |
 | Map, whole-year note | 地図は通年の値を示しているため、時刻カーソルには連動しません。カーソルは、その日のグラフ上の時刻を示します。 |
 | Station, no service area | この配変は推定供給区域がないため、地図には示していません。検索では見つかります。 |
