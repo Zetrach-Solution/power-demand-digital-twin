@@ -396,6 +396,8 @@ FAMILIES = {
             "egc",
             "the EGC's monthly electricity trading report, sales by voltage class and utility area",
             (
+                # Landing, not loading (#1784): the ended months the report page links and data/electricity_survey/egc lacks; no database.
+                Loader("egc_land", "dt.ingest.ingest_egc_voltage", 20, (), args="--fetch"),
                 Loader(
                     "egc_sales",
                     "dt.ingest.ingest_egc_voltage",
