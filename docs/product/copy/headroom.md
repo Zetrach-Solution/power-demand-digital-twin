@@ -566,6 +566,15 @@ first. The rows live here, not in a file of their own, because the tab is part o
   is labelled "What-if, limiting, side" and starts on the limiting hour's side. A cell with days past the margin adds
   "What-if, monthhour, past", read as "What-if, monthhour, past, read". A cell with no hour of value is empty, never
   zero. One substation's year: no best hour, no order.
+- **Month-by-hour curtailment** ([#1713](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1713)):
+  under the month-by-hour headroom of a run with a flexible load or an added PV, "What-if, curtailment grid" heads a
+  12 × 24 table, months from April, "What-if, curtailment grid, intro" before it and "What-if, flexible, caveat" after
+  it. "What-if, curtailment grid, caption" (`{side}`, "What-if, curtailment grid, load" or "pv"; `{unit}`, "What-if,
+  unit, energy") captions it. With both profiles, a switch labelled "What-if, curtailment grid, side" opens on the side
+  with more curtailed energy. Each cell is its energy, then "What-if, curtailment grid, hours", read as "What-if,
+  curtailment grid, hours, read". A run stored before the profiles shows "What-if, curtailment grid, before"; a run
+  curtailed in no hour, "What-if, curtailment grid, none"; neither draws a table. A screening estimate at one
+  substation: no best hour, no order.
 - **Scenario report** ([#1667](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1667)): "What-if,
   report, print", beside the downloads of a succeeded run, prints one A4 page titled "What-if, report": "What-if,
   report, substation", "What-if, report, area", the weather year, the data date and "What-if, report, printed"; then
@@ -677,6 +686,16 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, monthhour, reverse | Reverse-flow headroom |
 | What-if, monthhour, past | ▲{days} |
 | What-if, monthhour, past, read | past the margin on {days} days |
+| What-if, curtailment grid | When curtailment falls |
+| What-if, curtailment grid, intro | In each month at each hour of the day, the energy curtailed and the hours with any curtailment. One substation's year, from the estimate: not a utility's curtailment forecast or offer. |
+| What-if, curtailment grid, caption | Month-by-hour curtailment, {side} ({unit}) |
+| What-if, curtailment grid, load | Flexible loads |
+| What-if, curtailment grid, pv | Added PV |
+| What-if, curtailment grid, side | Curtailment of |
+| What-if, curtailment grid, hours | ({hours} h) |
+| What-if, curtailment grid, hours, read | curtailed in {hours} hours |
+| What-if, curtailment grid, before | This run was stored before hourly curtailment was kept. Run it again to see when its curtailment falls. |
+| What-if, curtailment grid, none | No hour of this run is curtailed. |
 | What-if, hourly, month | Month |
 | What-if, hourly, highest | {side}, highest |
 | What-if, hourly, lowest | {side}, lowest |
@@ -844,6 +863,16 @@ JA UI copy:
 | What-if, monthhour, reverse | 逆潮流の余地 |
 | What-if, monthhour, past | ▲{days} |
 | What-if, monthhour, past, read | 運用マージンを超える日が{days}日 |
+| What-if, curtailment grid | 抑制が生じる時期 |
+| What-if, curtailment grid, intro | 各月の各時刻に抑制される電力量と、抑制が生じる時間数です。推計にもとづく1つの配変の1年分であり、電力会社の抑制見通しや提示ではありません。 |
+| What-if, curtailment grid, caption | 月×時刻の抑制、{side}({unit}) |
+| What-if, curtailment grid, load | ノンファーム型接続の負荷 |
+| What-if, curtailment grid, pv | 追加する太陽光 |
+| What-if, curtailment grid, side | 抑制の対象 |
+| What-if, curtailment grid, hours | ({hours}時間) |
+| What-if, curtailment grid, hours, read | 抑制される時間は{hours}時間 |
+| What-if, curtailment grid, before | この試算は、時刻別の抑制を保存する前に実行されました。抑制が生じる時期を見るには、もう一度試算してください。 |
+| What-if, curtailment grid, none | この試算では、抑制される時間はありません。 |
 | What-if, hourly, month | 月 |
 | What-if, hourly, highest | {side}の最大 |
 | What-if, hourly, lowest | {side}の最小 |
