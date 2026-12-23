@@ -1,8 +1,11 @@
 """The code's structure rules: import-linter's contracts of pyproject.toml (`[tool.importlinter]`, code_structure_rules, decision 0059) are kept,
 and contract C23, the layer-write rule: a module of dt/ or pipelines/ writes to a schema only where governance/policies/layering.yaml declares it.
+The contracts are db-layer and db-leaf (only dt.db reaches a database driver) and api-no-model-code (decision 0081 point 5.2: dt.api imports
+none of the scenario engine's model code, PyIceberg or MLflow, directly or through another module); `root_packages` holds dt and pddt_scenarios.
 
-The unit job runs this on every pull request that changes pyproject.toml, governance/policies/layering.yaml or a module of the package
-import-linter reads (governance/contract_scope.py, `tests_scope`, selects it by the name `lint-imports` and by the policy's path below). A change
+The unit job runs this on every pull request that changes pyproject.toml, governance/policies/layering.yaml or a module of a package
+import-linter reads, dt/ or packages/scenario-engine/src/pddt_scenarios/ (governance/contract_scope.py, `tests_scope`, selects it by the name
+`lint-imports` and by the policy's path below). A change
 to pipelines/ alone is not selected in the pull request; full_suite.yml runs this after the merge, as it does test_dynamic_imports.py. The tool's
 own report is import-linter's failure message; its logic is its own to test.
 """
