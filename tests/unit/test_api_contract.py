@@ -35,7 +35,8 @@ def _implemented():
 
 WRITE_PATH = "/v1/scenarios/runs"   # the submit (dt/api/app.py WRITE_ROUTES): POST, beside the GET that lists the caller's runs (#1478)
 RENAME_PATH = "/v1/scenarios/runs/{run_id}"   # the rename (#1727): PATCH, beside the GET of the run's status
-WRITES = {WRITE_PATH: {"get", "post"}, RENAME_PATH: {"get", "patch"}}
+LOGOUT_PATH = api.BACKCHANNEL_LOGOUT_PATH   # Keycloak's back-channel logout (#1866): POST only, reads and serves no data
+WRITES = {WRITE_PATH: {"get", "post"}, RENAME_PATH: {"get", "patch"}, LOGOUT_PATH: {"post"}}
 
 
 def test_every_implemented_route_is_a_path_of_the_contract_and_get_only_but_the_write_routes():
@@ -85,7 +86,7 @@ def _gaps(route):
     method = "post" if "POST" in (getattr(route, "methods", None) or ()) else "get"
     op = SPEC["paths"].get(re.sub(r"[{]key:path[}]", "{key}", route.path), {}).get(method, {})
     gaps = []
-    if not (reads or extra.get(api.READS_FILES_KEY) or scoped):
+    if not (reads or extra.get(api.READS_FILES_KEY) or scoped) and route.path != LOGOUT_PATH:
         gaps.append("no reads declared")
     elif any(not api.PUBLICATION_TABLE.fullmatch(str(t)) for t in reads):
         gaps.append("reads outside pub and metadata")

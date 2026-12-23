@@ -2346,6 +2346,24 @@
      ]
     }
    },
+   "/v1/session/backchannel-logout": {
+    "post": {
+     "operationId": "backchannel_logout_v1_session_backchannel_logout_post",
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {}
+        }
+       },
+       "description": "Successful Response"
+      }
+     },
+     "summary": "Backchannel Logout",
+     "x-grain": "area_hourly",
+     "x-reads": []
+    }
+   },
    "/v1/station-statistics": {
     "get": {
      "operationId": "station_statistics_v1_station_statistics_get",
@@ -3235,6 +3253,13 @@
     "GET"
    ],
    "scenario_run_hourly_export"
+  ],
+  [
+   "/v1/session/backchannel-logout",
+   [
+    "POST"
+   ],
+   "backchannel_logout"
   ]
  ]
 }

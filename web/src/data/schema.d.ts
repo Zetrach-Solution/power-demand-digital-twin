@@ -769,6 +769,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/session/backchannel-logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The identity provider ends a session at the API (OpenID Connect Back-Channel Logout 1.0).
+         * @description Called by Keycloak, not by the web page: when a session ends (the member signs out, or the session times out), Keycloak posts a logout token here, and
+         *     every access token of that session is refused from then on, 401 like any other refused token, until it would have expired anyway (ASVS 5.0 V7.4.1).
+         *     No bearer token: the logout token, signed by the realm's key, is the credential, and it is validated as the specification's section 2.6 requires
+         *     (issuer, audience the web client, `iat`, `jti`, the back-channel logout event, a `sid` or `sub`, and no `nonce`). 200 with no body when the session is
+         *     recorded; 400 for a body that is not exactly one `logout_token` or a token that fails validation; 503 when the API runs without the logout validator.
+         *     Declared grain area_hourly, the coarsest: the route reads and serves no data.
+         */
+        post: operations["backChannelLogout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/scenarios/base-case": {
         parameters: {
             query?: never;
@@ -2977,6 +3002,33 @@ export interface operations {
                     "application/json": components["schemas"]["KeyNumbers"];
                 };
             };
+        };
+    };
+    backChannelLogout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /** @description The logout token, a JWT signed by the realm's key. */
+                    logout_token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description the session is recorded as ended */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     getScenarioBaseCase: {

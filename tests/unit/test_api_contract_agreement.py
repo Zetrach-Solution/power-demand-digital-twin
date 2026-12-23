@@ -61,6 +61,7 @@ def document():
 # path also has a GET, the caller's runs, #1478; and RENAME_PATH, the run's own, #1727).
 WRITE = f"POST {WRITE_PATH}"
 RENAME = f"PATCH {RENAME_PATH}"
+LOGOUT = "POST /v1/session/backchannel-logout"
 
 
 def keys(doc):
@@ -296,6 +297,16 @@ def answers():
                 out.append(("/v1/scenarios/runs/{run_id}/hourly/export", audience, got["status"], None if got["status"] == 200 else json.loads(got["body"])))
     got = call(real, "/healthz")
     out.append(("/healthz", "none", got["status"], json.loads(got["body"])))
+    from urllib.parse import urlencode
+
+    from test_api_tokens import ISSUER, key_for, logout_token
+
+    from dt.api import sessions
+    logout = api.create_app(store.make_store()[1], resolve=resolve, logout=sessions.LogoutTokens(ISSUER, key_for, sessions.EndedSessions()).accept)
+    for app, token in ((logout, logout_token()), (logout, "not.a.token"), (real, logout_token())):                  # 200 with no body, 400, 503
+        got = call(app, api.BACKCHANNEL_LOGOUT_PATH, method="POST", headers={"content-type": "application/x-www-form-urlencoded"},
+                   body=urlencode({"logout_token": token}).encode())
+        out.append((LOGOUT, "none", got["status"], json.loads(got["body"]) if got["body"] else None))
     return out
 
 
@@ -348,11 +359,12 @@ def test_what_each_implemented_route_answers_a_member_and_an_internal_caller_is_
     problems = {p for path, _, status, body in seen for p in body_problems(SPEC, path, status, body)}
     assert not problems - KNOWN_UNDECLARED, sorted(problems - KNOWN_UNDECLARED)
     assert KNOWN_UNDECLARED <= problems, sorted(KNOWN_UNDECLARED - problems)                       # a known field no longer answered leaves the list
-    assert all(schema_of(SPEC, path) is not None for path in keys(document()) if path not in ("/v1/service-areas", "/v1/frames/file", "/v1/lens/{lens}/frame", "/v1/stations/{key}/series.bin", "/v1/headroom/export", "/v1/export/series", "/v1/export/stations", "/v1/export/dataset", "/v1/scenarios/runs/{run_id}/export", "/v1/scenarios/runs/{run_id}/hourly/export", WRITE))      # no 200 is passed for want of a schema
+    assert all(schema_of(SPEC, path) is not None for path in keys(document()) if path not in ("/v1/service-areas", "/v1/frames/file", "/v1/lens/{lens}/frame", "/v1/stations/{key}/series.bin", "/v1/headroom/export", "/v1/export/series", "/v1/export/stations", "/v1/export/dataset", "/v1/scenarios/runs/{run_id}/export", "/v1/scenarios/runs/{run_id}/hourly/export", WRITE, LOGOUT))      # no 200 is passed for want of a schema
     assert {(path, status) for path, _, status, _ in seen if status == 200} >= {(p, 200) for p in keys(document()) if p not in ("/v1/service-areas", WRITE)}
     assert schema_of(SPEC, WRITE, "202") is not None and {s for p, _, s, _ in seen if p == WRITE} == {202, 403, 422, 429, 503}      # the write route answers 202
     assert {s for p, _, s, _ in seen if p == WRITE_PATH} == {200, 400, 403}                         # the list of the caller's runs (#1478)
     assert {s for p, _, s, _ in seen if p == RENAME} == {200, 403, 404, 422}                        # the rename (#1727)
+    assert {s for p, _, s, _ in seen if p == LOGOUT} == {200, 400, 503}                             # Keycloak's back-channel logout (#1866)
 
 
 # ---- the checks bite --------------------------------------------------------------------------------------------------------------------------

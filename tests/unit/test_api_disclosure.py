@@ -50,14 +50,14 @@ def resolve(scope):
     return None
 
 
-def call(app, path, audience=None, method="GET", query="", headers=None):
+def call(app, path, audience=None, method="GET", query="", headers=None, body=b""):
     headers = ([(b"x-test-audience", audience.encode())] if audience else []) + [(k.encode(), v.encode()) for k, v in (headers or {}).items()]
     scope = {"type": "http", "method": method, "path": path, "query_string": query.encode(), "headers": headers, "http_version": "1.1",
              "scheme": "http", "server": ("t", 80), "client": ("c", 1), "root_path": ""}
     out = {"body": b""}
 
     async def receive():
-        return {"type": "http.request", "body": b"", "more_body": False}
+        return {"type": "http.request", "body": body, "more_body": False}
 
     async def send(message):
         if message["type"] == "http.response.start":
@@ -812,3 +812,36 @@ def test_a_member_response_has_no_provenance_block_at_any_depth_and_an_internal_
     member = disclose.for_audience(body, disclose.MEMBER)
     assert member == {"values": {"stations": {"headline": 5968}}, "fileSha256": "f"} and "stage2_pvaware" not in json.dumps(member)
     assert disclose.for_audience(body, disclose.INTERNAL) == body
+
+
+def test_a_back_channel_logout_ends_the_session_at_the_api_and_its_next_request_is_401_session_ended():
+    """ASVS 5.0 V7.4.1 (#1866): Keycloak posts the logout token with no bearer token; 200 no-store, then the session's access token is refused and logged."""
+    from urllib.parse import urlencode
+
+    sys.path.insert(0, str(REPO / "tests" / "unit"))
+    from test_api_tokens import ISSUER, key_for, logout_token
+    from test_api_tokens import make as access_token
+
+    from dt.api import sessions, tokens
+    ended = sessions.EndedSessions()
+    rows = []
+    app = api.create_app(FixtureStore(), resolve=tokens.resolver(tokens.Verifier(ISSUER, key_for, ended=ended)), log=rows.append,
+                         logout=sessions.LogoutTokens(ISSUER, key_for, ended).accept)
+    bearer = {"authorization": "Bearer " + access_token({"sid": "s1"})}
+    form = {"content-type": "application/x-www-form-urlencoded"}
+    path, logout = f"/v1/stations/{Z1}/headroom", api.BACKCHANNEL_LOGOUT_PATH
+    assert call(app, path, query="kind=reverse", headers=bearer)["status"] == 200
+    for body, headers in ((urlencode({"logout_token": "not.a.token"}), form), (urlencode({"logout_token": logout_token()}), {}),
+                          (urlencode([("logout_token", logout_token())] * 2), form), (b"", form)):
+        got = call(app, logout, method="POST", headers=headers, body=body.encode() if isinstance(body, str) else body)
+        assert got["status"] == 400 and rows[-1]["refusal"] == "logout-token-invalid" and len(ended) == 0
+    got = call(app, logout, method="POST", headers=form, body=urlencode({"logout_token": logout_token()}).encode())
+    assert got["status"] == 200 and got["body"] == b"" and got["headers"][b"cache-control"] == b"no-store"
+    assert rows[-1] | {"request_id": None} == {"audience": "public", "method": "POST", "path": logout, "status": 200, "refusal": None, "subject": None,
+                                               "bytes": 0, "request_id": None}
+    again = call(app, path, query="kind=reverse", headers=bearer)
+    assert again["status"] == 401 and rows[-1]["refusal"] == "unauthorised:session-ended"
+    assert call(app, path, query="kind=reverse", headers={"authorization": "Bearer " + access_token({"sid": "s2"})})["status"] == 200
+    assert call(app, logout, method="GET")["status"] == 401                         # only the POST asks no bearer token
+    unwired = call(make(), logout, method="POST", headers=form, body=urlencode({"logout_token": logout_token()}).encode())
+    assert unwired["status"] == 503

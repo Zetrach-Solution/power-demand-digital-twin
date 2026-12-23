@@ -38,7 +38,7 @@ import yaml
 from fastapi import FastAPI
 
 from dt.api import app as api_app
-from dt.api import dag_runs, logjson, store, telemetry, tokens
+from dt.api import dag_runs, logjson, sessions, store, telemetry, tokens
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
@@ -73,7 +73,10 @@ def build_app(
     """The servable application. `connect` and `key_for` are injectable for tests; production leaves them None. With `warm` the sums the workbench asks for first are
     built in the background (store.PubStore.warm); the server answers meanwhile and a call that arrives first builds its own."""
     issuer, jwks_url, ca_file = settings(env)
-    verifier = tokens.Verifier(issuer, key_for or tokens.jwks_keys(jwks_url, ca_file=ca_file))
+    keys = key_for or tokens.jwks_keys(jwks_url, ca_file=ca_file)
+    # one list of ended sessions: the back-channel logout route writes it and the verifier reads it (dt/api/sessions.py)
+    ended = sessions.EndedSessions()
+    verifier = tokens.Verifier(issuer, keys, ended=ended)
     query = store.pg_query(env, connect=connect)
     pub = store.PubStore(query, contract_version())
     app = api_app.create_app(
@@ -82,6 +85,7 @@ def build_app(
         log=store.pg_access_log(env, connect=connect),
         scenario_runs=lambda: store.ScenarioRuns(env, connect=connect),
         dag_runs=dag_runs.DagRuns(env),
+        logout=sessions.LogoutTokens(issuer, keys, ended).accept,
     )
     # Request metrics over OTLP; nothing at all unless OTEL_EXPORTER_OTLP_ENDPOINT is set.
     telemetry.instrument(app, env)
