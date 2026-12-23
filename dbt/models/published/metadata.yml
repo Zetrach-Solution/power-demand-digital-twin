@@ -9,6 +9,8 @@
 # are declared to be classified. Each column carries `config.meta.personal_data`, a class of var personal_data_classes (dbt_project.yml), and each
 # table the five catalogue facts as null, since pgdt_pub's own catalogue (metadata.table_catalog) holds its row. The columns are those the pub
 # migrations create, and tests/unit/test_pub_db.py holds the two equal; dbt/catalogue_facts.py writes the doc block personal_data_inventory from them.
+# Each table also carries `retention`, its retention as configured (docs/GLOSSARY.md; #1802): {period_days, enforced_by}, the repository file whose
+# code deletes its rows, or both null where no code does. Null records what is configured; choosing a period is the project lead's (#1314).
 version: 2
 
 sources:
@@ -56,7 +58,7 @@ sources:
           - {name: duration_ms, data_type: integer, description: "How long the check ran, in milliseconds."}
       - name: access_log
         description: "One row per request to the API, written by the gate through the insert-only role pub_log_w and never updated (migrate_pub_001, migrate_pub_007). No role of the API reads it. The release snapshot leaves its rows out (db/pub/make_snapshot.py)."
-        config: {meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}}    # pgdt_pub's catalogue holds its row
+        config: {meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null, retention: {period_days: null, enforced_by: null}}}    # pgdt_pub's catalogue holds its row; no code deletes its rows
         columns:
           - {name: entry_id, data_type: uuid, description: "The row's own identifier.", config: {meta: {personal_data: none}}}
           - {name: at, data_type: timestamp with time zone, description: "When the request was made.", config: {meta: {personal_data: none}}}
@@ -77,7 +79,7 @@ sources:
     tables:
       - name: scenario_run
         description: "One row per scenario run a member submitted through the API; each organisation reads and inserts only its own rows (row-level security on pddt.organisation). Created by migrate_pub_202612152201; its rows are left out of the release snapshot."
-        config: {meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}}    # pgdt_pub's catalogue holds its row
+        config: {meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null, retention: {period_days: null, enforced_by: null}}}    # pgdt_pub's catalogue holds its row; no code deletes its rows
         columns:
           - {name: run_id, data_type: uuid, description: "The run's identifier, the run key of the scenario lake's results.", config: {meta: {personal_data: none}}}
           - {name: spec_hash, data_type: text, description: "The spec's SHA-256 hash, over its canonical JSON.", config: {meta: {personal_data: none, notes: "A hash of the spec: it names the spec, not a person."}}}
@@ -101,7 +103,7 @@ sources:
     tables:
       - name: tenant
         description: "One row per tenant, an organisation the API serves (migrate_pub_001). Its rows are left out of the release snapshot."
-        config: {meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}}    # pgdt_pub's catalogue holds its row
+        config: {meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null, retention: {period_days: null, enforced_by: null}}}    # pgdt_pub's catalogue holds its row; no code deletes its rows
         columns:
           - {name: tenant_id, data_type: text, description: "The tenant's identifier.", config: {meta: {personal_data: none, notes: "An organisation's identifier, not a person's."}}}
           - {name: name, data_type: text, description: "The tenant's name.", config: {meta: {personal_data: none, notes: "An organisation's name, not a person's."}}}

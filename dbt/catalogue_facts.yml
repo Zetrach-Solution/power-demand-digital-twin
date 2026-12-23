@@ -227,3 +227,24 @@ keys:
   grid.pv_rollup_report: "Key: item. One row per named total behind the roll-up, with its residential and commercial capacity."
   grid.pv_rollup_movement: "Key: class. One row per class of 1 km mesh, with the capacity the roll-up moved to a different substation."
   grid.pv_cell_weight: "Key: utility_area and mesh_code. One row per 500 m cell in each utility area."
+
+# The members' identity provider (#1802): the personal data its realm holds, for the doc block personal_data_inventory. `realm` is the members' realm
+# file (the staging realm is not in the inventory); dbt/catalogue_facts.py reads its user-profile attributes and its event settings from it, and
+# --check fails when the realm declares an attribute `attributes` does not classify, or `attributes` names one the realm lacks. Each class is one of
+# var personal_data_classes (dbt_project.yml). `events` classifies the fields of a login event (Keycloak's EventRepresentation), `admin_events`
+# those of an admin event's authDetails (AdminEventRepresentation; the realm keeps no representation details). Retention is never typed here: it
+# is read from eventsExpiration and from the presence of an admin-events expiry.
+identity_provider:
+  realm: conf/gateway/realm-pgdt.json
+  attributes:
+    username: pseudonymous_id
+    email: direct_identifier
+    firstName: direct_identifier
+    lastName: direct_identifier
+  events:
+    userId: pseudonymous_id
+    ipAddress: network_identifier
+    sessionId: pseudonymous_id
+  admin_events:
+    userId: pseudonymous_id
+    ipAddress: network_identifier

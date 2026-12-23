@@ -733,14 +733,14 @@ def test_every_personal_data_class_is_in_the_one_vocabulary_and_every_column_of_
     `none` among them. Every column of pgdt_pub's member tables carries one, with its data_type and description; a `none` that could be doubted
     (an organisation's id or name) says why in notes. Each member table carries the five catalogue facts as null (pgdt_pub's catalogue holds its row)."""
     classes = _personal_data_classes()
-    assert set(classes) == {"pseudonymous_id", "member_text", "none"} and all(str(v).strip() for v in classes.values())
+    assert set(classes) == {"pseudonymous_id", "member_text", "direct_identifier", "network_identifier", "none"} and all(str(v).strip() for v in classes.values())
     tables = _declared_tables()
     bad = [(f, rel, c["name"], _class(c)) for f, rel, t, _, _ in tables for c in t.get("columns") or [] if _class(c) is not None and _class(c) not in classes]
     assert not bad, bad
     member = {rel: t for f, rel, t, is_model, _ in tables if f == "metadata.yml" and not is_model and rel in MEMBER_TABLES}
     assert set(member) == set(MEMBER_TABLES)
     for rel, t in member.items():
-        assert t["config"]["meta"] == dict.fromkeys(CATALOGUE_FACTS), rel
+        assert t["config"]["meta"] == {**dict.fromkeys(CATALOGUE_FACTS), "retention": t["config"]["meta"].get("retention")}, rel
         assert t["columns"], rel
         for c in t["columns"]:
             assert _class(c) in classes and c.get("data_type") and c["description"].strip(), (rel, c["name"])
@@ -748,6 +748,21 @@ def test_every_personal_data_class_is_in_the_one_vocabulary_and_every_column_of_
                 assert _class(c) == "none" and c["config"]["meta"]["notes"].strip(), (rel, c["name"])
     assert _class(next(c for c in member["scenario.scenario_run"]["columns"] if c["name"] == "subject")) == "pseudonymous_id"
     assert _class(next(c for c in member["metadata.access_log"]["columns"] if c["name"] == "subject")) == "pseudonymous_id"
+
+
+def test_every_member_table_states_its_retention_as_configured_and_a_period_names_the_tracked_file_that_deletes_its_rows():
+    """Retention as configured (#1802): each member table's config.meta.retention is {period_days, enforced_by}, both null where no code deletes
+    its rows, or a whole number of days and a repository file whose text names the table. A period is recorded, never chosen here."""
+    member = {rel: t for f, rel, t, is_model, _ in _declared_tables() if f == "metadata.yml" and not is_model and rel in MEMBER_TABLES}
+    assert set(member) == set(MEMBER_TABLES)
+    for rel, t in member.items():
+        r = t["config"]["meta"]["retention"]
+        assert set(r) == {"period_days", "enforced_by"}, rel
+        if r["period_days"] is None:
+            assert r["enforced_by"] is None, rel
+        else:
+            assert isinstance(r["period_days"], int) and r["period_days"] > 0 and (REPO / r["enforced_by"]).is_file(), rel
+            assert rel in (REPO / r["enforced_by"]).read_text(encoding="utf-8"), rel
 
 
 def test_no_model_or_test_reads_a_member_table():

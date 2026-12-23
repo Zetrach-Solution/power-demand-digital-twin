@@ -4,6 +4,7 @@ Reads files only: no dbt, no database. What keeps the facts true: the generated 
 has a block and a register entry, a catalogue-only one neither, and every input carries the four facts (page, year, terms, consent); and the publishers' names and links are the
 ones in the product manager's register copy, so they cannot drift from it unnoticed.
 """
+import json
 import pathlib
 import re
 import sys
@@ -578,14 +579,72 @@ def test_the_personal_data_inventory_has_one_line_per_classified_column_with_the
     dt/api/store.py that write it, read from their text rather than typed."""
     reg, fresh = reg_fresh
     block = cf.docs_text(reg, fresh).split("{% docs personal_data_inventory %}")[1].split("{% enddocs %}")[0]
-    lines = [line for line in block.splitlines() if line.startswith("| ")][1:]
+    lines = [line for line in block.splitlines() if line.startswith("| pgdt_pub |")]
     rows = cf.personal_data()
     assert len(lines) == len(rows) and {r[2] for r in rows} == {"pseudonymous_id", "member_text"}
     assert ("scenario.scenario_run", "subject", "pseudonymous_id") in rows and ("metadata.access_log", "subject", "pseudonymous_id") in rows
     writes = cf.api_writes()
     assert writes[("scenario.scenario_run", "subject")] == ["SCENARIO_INSERT"] and writes[("metadata.access_log", "subject")] == ["INSERT_LOG"]
     assert writes[("scenario.scenario_run", "display_name")] == ["SCENARIO_RENAME"]
-    assert "| scenario.scenario_run | display_name | member_text | dt/api/store.py SCENARIO_RENAME |" in lines
+    assert "| pgdt_pub | scenario.scenario_run | display_name | member_text | none configured | dt/api/store.py SCENARIO_RENAME |" in lines
+
+
+def _inventory_lines(reg, fresh):
+    block = cf.docs_text(reg, fresh).split("{% docs personal_data_inventory %}")[1].split("{% enddocs %}")[0]
+    return block, [line.strip("| ").split(" | ") for line in block.splitlines() if line.startswith("| identity provider")]
+
+
+def _realm():
+    return json.loads((REPO / "conf" / "gateway" / "realm-pgdt.json").read_text(encoding="utf-8"))
+
+
+def test_the_inventory_has_one_line_per_realm_attribute_and_the_events_retention_read_from_the_realm(reg_fresh):
+    """The identity provider (#1802): one line per user-profile attribute the members' realm declares, then its login and admin events, whose
+    retention is computed from eventsExpiration and the absence of an admin-events expiry; the block ends with the fixed scope sentence."""
+    reg, fresh = reg_fresh
+    block, lines = _inventory_lines(reg, fresh)
+    realm = _realm()
+    profile = json.loads(realm["components"]["org.keycloak.userprofile.UserProfileProvider"][0]["config"]["kc.user.profile.config"][0])
+    attrs = [a["name"] for a in profile["attributes"]]
+    assert [ln[2] for ln in lines if ln[1] == "user profile"] == attrs == ["username", "email", "firstName", "lastName"]
+    assert {ln[2]: ln[3] for ln in lines if ln[1] == "user profile"} == reg["identity_provider"]["attributes"]
+    login = {ln[4] for ln in lines if ln[1] == "login events"}
+    assert login == {f"{realm['eventsExpiration'] / 86400:g} days"} == {"90 days"}
+    assert "adminEventsExpiration" not in realm and "adminEventsExpiration" not in realm.get("attributes", {})
+    assert {ln[4] for ln in lines if ln[1] == "admin events"} == {"none configured"}
+    assert {ln[2] for ln in lines if ln[1] == "admin events"} == set(reg["identity_provider"]["admin_events"])
+    assert block.rstrip().endswith("The gateway's logs and every backup copy are outside this inventory.")
+    assert "staging" not in block and cf.realm_problems(reg) == []
+
+
+def test_the_classes_of_the_inventory_are_the_vocabularys():
+    """Every class the register gives a realm attribute or event field is one of var personal_data_classes, and the two the realm adds are used."""
+    reg = cf.load()[0]["identity_provider"]
+    vocabulary = set(yaml.safe_load((REPO / "dbt" / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["personal_data_classes"])
+    used = {*reg["attributes"].values(), *reg["events"].values(), *reg["admin_events"].values()}
+    assert used <= vocabulary and {"direct_identifier", "network_identifier"} <= used
+
+
+@pytest.mark.parametrize("plant", ["attribute", "expiration", "unknown"])
+def test_the_check_bites_a_planted_realm_with_a_new_attribute_a_changed_expiry_or_an_attribute_it_lacks(reg_fresh, tmp_path, monkeypatch, capsys, plant):
+    reg, fresh = reg_fresh
+    realm = _realm()
+    ip = dict(reg["identity_provider"])
+    if plant == "attribute":
+        cfg = realm["components"]["org.keycloak.userprofile.UserProfileProvider"][0]["config"]["kc.user.profile.config"]
+        profile = json.loads(cfg[0])
+        profile["attributes"].append({"name": "phoneNumber"})
+        cfg[0] = json.dumps(profile)
+    elif plant == "expiration":
+        realm["eventsExpiration"] = 86400 * 30
+    else:
+        ip["attributes"] = {**ip["attributes"], "nickname": "direct_identifier"}
+    planted = tmp_path / "realm-pgdt.json"
+    planted.write_text(json.dumps(realm), encoding="utf-8")
+    monkeypatch.setattr(cf, "load", lambda: ({**reg, "identity_provider": {**ip, "realm": str(planted)}}, fresh))
+    assert cf.main(["--check"]) == 1
+    err = capsys.readouterr().err
+    assert {"attribute": "phoneNumber", "expiration": "catalogue_inputs.md is not what", "unknown": "nickname"}[plant] in err
 
 
 def test_a_pipe_in_a_fact_is_escaped_so_it_cannot_add_a_column(reg_fresh):

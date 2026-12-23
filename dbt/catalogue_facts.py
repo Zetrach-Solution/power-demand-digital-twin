@@ -25,7 +25,9 @@ machine may not read, the loader's own test of its held files (`held`, with `uti
 and --check refuses a row without one.
 
 It ends with the doc block `personal_data_inventory` (#1780): one line per declared column whose `config.meta.personal_data` is a class other
-than `none`, with the SQL constants of dt/api/store.py that insert or update it.
+than `none`, with the SQL constants of dt/api/store.py that insert or update it and its table's `retention` (#1802), then the members' identity
+provider: the user-profile attributes and the event settings of its realm file (the register's `identity_provider`), and --check refuses an
+attribute the register does not classify or one the realm lacks.
 """
 import argparse
 import ast
@@ -364,15 +366,66 @@ def personal_data():
     return out
 
 
-def personal_data_doc():
-    """The doc block personal_data_inventory (#1780): one line per column of a personal-data class other than `none`, and where the API writes it."""
-    writes = api_writes()
-    lines = ["{% docs personal_data_inventory %}", "**Personal data: the declared columns that hold a member's data, by class (var personal_data_classes)**", "",
-             "| Table | Column | Class | Written by the API |", "|---|---|---|---|"]
+def table_retention():
+    """{schema.table: its retention as configured} of every declared table whose config.meta carries `retention` (#1802)."""
+    out = {}
+    for _, doc in api_exposures.source_documents(HERE):
+        for s in doc.get("sources") or []:
+            for t in s.get("tables") or []:
+                r = ((t.get("config") or {}).get("meta") or {}).get("retention")
+                if r is not None:
+                    out[f"{s.get('schema') or s['name']}.{t.get('identifier') or t['name']}"] = r
+    return out
+
+
+NONE_CONFIGURED = "none configured"
+PROFILE = "org.keycloak.userprofile.UserProfileProvider"
+
+
+def _days(seconds):
+    return NONE_CONFIGURED if seconds in (None, "") else f"{int(seconds) / 86400:g} days"
+
+
+def identity_provider(reg):
+    """The members' realm as the inventory reads it (#1802): its user-profile attributes, in file order, and the retention of its login and admin
+    events, computed from eventsExpiration and adminEventsExpiration (seconds; a realm attribute in Keycloak's export), never typed."""
+    realm = json.loads((REPO / reg["identity_provider"]["realm"]).read_text(encoding="utf-8"))
+    names = [a["name"] for c in realm.get("components", {}).get(PROFILE, []) for cfg in c.get("config", {}).get("kc.user.profile.config", [])
+             for a in json.loads(cfg).get("attributes", [])]
+    admin = realm.get("adminEventsExpiration", (realm.get("attributes") or {}).get("adminEventsExpiration"))
+    return {"attributes": names,
+            "login": _days(realm.get("eventsExpiration")) if realm.get("eventsEnabled") else "not recorded (events off)",
+            "admin": _days(admin) if realm.get("adminEventsEnabled") else "not recorded (admin events off)"}
+
+
+def realm_problems(reg):
+    """Why the register's identity_provider block does not match its realm or the class vocabulary; empty when it does."""
+    ip, realm = reg["identity_provider"], identity_provider(reg)["attributes"]
+    classes = set(yaml.safe_load((HERE / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["personal_data_classes"])
+    out = [f"the realm {ip['realm']} declares the attribute {a}, which identity_provider.attributes does not classify" for a in realm if a not in ip["attributes"]]
+    out += [f"identity_provider.attributes names {a}, which the realm {ip['realm']} lacks" for a in ip["attributes"] if a not in realm]
+    out += [f"identity_provider classes {k} as {c}, not a class of var personal_data_classes"
+            for k, c in (*ip["attributes"].items(), *ip["events"].items(), *ip["admin_events"].items()) if c not in classes]
+    return out
+
+
+def personal_data_doc(reg):
+    """The doc block personal_data_inventory (#1780, #1802): one line per column of a personal-data class other than `none`, where the API writes it
+    and its table's retention as configured; then the identity provider's user-profile attributes, login events and admin events, from its realm."""
+    writes, kept = api_writes(), table_retention()
+    lines = ["{% docs personal_data_inventory %}", "**Personal data: what PDDT holds of a member, by class (var personal_data_classes), with its retention as configured**", "",
+             "| Store | Table or record | Field | Class | Retention as configured | Written by |", "|---|---|---|---|---|---|"]
     for rel, col, cls in personal_data():
         where = ", ".join(f"dt/api/store.py {k}" for k in writes.get((rel, col), [])) or "not written by the API"
-        lines.append(f"| {rel} | {col} | {cls} | {where} |")
-    lines.append("{% enddocs %}")
+        r = kept.get(rel) or {}
+        retention = f"{r['period_days']} days ({r['enforced_by']})" if r.get("period_days") is not None else NONE_CONFIGURED
+        lines.append(f"| pgdt_pub | {rel} | {col} | {cls} | {retention} | {where} |")
+    ip, realm = reg["identity_provider"], identity_provider(reg)
+    store = f"identity provider ({ip['realm']})"
+    lines += [f"| {store} | user profile | {a} | {ip['attributes'][a]} | {NONE_CONFIGURED} | Keycloak |" for a in realm["attributes"] if a in ip["attributes"]]
+    for record, fields in (("login", ip["events"]), ("admin", ip["admin_events"])):
+        lines += [f"| {store} | {record} events | {f} | {c} | {realm[record]} | Keycloak |" for f, c in fields.items()]
+    lines += ["", "The gateway's logs and every backup copy are outside this inventory.", "{% enddocs %}"]
     return lines
 
 
@@ -385,7 +438,7 @@ def docs_text(reg, fresh):
         out.append("")
     out.extend(inventory_doc())
     out.append("")
-    out.extend(personal_data_doc())
+    out.extend(personal_data_doc(reg))
     out.append("")
     return "\n".join(out)
 
@@ -472,11 +525,14 @@ def main(argv=None):
         bad.extend(f"the description of {r} does not end with {doc_call(r)}" for r in reg["tables"] if not description_refers_to_doc(text, r))
         for b in bad:
             print(b + "; run dbt/catalogue_facts.py --write (a description is edited by hand to end with the doc call)", file=sys.stderr)
+        realm = realm_problems(reg)
+        for b in realm:
+            print(b + "; classify it in dbt/catalogue_facts.yml (identity_provider)", file=sys.stderr)
         rules = [r for r in releases() if r["problem"]]
         for r in rules:
             where = r["inventory"] + (f" ({r['utility']})" if r["utility"] else "")
             print(f"the inventory row {where}: {r['problem']}; its `release` is written by hand in the dbt sources", file=sys.stderr)
-        return 1 if bad or rules else 0
+        return 1 if bad or rules or realm else 0
     sys.stdout.write(new)
     return 0
 
