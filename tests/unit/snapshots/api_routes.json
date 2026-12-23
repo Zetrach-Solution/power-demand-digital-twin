@@ -1936,7 +1936,7 @@
    },
    "/v1/scenarios/runs/{run_id}/export": {
     "get": {
-     "description": "A succeeded run's base, scenario and change per station as one CSV or GeoJSON file (dt/api/scenario_export.py), recorded with\ndt.disclosure.release once it exists. The KPI route's 403, 404, 409 `not_ready` and 503; 400 for any other parameter, a repeat, or a format or\nlang outside csv|geojson and en|ja.",
+     "description": "A succeeded run's base, scenario and change per station as one CSV or GeoJSON file (dt/api/scenario_export.py), recorded with\ndt.disclosure.release once it exists. With `compare`, another succeeded run of the organisation on the same base case: the two side by side\nas one CSV (`scenario_export.render_compare`, #1767), 409 `different_base_case` on another base case. The KPI route's 403, 404 (either run),\n409 `not_ready` (either run) and 503; 400 for any other parameter, a repeat, a format or lang outside csv|geojson and en|ja, or `compare`\nwith GeoJSON.",
      "operationId": "scenario_run_export_v1_scenarios_runs__run_id__export_get",
      "parameters": [
       {
@@ -1978,6 +1978,22 @@
          }
         ],
         "title": "Lang"
+       }
+      },
+      {
+       "in": "query",
+       "name": "compare",
+       "required": false,
+       "schema": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Compare"
        }
       }
      ],
