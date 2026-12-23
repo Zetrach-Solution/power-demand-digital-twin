@@ -116,19 +116,24 @@ function SelectionSection() {
               return (
                 <li
                   key={k}
-                  className={cn("flex items-center rounded-ctl", lit && "bg-ink/[0.06]")}
+                  className={cn("flex items-start rounded-ctl", lit && "bg-ink/[0.06]")}
                   data-testid="selected-row"
                   data-key={k}
                 >
                   <button
                     type="button"
-                    className="flex min-h-8 min-w-0 flex-1 items-center gap-2 px-2 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-desk:min-h-11"
+                    className="flex min-h-8 min-w-0 flex-1 items-start gap-2 px-2 py-1.5 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-desk:min-h-11 max-desk:py-3"
                     aria-pressed={lit}
                     onClick={() => setFocus(k)}
                     data-testid="station-name"
                   >
-                    <StationSwatch place={place} />
-                    <span className={cn("truncate", lit && "font-semibold")}>{name}</span>
+                    <span className="flex h-5 shrink-0 items-center" aria-hidden="true">
+                      <StationSwatch place={place} />
+                    </span>
+                    <PlaceName
+                      className={cn("min-w-0 break-words whitespace-normal", lit && "font-semibold")}
+                      text={name}
+                    />
                   </button>
                   <button
                     type="button"
@@ -417,15 +422,17 @@ function SameMunicipality({ focus }: { focus: string }) {
           <li key={u.key}>
             <button
               type="button"
-              className="flex min-h-8 w-full items-center justify-between gap-2 rounded-ctl px-2 text-left text-sm hover:bg-ink/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-desk:min-h-11"
+              className="flex min-h-8 w-full items-start justify-between gap-2 rounded-ctl px-2 py-1.5 text-left text-sm hover:bg-ink/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-desk:min-h-11 max-desk:py-3"
               aria-label={`${t("Compare, add")}: ${u.name}`}
               title={t("Compare, add")}
               onClick={() => select(u.key, true)}
               data-testid="same-municipality-add"
               data-key={u.key}
             >
-              <PlaceName className="truncate" text={u.name} />
-              <Plus className="h-3.5 w-3.5 shrink-0 text-mute" aria-hidden="true" />
+              <PlaceName className="min-w-0 break-words whitespace-normal" text={u.name} />
+              <span className="flex h-5 shrink-0 items-center" aria-hidden="true">
+                <Plus className="h-3.5 w-3.5 text-mute" />
+              </span>
             </button>
           </li>
         ))}
