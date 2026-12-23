@@ -23,6 +23,9 @@ dbt/models/catalogue_inputs.md ends with the doc block `source_inventory` (#1401
 Each row's `release` says how the release watcher finds the latest fiscal year (releases(); #1408): a pattern read on its page, or, for a page a
 machine may not read, the loader's own test of its held files (`held`, with `utilities` for a test held per utility, one row each; #1764),
 and --check refuses a row without one.
+
+It ends with the doc block `personal_data_inventory` (#1780): one line per declared column whose `config.meta.personal_data` is a class other
+than `none`, with the SQL constants of dt/api/store.py that insert or update it.
 """
 import argparse
 import ast
@@ -330,13 +333,59 @@ def inventory_doc():
     return lines
 
 
+API_STORE = REPO / "dt" / "api" / "store.py"
+WRITE = re.compile(r"INSERT INTO (?P<rel>\w+\.\w+) \((?P<cols>[^)]*)\)|UPDATE (?P<urel>\w+\.\w+) SET (?P<set>.*?) WHERE")
+
+
+def api_writes(path=API_STORE):
+    """{(schema.table, column): [constant, ...]} of every column a module-level SQL constant of dt/api/store.py inserts or updates, read from its text."""
+    out = {}
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if not (isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
+            continue
+        for target in node.targets:
+            for m in WRITE.finditer(node.value.value) if isinstance(target, ast.Name) else ():
+                cols = m["cols"].split(",") if m["rel"] else re.findall(r"(\w+)\s*=", m["set"])
+                for c in cols:
+                    out.setdefault((m["rel"] or m["urel"], c.strip()), []).append(target.id)
+    return out
+
+
+def personal_data():
+    """[(schema.table, column, class)] of every declared column whose config.meta.personal_data is not `none`, in file order."""
+    out = []
+    for _, doc in api_exposures.source_documents(HERE):
+        for s in doc.get("sources") or []:
+            for t in s.get("tables") or []:
+                for c in t.get("columns") or []:
+                    cls = ((c.get("config") or {}).get("meta") or {}).get("personal_data")
+                    if cls not in (None, "none"):
+                        out.append((f"{s.get('schema') or s['name']}.{t.get('identifier') or t['name']}", c["name"], cls))
+    return out
+
+
+def personal_data_doc():
+    """The doc block personal_data_inventory (#1780): one line per column of a personal-data class other than `none`, and where the API writes it."""
+    writes = api_writes()
+    lines = ["{% docs personal_data_inventory %}", "**Personal data: the declared columns that hold a member's data, by class (var personal_data_classes)**", "",
+             "| Table | Column | Class | Written by the API |", "|---|---|---|---|"]
+    for rel, col, cls in personal_data():
+        where = ", ".join(f"dt/api/store.py {k}" for k in writes.get((rel, col), [])) or "not written by the API"
+        lines.append(f"| {rel} | {col} | {cls} | {where} |")
+    lines.append("{% enddocs %}")
+    return lines
+
+
 def docs_text(reg, fresh):
-    """dbt/models/catalogue_inputs.md: one doc block per declared table, in the register's order, then the source inventory."""
-    out = ["<!-- Written by dbt/catalogue_facts.py from dbt/catalogue_facts.yml and the source inventory's rows. Do not edit by hand. -->", ""]
+    """dbt/models/catalogue_inputs.md: one doc block per declared table, in the register's order, then the source inventory and the personal-data inventory."""
+    out = ["<!-- Written by dbt/catalogue_facts.py from dbt/catalogue_facts.yml, the source inventory's rows and the columns' personal-data classes. "
+           "Do not edit by hand. -->", ""]
     for relation in reg["tables"]:
         out.extend(render_doc(reg, fresh, relation))
         out.append("")
     out.extend(inventory_doc())
+    out.append("")
+    out.extend(personal_data_doc())
     out.append("")
     return "\n".join(out)
 

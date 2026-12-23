@@ -1,4 +1,4 @@
-<!-- Written by dbt/catalogue_facts.py from dbt/catalogue_facts.yml and the source inventory's rows. Do not edit by hand. -->
+<!-- Written by dbt/catalogue_facts.py from dbt/catalogue_facts.yml, the source inventory's rows and the columns' personal-data classes. Do not edit by hand. -->
 
 {% docs catalogue_inputs__public_data__flow_estimation_input %}
 **Where the data in this table comes from**
@@ -341,4 +341,16 @@
 | e-Stat's housing (2023) and manufacturing (2020, 2025) workbooks by municipality (estat_housing_2023.estat_housing_2023_municipality) | [www.e-stat.go.jp (source page)](https://www.e-stat.go.jp/stat-search/file-download?statInfId=<statInfId>&fileKind=<fileKind>) | not read yet | 2023 (housing); 2020 and 2025 (manufacturing) | pgdt_load_municipal_stats: dt.ingest.estat_municipal_stats | once: one edition, never stale |
 | PLATEAU's building data in the lake (bronze.plateau_building, read from the CityGML zips) (plateau.plateau_building_mesh500) | [www.mlit.go.jp (source page)](https://www.mlit.go.jp/plateau/open-data/) | not read yet | not recorded | pgdt_load_plateau: dt.ingest.plateau_buildings | warn after 732 days, error after 1098 days |
 | e-Stat's 2020 Population Census half-mesh files (T001141, T001144, T001194) (estat_pop_census_2020.estat_pop_census_2020_mesh500_households) | [www.e-stat.go.jp (source page)](https://www.e-stat.go.jp/gis/statmap-search/data?datatype=1&statsId=<stats_id>&downloadType=1) | not read yet | 2020 | pgdt_load_pop_census: dt.ingest.estat_pop_census_2020 | once: one edition, never stale |
+{% enddocs %}
+
+{% docs personal_data_inventory %}
+**Personal data: the declared columns that hold a member's data, by class (var personal_data_classes)**
+
+| Table | Column | Class | Written by the API |
+|---|---|---|---|
+| metadata.access_log | path | member_text | dt/api/store.py INSERT_LOG |
+| metadata.access_log | subject | pseudonymous_id | dt/api/store.py INSERT_LOG |
+| scenario.scenario_run | spec_json | member_text | dt/api/store.py SCENARIO_INSERT |
+| scenario.scenario_run | subject | pseudonymous_id | dt/api/store.py SCENARIO_INSERT |
+| scenario.scenario_run | display_name | member_text | dt/api/store.py SCENARIO_RENAME |
 {% enddocs %}

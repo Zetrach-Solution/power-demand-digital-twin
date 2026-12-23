@@ -4,6 +4,11 @@
 # of that name too, which is why only a model of the pub target, which attaches pgdt_pub as its database, may name this source (stg_pub__finding reads
 # build_info and build_definition; stg_pub__lens, stg_pub__station_series and stg_pub__headroom read build_info). Contract C43 reads the publish schema `pub` only, so
 # these three are outside its catalogue and on no baseline. No `meta.dataset`: dt/api/datasets.py lists no table of this file.
+#
+# The tables of pgdt_pub that hold a member's data (#1780): metadata.access_log, scenario.scenario_run and tenancy.tenant. No model reads them; they
+# are declared to be classified. Each column carries `config.meta.personal_data`, a class of var personal_data_classes (dbt_project.yml), and each
+# table the five catalogue facts as null, since pgdt_pub's own catalogue (metadata.table_catalog) holds its row. The columns are those the pub
+# migrations create, and tests/unit/test_pub_db.py holds the two equal; dbt/catalogue_facts.py writes the doc block personal_data_inventory from them.
 version: 2
 
 sources:
@@ -49,3 +54,54 @@ sources:
           - {name: run_id, data_type: text, description: "The run the check is about, where it is about one."}
           - {name: producer, data_type: text, description: "The script that produced the row, and its git sha."}
           - {name: duration_ms, data_type: integer, description: "How long the check ran, in milliseconds."}
+      - name: access_log
+        description: "One row per request to the API, written by the gate through the insert-only role pub_log_w and never updated (migrate_pub_001, migrate_pub_007). No role of the API reads it. The release snapshot leaves its rows out (db/pub/make_snapshot.py)."
+        config: {meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}}    # pgdt_pub's catalogue holds its row
+        columns:
+          - {name: entry_id, data_type: uuid, description: "The row's own identifier.", config: {meta: {personal_data: none}}}
+          - {name: at, data_type: timestamp with time zone, description: "When the request was made.", config: {meta: {personal_data: none}}}
+          - {name: audience, data_type: text, description: "The token's audience claim; public for a caller with no valid token.", config: {meta: {personal_data: none}}}
+          - {name: tenant_id, data_type: text, description: "The tenant the request was made for, where there is one.", config: {meta: {personal_data: none, notes: "An organisation's identifier, not a person's."}}}
+          - {name: method, data_type: text, description: "The request's HTTP method.", config: {meta: {personal_data: none}}}
+          - {name: path, data_type: text, description: "The request's path, as the caller typed it, cut to its start when very long.", config: {meta: {personal_data: member_text}}}
+          - {name: status, data_type: integer, description: "The HTTP status the request was answered with.", config: {meta: {personal_data: none}}}
+          - {name: run_id, data_type: text, description: "The estimate run the request was served from, where there is one.", config: {meta: {personal_data: none}}}
+          - {name: refusal, data_type: text, description: "The rule that refused the request, when one did.", config: {meta: {personal_data: none}}}
+          - {name: subject, data_type: text, description: "The token's sub claim (the identity provider's user id), a pseudonym; null for a caller with no valid token (migrate_pub_007).", config: {meta: {personal_data: pseudonymous_id}}}
+          - {name: response_bytes, data_type: bigint, description: "The size of the body the client was sent, 0 for HEAD (migrate_pub_007).", config: {meta: {personal_data: none}}}
+  - name: pgdt_pub
+    schema: scenario
+    description: "The publication database's scenario platform (decision 0081): the runs members submit through the API. Declared to classify its columns (#1780); no dbt model reads it."
+    meta:
+      served_from: pgdt_pub
+    tables:
+      - name: scenario_run
+        description: "One row per scenario run a member submitted through the API; each organisation reads and inserts only its own rows (row-level security on pddt.organisation). Created by migrate_pub_202612152201; its rows are left out of the release snapshot."
+        config: {meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}}    # pgdt_pub's catalogue holds its row
+        columns:
+          - {name: run_id, data_type: uuid, description: "The run's identifier, the run key of the scenario lake's results.", config: {meta: {personal_data: none}}}
+          - {name: spec_hash, data_type: text, description: "The SHA-256 of the spec's canonical JSON.", config: {meta: {personal_data: none, notes: "A hash of the spec: it names the spec, not a person."}}}
+          - {name: spec_json, data_type: jsonb, description: "The spec as the member submitted it, as canonical JSON (RFC 8785).", config: {meta: {personal_data: member_text}}}
+          - {name: organisation, data_type: text, description: "The verified token's organisation.", config: {meta: {personal_data: none, notes: "An organisation's identifier, not a person's."}}}
+          - {name: subject, data_type: text, description: "The token's sub claim, a pseudonym of the member who submitted the run.", config: {meta: {personal_data: pseudonymous_id}}}
+          - {name: status, data_type: text, description: "Queued, running, succeeded or failed.", config: {meta: {personal_data: none}}}
+          - {name: stations, data_type: integer, description: "The distinct stations the spec names.", config: {meta: {personal_data: none}}}
+          - {name: modifications, data_type: integer, description: "The modifications the spec lists.", config: {meta: {personal_data: none}}}
+          - {name: created_at, data_type: timestamp with time zone, description: "When the run was submitted.", config: {meta: {personal_data: none}}}
+          - {name: updated_at, data_type: timestamp with time zone, description: "When the run's progress was last recorded.", config: {meta: {personal_data: none}}}
+          - {name: dag_run_id, data_type: text, description: "The orchestrator's run, once one is triggered.", config: {meta: {personal_data: none}}}
+          - {name: error, data_type: text, description: "Why the run failed, as the runner recorded it.", config: {meta: {personal_data: none, notes: "Written by the runner, never typed by a member."}}}
+          - {name: display_name, data_type: text, description: "The member's name of the run, 1 to 80 characters; null for a run without one (migrate_pub_202612231700).", config: {meta: {personal_data: member_text}}}
+          - {name: base_build, data_type: text, description: "The build the run's base case was read from, recorded by the run's plan step; never served (migrate_pub_202612231900).", config: {meta: {personal_data: none}}}
+  - name: pgdt_pub
+    schema: tenancy
+    description: "The publication database's tenancy seam: row-level security on, one policy that allows everything today. Declared to classify its columns (#1780); no dbt model reads it."
+    meta:
+      served_from: pgdt_pub
+    tables:
+      - name: tenant
+        description: "One row per tenant, an organisation the API serves (migrate_pub_001). Its rows are left out of the release snapshot."
+        config: {meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}}    # pgdt_pub's catalogue holds its row
+        columns:
+          - {name: tenant_id, data_type: text, description: "The tenant's identifier.", config: {meta: {personal_data: none, notes: "An organisation's identifier, not a person's."}}}
+          - {name: name, data_type: text, description: "The tenant's name.", config: {meta: {personal_data: none, notes: "An organisation's name, not a person's."}}}

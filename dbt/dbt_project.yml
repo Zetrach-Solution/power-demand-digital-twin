@@ -195,6 +195,13 @@ vars:
   # The owners a dbt-declared table's catalogue facts may name (its config meta: sensitivity, usage, owner, update_freq, source; #1172): the values the
   # column owner of metadata.table_catalog holds for the tables dbt declares. tests/unit/test_dbt_project.py holds every meta.owner to this list.
   owners: [PI, pgdt, platform]
+  # The personal-data classes a declared column's config.meta.personal_data may name (#1780; docs/GLOSSARY.md): what the data is, never a legal
+  # status. tests/unit/test_dbt_project.py holds every value to this list, every column of pgdt_pub's member tables (models/published/metadata.yml)
+  # to carrying one, and every served table and dataset to `none`; dbt/catalogue_facts.py lists the other classes in the doc block personal_data_inventory.
+  personal_data_classes:
+    pseudonymous_id: "A stable identifier of one person, such as the identity provider's sub claim: a pseudonym, never a name or an email."
+    member_text: "Free text a member typed, which may hold anything."
+    none: "Holds no personal data; a column a reader could doubt says why in config.meta.notes, such as an organisation's id or name."
   # The feed-in-tariff data month the city totals read (models/fit_pv_city_solar.sql), as public_data.fit_b_city writes it (yyyymm text). Pinned, never
   # max(data_month): a reload of the sheet or an unrelated build must not move the served PV or the engine's PV input. tests/fit_b_city_has_the_pinned_month.sql
   # fails if the source has no row of it. Moving to a newer month is a change of this line with a release note (RUNBOOK.md).
