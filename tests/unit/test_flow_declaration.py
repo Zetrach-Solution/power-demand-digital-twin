@@ -1,7 +1,6 @@
 """dt/ingest/flow_declaration.py and the two blocks of data/flow_sources.yaml it reads: which utilities a
 program may collect from, and which files a year other than FY2024 is loaded from. No network, no database."""
 import csv
-import inspect
 import pathlib
 import re
 import sys
@@ -94,17 +93,27 @@ def test_every_unprovenanced_file_is_in_the_disk_manifest_with_the_same_hash_and
 
 
 # ---- the fiscal-year argument and the declared files ---------------------------------------------
-def test_the_fiscal_year_argument_and_its_removal():
-    assert fd.fiscal_year_arg(["TOHOKU", "--fiscal-year=2025"]) == 2025
-    assert fd.fiscal_year_arg(["--fiscal-year", "2023", "TOHOKU"]) == 2023
+def _parse(argv, regions=("TOHOKU", "KANSAI"), **kw):
+    return fd.parser("loader", regions, **kw).parse_args(argv)
+
+
+def test_the_parser_reads_the_fiscal_year_in_both_forms_and_requires_it(capsys):
+    assert _parse(["TOHOKU", "--fiscal-year=2025"]).fiscal_year == 2025
+    assert _parse(["--fiscal-year", "2023", "TOHOKU"]).fiscal_year == 2023
     # #1418: no loader defaults a year; a run loads only the year an event or a person names
-    assert list(inspect.signature(fd.fiscal_year_arg).parameters) == ["argv"]
-    with pytest.raises(SystemExit, match="is required"):
-        fd.fiscal_year_arg(["TOHOKU"])
-    for bad in (["--fiscal-year"], ["--fiscal-year=next"]):
-        with pytest.raises(SystemExit):
-            fd.fiscal_year_arg(bad)
-    assert fd.strip_fiscal_year_arg(["--fiscal-year", "2025", "TOHOKU", "--fiscal-year=2023", "KANSAI"]) == ["TOHOKU", "KANSAI"]
+    for bad in (["TOHOKU"], ["--fiscal-year"], ["--fiscal-year=next"], ["--fiscal-year", "2025", "TEPCO"]):
+        with pytest.raises(SystemExit) as e:
+            _parse(bad)
+        assert e.value.code == 2, bad
+    assert "unknown utility 'TEPCO'" in capsys.readouterr().err
+
+
+def test_the_utility_names_are_upper_cased_and_none_means_every_one():
+    assert _parse(["--fiscal-year", "2025", "tohoku", "Kansai"]).utilities == ["TOHOKU", "KANSAI"]
+    assert _parse(["--fiscal-year", "2025"]).utilities == []
+    assert not hasattr(_parse(["--fiscal-year", "2025"]), "rebuild_schema")
+    with pytest.raises(SystemExit):
+        _parse(["--fiscal-year", "2025", "--rebuild-schema"])
 
 
 def test_fy2024_keeps_the_loaders_own_files():
@@ -177,9 +186,9 @@ def test_a_year_held_from_load_is_refused_even_with_its_files_on_disk_and_logged
 
 
 def test_the_stage_flag_is_read_and_is_not_a_utility_name():
-    assert fd.stage_arg(["--stage", "--fiscal-year", "2025", "CHUBU"]) and not fd.stage_arg(["--fiscal-year", "2025", "CHUBU"])
-    assert fd.strip_fiscal_year_arg(["--stage", "--fiscal-year", "2025", "CHUBU"]) == ["CHUBU"]
-    assert fd.fiscal_year_arg(["--stage", "--fiscal-year", "2025"]) == 2025
+    a = _parse(["--stage", "--fiscal-year", "2025", "KANSAI"])
+    assert a.stage and a.fiscal_year == 2025 and a.utilities == ["KANSAI"]
+    assert not _parse(["--fiscal-year", "2025", "KANSAI"]).stage
 
 
 def test_chubu_fy2025_is_held_by_nothing_so_it_stages_and_publishes():
@@ -191,7 +200,7 @@ def test_chubu_fy2025_is_held_by_nothing_so_it_stages_and_publishes():
 @pytest.mark.parametrize("name", ["ingest_flow_measured_fy2024.py", "ingest_flow_measured_rest.py", "ingest_flow_measured_tepco.py"])
 def test_every_flow_loader_reads_the_stage_flag_and_passes_it_to_the_reload(name):
     src = (ROOT / "dt" / "ingest" / name).read_text(encoding="utf-8")
-    assert "STAGE = _decl.stage_arg(sys.argv[1:])" in src and "stage=STAGE," in src
+    assert "_decl.parser(" in src and "stage=STAGE," in src
     assert 'after_sql="" if STAGE else flow_reload.finish_sql(sid, bid, util)' in src      # the publish finishes the batch
     if name != "ingest_flow_measured_tepco.py":                                              # TEPCO loads FY2024 alone, from its own files
         assert "_decl.files_for(util, FY, files, stage=STAGE)" in src
@@ -251,7 +260,7 @@ def test_an_older_copy_named_as_the_same_bytes_has_them_and_is_declared_nowhere(
 def test_the_loaders_read_the_year_and_the_utility_names_through_the_declaration_module():
     for name in ("ingest_flow_measured_fy2024.py", "ingest_flow_measured_rest.py"):
         src = (ROOT / "dt" / "ingest" / name).read_text(encoding="utf-8")
-        assert "_decl.fiscal_year_arg(sys.argv[1:])" in src and "_decl.strip_fiscal_year_arg(sys.argv[1:])" in src
+        assert "_decl.parser(" in src and "sys.argv" not in src, name
         assert "_decl.files_for(util, FY," in src, name
         assert re.search(r'sid\s*=\s*f"tso_flow_\{ul\}_fy\{FY\}"', src), name
     tepco = (ROOT / "dt" / "ingest" / "ingest_flow_measured_tepco.py").read_text(encoding="utf-8")

@@ -343,5 +343,5 @@ def test_a_loader_runs_its_load_only_under_its_main_guard(name):
     guard = tree.body[-1]
     assert isinstance(guard, ast.If) and ast.unparse(guard) == "if __name__ == '__main__':\n    main()", name
     top = [ast.unparse(n) for n in tree.body if isinstance(n, (ast.Expr, ast.Assign, ast.For, ast.If, ast.With))]
-    for marker in ("acquire_for_process", "psql(", "fiscal_year_arg(sys.argv", "rev-parse", "reconfigure("):
+    for marker in ("acquire_for_process", "psql(", "parse_args(", "rev-parse", "reconfigure("):
         assert not any(marker in s for s in top[:-1]), (name, marker)

@@ -206,7 +206,7 @@ def _take(name):
     return ns[name]
 
 
-schema_step, selected_utilities = _take("schema_step"), _take("selected_utilities")
+schema_step = _take("schema_step")
 REGIONS = {"CHUGOKU": 1, "SHIKOKU": 1, "KYUSHU": 1, "CHUBU": 1}
 
 
@@ -233,10 +233,17 @@ def test_an_absent_table_is_created():
 
 
 def test_utility_names_are_checked_and_flags_are_not_names():
-    assert selected_utilities(["chubu"], REGIONS) == ["CHUBU"]
-    assert selected_utilities(["--rebuild-schema"], REGIONS) == []
+    from dt.ingest import flow_declaration as fd
+    p = fd.parser("ingest_flow_measured_fy2024", REGIONS, rebuild_schema=True)
+    assert p.parse_args(["--fiscal-year", "2024", "chubu"]).utilities == ["CHUBU"]
+    a = p.parse_args(["--fiscal-year", "2024", "--rebuild-schema"])
+    assert a.rebuild_schema and a.utilities == []
+    with pytest.raises(SystemExit) as e:
+        p.parse_args(["--fiscal-year", "2024", "TEPCO"])
+    assert e.value.code == 2
+    a = p.parse_args(["--fiscal-year", "2024", "--rebuild-schema", "CHUBU"])    # parses; schema_step refuses the pair
     with pytest.raises(SystemExit):
-        selected_utilities(["TEPCO"], REGIONS)
+        schema_step(True, a.rebuild_schema, a.utilities, True)
 
 
 # ---- database behaviour, in a transaction that is rolled back --------------------------------

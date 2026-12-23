@@ -547,7 +547,11 @@ from dt.ingest import flow_declaration as _decl
 
 
 def main():
-    """The load: everything that reads sys.argv, runs git, takes the writer lock or touches the database. Importing the module does none of it (Zetrach-Solution/power-grid-dt-history#970)."""
+    """The load: everything that parses the command line, runs git, takes the writer lock or touches the database. Importing the module does none of it (Zetrach-Solution/power-grid-dt-history#970)."""
+    # FY2024 from the loader's own directories; any other year from its declaration. --stage: the rows go to the audit table
+    # (dt/ingest/flow_publish.py publishes them)
+    args = _decl.parser("ingest_flow_measured_rest", REGIONS).parse_args()
+    FY, STAGE, ONLY = args.fiscal_year, args.stage, args.utilities or None
     sys.stdout.reconfigure(encoding="utf-8")
     _MANIFEST = _fsh.load_manifest(ROOT)
     GIT = (
@@ -574,21 +578,11 @@ def main():
             + _DIRTY
         )
         sys.exit(1)
-    # FY2024 from the loader's own directories; any other year from its declaration
-    FY = _decl.fiscal_year_arg(sys.argv[1:])
-    ARGS = _decl.strip_fiscal_year_arg(sys.argv[1:])
-    # --stage: the rows go to the audit table (dt/ingest/flow_publish.py publishes them)
-    STAGE = _decl.stage_arg(sys.argv[1:])
     from dt.db import lock as _dblock
 
     _dblock.acquire_for_process(
         "ingest_flow_measured_rest"
     )  # a reload excludes the gate and other writers (IWA-150)
-    ONLY = [a.upper() for a in ARGS] if ARGS else None
-    if ONLY and [n for n in ONLY if n not in REGIONS]:
-        sys.exit(
-            f"[rest] unknown utility {[n for n in ONLY if n not in REGIONS]}; this script loads {sorted(REGIONS)}"
-        )
     for util, (pat, tag, prov, url) in REGIONS.items():
         if ONLY and util not in ONLY:
             continue
