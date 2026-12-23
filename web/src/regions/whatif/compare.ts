@@ -44,7 +44,8 @@ type Connection = Extract<Modification, { type: "add_load" }>["connection"];
 /**
  * One added load's connection figures in a succeeded run (#1681), as pddt_scenarios.d2_added_load names them: its position in the order entered (from 0),
  * its connection, its firm size in kW, and with a flexible connection the hours, energy in kWh and share of its energy curtailed (null for a firm one).
- * An added PV (#1801, pddt_scenarios.d1_added_pv) has its firm size alone: no connection (null) and no curtailment rows. In a run with storage, either has
+ * An added PV (#1801, pddt_scenarios.d1_added_pv) has no connection (null): its firm size, then the hours and share of its energy curtailed (#1840), its
+ * energy null as the run's "Curtailed energy" row already prints it; a run from before #1840 has its sizes alone. In a run with storage, either has
  * its storage-backed firm size in kW (#1809, pddt_scenarios.sizing.storage_backed_firm_size); absent otherwise.
  */
 export interface LoadConnection {
@@ -78,6 +79,8 @@ export function loadConnectionsOf(
     // The API leaves the default connection, firm, unwritten; an added PV has none.
     const connection = m.type === "add_load" ? ((m.connection as Connection | undefined) ?? "firm") : null;
     const flexible = connection === "flexible";
+    // An added PV's curtailed energy is already the run's "Curtailed energy" row, so its connection rows carry the hours and the share alone (#1840).
+    const pv = m.type === "add_pv";
     return [
       {
         position,
@@ -85,9 +88,9 @@ export function loadConnectionsOf(
         connection,
         firmSizeKw,
         storageBackedKw: kpi(STORAGE_BACKED) ?? undefined,
-        curtailedHours: flexible ? kpi("load_curtailed_hours") : null,
+        curtailedHours: pv ? kpi("curtailed_hours") : flexible ? kpi("load_curtailed_hours") : null,
         curtailedKwh: flexible ? kpi(LOAD_CURTAILED) : null,
-        curtailedShare: flexible ? kpi("load_curtailed_share") : null,
+        curtailedShare: pv ? kpi("curtailed_share") : flexible ? kpi("load_curtailed_share") : null,
       },
     ];
   });
@@ -101,27 +104,32 @@ export const CONNECTION_KPI_ROW = {
   load_curtailed_energy_kwh: "What-if, flexible, energy",
   load_curtailed_share: "What-if, flexible, share",
 } as const;
-type ConnectionKpi = keyof typeof CONNECTION_KPI_ROW;
-const PV_KPI_ROW: Partial<Record<ConnectionKpi, string>> = {
+/** An added PV's connection figures by pddt_scenarios.d1_added_pv's names and their copy rows: its sizes, then its curtailed hours and share (#1840). */
+const PV_KPI_ROW = {
   firm_size_kw: "What-if, pv, firm size",
   [STORAGE_BACKED]: "What-if, pv, storage-backed firm size",
-};
+  curtailed_hours: "What-if, flexible, hours",
+  curtailed_share: "What-if, pv, share",
+} as const;
+type ConnectionKpi = keyof typeof CONNECTION_KPI_ROW | keyof typeof PV_KPI_ROW;
 
-/** A connection figure's copy row by its part's type: an added PV's sizes have their own (#1801, #1809), every other figure its "What-if, flexible" row. */
-export const connectionKpiRow = (type: LoadConnection["type"], kpi: ConnectionKpi) =>
-  (type === "add_pv" ? PV_KPI_ROW[kpi] : undefined) ?? CONNECTION_KPI_ROW[kpi];
+/** A connection figure's copy row by its part's type: an added PV's have their own (#1801, #1809, #1840), every other figure its "What-if, flexible" row. */
+export const connectionKpiRow = (type: LoadConnection["type"], kpi: ConnectionKpi): string =>
+  (type === "add_pv" ? (PV_KPI_ROW as Record<string, string>)[kpi] : undefined) ??
+  (CONNECTION_KPI_ROW as Record<string, string>)[kpi]!;
 
 /**
- * A part's connection figures as named rows, `firm_size_kw`, the storage-backed firm size when the run holds storage, then the `load_curtailed_*` it has,
- * as the result file's `part<n>.<kpi>` reads them.
+ * A part's connection figures as named rows, `firm_size_kw`, the storage-backed firm size when the run holds storage, then the curtailment rows it has: a
+ * flexible load's `load_curtailed_*`, an added PV's `curtailed_hours` and `curtailed_share`, as the result file's `part<n>.<kpi>` reads them.
  */
 export function connectionKpis(l: LoadConnection): { kpi: ConnectionKpi; value: number }[] {
+  const pv = l.type === "add_pv";
   const all: [ConnectionKpi, number | null][] = [
     ["firm_size_kw", l.firmSizeKw],
     [STORAGE_BACKED, l.storageBackedKw ?? null],
-    ["load_curtailed_hours", l.curtailedHours],
+    [pv ? "curtailed_hours" : "load_curtailed_hours", l.curtailedHours],
     [LOAD_CURTAILED, l.curtailedKwh],
-    ["load_curtailed_share", l.curtailedShare],
+    [pv ? "curtailed_share" : "load_curtailed_share", l.curtailedShare],
   ];
   return all.flatMap(([kpi, value]) => (value === null ? [] : [{ kpi, value }]));
 }

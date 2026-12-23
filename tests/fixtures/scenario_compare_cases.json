@@ -161,7 +161,7 @@
       "connections": [{ "position": 0, "type": "add_load", "connection": "firm", "kpi": "firm_size_kw", "scenario": 50 }]
     },
     {
-      "name": "a PV alone: its firm size is its one connection row, with no connection and no curtailment row, and its KPIs stay compare rows",
+      "name": "a PV alone, run before #1840: its firm size is its one connection row, with no connection and no curtailment row, and its KPIs stay compare rows",
       "station": "S1",
       "rows": [
         ["S1", "reverse_flow_hours_base", 1095],
@@ -179,6 +179,32 @@
       "parts": [],
       "modifications": [{ "type": "add_pv", "size_kw": 150 }],
       "connections": [{ "position": 0, "type": "add_pv", "connection": null, "kpi": "firm_size_kw", "scenario": 30 }]
+    },
+    {
+      "name": "a PV curtailed: its firm size, then its curtailed hours and share as connection rows, its curtailed energy a compare row alone",
+      "station": "S1",
+      "rows": [
+        ["S1", "reverse_flow_hours_base", 1095],
+        ["S1", "reverse_flow_hours", 1825],
+        ["S1", "curtailed_energy_kwh", 43800],
+        ["S1", "0.add_pv.added_energy_kwh", 175200],
+        ["S1", "0.add_pv.curtailed_energy_kwh", 43800],
+        ["S1", "0.add_pv.curtailed_hours", 365],
+        ["S1", "0.add_pv.curtailed_share", 0.25],
+        ["S1", "0.add_pv.firm_size_kw", 30]
+      ],
+      "want": [
+        { "kpi": "reverse_flow_hours", "base": 1095, "scenario": 1825 },
+        { "kpi": "added_energy_kwh", "base": null, "scenario": 175200 },
+        { "kpi": "curtailed_energy_kwh", "base": null, "scenario": 43800 }
+      ],
+      "parts": [],
+      "modifications": [{ "type": "add_pv", "size_kw": 150 }],
+      "connections": [
+        { "position": 0, "type": "add_pv", "connection": null, "kpi": "firm_size_kw", "scenario": 30 },
+        { "position": 0, "type": "add_pv", "connection": null, "kpi": "curtailed_hours", "scenario": 365 },
+        { "position": 0, "type": "add_pv", "connection": null, "kpi": "curtailed_share", "scenario": 0.25 }
+      ]
     },
     {
       "name": "a PV with storage: its storage-backed firm size follows its firm size, the store's 30 kW lifting it from 30 to 60 kW",

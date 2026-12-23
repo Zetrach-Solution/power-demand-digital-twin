@@ -416,12 +416,14 @@ function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
     const peak = Math.max(...y.pv) || 1;
     const scenario = Float32Array.from(y.net, (v, h) => v - ((y.pv[h] ?? 0) / peak) * (m.size_kw / 1000));
     // The firm size (#1801) against the stand-in margin mirrored to reverse flow, the year's own highest net flow: d1_added_pv's min((net + limit) / shape)
-    // over the hours with PV, in kW. Only the figure: the fixture still curtails no added PV.
+    // over the hours with PV, in kW. Only the figure: the fixture still curtails no added PV, so its curtailed hours and share (#1840) are 0.
     const limit = Math.max(...y.net);
     const bounds = Array.from(y.pv, (v, h) => (v > 0 ? (((y.net[h] ?? 0) + limit) * 1000 * peak) / v : Infinity));
     return [
       row("added_energy_kwh", (y.pv.reduce((s, v) => s + v, 0) / peak) * m.size_kw),
       row("curtailed_energy_kwh", 0),
+      row("curtailed_hours", 0),
+      row("curtailed_share", 0),
       row("firm_size_kw", Math.min(Math.max(Math.min(...bounds), 0), SIZE_KW_MAX)),
       row("reverse_flow_hours", countBelow(scenario, 0)),
       row("reverse_flow_hours_base", countBelow(y.net, 0)),
