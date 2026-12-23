@@ -227,6 +227,7 @@ groups:
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_check_results}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(111600), labels: {dag_id: pgdt_pipeline}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_release_check}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(93600), labels: {dag_id: pgdt_load_area_supply}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(100800), labels: {dag_id: pgdt_load_econ_census}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_egc}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_fit_area}}
@@ -244,7 +245,7 @@ groups:
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(93600), labels: {dag_id: pgdt_load_registers}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(104400), labels: {dag_id: pgdt_load_zoning}}
       # #1668: the DAG ids git declares, one per file of orchestration/dags/ (one bundle, examples off); the test derives it from the files.
-      - {record: "pgdt:airflow_dags_declared:count", expr: vector(23)}
+      - {record: "pgdt:airflow_dags_declared:count", expr: vector(24)}
       - alert: PgdtAirflowMetricsUnseen
         expr: |
           (

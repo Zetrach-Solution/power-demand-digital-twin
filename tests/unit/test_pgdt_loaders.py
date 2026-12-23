@@ -24,7 +24,7 @@ CADENCE_MIGRATIONS = ("migrate_076_loader_cadence.sql", "migrate_202612161200_ks
                       "migrate_202612161600_estat_econ_census_2021.sql", "migrate_202612161800_ksj_zoning.sql",
                       "migrate_202612162000_estat_municipal_stats.sql", "migrate_202612162100_plateau_buildings.sql",
                       "migrate_202612162200_estat_pop_census_2020.sql", "migrate_202612231100_egc_sales_cadence.sql",
-                      "migrate_202612231900_area_supply_cadence.sql")
+                      "migrate_202612232000_area_supply_cadence.sql")
 MIGRATION = "\n".join((REPO / "db" / name).read_text(encoding="utf-8") for name in CADENCE_MIGRATIONS)
 
 

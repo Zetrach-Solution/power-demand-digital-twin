@@ -1,4 +1,4 @@
-"""migrate_202612231900 (the catalogue's cadence of the area supply-demand tables is monthly, #1764): what needs no database.
+"""migrate_202612232000 (the catalogue's cadence of the area supply-demand tables is monthly, #1764): what needs no database.
 
 The database side is not run here: the rehearsal inside a rolled-back transaction and Flyway's apply on the warehouse of record prove it. These tests
 keep the file in the form both run, keep the refusal and the preconditions before the change, set the cadence on occto_supply_demand's one row and
@@ -13,7 +13,7 @@ import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
-VERSION = "202612231900"
+VERSION = "202612232000"
 FILE = REPO / "db" / f"migrate_{VERSION}_area_supply_cadence.sql"
 SQL = FILE.read_text(encoding="utf-8")
 RECORD_ID = "7715257019992313899"          # the warehouse of record on ESI
@@ -34,8 +34,9 @@ def test_the_version_is_a_timestamp_after_every_migration_of_both_databases():
     # Flyway runs with outOfOrder off: a version below one already applied is skipped and fails validation.
     numbers = [int(re.match(r"migrate_(?:pub_)?(\d+)_", p.name)[1]) for p in [*(REPO / "db").glob("migrate_*.sql"), *(REPO / "db" / "pub").glob("migrate_pub_*.sql")]]
     warehouse = [int(re.match(r"migrate_(\d+)_", p.name)[1]) for p in (REPO / "db").glob("migrate_*.sql")]
-    assert warehouse.count(int(VERSION)) == 1 and int(VERSION) > 202612231800
-    assert max(n for n in numbers if n < int(VERSION)) == 202612231800
+    assert numbers.count(int(VERSION)) == 1 == warehouse.count(int(VERSION))                    # one version in both databases' files
+    assert max(n for n in warehouse if n < int(VERSION)) == 202612231800                          # migrate_202612231800, the newest on main when written
+    assert max(n for n in numbers if n < int(VERSION)) == 202612231900                            # migrate_pub_202612231900, the newest of either
 
 
 def test_the_committed_file_is_lf_and_holds_no_cjk_character():
