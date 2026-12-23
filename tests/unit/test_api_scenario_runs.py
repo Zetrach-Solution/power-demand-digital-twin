@@ -43,7 +43,8 @@ from dt.api.routes.scenarios import NOT_READY as NOT_READY_BODY  # noqa: E402
 from dt.core import disclosure_rules  # noqa: E402
 from dt.core.fiscal_calendar import fiscal_year_hours  # noqa: E402
 from dt.publish import product_text  # noqa: E402
-from pddt_scenarios.limits import MODIFICATIONS_MAX, PARAMETER_NAME_PATTERN, RUN_COST_MAX, SPEC_JSON_BYTES_MAX  # noqa: E402
+from pddt_scenarios.limits import MODIFICATIONS_MAX, RUN_COST_MAX, SPEC_JSON_BYTES_MAX  # noqa: E402
+from pddt_scenarios.limits import PARAMETER_NAME_PATTERN as NAME_PATTERN  # noqa: E402
 from pddt_scenarios.spec import PUBLISHED_WEATHER_YEAR, ScenarioSpec, model_name_of, spec_hash  # noqa: E402
 
 PATH = "/v1/scenarios/runs/{run_id}"
@@ -1836,7 +1837,7 @@ def problem(tmp_path, body):
     (b"not json", [("", "Invalid JSON: expected ident at line 1 column 2")]),
     (b'{"base_case": {"model_name": "estimate", "weather_year": 2024}, "base_case": {"model_name": "estimate", "weather_year": 2024}}',
      [("", scenarios.REPEATED)]),
-    ({**SPEC, "parameters": {"a/b~c": 1}}, [("/parameters/a~1b~0c", "String should match pattern '" + PARAMETER_NAME_PATTERN + "'")]),
+    ({**SPEC, "parameters": {"a/b~c": 1}}, [("/parameters/a~1b~0c", "String should match pattern '" + NAME_PATTERN + "'")]),
 ])
 def test_a_refused_spec_names_each_failing_field_by_a_json_pointer(tmp_path, audit, body, want):
     assert problem(tmp_path, body)[0] == want
