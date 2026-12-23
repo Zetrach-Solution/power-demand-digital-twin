@@ -204,12 +204,18 @@ export function MapSearch({
             </li>
           ),
         )}
-        {hits.length === 0 && towns.length === 0 && text.trim() !== "" && (
-          <li className="px-3 py-2 text-mute" data-testid="map-search-none">
-            {t("Search, no result, name, code or municipality", { ns: "workbench-controls" })}
-          </li>
-        )}
       </ul>
+      {/* A listbox holds options only: the no-match line is a polite status beside it, in the DOM from the first paint so its text change is announced (WCAG 4.1.3). */}
+      <div role="status" aria-live="polite" className={cn(bar && "absolute left-0 right-0 top-full z-50")}>
+        {shown && options.length === 0 && (
+          <p
+            className="mt-1 overflow-hidden rounded-md border border-line bg-surface px-3 py-2 text-mute shadow-float"
+            data-testid="map-search-none"
+          >
+            {t("Search, no result, name, code or municipality", { ns: "workbench-controls" })}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
