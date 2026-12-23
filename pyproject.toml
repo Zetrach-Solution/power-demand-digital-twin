@@ -128,6 +128,7 @@ exclude = [
 # the check that their imports resolve (#876), so a module that is not yet typed is relaxed by name below, never left out.
 # code_structure_rules (decision 0059): only dt.db imports a database driver (db-layer), dt.db imports nothing else of dt (db-leaf), and dt.api
 # imports no model code of the scenario engine (api-no-model-code), which is why pddt_scenarios is a root package: import-linter sees its modules.
+# dt.api imports no loader framework, dlt (api-no-loader, #1844).
 # pipelines is a root (a namespace package, no __init__.py) for persist-engine-seam: the persist pipeline imports no engine module.
 # `lint-imports` reads the source and runs nothing; the unit job runs it on every pull request through tests/unit/test_import_contracts.py.
 [tool.importlinter]
@@ -186,7 +187,7 @@ forbidden_modules = [
 
 # Decision 0081 point 5.2: model code never enters the API image. The spec model and its own closure (spec, base_case, contract, limits and the
 # modification types) may; the engine, the job, the lake, the tracking, the published base case, the sizing, PyIceberg and MLflow may not.
-# tests/unit/test_api_scenario_runs.py reads this list to check what the API loads at run time, which a static graph cannot see.
+# tests/unit/test_api_scenario_runs.py reads the lists of every dt.api contract to check what the API loads at run time, which a static graph cannot see.
 [[tool.importlinter.contracts]]
 id = "api-no-model-code"
 name = "dt.api imports no model code, only the scenario spec"
@@ -202,6 +203,14 @@ forbidden_modules = [
     "pyiceberg",
     "mlflow",
 ]
+
+# #1844: orjson off every production path, so the API never imports dlt (the loader framework; tests/unit/test_dlt_json_backend.py).
+[[tool.importlinter.contracts]]
+id = "api-no-loader"
+name = "dt.api imports no loader framework"
+type = "forbidden"
+source_modules = ["dt.api"]
+forbidden_modules = ["dlt"]
 
 # Decision 0034: persist calls the engine interface (dt.engine.registry) and imports no engine module, directly or through another module.
 [[tool.importlinter.contracts]]

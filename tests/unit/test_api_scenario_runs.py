@@ -1500,12 +1500,13 @@ def test_model_name_of_inverts_build_version():
 
 
 # ---- what dt/api imports -------------------------------------------------------------------------------------------------------------------------
-# decision 0081 point 5.2: model code never enters the API image. import-linter's `api-no-model-code` contract (pyproject.toml) holds it for the
-# source, run by tests/unit/test_import_contracts.py; this checks what building and serving the API loads at run time, which a static graph cannot
-# see, against the same forbidden list.
-def test_building_and_serving_the_api_loads_the_spec_and_no_model_code():
+# import-linter's dt.api contracts (pyproject.toml), run by tests/unit/test_import_contracts.py, hold the source: `api-no-model-code` (decision 0081
+# point 5.2: model code never enters the API image) and `api-no-loader` (#1844: the API never imports dlt). This checks what building and serving
+# the API loads at run time, which a static graph cannot see, against the union of their forbidden lists, so a later dt.api contract needs no edit.
+def test_building_and_serving_the_api_loads_the_spec_and_nothing_a_dt_api_contract_forbids():
     contracts = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["importlinter"]["contracts"]
-    forbidden = next(c for c in contracts if c["id"] == "api-no-model-code")["forbidden_modules"]
+    forbidden = sorted({f for c in contracts if c.get("source_modules") == ["dt.api"] for f in c["forbidden_modules"]})
+    assert {"dlt", "mlflow", "pyiceberg"} <= set(forbidden), forbidden
     code = (
         "import sys; sys.path.insert(0, sys.argv[1]); import dt.api.main, dt.api.routes.scenarios; from dt.api import app; app.create_app(object()); "
         "print(sorted(m for m in sys.modules if m.split('.')[0] in sys.argv[2:]))"

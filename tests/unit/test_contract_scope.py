@@ -383,11 +383,13 @@ def test_every_root_package_in_the_list_form_selects_it_found_through_its_src_fo
     assert "tests/unit/test_imports.py" in cs.tests_needed(["pkg/lonely.py"], root)
 
 
-def test_a_change_to_pipelines_alone_selects_the_import_contracts_test():
-    """The persist-engine-seam contract (decision 0034) is checked at pull-request time. sync_canonical.py is named nowhere in that test, so its
-    selection comes only from `pipelines` being one of this repository's `[tool.importlinter].root_packages`."""
-    for module in ("pipelines/persist_stage2_fy2024.py", "pipelines/sync_canonical.py"):
-        assert "tests/unit/test_import_contracts.py" in cs.tests_needed([module], REPO), module
+def test_a_change_to_pipelines_dt_api_or_pyproject_alone_selects_the_import_contracts_test():
+    """The persist-engine-seam contract (decision 0034) and the dt.api contracts are checked at pull-request time. sync_canonical.py and
+    dt/api/body.py are named nowhere in that test, so their selection comes only from `pipelines` and `dt` being root packages of this
+    repository's `[tool.importlinter]`. pyproject.toml may select the whole suite (None), which runs it too."""
+    for module in ("pipelines/persist_stage2_fy2024.py", "pipelines/sync_canonical.py", "dt/api/body.py", "pyproject.toml"):
+        needed = cs.tests_needed([module], REPO)
+        assert (needed is None and module == "pyproject.toml") or "tests/unit/test_import_contracts.py" in (needed or []), (module, needed)
 
 
 def test_a_test_file_that_changed_is_selected_and_a_package_init_reaches_its_importers(tmp_path):
