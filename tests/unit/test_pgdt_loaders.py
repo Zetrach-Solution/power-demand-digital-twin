@@ -425,6 +425,24 @@ def test_each_flow_loader_records_the_utilities_its_module_loads(loaders):
     assert all(loader.fiscal_year for loader in loaders.FAMILIES["flow"].loaders) and loaders.FAMILIES["flow"].on_release
 
 
+def test_each_flow_loaders_command_line_parses_with_its_parser(loaders):
+    """loader_args as the task renders it, with a year for "$FY" and the loader's utilities for $MINE, through the loader's own argparse
+    parser (dt/ingest/flow_declaration.py): the same year, stage flag and names. A fault is a usage error, exit 2: red, like any exit but 99."""
+    import shlex
+
+    from dt.ingest import flow_declaration as fd
+    family = loaders.FAMILIES["flow"]
+    for loader in family.loaders:
+        parser = fd.parser(loader.run.rsplit(".", 1)[-1], loader.utilities, rebuild_schema=loader.task_id == "flow")
+        line = loaders.loader_args(loader, family.wap).replace('"$FY"', "2025").replace("$MINE", " ".join(loader.utilities))
+        a = parser.parse_args(shlex.split(line))
+        assert (a.fiscal_year, a.stage, a.utilities) == (2025, True, list(loader.utilities)), loader.task_id
+        for bad in (line.replace("--fiscal-year 2025", ""), line.replace("2025", "next"), line + " NOWHERE"):
+            with pytest.raises(SystemExit) as e:
+                parser.parse_args(shlex.split(bad))
+            assert e.value.code == 2 != loaders.SKIPPED, (loader.task_id, bad)
+
+
 # ---- the area supply-demand records (#1764): land, then load one utility's year ---------------------------------------------------------------
 
 def test_the_area_family_lands_then_loads_the_named_utilities_year(loaders):

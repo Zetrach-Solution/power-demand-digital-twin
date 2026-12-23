@@ -104,7 +104,10 @@ from dt.ingest import flow_declaration as _decl
 
 
 def main():
-    """The load: everything that reads sys.argv, takes the writer lock or touches the database. Importing the module does none of it (Zetrach-Solution/power-grid-dt-history#970)."""
+    """The load: everything that parses the command line, takes the writer lock or touches the database. Importing the module does none of it (Zetrach-Solution/power-grid-dt-history#970)."""
+    # --stage: the rows go to the audit table (dt/ingest/flow_publish.py publishes them); a utility name other than TEPCO is refused
+    args = _decl.parser("ingest_flow_measured_tepco", ("TEPCO",)).parse_args()
+    FY, STAGE = args.fiscal_year, args.stage
     sys.stdout.reconfigure(encoding="utf-8")
     GIT = (
         subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True)
@@ -113,9 +116,6 @@ def main():
     )
     util = "TEPCO"
     ul = "tepco"
-    FY = _decl.fiscal_year_arg(sys.argv[1:])
-    # --stage: the rows go to the audit table (dt/ingest/flow_publish.py publishes them)
-    STAGE = _decl.stage_arg(sys.argv[1:])
     sid = f"tso_flow_{ul}_fy{FY}"
     tag = "FY2024"
     if FY != _decl.LEGACY_YEAR:

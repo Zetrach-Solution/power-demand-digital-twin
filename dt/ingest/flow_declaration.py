@@ -20,6 +20,7 @@ writes a licence string of its own (two loaders once wrote "government standard 
 need prior consent).
 """
 
+import argparse
 import csv
 import pathlib
 import re
@@ -51,47 +52,42 @@ def load(path=DECLARED):
     return yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))
 
 
-def fiscal_year_arg(argv):
-    """`--fiscal-year=N` or `--fiscal-year N` from a loader's arguments. There is no default: a run loads only the year a
-    release event or a person names (#1418)."""
-    for i, a in enumerate(argv):
-        if a.startswith("--fiscal-year="):
-            v = a.split("=", 1)[1]
-        elif a == "--fiscal-year":
-            if i + 1 >= len(argv):
-                raise SystemExit("--fiscal-year needs a year")
-            v = argv[i + 1]
-        else:
-            continue
-        if not v.isdigit():
-            raise SystemExit(f"--fiscal-year {v!r} is not a year")
-        return int(v)
-    raise SystemExit("--fiscal-year N is required: no loader defaults a year")
+def parser(prog, regions, *, rebuild_schema=False):
+    """The command line of a flow loader (argparse): `--fiscal-year N`, `--stage`, the utility names of `regions` it loads (none: every
+    one), and `--rebuild-schema` for the loader that owns the table's DDL. A fault is a usage error, exit 2."""
 
+    def utility(name):
+        if name.upper() not in regions:
+            raise argparse.ArgumentTypeError(
+                f"unknown utility {name!r}; {prog} loads {sorted(regions)}"
+            )
+        return name.upper()
 
-STAGE = "--stage"
-
-
-def stage_arg(argv):
-    """True when a loader's arguments hold `--stage`: it writes the year into public_data.flow_measured_audit, for the audit, and
-    dt.ingest.flow_publish publishes it (Write-Audit-Publish, #1460). Without it a load writes flow_measured as it always did."""
-    return STAGE in argv
-
-
-def strip_fiscal_year_arg(argv):
-    """The arguments without `--fiscal-year[=N]` and `--stage`, for a loader that reads utility names from the rest."""
-    out, skip = [], False
-    for a in argv:
-        if skip:
-            skip = False
-            continue
-        if a == "--fiscal-year":
-            skip = True
-            continue
-        if a.startswith("--fiscal-year=") or a == STAGE:
-            continue
-        out.append(a)
-    return out
+    p = argparse.ArgumentParser(prog=prog, allow_abbrev=False)
+    p.add_argument(
+        "--fiscal-year",
+        type=int,
+        required=True,
+        help="the year to load; no loader defaults one (#1418)",
+    )
+    p.add_argument(
+        "--stage",
+        action="store_true",
+        help="write public_data.flow_measured_audit for the audit; dt.ingest.flow_publish publishes it (Write-Audit-Publish, #1460)",
+    )
+    p.add_argument(
+        "utilities",
+        nargs="*",
+        type=utility,
+        help="the utilities to load (none: all of this loader's)",
+    )
+    if rebuild_schema:
+        p.add_argument(
+            "--rebuild-schema",
+            action="store_true",
+            help="rebuild public_data.flow_measured (an empty table only)",
+        )
+    return p
 
 
 def source(declared, utility, fiscal_year):

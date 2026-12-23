@@ -494,16 +494,6 @@ def check_scope_matches_type(fn, scope, parsed):
             )
 
 
-def selected_utilities(argv, regions):
-    """Utilities named on the command line (empty = all of this script's regions). Anything else,
-    including an unknown name, is refused: a typo must not silently load nothing or everything."""
-    names = [a.upper() for a in argv if not a.startswith("--")]
-    unknown = [n for n in names if n not in regions]
-    if unknown:
-        raise SystemExit(f"[fy2024] unknown utility {unknown}; this script loads {sorted(regions)}")
-    return names
-
-
 def schema_step(table_exists, rebuild, names, empty=False):
     """What to do with db/migrate_002_flow_measured.sql, whose first statement is
     DROP TABLE public_data.flow_measured CASCADE: it drops EVERY utility's data and the views over it
@@ -750,7 +740,11 @@ def raw_ingestion_statement(*, sid, spec, git, fy, shas):
 
 
 def main():
-    """The load: everything that reads sys.argv, takes the writer lock or touches the database. Importing the module does none of it (Zetrach-Solution/power-grid-dt-history#970)."""
+    """The load: everything that parses the command line, takes the writer lock or touches the database. Importing the module does none of it (Zetrach-Solution/power-grid-dt-history#970)."""
+    # FY2024 is read from the directories above; any other year only from its declaration in data/flow_sources.yaml.
+    # --stage: the rows go to public_data.flow_measured_audit for the audit, and no DDL of flow_measured runs (dt/ingest/flow_publish.py publishes)
+    args = _decl.parser("ingest_flow_measured_fy2024", REGIONS, rebuild_schema=True).parse_args()
+    FY, STAGE, ONLY = args.fiscal_year, args.stage, args.utilities
     sys.stdout.reconfigure(encoding="utf-8")
     GIT = (
         subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True)
@@ -781,13 +775,8 @@ def main():
     _MANIFEST = _fsh.load_manifest(
         ROOT
     )  # data/MANIFEST.yaml: the committed fingerprint of the raw files
-    # FY2024 is read from the directories above; any other year only from its declaration in data/flow_sources.yaml
-    FY = _decl.fiscal_year_arg(sys.argv[1:])
-    # --stage: the rows go to public_data.flow_measured_audit for the audit, and no DDL of flow_measured runs (dt/ingest/flow_publish.py publishes)
-    STAGE = _decl.stage_arg(sys.argv[1:])
 
     # -- (1) apply the DDL --
-    ONLY = selected_utilities(_decl.strip_fiscal_year_arg(sys.argv[1:]), REGIONS)
     from dt.db import lock as _dblock
 
     _dblock.acquire_for_process(
@@ -795,7 +784,7 @@ def main():
     )  # a reload excludes the gate and other writers (IWA-150)
     _exists = psql("SELECT to_regclass('public_data.flow_measured') IS NOT NULL") == "t"
     _empty = _exists and psql("SELECT NOT EXISTS (SELECT 1 FROM public_data.flow_measured)") == "t"
-    _step = "stage" if STAGE else schema_step(_exists, "--rebuild-schema" in sys.argv, ONLY, _empty)
+    _step = "stage" if STAGE else schema_step(_exists, args.rebuild_schema, ONLY, _empty)
     if _step == "stage":
         print(
             "[DDL] --stage: the rows go to the audit table; flow_measured's schema is not touched"
