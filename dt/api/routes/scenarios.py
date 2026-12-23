@@ -122,6 +122,15 @@ def run_answer(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def run_listed(row: dict[str, Any]) -> dict[str, Any]:
+    """A run as the list and the status route both answer it (#1726, Google AIP-131): its status's five fields, its modifications and its base case."""
+    return {
+        **run_answer(row),
+        "modifications": modifications_of(row),
+        "base_case": base_case_of(row),
+    }
+
+
 def refused(request: Request, status: int, content: dict[str, Any], word: str) -> JSONResponse:
     """A denial answered as before, its word (a key of dt.api.app.REFUSALS) named for the access log's row (ASVS 5.0 V16.3.2)."""
     request.scope["refusal"] = word
@@ -285,24 +294,18 @@ def add_routes(
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         more, rows = len(rows) > size, rows[:size]
         return {
-            "runs": [
-                {
-                    **run_answer(r),
-                    "modifications": modifications_of(r),
-                    "base_case": base_case_of(r),
-                }
-                for r in rows
-            ],
+            "runs": [run_listed(r) for r in rows],
             "next_page_token": page_token_of(rows[-1]) if more else None,
         }
 
     @router.get(
         "/v1/scenarios/runs/{run_id}",
         **api.route("area_hourly", [], organisation_reads=["scenario.scenario_run"]),
-    )  # a run's status carries no station data: the coarsest grain; the audience and an organisation are required
+    )  # a run as the list names it, the stations its member entered and no station data: the coarsest grain; the audience and an organisation are required
     def scenario_run_status(request: Request, run_id: str) -> Any:
-        """The status of one scenario run of the caller's organisation: run_id, status, spec_hash, created_at and updated_at. 403 when the token names
-        no single organisation; the one 404 for another organisation's run, an unknown run and a malformed id; 503 when the store cannot be used."""
+        """One scenario run of the caller's organisation, as the list names it (#1726): run_id, status, spec_hash, created_at, updated_at,
+        modifications and base_case. 403 when the token names no single organisation; the one 404 for another organisation's run, an unknown run and a
+        malformed id; 503 when the store cannot be used."""
         organisation = request.scope.get("organisation")
         if not isinstance(organisation, str) or not organisation:
             return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
@@ -313,7 +316,7 @@ def add_routes(
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         if row is None:
             return run_not_found(request)
-        return run_answer(row)
+        return run_listed(row)
 
     @router.get(
         "/v1/scenarios/runs/{run_id}/kpis",

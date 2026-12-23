@@ -81,7 +81,11 @@ class FakeRuns:
         except ValueError:
             return None
         row = self.rows.get(key)
-        return {k: v for k, v in row.items() if k != "organisation"} if row and row["organisation"] == organisation else None
+        if not row or row["organisation"] != organisation:
+            return None
+        spec = self.specs.get(key) or {}  # the columns SCENARIO_READ takes from spec_json, as JSON text the way the driver may hand them over
+        return {**{k: v for k, v in row.items() if k != "organisation"},
+                "modifications": json.dumps(spec["modifications"]) if "modifications" in spec else None, "base_case": spec.get("base_case")}
 
     def kpis(self, organisation, run_id, limit, after=("", "")):
         """`ScenarioRuns.kpis`: the status row, and a succeeded run's rows after the keyset, in order, `limit` at most."""
@@ -170,13 +174,33 @@ def test_the_resolver_sets_the_organisation_of_a_verified_token_only():
 
 # ---- the route -----------------------------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("audience", ["partner", "authenticated", "internal"])
-def test_a_member_reads_the_five_fields_of_their_own_run_never_stored(audience):
+def test_a_member_reads_their_own_run_as_the_list_names_it_never_stored(audience):
     got = get(make_app(), MINE, audience=audience)
     assert got["status"] == 200 and got["headers"][b"cache-control"] == b"no-store"
     assert json.loads(got["body"]) == {
         "run_id": MINE, "status": "running", "spec_hash": "h1",
         "created_at": "2026-12-15T01:02:03.000004Z", "updated_at": "2026-12-15T01:02:03.000000Z",
+        "modifications": [], "base_case": None,                      # a spec that names neither
     }
+
+
+@pytest.mark.parametrize("sub", ["u1", "u2"])
+def test_the_status_answers_a_runs_project_to_its_member_and_to_a_colleague_as_the_list_does(sub):
+    """#1726: the run's modifications and base case, for the member who submitted it and for a colleague of the organisation whose list does not hold it
+    (a re-submit of the same spec answers the organisation's run); another organisation's run is the one 404, byte for byte."""
+    runs = FakeRuns()
+    app = make_app(runs)
+    got = get(app, DONE, sub=sub)
+    assert got["status"] == 200
+    answer = json.loads(got["body"])
+    assert answer["modifications"] == EXPORT_SPEC["modifications"] and answer["base_case"] == EXPORT_SPEC["base_case"]
+    listed = call(app, "/v1/scenarios/runs", headers=bearer(organization=[ORG], sub="u1"))
+    assert answer in json.loads(listed["body"])["runs"]                                     # one representation of a run
+    if sub == "u2":
+        theirs = call(app, "/v1/scenarios/runs", headers=bearer(organization=[ORG], sub="u2"))
+        assert json.loads(theirs["body"])["runs"] == []                                     # the list keeps its subject filter
+    other, unknown = get(app, THEIRS_DONE, sub=sub), get(app, UNKNOWN, sub=sub)
+    assert other["status"] == 404 and (other["body"], other["headers"]) == (unknown["body"], unknown["headers"])
 
 
 def test_another_organisations_run_an_unknown_run_and_a_malformed_id_answer_the_same_bytes():

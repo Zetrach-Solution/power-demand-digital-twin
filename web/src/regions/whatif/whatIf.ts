@@ -240,6 +240,13 @@ export function refusalRow(e: unknown): string {
 export const projectsAt = (r: { modifications?: Modification[] | null }, station: string | null) =>
   (r.modifications ?? []).filter((m) => m.station_id === station);
 
+/** The run shown's parts at the station: as submitted or re-opened, else as the run's own status answer names them (a reload on ?run=, #1726). */
+export const shownParts = (
+  submitted: Modification[] | null,
+  run: { modifications?: Modification[] | null } | undefined,
+  station: string | null,
+) => submitted ?? projectsAt(run ?? {}, station);
+
 /** True when "My scenarios" draws a run's comparison tick: a succeeded run with a project at the station. */
 export const tickable = (r: ScenarioRunListed, station: string | null) =>
   r.status === "succeeded" && projectsAt(r, station).length > 0;

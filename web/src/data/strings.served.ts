@@ -3,8 +3,8 @@ import type { Copy } from "./types";
 
 // cjk-ok-begin: ja-ui (the Japanese interface text of the copy rows)
 export const SERVED_COPY: Copy = {
-  "workbench": {
-    "en": {
+  workbench: {
+    en: {
       "Navigation, overview": "Overview",
       "Navigation, headroom map": "Headroom map",
       "Navigation, net-flow analysis": "Net-flow analysis",
@@ -14,55 +14,79 @@ export const SERVED_COPY: Copy = {
       "Documentation, tab, method": "Method",
       "Documentation, tab, sources and terms": "Sources and terms",
       "Documentation, sources and terms, heading": "The sources of the register, the estimate and the map's layers",
-      "Documentation, sources and terms, scope": "Not every source is public, and not every source's terms of use were found. Each row says which.",
+      "Documentation, sources and terms, scope":
+        "Not every source is public, and not every source's terms of use were found. Each row says which.",
       "Documentation, sources and terms, notices link": "Licences of the open-source software in these pages",
-      "Documentation, validation pending": "The full validation account is not published yet. The Validation tab shows the comparison with measurements, by area.",
+      "Documentation, validation pending":
+        "The full validation account is not published yet. The Validation tab shows the comparison with measurements, by area.",
       "Top bar, period": "Period",
       "Top bar, estimate release": "Estimate release",
       "Overview, heading": "What you can do here",
       "Overview, intro": "Each card opens the part of the site that does it.",
-      "Orientation, purpose": "Hourly estimates of net flow, total demand and PV for distribution substations across Japan's ten utility areas.",
+      "Orientation, purpose":
+        "Hourly estimates of net flow, total demand and PV for distribution substations across Japan's ten utility areas.",
       "Orientation, checked": "Checked {date}",
       "Orientation, built": "Estimate built {date}",
       "Overview card, headroom": "Screen each substation's indicative headroom for added load and added generation",
-      "Overview card, below zero": "Among the counted substations, find those where net flow falls below zero, and at which hours",
+      "Overview card, below zero":
+        "Among the counted substations, find those where net flow falls below zero, and at which hours",
       "Overview card, one substation": "See a substation's FY2024 hourly series",
       "Overview card, compare series": "Compare net flow, PV and total demand for substations or an area",
-      "Overview, sentence": "Indicative headroom and hourly estimates of net flow, PV and total demand for {stations} distribution substations in {regions} utility areas, FY2024, built from public data. An estimate under development.",
+      "Overview, sentence":
+        "Indicative headroom and hourly estimates of net flow, PV and total demand for {stations} distribution substations in {regions} utility areas, FY2024, built from public data. An estimate under development.",
       "Overview card, stations": "Look up substations in the list, mark a size, and download the rows",
       "Overview card, data files": "Download the data files, one row per file, each with its build date and checksum",
       "Layer, no time axis": "This layer has no time axis: values as of {date}.",
-      "Footer, caveat": "Estimates by this project, built on the utilities' published flow where there is one, apart from the measurements held back for checking. PV, and everything the utilities do not publish, is estimated.",
-      "About, the estimate, caveat": "Every value on these pages comes from this project's estimate for FY2024, hour by hour, for each distribution substation. Where a utility publishes the hourly flow of a transformer or line, the estimate uses it, in every area; the devices held back for checking are kept out. PV, and everything the utilities do not publish, is estimated. What has been compared with measurements, and what has not, is in the validation account.",
+      "Footer, caveat":
+        "Estimates by this project, built on the utilities' published flow where there is one, apart from the measurements held back for checking. PV, and everything the utilities do not publish, is estimated.",
+      "About, the estimate, caveat":
+        "Every value on these pages comes from this project's estimate for FY2024, hour by hour, for each distribution substation. Where a utility publishes the hourly flow of a transformer or line, the estimate uses it, in every area; the devices held back for checking are kept out. PV, and everything the utilities do not publish, is estimated. What has been compared with measurements, and what has not, is in the validation account.",
       "Footer, line": "This project's estimates for FY2024.",
       "Footer, method link": "How the estimates are made",
-      "Run label": "Estimate {run}, FY2024, hourly. Built on the utilities' published flow where there is one, apart from the measurements held back for checking; PV and the rest are estimated.",
+      "Run label":
+        "Estimate {run}, FY2024, hourly. Built on the utilities' published flow where there is one, apart from the measurements held back for checking; PV and the rest are estimated.",
       "Method, formula, heading": "How the value is formed",
-      "Method, formula": "For each hour of FY2024, the headroom for added load is the substation's operating capacity less its estimated net flow, and the reverse-flow headroom, for added generation, is the operating capacity plus the estimated net flow, since net flow below zero is export. The operating capacity is the register's figure in MVA, read as MW. No allowance or adjustment factor is applied.",
-      "Method, formula, worked line": "In an hour when the substation exports, its estimated net flow is below zero. Its headroom for added generation is then smaller than the operating capacity, and its headroom for added load is larger, because a new load would offset the export.",
+      "Method, formula":
+        "For each hour of FY2024, the headroom for added load is the substation's operating capacity less its estimated net flow, and the reverse-flow headroom, for added generation, is the operating capacity plus the estimated net flow, since net flow below zero is export. The operating capacity is the register's figure in MVA, read as MW. No allowance or adjustment factor is applied.",
+      "Method, formula, worked line":
+        "In an hour when the substation exports, its estimated net flow is below zero. Its headroom for added generation is then smaller than the operating capacity, and its headroom for added load is larger, because a new load would offset the export.",
       "Method, statistic, heading": "From the hours to one value",
-      "Method, statistic, share of hours": "The value on the map is the headroom reached or exceeded in at least {share}% of the hours of FY2024, so it is the room the substation had in most hours, not in its best hour. The card also gives the median headroom, the number of hours shown as 0, and the lowest hour.",
-      "Method, statistic, sides": "Each substation has two values, one for each side: headroom for added load, and reverse-flow headroom for added generation. The map shows one side at a time, chosen under \"Headroom for\".",
-      "Method, statistic, floor": "In an hour when the estimated flow takes the headroom below zero, the headroom for that hour is shown as 0, and the card counts those hours. For added load that is a flow above the operating capacity; for added generation it is an export larger than the operating capacity.",
-      "Method, statistic, whole year": "Every value is formed from all the hours of FY2024, never from part of the year. A substation that cannot be given one, for example because it has no operating capacity or no estimated series of its own, has no value, and its card says why. Headroom for added load is shown only where a published flow set the substation's level.",
+      "Method, statistic, share of hours":
+        "The value on the map is the headroom reached or exceeded in at least {share}% of the hours of FY2024, so it is the room the substation had in most hours, not in its best hour. The card also gives the median headroom, the number of hours shown as 0, and the lowest hour.",
+      "Method, statistic, sides":
+        'Each substation has two values, one for each side: headroom for added load, and reverse-flow headroom for added generation. The map shows one side at a time, chosen under "Headroom for".',
+      "Method, statistic, floor":
+        "In an hour when the estimated flow takes the headroom below zero, the headroom for that hour is shown as 0, and the card counts those hours. For added load that is a flow above the operating capacity; for added generation it is an export larger than the operating capacity.",
+      "Method, statistic, whole year":
+        "Every value is formed from all the hours of FY2024, never from part of the year. A substation that cannot be given one, for example because it has no operating capacity or no estimated series of its own, has no value, and its card says why. Headroom for added load is shown only where a published flow set the substation's level.",
       "Method, use, heading": "What it can screen",
-      "Method, data centre sentence": "The value screens what connects to a distribution substation's feeders: small loads, loads at the edge of the network, and battery charging. A hyperscale data centre connects at extra-high voltage, to the network that feeds the distribution substations rather than to their feeders, so this value cannot screen it.",
+      "Method, data centre sentence":
+        "The value screens what connects to a distribution substation's feeders: small loads, loads at the edge of the network, and battery charging. A hyperscale data centre connects at extra-high voltage, to the network that feeds the distribution substations rather than to their feeders, so this value cannot screen it.",
       "Method, trust, heading": "How far it can be trusted",
-      "Method, trust, tiers": "Of the {headline} substations in the register, {compared} are compared with their own measurement, {areaTotal} are checked only against their area's total, and {notValidated} are not yet validated. {noTier} have no validation tier yet.",
-      "Method, trust, calibration area": "Nearly all of the substations compared with their own measurement are in the Tokyo area, where the estimate was calibrated, so for them the comparison is not independent of the calibration. Elsewhere the estimate uses no measurement that it is checked against, but its levels there rest on two constants fitted in Tokyo, the load factor and the closure factor.",
-      "Method, trust, area totals": "After the estimate is made, each area's total for the year is compared with the published statistic for that area's distribution demand. {within} of {areas} areas are within the band of {lower} to {upper} percent of it. The comparison is made for every area and bears on the area's total, not on any one substation. The tiers above count a substation as checked against the area total only in the areas where that comparison is the validation on record for its substations. The statistic is never an input to the estimate.",
-      "Method, trust, not claimed": "No claim is made yet about how close the estimate is for one substation in one hour or one day. Those scores are computed, but they have not been approved for claims. Nor is any claim made about agreement with the utilities' own published available capacity.",
-      "Method, trust, held back": "Measurements held back for checking are never shown, and no substation whose measurement is held back is named.",
+      "Method, trust, tiers":
+        "Of the {headline} substations in the register, {compared} are compared with their own measurement, {areaTotal} are checked only against their area's total, and {notValidated} are not yet validated. {noTier} have no validation tier yet.",
+      "Method, trust, calibration area":
+        "Nearly all of the substations compared with their own measurement are in the Tokyo area, where the estimate was calibrated, so for them the comparison is not independent of the calibration. Elsewhere the estimate uses no measurement that it is checked against, but its levels there rest on two constants fitted in Tokyo, the load factor and the closure factor.",
+      "Method, trust, area totals":
+        "After the estimate is made, each area's total for the year is compared with the published statistic for that area's distribution demand. {within} of {areas} areas are within the band of {lower} to {upper} percent of it. The comparison is made for every area and bears on the area's total, not on any one substation. The tiers above count a substation as checked against the area total only in the areas where that comparison is the validation on record for its substations. The statistic is never an input to the estimate.",
+      "Method, trust, not claimed":
+        "No claim is made yet about how close the estimate is for one substation in one hour or one day. Those scores are computed, but they have not been approved for claims. Nor is any claim made about agreement with the utilities' own published available capacity.",
+      "Method, trust, held back":
+        "Measurements held back for checking are never shown, and no substation whose measurement is held back is named.",
       "Accuracy, heading": "Comparison with measurements, by area",
       "Accuracy, scope": "FY2024, every hour; an estimate under development.",
-      "Accuracy, header, whole-station": "Compared with their own measurement over the year: {n} register substations in {m} areas, {nTokyo} of them in the Tokyo area.",
-      "Accuracy, header, partial": "Compared with a measurement of part of their flow: {nPartial} register substations, not added to the count above.",
+      "Accuracy, header, whole-station":
+        "Compared with their own measurement over the year: {n} register substations in {m} areas, {nTokyo} of them in the Tokyo area.",
+      "Accuracy, header, partial":
+        "Compared with a measurement of part of their flow: {nPartial} register substations, not added to the count above.",
       "Accuracy, whole-station, heading": "Whole-station comparison",
       "Accuracy, whole-station, covers": "Register substations compared with their own measurement over the year.",
       "Accuracy, partial, heading": "Partial comparison",
-      "Accuracy, partial, covers": "Register substations whose measurement covers only part of their flow. For these substations the figures are not comparable with the whole-station ones.",
+      "Accuracy, partial, covers":
+        "Register substations whose measurement covers only part of their flow. For these substations the figures are not comparable with the whole-station ones.",
       "Accuracy, monthly ratio, heading": "Monthly ratio to the area statistic",
-      "Accuracy, monthly ratio, covers": "Every substation the estimate covers (the basis of the area capture), not the register basis. The ratio is of the estimate to the published statistic for the area's distribution demand (high and low voltage).",
+      "Accuracy, monthly ratio, covers":
+        "Every substation the estimate covers (the basis of the area capture), not the register basis. The ratio is of the estimate to the published statistic for the area's distribution demand (high and low voltage).",
       "Accuracy, unit": "CV-RMSE is the root-mean-square error in percent of the mean.",
       "Accuracy, label, comparisons": "Substations compared",
       "Accuracy, label, median r": "Median waveform correlation r",
@@ -78,21 +102,26 @@ export const SERVED_COPY: Copy = {
       "Accuracy, no partial comparison": "No comparison with a measurement of part of a station's flow in this area.",
       "Accuracy, small count": "Only {n} comparisons",
       "Accuracy, small count_one": "Only {n} comparison",
-      "Accuracy, calibration area": "Calibration area: calibrated against measurements, not a blind estimate. The comparison here is not independent of the calibration.",
+      "Accuracy, calibration area":
+        "Calibration area: calibrated against measurements, not a blind estimate. The comparison here is not independent of the calibration.",
       "Accuracy, area total, heading": "The year's area total against the area statistic",
-      "Accuracy, area total, covers": "Every substation the estimate covers in the area, summed over FY2024, against the published statistic for the area's distribution demand (high and low voltage). The statistic is never an input to the estimate.",
+      "Accuracy, area total, covers":
+        "Every substation the estimate covers in the area, summed over FY2024, against the published statistic for the area's distribution demand (high and low voltage). The statistic is never an input to the estimate.",
       "Accuracy, label, capture": "Distribution capture, FY2024 (%)",
       "Accuracy, label, band": "Tolerance band (%)",
       "Accuracy, value, band": "{lower} to {upper}",
       "Accuracy, area total, outside the band": "Outside the band of {lower} to {upper}%.",
       "Method, inputs, heading": "What it is built from",
       "Method, inputs, capacity": "Operating capacity: each substation's filed operating capacity, from the register.",
-      "Method, inputs, net flow": "Estimated net flow: this project's estimate of FY2024, hour by hour, for each substation, built {built}.",
+      "Method, inputs, net flow":
+        "Estimated net flow: this project's estimate of FY2024, hour by hour, for each substation, built {built}.",
       "Method, inputs, map": "The map: the basemap and borders credited in the map's corner.",
-      "Method, inputs, sources": "Every recorded source, with the date it was read and its terms of use, is listed under \"Sources and terms\", which also names any input whose source is not recorded.",
+      "Method, inputs, sources":
+        'Every recorded source, with the date it was read and its terms of use, is listed under "Sources and terms", which also names any input whose source is not recorded.',
       "Method, criteria, heading": "What it checks, and what it does not",
       "Method, criteria, included, heading": "Included",
-      "Method, criteria, included, transformer": "The thermal limit of the substation's transformers, at the substation",
+      "Method, criteria, included, transformer":
+        "The thermal limit of the substation's transformers, at the substation",
       "Method, criteria, excluded, heading": "Not included",
       "Method, criteria, excluded, lines": "The thermal limits of lines",
       "Method, criteria, excluded, feeder": "Anything at feeder level",
@@ -103,22 +132,30 @@ export const SERVED_COPY: Copy = {
       "Method, criteria, excluded, upstream": "Limits upstream of the substation",
       "Method, criteria, excluded, queue": "Capacity already reserved in the utility's connection queue",
       "Method, freshness, heading": "How current it is",
-      "Method, freshness": "The values are for FY2024, from the estimate built {built}. Each rebuild changes this date, so a value copied from an earlier build can differ from today's.",
+      "Method, freshness":
+        "The values are for FY2024, from the estimate built {built}. Each rebuild changes this date, so a value copied from an earlier build can differ from today's.",
       "Method, map colours, heading": "How to read the map's colours",
       "Method, PDF, download": "Download as PDF",
       "Method, PDF, footer": "Indicative headroom: how it is made · estimate built {built} · page {page} of {pages}",
-      "Series export, title": "Estimated hourly values for FY2024, for each distribution substation, from an estimate under development built {built}. They are estimates, not measurements.",
-      "Series export, columns": "One row for each substation and hour. station_key is the substation's key in the register, and hour_jst is the start of the hour in Japan time. estimated_net_mw is the estimated net flow, estimated_total_demand_mw the estimated total demand and estimated_pv_mw the estimated PV output, all in MW. basis is the substation's basis marker, written as a code in every language: \"built on a published flow\", or \"model estimate\" (see below); it is empty where none is recorded.",
-      "Series export, sign": "A net flow above zero is forward flow, power flowing down through the substation to its customers. A net flow below zero includes reverse flow, where local PV exceeds local demand.",
-      "Series export, empty hours": "An hour with no value is an empty cell, never a zero. Empty cells in this file: net flow {net}, total demand {demand}, PV {pv}.",
-      "Series export, model estimate": "Substations marked \"Model estimate\" have no published flow to set their level. Their level rests on their equipment capacity and on two constants fitted in Tokyo, the load factor and the closure factor. Read their values as a model's, not as an estimate built on a published flow.",
+      "Series export, title":
+        "Estimated hourly values for FY2024, for each distribution substation, from an estimate under development built {built}. They are estimates, not measurements.",
+      "Series export, columns":
+        'One row for each substation and hour. station_key is the substation\'s key in the register, and hour_jst is the start of the hour in Japan time. estimated_net_mw is the estimated net flow, estimated_total_demand_mw the estimated total demand and estimated_pv_mw the estimated PV output, all in MW. basis is the substation\'s basis marker, written as a code in every language: "built on a published flow", or "model estimate" (see below); it is empty where none is recorded.',
+      "Series export, sign":
+        "A net flow above zero is forward flow, power flowing down through the substation to its customers. A net flow below zero includes reverse flow, where local PV exceeds local demand.",
+      "Series export, empty hours":
+        "An hour with no value is an empty cell, never a zero. Empty cells in this file: net flow {net}, total demand {demand}, PV {pv}.",
+      "Series export, model estimate":
+        'Substations marked "Model estimate" have no published flow to set their level. Their level rests on their equipment capacity and on two constants fitted in Tokyo, the load factor and the closure factor. Read their values as a model\'s, not as an estimate built on a published flow.',
       "Series export, counts": "Substations in this file: {stations}. Rows: {rows}.",
       "Series export, left out": "Left out of the request: {count}. With no series of their own: {no_series}.",
       "Series export, terms": "For the member's own use. Not to be redistributed.",
-      "Export file, list, title": "The substation list as shown, from an estimate under development built {built}. Headroom values are indicative estimates, not measurements.",
+      "Export file, list, title":
+        "The substation list as shown, from an estimate under development built {built}. Headroom values are indicative estimates, not measurements.",
       "Export file, filters": "Filters in force: {filters}.",
       "Export file, filters, none": "Filters in force: none.",
-      "Export file, list, units": "Operating capacity is each substation's filed value, in MVA read as MW. Each headroom value is the headroom reached or exceeded in at least {share}% of FY2024 hours, in MW. A substation with no headroom value has an empty cell, never a zero.",
+      "Export file, list, units":
+        "Operating capacity is each substation's filed value, in MVA read as MW. Each headroom value is the headroom reached or exceeded in at least {share}% of FY2024 hours, in MW. A substation with no headroom value has an empty cell, never a zero.",
       "Export file, counts": "Substations in this file: {stations}.",
       "Data files, heading": "Data files",
       "Data files, intro": "One row per file. The caveat and the build date on this page apply to every file.",
@@ -149,9 +186,11 @@ export const SERVED_COPY: Copy = {
       "Dataset, estimated total demand, title": "Estimated total demand by substation",
       "Dataset, estimated total demand, summary": "Hourly demand: net flow with the PV added back",
       "Dataset, indicative headroom, title": "Indicative headroom",
-      "Dataset, indicative headroom, summary": "A screening bound on thermal capacity, from each substation's operating capacity and estimated net flow",
+      "Dataset, indicative headroom, summary":
+        "A screening bound on thermal capacity, from each substation's operating capacity and estimated net flow",
       "Dataset, station register, title": "Substation register",
-      "Dataset, station register, summary": "Each substation's name, area, municipality, operating capacity and primary voltage",
+      "Dataset, station register, summary":
+        "Each substation's name, area, municipality, operating capacity and primary voltage",
       "Datasets, count": "{n} datasets",
       "Datasets, search": "Find a dataset: name, column or description",
       "Datasets, group, all": "All",
@@ -183,7 +222,7 @@ export const SERVED_COPY: Copy = {
       "Datasets, packaging, zip": "ZIP, a CSV per area",
       "Datasets, packaging, zip, phone": "Too large for a phone: download it on a computer",
       "Datasets, result": "{shown} of {total} datasets",
-      "Datasets, no match": "No dataset matches \"{text}\".",
+      "Datasets, no match": 'No dataset matches "{text}".',
       "Datasets, clear search": "Clear search",
       "Datasets, unavailable": "The datasets cannot be downloaded right now. Try again later.",
       "Datasets, download, failed": "The file could not be downloaded. Try again.",
@@ -195,17 +234,22 @@ export const SERVED_COPY: Copy = {
       "Monitoring, tile, freshness, count": "{n} of {N} sources current",
       "Monitoring, tile, checks": "Checks on the integrity of publication",
       "Monitoring, tile, checks, count": "{n} of {N}",
-      "Monitoring, tile, checks, tooltip": "Checks that the figures shown equal the recorded ones and that the files and counts are as built. They do not speak to how close the estimates are to measurements.",
+      "Monitoring, tile, checks, tooltip":
+        "Checks that the figures shown equal the recorded ones and that the files and counts are as built. They do not speak to how close the estimates are to measurements.",
       "Monitoring, grid, area": "Area",
       "Monitoring, grid, area, tooltip": "The ten utility areas, always listed north to south.",
       "Monitoring, grid, state": "Comparison",
-      "Monitoring, grid, state, tooltip": "How this area's estimate is compared with measurements, or why it cannot be.",
+      "Monitoring, grid, state, tooltip":
+        "How this area's estimate is compared with measurements, or why it cannot be.",
       "Monitoring, grid, whole-station": "Whole-station comparisons",
-      "Monitoring, grid, whole-station, tooltip": "Register substations compared with their own measurement over the year.",
+      "Monitoring, grid, whole-station, tooltip":
+        "Register substations compared with their own measurement over the year.",
       "Monitoring, grid, partial": "Partial comparisons",
-      "Monitoring, grid, partial, tooltip": "Register substations whose measurement covers only part of their flow; not added to the whole-station count and not comparable with it.",
+      "Monitoring, grid, partial, tooltip":
+        "Register substations whose measurement covers only part of their flow; not added to the whole-station count and not comparable with it.",
       "Monitoring, grid, months": "Months compared",
-      "Monitoring, grid, months, tooltip": "Months of FY2024 with a monthly ratio of the area's estimate to the published statistic for the area's distribution demand (high and low voltage). Not the same stations as the two count columns: every station the estimate covers, not the register basis.",
+      "Monitoring, grid, months, tooltip":
+        "Months of FY2024 with a monthly ratio of the area's estimate to the published statistic for the area's distribution demand (high and low voltage). Not the same stations as the two count columns: every station the estimate covers, not the register basis.",
       "Monitoring, grid, no station truth": "No station-level truth",
       "Monitoring, state, compared": "Compared with measurements",
       "Monitoring, state, calibration": "Calibration area",
@@ -229,28 +273,41 @@ export const SERVED_COPY: Copy = {
       "Monitoring, freshness, no record": "No record of the utility's page",
       "Monitoring, band, inside": "Inside the tolerance band",
       "Monitoring, band, outside": "Outside the tolerance band",
-      "Monitoring, band, outside, note": "The area statistic never enters the estimate. No hourly or daily accuracy is stated.",
+      "Monitoring, band, outside, note":
+        "The area statistic never enters the estimate. No hourly or daily accuracy is stated.",
       "Monitoring, read more": "How to read this page",
       "Monitoring, how to read, grid": "Reading the comparison grid",
       "Monitoring, how to read, pipeline": "Data freshness and checks",
-      "Monitoring, how to read, current": "A source is current when it was last fetched within its expected update interval. That is a fact about our own fetch: what the utility has published since is shown in its own column of the freshness table, and never changes the status.",
-      "Monitoring, check text, freshness.loaded_vs_published, measured": "loaded through FY{loaded}, published through FY{published}",
-      "Monitoring, check text, freshness.loaded_vs_published, measured, no loaded": "no loaded year on record, published through FY{published}",
-      "Monitoring, check text, freshness.loaded_vs_published, measured, no published": "loaded through FY{loaded}, no published year on record",
-      "Monitoring, check text, freshness.loaded_vs_published, measured, neither": "no loaded year and no published year on record",
-      "Monitoring, check text, freshness.loaded_vs_published, detail, 0": "no honest comparison exists (a record is missing)",
+      "Monitoring, how to read, current":
+        "A source is current when it was last fetched within its expected update interval. That is a fact about our own fetch: what the utility has published since is shown in its own column of the freshness table, and never changes the status.",
+      "Monitoring, check text, freshness.loaded_vs_published, measured":
+        "loaded through FY{loaded}, published through FY{published}",
+      "Monitoring, check text, freshness.loaded_vs_published, measured, no loaded":
+        "no loaded year on record, published through FY{published}",
+      "Monitoring, check text, freshness.loaded_vs_published, measured, no published":
+        "loaded through FY{loaded}, no published year on record",
+      "Monitoring, check text, freshness.loaded_vs_published, measured, neither":
+        "no loaded year and no published year on record",
+      "Monitoring, check text, freshness.loaded_vs_published, detail, 0":
+        "no honest comparison exists (a record is missing)",
       "Monitoring, check text, freshness.loaded_vs_published, detail, 1": "loaded and published agree",
-      "Monitoring, check text, freshness.loaded_vs_published, detail, 2": "the utility has published a year the project has not loaded yet",
-      "Monitoring, check text, freshness.loaded_vs_published, detail, 3": "the latest loaded year is not whole, or two or more published years are not loaded",
-      "Monitoring, check text, freshness.loaded_vs_published, detail, 4": "there is no whole FY2024 flow, which the estimate is of",
+      "Monitoring, check text, freshness.loaded_vs_published, detail, 2":
+        "the utility has published a year the project has not loaded yet",
+      "Monitoring, check text, freshness.loaded_vs_published, detail, 3":
+        "the latest loaded year is not whole, or two or more published years are not loaded",
+      "Monitoring, check text, freshness.loaded_vs_published, detail, 4":
+        "there is no whole FY2024 flow, which the estimate is of",
       "Monitoring, check text, restore.dump, detail": "dumped {bytes} bytes",
       "Monitoring, check text, restore.restored, detail": "roles created and dump restored",
       "Monitoring, check text, restore.migrations_and_privileges, detail": "same migrations, same table privileges",
-      "Monitoring, check text, restore.key_numbers, detail, compared": "{published} published, {stored} stored; missing {missing}, differing {differing}, extra {extra}",
+      "Monitoring, check text, restore.key_numbers, detail, compared":
+        "{published} published, {stored} stored; missing {missing}, differing {differing}, extra {extra}",
       "Monitoring, check text, restore.key_numbers, detail, empty": "pub.key_number is empty: not compared",
       "Monitoring, check text, restore.stopped, detail, no container": "the throwaway container did not come up",
-      "Monitoring, check text, restore.stopped, detail, migrations": "the restored copy records other migrations than the source",
-      "Monitoring, check text, restore.stopped, detail, privileges": "the restored copy grants the pub roles other table privileges than the source",
+      "Monitoring, check text, restore.stopped, detail, migrations":
+        "the restored copy records other migrations than the source",
+      "Monitoring, check text, restore.stopped, detail, privileges":
+        "the restored copy grants the pub roles other table privileges than the source",
       "Inspector, label, Japan": "All utility areas",
       "Inspector, label, utility area": "Utility area · Japan",
       "Inspector, label, municipality": "Municipality · {area}",
@@ -270,12 +327,18 @@ export const SERVED_COPY: Copy = {
       "Inspector, data, children, areas": "Areas",
       "Inspector, data, children, municipalities": "Municipalities",
       "Inspector, data, children, substations": "Substations",
-      "Inspector, method, net flow": "Net flow is the substation's estimated hourly flow: total demand less PV. It is below zero in an hour when the estimated PV is larger than the estimated demand. Where the utility publishes the substation's flow, the estimate is built on that flow, in some cases on its shape with the level estimated; where it does not, the estimate is a model's. \"Built on\", under Properties, says which. Hourly values are not validated.",
-      "Inspector, method, PV": "PV is a model estimate for every substation, hour by hour, from public data. Hourly values are not validated.",
-      "Inspector, method, total demand": "Total demand is the load the substation serves before PV offsets it: net flow plus PV, estimated hour by hour. Hourly values are not validated.",
-      "Inspector, method, sums": "For an area, a municipality or Japan, each figure is the sum over the counted substations at the hour; the count shown with each figure says how many. Some of them are built on a published flow and some are model estimates.",
-      "Inspector, method, headroom, sums": "Headroom is not added up across substations; the figure shows how many have a value.",
-      "Inspector, method, headroom": "Indicative headroom is the room reached or exceeded in at least {share}% of FY2024 hours, from the substation's operating capacity and its estimated net flow. A screening value on thermal capacity only: not a utility's available capacity or a connection study.",
+      "Inspector, method, net flow":
+        "Net flow is the substation's estimated hourly flow: total demand less PV. It is below zero in an hour when the estimated PV is larger than the estimated demand. Where the utility publishes the substation's flow, the estimate is built on that flow, in some cases on its shape with the level estimated; where it does not, the estimate is a model's. \"Built on\", under Properties, says which. Hourly values are not validated.",
+      "Inspector, method, PV":
+        "PV is a model estimate for every substation, hour by hour, from public data. Hourly values are not validated.",
+      "Inspector, method, total demand":
+        "Total demand is the load the substation serves before PV offsets it: net flow plus PV, estimated hour by hour. Hourly values are not validated.",
+      "Inspector, method, sums":
+        "For an area, a municipality or Japan, each figure is the sum over the counted substations at the hour; the count shown with each figure says how many. Some of them are built on a published flow and some are model estimates.",
+      "Inspector, method, headroom, sums":
+        "Headroom is not added up across substations; the figure shows how many have a value.",
+      "Inspector, method, headroom":
+        "Indicative headroom is the room reached or exceeded in at least {share}% of FY2024 hours, from the substation's operating capacity and its estimated net flow. A screening value on thermal capacity only: not a utility's available capacity or a connection study.",
       "Screen, button": "Screen",
       "Screen, title": "Screen substations by a condition",
       "Screen, statistic, hour": "at the selected hour",
@@ -315,7 +378,8 @@ export const SERVED_COPY: Copy = {
       "Screen, condition, next": "estimated {quantity}, {statistic}, {operator} {value} {unit}",
       "Screen, condition, between, next": "estimated {quantity}, {statistic}, between {low} and {high} {unit}",
       "Screen, condition, headroom, next": "indicative headroom, {statistic}, {side}, {operator} {value} MW",
-      "Screen, condition, headroom, between, next": "indicative headroom, {statistic}, {side}, between {low} and {high} MW",
+      "Screen, condition, headroom, between, next":
+        "indicative headroom, {statistic}, {side}, between {low} and {high} MW",
       "Screen, condition, joined, all": "{first}; and {next}",
       "Screen, condition, joined, any": "{first}; or {next}",
       "Screen, unit, hours": "hours",
@@ -324,7 +388,8 @@ export const SERVED_COPY: Copy = {
       "Screen, close": "Remove the screen",
       "Screen, legend, not decided": "Not decided, a value is missing: {k} of {total} substations",
       "Screen, export": "Export the substations within the screen",
-      "Screen, export, header": "{condition}. {n} of {w} substations with a value are within it; {k} are not decided because a value is missing. Estimates, hourly values not validated.",
+      "Screen, export, header":
+        "{condition}. {n} of {w} substations with a value are within it; {k} are not decided because a value is missing. Estimates, hourly values not validated.",
       "Inspector, splitter": "Resize the details panel",
       "Inspector, collapse": "Collapse the details panel",
       "Inspector, expand": "Expand the details panel",
@@ -361,12 +426,18 @@ export const SERVED_COPY: Copy = {
       "Scope bar, below zero": "{share}% of the {m} counted substations have net flow below zero at this hour",
       "Scope bar, sums, Japan": "Sums over the {m} counted substations of the {k} utility areas; not the whole grid",
       "Scope bar, sums, utility area": "Sums over the {m} counted substations of {area}",
-      "Scope bar, municipality": "Substation estimates allocated to {municipality}: substations with a series carry {demand} of its allocated weight for total demand and {pv} for PV. This is allocation, not a count of substations located there",
-      "Scope bar, municipality, incomplete": "Incomplete: substations with a series carry only {demand} of {municipality}'s allocated weight for total demand and {pv} for PV. This is allocation, not a count of substations located there",
-      "Scope bar, municipality, no PV weight": "Substation estimates allocated to {municipality}: substations with a series carry {demand} of its allocated weight for total demand. No PV weight is allocated to {municipality}. This is allocation, not a count of substations located there",
-      "Scope bar, municipality, incomplete, no PV weight": "Incomplete: substations with a series carry only {demand} of {municipality}'s allocated weight for total demand. No PV weight is allocated to {municipality}. This is allocation, not a count of substations located there",
-      "Scope bar, municipality, no demand weight": "Substation estimates allocated to {municipality}: substations with a series carry {pv} of its allocated weight for PV. No total-demand weight is allocated to {municipality}. This is allocation, not a count of substations located there",
-      "Scope bar, municipality, incomplete, no demand weight": "Incomplete: substations with a series carry only {pv} of {municipality}'s allocated weight for PV. No total-demand weight is allocated to {municipality}. This is allocation, not a count of substations located there",
+      "Scope bar, municipality":
+        "Substation estimates allocated to {municipality}: substations with a series carry {demand} of its allocated weight for total demand and {pv} for PV. This is allocation, not a count of substations located there",
+      "Scope bar, municipality, incomplete":
+        "Incomplete: substations with a series carry only {demand} of {municipality}'s allocated weight for total demand and {pv} for PV. This is allocation, not a count of substations located there",
+      "Scope bar, municipality, no PV weight":
+        "Substation estimates allocated to {municipality}: substations with a series carry {demand} of its allocated weight for total demand. No PV weight is allocated to {municipality}. This is allocation, not a count of substations located there",
+      "Scope bar, municipality, incomplete, no PV weight":
+        "Incomplete: substations with a series carry only {demand} of {municipality}'s allocated weight for total demand. No PV weight is allocated to {municipality}. This is allocation, not a count of substations located there",
+      "Scope bar, municipality, no demand weight":
+        "Substation estimates allocated to {municipality}: substations with a series carry {pv} of its allocated weight for PV. No total-demand weight is allocated to {municipality}. This is allocation, not a count of substations located there",
+      "Scope bar, municipality, incomplete, no demand weight":
+        "Incomplete: substations with a series carry only {pv} of {municipality}'s allocated weight for PV. No total-demand weight is allocated to {municipality}. This is allocation, not a count of substations located there",
       "Scope bar, station": "One substation's own estimate",
       "Scope bar, station, no series": "There are no figures for this substation",
       "Status bar, claim": "Estimates · hourly values are not validated",
@@ -376,7 +447,8 @@ export const SERVED_COPY: Copy = {
       "Status bar, lens": "Display unit: {name}",
       "Status bar, lens, estimated": "(estimated)",
       "Status bar, map position": "Map centre {lat}, {lon} · zoom {zoom}",
-      "Status bar, basemap credit": "[Protomaps](https://protomaps.com) © [OpenStreetMap](https://www.openstreetmap.org/copyright)",
+      "Status bar, basemap credit":
+        "[Protomaps](https://protomaps.com) © [OpenStreetMap](https://www.openstreetmap.org/copyright)",
       "Status bar, show all": "Show all",
       "KPI strip, no selection": "No substation selected",
       "KPI strip, hint": "Select a substation to see its values.",
@@ -391,30 +463,44 @@ export const SERVED_COPY: Copy = {
       "Why, short, no-capacity": "No operating capacity",
       "Why, short, no-published-flow": "Level from equipment capacity, not set by a published flow",
       "Status bar, claim, about": "About the estimates",
-      "Status bar, claim, detail": "Each substation's hourly values are this project's estimates from public data. How they compare with measurements is in Monitoring, on the Validation tab.",
+      "Status bar, claim, detail":
+        "Each substation's hourly values are this project's estimates from public data. How they compare with measurements is in Monitoring, on the Validation tab.",
       "Map credit, short": "[© OpenStreetMap](https://www.openstreetmap.org/copyright) · GSI",
       "Map credit, about": "Map sources and terms",
       "Map credit, terms link": "The terms of use of each source",
       "Profile, station, lowest net flow": "Lowest net flow of the year (MW)",
       "Profile, station, lowest net flow, hour": "at {hour}",
-      "Profile, bar, below zero": "{child}: net flow below zero at this hour at {n} of {m} counted substations ({share}%)",
-      "Profile, bar, below zero_one": "{child}: net flow below zero at this hour at {n} of {m} counted substation ({share}%)",
-      "Slot empty, rail": "The section menu cannot be shown. Search for a substation or a place from the top bar, or reload the page.",
-      "Slot empty, map.canvas": "The map cannot be shown for this selection. Choose another hour or area, search for a substation from the top bar, or reload the page.",
+      "Profile, bar, below zero":
+        "{child}: net flow below zero at this hour at {n} of {m} counted substations ({share}%)",
+      "Profile, bar, below zero_one":
+        "{child}: net flow below zero at this hour at {n} of {m} counted substation ({share}%)",
+      "Slot empty, rail":
+        "The section menu cannot be shown. Search for a substation or a place from the top bar, or reload the page.",
+      "Slot empty, map.canvas":
+        "The map cannot be shown for this selection. Choose another hour or area, search for a substation from the top bar, or reload the page.",
       "Slot empty, map.toolbar": "The map controls cannot be shown. Reload the page.",
-      "Slot empty, map.legend": "The legend cannot be shown for this selection, so the map's colours have no key. Choose another hour or area, or reload the page.",
-      "Slot empty, inspector.section.headline": "The indicative headroom card cannot be shown for this selection. Choose another substation, or reload the page.",
-      "Slot empty, inspector.section.hour": "The values at the chosen hour cannot be shown for this selection. Choose another hour, or reload the page.",
-      "Slot empty, inspector.section.extremes": "The lowest hour in the estimate and the operating capacity cannot be shown for this selection. Choose another substation, or reload the page.",
-      "Slot empty, inspector.section.year": "The year chart cannot be shown for this selection. Choose another substation or area, or reload the page.",
-      "Slot empty, inspector.section.related": "The related areas and substations cannot be shown for this selection. Move to them with the path in the top bar or with search, or reload the page.",
-      "Slot empty, inspector.section.summary": "The summary card cannot be shown for this selection. Choose another hour or area, or reload the page.",
-      "Slot empty, inspector.section.trend": "The year trend cannot be shown for this selection. Choose another area, or reload the page.",
-      "Slot empty, inspector.section.children": "The list of areas and substations within this selection cannot be shown. Move with the path in the top bar or with search, or reload the page.",
+      "Slot empty, map.legend":
+        "The legend cannot be shown for this selection, so the map's colours have no key. Choose another hour or area, or reload the page.",
+      "Slot empty, inspector.section.headline":
+        "The indicative headroom card cannot be shown for this selection. Choose another substation, or reload the page.",
+      "Slot empty, inspector.section.hour":
+        "The values at the chosen hour cannot be shown for this selection. Choose another hour, or reload the page.",
+      "Slot empty, inspector.section.extremes":
+        "The lowest hour in the estimate and the operating capacity cannot be shown for this selection. Choose another substation, or reload the page.",
+      "Slot empty, inspector.section.year":
+        "The year chart cannot be shown for this selection. Choose another substation or area, or reload the page.",
+      "Slot empty, inspector.section.related":
+        "The related areas and substations cannot be shown for this selection. Move to them with the path in the top bar or with search, or reload the page.",
+      "Slot empty, inspector.section.summary":
+        "The summary card cannot be shown for this selection. Choose another hour or area, or reload the page.",
+      "Slot empty, inspector.section.trend":
+        "The year trend cannot be shown for this selection. Choose another area, or reload the page.",
+      "Slot empty, inspector.section.children":
+        "The list of areas and substations within this selection cannot be shown. Move with the path in the top bar or with search, or reload the page.",
       "Slot empty, time.panel": "The hour control cannot be shown. Reload the page to choose an hour.",
-      "Slot empty, status.bar": "The status bar cannot be shown. The caveat is on the About page; reload the page."
+      "Slot empty, status.bar": "The status bar cannot be shown. The caveat is on the About page; reload the page.",
     },
-    "ja": {
+    ja: {
       "Navigation, overview": "概要",
       "Navigation, headroom map": "接続余地マップ",
       "Navigation, net-flow analysis": "ネット潮流の分析",
@@ -424,55 +510,78 @@ export const SERVED_COPY: Copy = {
       "Documentation, tab, method": "推計方法",
       "Documentation, tab, sources and terms": "出典と利用条件",
       "Documentation, sources and terms, heading": "台帳、推計、地図の図層のもとになっている出典",
-      "Documentation, sources and terms, scope": "すべての出典が公開されているわけではなく、すべての出典の利用条件が見つかっているわけでもありません。どちらに当たるかは各行に記載しています。",
+      "Documentation, sources and terms, scope":
+        "すべての出典が公開されているわけではなく、すべての出典の利用条件が見つかっているわけでもありません。どちらに当たるかは各行に記載しています。",
       "Documentation, sources and terms, notices link": "このページで使っているオープンソースソフトウェアのライセンス",
-      "Documentation, validation pending": "検証の説明の全体はまだ公開していません。「検証」タブには、エリア別の実測との照合を示しています。",
+      "Documentation, validation pending":
+        "検証の説明の全体はまだ公開していません。「検証」タブには、エリア別の実測との照合を示しています。",
       "Top bar, period": "期間",
       "Top bar, estimate release": "推計のリリース",
       "Overview, heading": "このサイトでできること",
       "Overview, intro": "カードを選ぶと、その機能のページが開きます。",
-      "Orientation, purpose": "全国10エリアの配電用変電所について、時間別のネット潮流・総需要・太陽光発電を推計しています。",
+      "Orientation, purpose":
+        "全国10エリアの配電用変電所について、時間別のネット潮流・総需要・太陽光発電を推計しています。",
       "Orientation, checked": "確認日 {date}",
       "Orientation, built": "推計の作成日:{date}",
       "Overview card, headroom": "配変ごとに、需要や発電を追加するときの接続余地の目安を見る",
       "Overview card, below zero": "集計対象の配変のうち、ネット潮流が負になる配変とその時刻を探す",
       "Overview card, one substation": "配変ごとに、2024年度の時間別の推移を見る",
       "Overview card, compare series": "配変やエリアについて、ネット潮流・太陽光発電・総需要を並べて比べる",
-      "Overview, sentence": "{regions}エリアの配変{stations}か所について、2024年度の時間別のネット潮流・太陽光発電・総需要の推計と、接続余地の目安を、公開データから作っています。開発中の推計です。",
+      "Overview, sentence":
+        "{regions}エリアの配変{stations}か所について、2024年度の時間別のネット潮流・太陽光発電・総需要の推計と、接続余地の目安を、公開データから作っています。開発中の推計です。",
       "Overview card, stations": "配変の一覧で探し、規模の印をつけて、その行をダウンロードする",
       "Overview card, data files": "提供ファイルの一覧から、ファイルをダウンロードする(作成日とチェックサムつき)",
       "Layer, no time axis": "このレイヤーには時間軸がありません。{date}時点の値です。",
-      "Footer, caveat": "本プロジェクトの推計値です。電力会社が潮流を公開している箇所では、検証のために取り置いている実測を除いてそれを用い、太陽光発電をはじめ、公開されていないものは推計しています。",
-      "About, the estimate, caveat": "これらのページの値はすべて、本プロジェクトによる2024年度の配変ごと・時間ごとの推計から来ています。電力会社が変圧器や送配電線の時間別の潮流を公開している箇所では、すべてのエリアで推計にそれを用いています。ただし、検証のために取り置いている機器は除いています。太陽光発電をはじめ、公開されていないものは推計しています。何を実測と照合し、何を照合していないかは、検証の説明に示しています。",
+      "Footer, caveat":
+        "本プロジェクトの推計値です。電力会社が潮流を公開している箇所では、検証のために取り置いている実測を除いてそれを用い、太陽光発電をはじめ、公開されていないものは推計しています。",
+      "About, the estimate, caveat":
+        "これらのページの値はすべて、本プロジェクトによる2024年度の配変ごと・時間ごとの推計から来ています。電力会社が変圧器や送配電線の時間別の潮流を公開している箇所では、すべてのエリアで推計にそれを用いています。ただし、検証のために取り置いている機器は除いています。太陽光発電をはじめ、公開されていないものは推計しています。何を実測と照合し、何を照合していないかは、検証の説明に示しています。",
       "Footer, line": "本プロジェクトによる2024年度の推計値です。",
       "Footer, method link": "推計の作り方",
-      "Run label": "推計{run}、2024年度、時間別。電力会社が公開した潮流がある箇所では、検証のために取り置いている実測を除いてそれを用い、太陽光発電などは推計しています。",
+      "Run label":
+        "推計{run}、2024年度、時間別。電力会社が公開した潮流がある箇所では、検証のために取り置いている実測を除いてそれを用い、太陽光発電などは推計しています。",
       "Method, formula, heading": "値の求め方",
-      "Method, formula": "2024年度の各時間について、需要の余地は配変の運用容量から推計したネット潮流を引いた値、逆潮流の余地(発電の追加の余地)は運用容量に推計したネット潮流を足した値です。ネット潮流が負の値は逆潮流を表します。運用容量は台帳のMVAの値をMWとして扱っています。裕度や補正の係数は掛けていません。",
-      "Method, formula, worked line": "配変が逆潮流になっている時間は、推計したネット潮流が負になります。このとき発電の追加の余地は運用容量より小さく、需要の追加の余地は運用容量より大きくなります。新たな需要が逆潮流を打ち消すためです。",
+      "Method, formula":
+        "2024年度の各時間について、需要の余地は配変の運用容量から推計したネット潮流を引いた値、逆潮流の余地(発電の追加の余地)は運用容量に推計したネット潮流を足した値です。ネット潮流が負の値は逆潮流を表します。運用容量は台帳のMVAの値をMWとして扱っています。裕度や補正の係数は掛けていません。",
+      "Method, formula, worked line":
+        "配変が逆潮流になっている時間は、推計したネット潮流が負になります。このとき発電の追加の余地は運用容量より小さく、需要の追加の余地は運用容量より大きくなります。新たな需要が逆潮流を打ち消すためです。",
       "Method, statistic, heading": "時間ごとの値から一つの値へ",
-      "Method, statistic, share of hours": "地図に示す値は、2024年度の時間の{share}%以上で確保される余地です。最も余地が大きい時間の値ではなく、多くの時間で確保できた余地を表します。カードには、余地の中央値、0として示した時間数、推計で最も小さい時間の値も示します。",
-      "Method, statistic, sides": "配変ごとに、需要の余地と、発電の追加に対する逆潮流の余地の2つの値があります。地図には「余地の対象」で選んだ一方を示します。",
-      "Method, statistic, floor": "推計潮流によって余地が負になる時間は、その時間の余地を0として示し、その時間数をカードに示します。需要の追加では潮流が運用容量を上回る時間、発電の追加では逆潮流が運用容量を上回る時間がこれにあたります。",
-      "Method, statistic, whole year": "どの値も2024年度のすべての時間から求めており、一部の期間だけから求めた値はありません。運用容量がない、自前の推計系列がないなどの理由で値を求められない配変には値を示さず、理由をカードに示します。需要の余地は、公開された潮流で水準が決まっている配変にだけ示します。",
+      "Method, statistic, share of hours":
+        "地図に示す値は、2024年度の時間の{share}%以上で確保される余地です。最も余地が大きい時間の値ではなく、多くの時間で確保できた余地を表します。カードには、余地の中央値、0として示した時間数、推計で最も小さい時間の値も示します。",
+      "Method, statistic, sides":
+        "配変ごとに、需要の余地と、発電の追加に対する逆潮流の余地の2つの値があります。地図には「余地の対象」で選んだ一方を示します。",
+      "Method, statistic, floor":
+        "推計潮流によって余地が負になる時間は、その時間の余地を0として示し、その時間数をカードに示します。需要の追加では潮流が運用容量を上回る時間、発電の追加では逆潮流が運用容量を上回る時間がこれにあたります。",
+      "Method, statistic, whole year":
+        "どの値も2024年度のすべての時間から求めており、一部の期間だけから求めた値はありません。運用容量がない、自前の推計系列がないなどの理由で値を求められない配変には値を示さず、理由をカードに示します。需要の余地は、公開された潮流で水準が決まっている配変にだけ示します。",
       "Method, use, heading": "この値で確かめられること",
-      "Method, data centre sentence": "この値で目安を確かめられるのは、配電用変電所から出る配電線に接続するものです。小規模な需要、系統の末端の需要、蓄電池の充電がこれにあたります。ハイパースケールのデータセンターは、配電線ではなく、配電用変電所に送電する上位の特別高圧の系統に接続するため、この値では確かめられません。",
+      "Method, data centre sentence":
+        "この値で目安を確かめられるのは、配電用変電所から出る配電線に接続するものです。小規模な需要、系統の末端の需要、蓄電池の充電がこれにあたります。ハイパースケールのデータセンターは、配電線ではなく、配電用変電所に送電する上位の特別高圧の系統に接続するため、この値では確かめられません。",
       "Method, trust, heading": "どこまで信頼できるか",
-      "Method, trust, tiers": "台帳の{headline}か所の配変のうち、{compared}か所は自身の実測と照合し、{areaTotal}か所はエリア合計とのみ照合しています。{notValidated}か所は未検証で、{noTier}か所にはまだ検証区分がありません。",
-      "Method, trust, calibration area": "自身の実測と照合している配変のほとんどは、標定区域である東京エリアにあります。そのため、これらの配変の照合は標定から独立していません。ほかのエリアでは、照合に使う実測を推計に使っていませんが、そこでの推計の水準は、東京で求めた2つの定数(負荷率と水準整合係数)に基づいています。",
-      "Method, trust, area totals": "推計を作った後で、各エリアの年間の合計を、そのエリアの配電需要について公表されている統計と比べています。{areas}エリアのうち{within}エリアは、その統計の{lower}%から{upper}%の範囲にあります。この比較はすべてのエリアで行っており、確かめているのはエリアの合計で、個々の配変ではありません。上の区分で「エリア合計とのみ照合」とするのは、この比較が配変の検証として記録されているエリアの配変だけです。この統計を推計に使うことはありません。",
-      "Method, trust, not claimed": "一つの配変の1時間、または1日について、推計がどれだけ近いかは、まだ主張していません。その採点は計算していますが、主張に使うことは承認されていません。電力会社が公表している空容量との一致についても、主張していません。",
-      "Method, trust, held back": "検証のために取り置いている実測は表示せず、実測を取り置いている配変の名前も示しません。",
+      "Method, trust, tiers":
+        "台帳の{headline}か所の配変のうち、{compared}か所は自身の実測と照合し、{areaTotal}か所はエリア合計とのみ照合しています。{notValidated}か所は未検証で、{noTier}か所にはまだ検証区分がありません。",
+      "Method, trust, calibration area":
+        "自身の実測と照合している配変のほとんどは、標定区域である東京エリアにあります。そのため、これらの配変の照合は標定から独立していません。ほかのエリアでは、照合に使う実測を推計に使っていませんが、そこでの推計の水準は、東京で求めた2つの定数(負荷率と水準整合係数)に基づいています。",
+      "Method, trust, area totals":
+        "推計を作った後で、各エリアの年間の合計を、そのエリアの配電需要について公表されている統計と比べています。{areas}エリアのうち{within}エリアは、その統計の{lower}%から{upper}%の範囲にあります。この比較はすべてのエリアで行っており、確かめているのはエリアの合計で、個々の配変ではありません。上の区分で「エリア合計とのみ照合」とするのは、この比較が配変の検証として記録されているエリアの配変だけです。この統計を推計に使うことはありません。",
+      "Method, trust, not claimed":
+        "一つの配変の1時間、または1日について、推計がどれだけ近いかは、まだ主張していません。その採点は計算していますが、主張に使うことは承認されていません。電力会社が公表している空容量との一致についても、主張していません。",
+      "Method, trust, held back":
+        "検証のために取り置いている実測は表示せず、実測を取り置いている配変の名前も示しません。",
       "Accuracy, heading": "エリア別の実測との照合",
       "Accuracy, scope": "2024年度・全時間。開発中の推計です。",
-      "Accuracy, header, whole-station": "自身の実測と年間を通じて照合した台帳の配変:{m}エリアの{n}か所(うち東京エリア{nTokyo}か所)。",
-      "Accuracy, header, partial": "流れの一部だけを測った実測と照合した台帳の配変:{nPartial}か所。上の数には加えていません。",
+      "Accuracy, header, whole-station":
+        "自身の実測と年間を通じて照合した台帳の配変:{m}エリアの{n}か所(うち東京エリア{nTokyo}か所)。",
+      "Accuracy, header, partial":
+        "流れの一部だけを測った実測と照合した台帳の配変:{nPartial}か所。上の数には加えていません。",
       "Accuracy, whole-station, heading": "配変全体での照合",
       "Accuracy, whole-station, covers": "自身の実測と年間を通じて照合した、台帳の配変です。",
       "Accuracy, partial, heading": "部分的な照合",
-      "Accuracy, partial, covers": "実測が流れの一部だけを測っている、台帳の配変です。これらの配変の値は、配変全体での照合の値とは比べられません。",
+      "Accuracy, partial, covers":
+        "実測が流れの一部だけを測っている、台帳の配変です。これらの配変の値は、配変全体での照合の値とは比べられません。",
       "Accuracy, monthly ratio, heading": "エリアの統計に対する月ごとの比",
-      "Accuracy, monthly ratio, covers": "推計が対象とするすべての配変で、エリア合計の比較と同じ基準です。台帳の基準ではありません。比は、推計と、そのエリアの配電需要(高圧・低圧)について公表されている統計との比です。",
+      "Accuracy, monthly ratio, covers":
+        "推計が対象とするすべての配変で、エリア合計の比較と同じ基準です。台帳の基準ではありません。比は、推計と、そのエリアの配電需要(高圧・低圧)について公表されている統計との比です。",
       "Accuracy, unit": "CV-RMSEは、二乗平均平方根誤差を平均に対する百分率で表したものです。",
       "Accuracy, label, comparisons": "照合した配変の数",
       "Accuracy, label, median r": "波形相関 rの中央値",
@@ -485,18 +594,22 @@ export const SERVED_COPY: Copy = {
       "Accuracy, no whole-station comparison": "このエリアには、配変全体の実測との照合がありません。",
       "Accuracy, no partial comparison": "このエリアには、流れの一部だけを測った実測との照合がありません。",
       "Accuracy, small count": "照合は{n}件のみ",
-      "Accuracy, calibration area": "標定区域:実測で標定済み。盲検の推計ではありません。ここでの照合は標定から独立していません。",
+      "Accuracy, calibration area":
+        "標定区域:実測で標定済み。盲検の推計ではありません。ここでの照合は標定から独立していません。",
       "Accuracy, area total, heading": "エリアの統計に対する年間のエリア合計",
-      "Accuracy, area total, covers": "推計が対象とするエリア内のすべての配変の2024年度の合計を、そのエリアの配電需要(高圧・低圧)について公表されている統計と比べたものです。この統計を推計に使うことはありません。",
+      "Accuracy, area total, covers":
+        "推計が対象とするエリア内のすべての配変の2024年度の合計を、そのエリアの配電需要(高圧・低圧)について公表されている統計と比べたものです。この統計を推計に使うことはありません。",
       "Accuracy, label, capture": "2024年度の配電捕捉(%)",
       "Accuracy, label, band": "許容帯(%)",
       "Accuracy, value, band": "{lower}〜{upper}",
       "Accuracy, area total, outside the band": "許容帯({lower}%〜{upper}%)の外です。",
       "Method, inputs, heading": "使っているデータ",
       "Method, inputs, capacity": "運用容量:台帳に記録した各配変の運用容量です。",
-      "Method, inputs, net flow": "推計したネット潮流:本プロジェクトによる2024年度の配変ごと・時間ごとの推計です({built}作成)。",
+      "Method, inputs, net flow":
+        "推計したネット潮流:本プロジェクトによる2024年度の配変ごと・時間ごとの推計です({built}作成)。",
       "Method, inputs, map": "地図:地図の隅に出典を示している背景地図と境界です。",
-      "Method, inputs, sources": "記録のあるすべての出典を、読み込んだ日と利用条件とともに「出典と利用条件」に一覧しています。出典が記録されていない入力も、そこに記載しています。",
+      "Method, inputs, sources":
+        "記録のあるすべての出典を、読み込んだ日と利用条件とともに「出典と利用条件」に一覧しています。出典が記録されていない入力も、そこに記載しています。",
       "Method, criteria, heading": "確かめていること、確かめていないこと",
       "Method, criteria, included, heading": "含むもの",
       "Method, criteria, included, transformer": "配変の変圧器の熱容量(配変の地点で)",
@@ -510,22 +623,30 @@ export const SERVED_COPY: Copy = {
       "Method, criteria, excluded, upstream": "上位系統の制約",
       "Method, criteria, excluded, queue": "電力会社への接続の申込みですでに確保されている容量",
       "Method, freshness, heading": "データの鮮度",
-      "Method, freshness": "値は2024年度のもので、{built}に作成した推計から来ています。作り直すたびにこの日付が変わるため、以前に写した値が今の値と異なることがあります。",
+      "Method, freshness":
+        "値は2024年度のもので、{built}に作成した推計から来ています。作り直すたびにこの日付が変わるため、以前に写した値が今の値と異なることがあります。",
       "Method, map colours, heading": "地図の色の読み方",
       "Method, PDF, download": "PDFでダウンロード",
       "Method, PDF, footer": "接続余地の目安の推計方法・{built}作成の推計・{page}/{pages}ページ",
-      "Series export, title": "2024年度の配電用変電所ごとの時間別の推計値です({built}作成の開発中の推計による)。実測値ではありません。",
-      "Series export, columns": "1行が1つの配変の1時間です。station_keyは台帳での配変のキー、hour_jstはその時間の開始時刻(日本時間)です。estimated_net_mwは推計したネット潮流、estimated_total_demand_mwは推計した総需要、estimated_pv_mwは推計した太陽光発電の出力で、単位はいずれもMWです。basisは配変の根拠の区分で、どの言語でも英語の符号で書きます。\"built on a published flow\"は「公開された潮流に基づく」、\"model estimate\"は「モデルによる推計」(下記参照)を表し、記録がない場合は空欄です。",
-      "Series export, sign": "ネット潮流が正の値は順潮流で、配変を通って需要家へ向かう潮流です。ネット潮流が負の値には、地域の太陽光発電が地域の需要を上回る場合の逆潮流が含まれます。",
-      "Series export, empty hours": "値のない時間は空欄とし、0とはしません。このファイルの空欄の数:ネット潮流{net}、総需要{demand}、太陽光発電{pv}。",
-      "Series export, model estimate": "「モデルによる推計」と示した配変には、水準を決める公開された潮流がありません。その水準は、配変の設備容量と、東京で求めた2つの定数(負荷率と水準整合係数)に基づいています。その値は、公開された潮流に基づく推計ではなく、モデルの値として読んでください。",
+      "Series export, title":
+        "2024年度の配電用変電所ごとの時間別の推計値です({built}作成の開発中の推計による)。実測値ではありません。",
+      "Series export, columns":
+        '1行が1つの配変の1時間です。station_keyは台帳での配変のキー、hour_jstはその時間の開始時刻(日本時間)です。estimated_net_mwは推計したネット潮流、estimated_total_demand_mwは推計した総需要、estimated_pv_mwは推計した太陽光発電の出力で、単位はいずれもMWです。basisは配変の根拠の区分で、どの言語でも英語の符号で書きます。"built on a published flow"は「公開された潮流に基づく」、"model estimate"は「モデルによる推計」(下記参照)を表し、記録がない場合は空欄です。',
+      "Series export, sign":
+        "ネット潮流が正の値は順潮流で、配変を通って需要家へ向かう潮流です。ネット潮流が負の値には、地域の太陽光発電が地域の需要を上回る場合の逆潮流が含まれます。",
+      "Series export, empty hours":
+        "値のない時間は空欄とし、0とはしません。このファイルの空欄の数:ネット潮流{net}、総需要{demand}、太陽光発電{pv}。",
+      "Series export, model estimate":
+        "「モデルによる推計」と示した配変には、水準を決める公開された潮流がありません。その水準は、配変の設備容量と、東京で求めた2つの定数(負荷率と水準整合係数)に基づいています。その値は、公開された潮流に基づく推計ではなく、モデルの値として読んでください。",
       "Series export, counts": "このファイルの配変の数:{stations}。行数:{rows}。",
       "Series export, left out": "求められたうち含めなかった配変:{count}。独自の系列がない:{no_series}。",
       "Series export, terms": "会員ご自身の利用に限ります。再配布はできません。",
-      "Export file, list, title": "配変一覧の表示どおりの内容です({built}作成の開発中の推計による)。接続余地の目安の値は推計で、実測値ではありません。",
+      "Export file, list, title":
+        "配変一覧の表示どおりの内容です({built}作成の開発中の推計による)。接続余地の目安の値は推計で、実測値ではありません。",
       "Export file, filters": "適用した絞り込み:{filters}。",
       "Export file, filters, none": "適用した絞り込み:なし。",
-      "Export file, list, units": "運用容量は台帳に記録した各配変の値で、MVAの値をMWとして読んでいます。接続余地の目安の値は、いずれも2024年度の時間の{share}%以上で確保される余地(MW)です。接続余地の目安の値がない配変は空欄とし、0とはしません。",
+      "Export file, list, units":
+        "運用容量は台帳に記録した各配変の値で、MVAの値をMWとして読んでいます。接続余地の目安の値は、いずれも2024年度の時間の{share}%以上で確保される余地(MW)です。接続余地の目安の値がない配変は空欄とし、0とはしません。",
       "Export file, counts": "このファイルの配変の数:{stations}。",
       "Data files, heading": "提供ファイル",
       "Data files, intro": "1ファイルにつき1行です。このページの注意書きと作成日は、すべてのファイルに当てはまります。",
@@ -602,7 +723,8 @@ export const SERVED_COPY: Copy = {
       "Monitoring, tile, freshness, count": "{N}件中{n}件が最新",
       "Monitoring, tile, checks": "公表の整合性の検査",
       "Monitoring, tile, checks, count": "{N}件中{n}件",
-      "Monitoring, tile, checks, tooltip": "表示する数値が記録した値と一致し、ファイルと件数が作成したとおりであることの検査です。推計が実測にどれだけ近いかを示すものではありません。",
+      "Monitoring, tile, checks, tooltip":
+        "表示する数値が記録した値と一致し、ファイルと件数が作成したとおりであることの検査です。推計が実測にどれだけ近いかを示すものではありません。",
       "Monitoring, grid, area": "エリア",
       "Monitoring, grid, area, tooltip": "10のエリアを、常に北から南の順に並べています。",
       "Monitoring, grid, state": "照合の種類",
@@ -610,9 +732,11 @@ export const SERVED_COPY: Copy = {
       "Monitoring, grid, whole-station": "配変全体での照合",
       "Monitoring, grid, whole-station, tooltip": "自身の実測と年間を通じて照合した、台帳の配変です。",
       "Monitoring, grid, partial": "部分的な照合",
-      "Monitoring, grid, partial, tooltip": "実測が流れの一部だけを測っている、台帳の配変です。配変全体での照合の数には加えず、その値とも比べられません。",
+      "Monitoring, grid, partial, tooltip":
+        "実測が流れの一部だけを測っている、台帳の配変です。配変全体での照合の数には加えず、その値とも比べられません。",
       "Monitoring, grid, months": "照合した月数",
-      "Monitoring, grid, months, tooltip": "2024年度のうち、エリアの推計と、そのエリアの配電需要(高圧・低圧)について公表されている統計との月ごとの比がある月の数です。2つの件数の列とは配変が異なり、台帳の基準ではなく、推計が対象とするすべての配変です。",
+      "Monitoring, grid, months, tooltip":
+        "2024年度のうち、エリアの推計と、そのエリアの配電需要(高圧・低圧)について公表されている統計との月ごとの比がある月の数です。2つの件数の列とは配変が異なり、台帳の基準ではなく、推計が対象とするすべての配変です。",
       "Monitoring, grid, no station truth": "配変ごとの真値なし",
       "Monitoring, state, compared": "実測と照合",
       "Monitoring, state, calibration": "標定区域",
@@ -640,24 +764,37 @@ export const SERVED_COPY: Copy = {
       "Monitoring, read more": "このページの読み方",
       "Monitoring, how to read, grid": "照合の表の見方",
       "Monitoring, how to read, pipeline": "データの鮮度と検査",
-      "Monitoring, how to read, current": "想定の更新間隔のうちに最後に取得したデータ源を「最新」としています。これは当プロジェクト側の取得についての事実です。電力会社がその後に公開したものは、鮮度の表の別の列に示し、状況には影響しません。",
-      "Monitoring, check text, freshness.loaded_vs_published, measured": "取込は{loaded}年度まで、公開は{published}年度まで",
-      "Monitoring, check text, freshness.loaded_vs_published, measured, no loaded": "取込の年度は記録がなく、公開は{published}年度まで",
-      "Monitoring, check text, freshness.loaded_vs_published, measured, no published": "取込は{loaded}年度まで、公開の年度は記録がありません",
-      "Monitoring, check text, freshness.loaded_vs_published, measured, neither": "取込の年度も公開の年度も、記録がありません",
-      "Monitoring, check text, freshness.loaded_vs_published, detail, 0": "記録が欠けているため、取込と公開を比べられません",
+      "Monitoring, how to read, current":
+        "想定の更新間隔のうちに最後に取得したデータ源を「最新」としています。これは当プロジェクト側の取得についての事実です。電力会社がその後に公開したものは、鮮度の表の別の列に示し、状況には影響しません。",
+      "Monitoring, check text, freshness.loaded_vs_published, measured":
+        "取込は{loaded}年度まで、公開は{published}年度まで",
+      "Monitoring, check text, freshness.loaded_vs_published, measured, no loaded":
+        "取込の年度は記録がなく、公開は{published}年度まで",
+      "Monitoring, check text, freshness.loaded_vs_published, measured, no published":
+        "取込は{loaded}年度まで、公開の年度は記録がありません",
+      "Monitoring, check text, freshness.loaded_vs_published, measured, neither":
+        "取込の年度も公開の年度も、記録がありません",
+      "Monitoring, check text, freshness.loaded_vs_published, detail, 0":
+        "記録が欠けているため、取込と公開を比べられません",
       "Monitoring, check text, freshness.loaded_vs_published, detail, 1": "取込と公開の年度が一致しています",
-      "Monitoring, check text, freshness.loaded_vs_published, detail, 2": "電力会社が公開した年度のうち、まだ取り込んでいない年度が1つあります",
-      "Monitoring, check text, freshness.loaded_vs_published, detail, 3": "取り込んだ最新の年度が1年分そろっていないか、公開済みの年度のうち2つ以上をまだ取り込んでいません",
-      "Monitoring, check text, freshness.loaded_vs_published, detail, 4": "推計の対象である2024年度の潮流が、1年分そろっていません",
+      "Monitoring, check text, freshness.loaded_vs_published, detail, 2":
+        "電力会社が公開した年度のうち、まだ取り込んでいない年度が1つあります",
+      "Monitoring, check text, freshness.loaded_vs_published, detail, 3":
+        "取り込んだ最新の年度が1年分そろっていないか、公開済みの年度のうち2つ以上をまだ取り込んでいません",
+      "Monitoring, check text, freshness.loaded_vs_published, detail, 4":
+        "推計の対象である2024年度の潮流が、1年分そろっていません",
       "Monitoring, check text, restore.dump, detail": "{bytes}バイトのダンプを作成しました",
       "Monitoring, check text, restore.restored, detail": "ロールを作成し、ダンプを復元しました",
-      "Monitoring, check text, restore.migrations_and_privileges, detail": "マイグレーションとテーブルの権限は、元のデータベースと同じです",
-      "Monitoring, check text, restore.key_numbers, detail, compared": "公表値{published}件、データベースの値{stored}件。不足{missing}件、不一致{differing}件、余分{extra}件",
+      "Monitoring, check text, restore.migrations_and_privileges, detail":
+        "マイグレーションとテーブルの権限は、元のデータベースと同じです",
+      "Monitoring, check text, restore.key_numbers, detail, compared":
+        "公表値{published}件、データベースの値{stored}件。不足{missing}件、不一致{differing}件、余分{extra}件",
       "Monitoring, check text, restore.key_numbers, detail, empty": "pub.key_number が空のため、比べていません",
       "Monitoring, check text, restore.stopped, detail, no container": "使い捨てのコンテナが起動しませんでした",
-      "Monitoring, check text, restore.stopped, detail, migrations": "復元したコピーに記録されたマイグレーションが、元のデータベースと異なります",
-      "Monitoring, check text, restore.stopped, detail, privileges": "復元したコピーで pub のロールに与えたテーブルの権限が、元のデータベースと異なります",
+      "Monitoring, check text, restore.stopped, detail, migrations":
+        "復元したコピーに記録されたマイグレーションが、元のデータベースと異なります",
+      "Monitoring, check text, restore.stopped, detail, privileges":
+        "復元したコピーで pub のロールに与えたテーブルの権限が、元のデータベースと異なります",
       "Inspector, label, Japan": "全エリア",
       "Inspector, label, utility area": "エリア・全国",
       "Inspector, label, municipality": "市区町村・{area}",
@@ -677,12 +814,17 @@ export const SERVED_COPY: Copy = {
       "Inspector, data, children, areas": "エリア",
       "Inspector, data, children, municipalities": "市区町村",
       "Inspector, data, children, substations": "配変",
-      "Inspector, method, net flow": "ネット潮流は、配変の時間ごとの推計の流れで、総需要から太陽光発電を引いたものです。推計した太陽光発電が推計した需要より大きい時間には、0より小さくなります。電力会社が配変の潮流を公表している場合は、その潮流に基づいて推計しており、波形は実測で水準は推計のものもあります。公表していない場合はモデル推計です。どれに当たるかは、属性の「推計の元」で分かります。時間別の値は検証していません。",
-      "Inspector, method, PV": "太陽光発電は、すべての配変について、公開データから時間ごとに推計したモデル推計値です。時間別の値は検証していません。",
-      "Inspector, method, total demand": "総需要は、太陽光発電で打ち消される前に配変が供給する需要で、ネット潮流に太陽光発電を足したものを時間ごとに推計しています。時間別の値は検証していません。",
-      "Inspector, method, sums": "エリア・市区町村・全国では、各値はその時刻の集計対象の配変の合計です。何か所かは各値に添えて示しています。そのうち、公表された潮流に基づくものとモデル推計のものがあります。",
+      "Inspector, method, net flow":
+        "ネット潮流は、配変の時間ごとの推計の流れで、総需要から太陽光発電を引いたものです。推計した太陽光発電が推計した需要より大きい時間には、0より小さくなります。電力会社が配変の潮流を公表している場合は、その潮流に基づいて推計しており、波形は実測で水準は推計のものもあります。公表していない場合はモデル推計です。どれに当たるかは、属性の「推計の元」で分かります。時間別の値は検証していません。",
+      "Inspector, method, PV":
+        "太陽光発電は、すべての配変について、公開データから時間ごとに推計したモデル推計値です。時間別の値は検証していません。",
+      "Inspector, method, total demand":
+        "総需要は、太陽光発電で打ち消される前に配変が供給する需要で、ネット潮流に太陽光発電を足したものを時間ごとに推計しています。時間別の値は検証していません。",
+      "Inspector, method, sums":
+        "エリア・市区町村・全国では、各値はその時刻の集計対象の配変の合計です。何か所かは各値に添えて示しています。そのうち、公表された潮流に基づくものとモデル推計のものがあります。",
       "Inspector, method, headroom, sums": "接続余地は配変をまたいで足し合わせません。値がある配変の数を示しています。",
-      "Inspector, method, headroom": "接続余地の目安は、配変の運用容量と推計ネット潮流から求めた、2024年度の時間の{share}%以上で確保される余地です。熱容量だけを見たスクリーニング用の値で、電力会社の空容量でも接続検討の結果でもありません。",
+      "Inspector, method, headroom":
+        "接続余地の目安は、配変の運用容量と推計ネット潮流から求めた、2024年度の時間の{share}%以上で確保される余地です。熱容量だけを見たスクリーニング用の値で、電力会社の空容量でも接続検討の結果でもありません。",
       "Screen, button": "スクリーニングを設定",
       "Screen, title": "条件で配変を見る",
       "Screen, statistic, hour": "選択した時刻の値",
@@ -729,7 +871,8 @@ export const SERVED_COPY: Copy = {
       "Screen, close": "スクリーニングを解除",
       "Screen, legend, not decided": "値が欠けて判定できない:{total}か所中{k}か所",
       "Screen, export": "スクリーニングの範囲内の配変を書き出す",
-      "Screen, export, header": "{condition}。値のある配変{w}か所のうち{n}か所が範囲内で、{k}か所は値が欠けているため判定できません。推計値で、時間別の値は検証していません。",
+      "Screen, export, header":
+        "{condition}。値のある配変{w}か所のうち{n}か所が範囲内で、{k}か所は値が欠けているため判定できません。推計値で、時間別の値は検証していません。",
       "Inspector, splitter": "詳細パネルの幅を変える",
       "Inspector, collapse": "詳細パネルを折りたたむ",
       "Inspector, expand": "詳細パネルを開く",
@@ -765,12 +908,18 @@ export const SERVED_COPY: Copy = {
       "Scope bar, below zero": "この時刻、集計対象の配変{m}か所のうち{share}%でネット潮流が負",
       "Scope bar, sums, Japan": "{k}エリアの集計対象の配変{m}か所の合計(系統全体の値ではありません)",
       "Scope bar, sums, utility area": "{area}の集計対象の配変{m}か所の合計",
-      "Scope bar, municipality": "{municipality}に割り当てた配変の推計:系列のある配変が、割り当てられた重みのうち総需要で{demand}、太陽光発電で{pv}を占めます。割り当ての割合で、そこに立地する配変の数ではありません",
-      "Scope bar, municipality, incomplete": "一部のみ:系列のある配変が占めるのは、{municipality}に割り当てられた重みのうち総需要で{demand}、太陽光発電で{pv}にとどまります。割り当ての割合で、そこに立地する配変の数ではありません",
-      "Scope bar, municipality, no PV weight": "{municipality}に割り当てた配変の推計:系列のある配変が、割り当てられた重みのうち総需要で{demand}を占めます。{municipality}には太陽光発電の重みが割り当てられていません。割り当ての割合で、そこに立地する配変の数ではありません",
-      "Scope bar, municipality, incomplete, no PV weight": "一部のみ:系列のある配変が占めるのは、{municipality}に割り当てられた重みのうち総需要で{demand}にとどまります。{municipality}には太陽光発電の重みが割り当てられていません。割り当ての割合で、そこに立地する配変の数ではありません",
-      "Scope bar, municipality, no demand weight": "{municipality}に割り当てた配変の推計:系列のある配変が、割り当てられた重みのうち太陽光発電で{pv}を占めます。{municipality}には総需要の重みが割り当てられていません。割り当ての割合で、そこに立地する配変の数ではありません",
-      "Scope bar, municipality, incomplete, no demand weight": "一部のみ:系列のある配変が占めるのは、{municipality}に割り当てられた重みのうち太陽光発電で{pv}にとどまります。{municipality}には総需要の重みが割り当てられていません。割り当ての割合で、そこに立地する配変の数ではありません",
+      "Scope bar, municipality":
+        "{municipality}に割り当てた配変の推計:系列のある配変が、割り当てられた重みのうち総需要で{demand}、太陽光発電で{pv}を占めます。割り当ての割合で、そこに立地する配変の数ではありません",
+      "Scope bar, municipality, incomplete":
+        "一部のみ:系列のある配変が占めるのは、{municipality}に割り当てられた重みのうち総需要で{demand}、太陽光発電で{pv}にとどまります。割り当ての割合で、そこに立地する配変の数ではありません",
+      "Scope bar, municipality, no PV weight":
+        "{municipality}に割り当てた配変の推計:系列のある配変が、割り当てられた重みのうち総需要で{demand}を占めます。{municipality}には太陽光発電の重みが割り当てられていません。割り当ての割合で、そこに立地する配変の数ではありません",
+      "Scope bar, municipality, incomplete, no PV weight":
+        "一部のみ:系列のある配変が占めるのは、{municipality}に割り当てられた重みのうち総需要で{demand}にとどまります。{municipality}には太陽光発電の重みが割り当てられていません。割り当ての割合で、そこに立地する配変の数ではありません",
+      "Scope bar, municipality, no demand weight":
+        "{municipality}に割り当てた配変の推計:系列のある配変が、割り当てられた重みのうち太陽光発電で{pv}を占めます。{municipality}には総需要の重みが割り当てられていません。割り当ての割合で、そこに立地する配変の数ではありません",
+      "Scope bar, municipality, incomplete, no demand weight":
+        "一部のみ:系列のある配変が占めるのは、{municipality}に割り当てられた重みのうち太陽光発電で{pv}にとどまります。{municipality}には総需要の重みが割り当てられていません。割り当ての割合で、そこに立地する配変の数ではありません",
       "Scope bar, station": "1か所の配変自身の推計",
       "Scope bar, station, no series": "この配変には値がありません",
       "Status bar, claim": "推計・時間別の値は未検証",
@@ -780,7 +929,8 @@ export const SERVED_COPY: Copy = {
       "Status bar, lens": "表示の単位:{name}",
       "Status bar, lens, estimated": "(推計)",
       "Status bar, map position": "地図の中心 {lat}, {lon}・ズーム{zoom}",
-      "Status bar, basemap credit": "[Protomaps](https://protomaps.com) © [OpenStreetMap](https://www.openstreetmap.org/copyright)",
+      "Status bar, basemap credit":
+        "[Protomaps](https://protomaps.com) © [OpenStreetMap](https://www.openstreetmap.org/copyright)",
       "Status bar, show all": "すべて表示",
       "KPI strip, no selection": "配変を選んでいません",
       "KPI strip, hint": "配変を選ぶと値を表示します。",
@@ -795,31 +945,44 @@ export const SERVED_COPY: Copy = {
       "Why, short, no-capacity": "運用容量がない",
       "Why, short, no-published-flow": "水準が公開された潮流ではなく設備容量から来ている",
       "Status bar, claim, about": "推計について",
-      "Status bar, claim, detail": "各配変の時間別の値は、本プロジェクトが公開データから推計したものです。実測との比較は、モニタリングの「検証」タブにあります。",
+      "Status bar, claim, detail":
+        "各配変の時間別の値は、本プロジェクトが公開データから推計したものです。実測との比較は、モニタリングの「検証」タブにあります。",
       "Map credit, short": "[© OpenStreetMap](https://www.openstreetmap.org/copyright)・国土地理院",
       "Map credit, about": "地図の出典と利用条件",
       "Map credit, terms link": "各出典の利用条件",
       "Profile, station, lowest net flow": "年度最小ネット潮流(MW)",
       "Profile, station, lowest net flow, hour": "{hour}",
       "Profile, bar, below zero": "{child}:この時刻、集計対象の配変{m}か所のうち{n}か所({share}%)でネット潮流が負",
-      "Slot empty, rail": "セクションのメニューを表示できません。上部の検索で配変や地点を探すか、ページを再読み込みしてください。",
-      "Slot empty, map.canvas": "この選択では地図を表示できません。時刻やエリアを変えるか、上部の検索で配変を探すか、ページを再読み込みしてください。",
+      "Slot empty, rail":
+        "セクションのメニューを表示できません。上部の検索で配変や地点を探すか、ページを再読み込みしてください。",
+      "Slot empty, map.canvas":
+        "この選択では地図を表示できません。時刻やエリアを変えるか、上部の検索で配変を探すか、ページを再読み込みしてください。",
       "Slot empty, map.toolbar": "地図の操作ボタンを表示できません。ページを再読み込みしてください。",
-      "Slot empty, map.legend": "この選択では凡例を表示できないため、地図の色の意味を示せません。時刻やエリアを変えるか、ページを再読み込みしてください。",
-      "Slot empty, inspector.section.headline": "この選択では接続余地の目安のカードを表示できません。別の配変を選ぶか、ページを再読み込みしてください。",
-      "Slot empty, inspector.section.hour": "この選択では、選んだ時刻の値を表示できません。時刻を変えるか、ページを再読み込みしてください。",
-      "Slot empty, inspector.section.extremes": "この選択では、推計で最も低い時刻と運用容量を表示できません。別の配変を選ぶか、ページを再読み込みしてください。",
-      "Slot empty, inspector.section.year": "この選択では1年間のグラフを表示できません。別の配変やエリアを選ぶか、ページを再読み込みしてください。",
-      "Slot empty, inspector.section.related": "この選択では関連するエリアや配変を表示できません。上部の階層表示か検索から移動するか、ページを再読み込みしてください。",
-      "Slot empty, inspector.section.summary": "この選択では概要のカードを表示できません。時刻やエリアを変えるか、ページを再読み込みしてください。",
-      "Slot empty, inspector.section.trend": "この選択では1年間の推移を表示できません。別のエリアを選ぶか、ページを再読み込みしてください。",
-      "Slot empty, inspector.section.children": "この選択に含まれるエリアや配変の一覧を表示できません。上部の階層表示か検索から移動するか、ページを再読み込みしてください。",
+      "Slot empty, map.legend":
+        "この選択では凡例を表示できないため、地図の色の意味を示せません。時刻やエリアを変えるか、ページを再読み込みしてください。",
+      "Slot empty, inspector.section.headline":
+        "この選択では接続余地の目安のカードを表示できません。別の配変を選ぶか、ページを再読み込みしてください。",
+      "Slot empty, inspector.section.hour":
+        "この選択では、選んだ時刻の値を表示できません。時刻を変えるか、ページを再読み込みしてください。",
+      "Slot empty, inspector.section.extremes":
+        "この選択では、推計で最も低い時刻と運用容量を表示できません。別の配変を選ぶか、ページを再読み込みしてください。",
+      "Slot empty, inspector.section.year":
+        "この選択では1年間のグラフを表示できません。別の配変やエリアを選ぶか、ページを再読み込みしてください。",
+      "Slot empty, inspector.section.related":
+        "この選択では関連するエリアや配変を表示できません。上部の階層表示か検索から移動するか、ページを再読み込みしてください。",
+      "Slot empty, inspector.section.summary":
+        "この選択では概要のカードを表示できません。時刻やエリアを変えるか、ページを再読み込みしてください。",
+      "Slot empty, inspector.section.trend":
+        "この選択では1年間の推移を表示できません。別のエリアを選ぶか、ページを再読み込みしてください。",
+      "Slot empty, inspector.section.children":
+        "この選択に含まれるエリアや配変の一覧を表示できません。上部の階層表示か検索から移動するか、ページを再読み込みしてください。",
       "Slot empty, time.panel": "時刻の操作部を表示できません。時刻を選ぶには、ページを再読み込みしてください。",
-      "Slot empty, status.bar": "ステータスバーを表示できません。注意書きは「このサイトについて」のページにあります。ページを再読み込みしてください。"
-    }
+      "Slot empty, status.bar":
+        "ステータスバーを表示できません。注意書きは「このサイトについて」のページにあります。ページを再読み込みしてください。",
+    },
   },
-  "headroom": {
-    "en": {
+  headroom: {
+    en: {
       "Headroom, member heading": "Headroom for added generation (reverse flow), such as PV or a battery discharging",
       "Headroom, load not shown": "Headroom for added load, such as a data centre or a battery charging, is not shown.",
       "Headroom, side, heading": "Headroom for",
@@ -831,21 +994,29 @@ export const SERVED_COPY: Copy = {
       "Technology, battery discharging": "Battery, discharging (reverse flow)",
       "Technology, PV": "PV (reverse flow)",
       "Legend, headroom statistic": "Headroom reached or exceeded in at least {share}% of FY2024 hours (MW)",
-      "Panel, nothing selected, headroom": "Choose a substation on the map, or search by name, to see its headroom over FY2024.",
+      "Panel, nothing selected, headroom":
+        "Choose a substation on the map, or search by name, to see its headroom over FY2024.",
       "Panel, municipality, substations": "Substations in {municipality}",
       "Detail, capacity": "Operating capacity: {capacity} MVA, read as MW",
-      "Area note, capacity gap": "In {area_list}, the operating capacity filed is lower than the equipment capacity at {share} of substations, so the headroom shown there is lower than it would be on equipment capacity.",
-      "Flag, long feeder": "Large, sparsely populated estimated service area: a long feeder is likely, so voltage may limit connection before this thermal bound.",
+      "Area note, capacity gap":
+        "In {area_list}, the operating capacity filed is lower than the equipment capacity at {share} of substations, so the headroom shown there is lower than it would be on equipment capacity.",
+      "Flag, long feeder":
+        "Large, sparsely populated estimated service area: a long feeder is likely, so voltage may limit connection before this thermal bound.",
       "Flag, long feeder, chip": "Long feeder likely",
-      "Legend, long feeder, note": "No flag does not mean voltage will not limit connection: the estimated service area's size is only a lower bound on the longest feeder.",
-      "Area note, long feeder share": "{share}% of this area's substations carry the long-feeder flag. The flag follows the land; it does not rate the area.",
+      "Legend, long feeder, note":
+        "No flag does not mean voltage will not limit connection: the estimated service area's size is only a lower bound on the longest feeder.",
+      "Area note, long feeder share":
+        "{share}% of this area's substations carry the long-feeder flag. The flag follows the land; it does not rate the area.",
       "Detail, median": "Median headroom: {value} MW",
       "Detail, hours above capacity": "Hours with estimated flow above the operating capacity: {hours}",
       "Detail, duration curve, heading": "Headroom over FY2024, hours sorted from highest to lowest (duration curve)",
       "Detail, lowest hour": "Lowest hour in the estimate: {value} MW. Hourly values are not validated.",
-      "Detail, above capacity": "Above the operating capacity at these hours, because the existing flow runs the other way and would offset the new one.",
-      "Mark, flow exceeds capacity": "In {hours} hours of FY2024 the estimated flow is above this substation's operating capacity, so its headroom is shown as 0 in those hours. This points to a mismatch between the capacity and the estimate, not to a recorded overload.",
-      "Mark, flow exceeds capacity_one": "In {hours} hour of FY2024 the estimated flow is above this substation's operating capacity, so its headroom is shown as 0 in that hour. This points to a mismatch between the capacity and the estimate, not to a recorded overload.",
+      "Detail, above capacity":
+        "Above the operating capacity at these hours, because the existing flow runs the other way and would offset the new one.",
+      "Mark, flow exceeds capacity":
+        "In {hours} hours of FY2024 the estimated flow is above this substation's operating capacity, so its headroom is shown as 0 in those hours. This points to a mismatch between the capacity and the estimate, not to a recorded overload.",
+      "Mark, flow exceeds capacity_one":
+        "In {hours} hour of FY2024 the estimated flow is above this substation's operating capacity, so its headroom is shown as 0 in that hour. This points to a mismatch between the capacity and the estimate, not to a recorded overload.",
       "Basis marker, published flow": "Built on a published flow",
       "Basis marker, model estimate": "Model estimate",
       "Card label, capacity": "Operating capacity (MVA, read as MW)",
@@ -858,23 +1029,32 @@ export const SERVED_COPY: Copy = {
       "Size mark, clear": "Clear the mark",
       "Size mark, side, generation side": "Reverse-flow side: operating capacity plus estimated net flow",
       "Size mark, side, demand side": "Load side: operating capacity minus estimated net flow",
-      "Size mark, statement": "Marked: the screening bound is at least {size} MW in at least {share}% of the hours of FY2024.",
-      "Size mark, count, generation side": "{marked} of the {total} substations with a reverse-flow headroom value in the current selection are marked.",
-      "Size mark, count, generation side_one": "{marked} of the {total} substations with a reverse-flow headroom value in the current selection is marked.",
-      "Size mark, count, demand side": "{marked} of the {total} substations with a load value in the current selection are marked.",
-      "Size mark, count, demand side_one": "{marked} of the {total} substations with a load value in the current selection is marked.",
-      "Size mark, caveat": "A statement about this estimate, on thermal capacity only: voltage, the lines, protection and loss of a circuit (N-1) are not tested.",
+      "Size mark, statement":
+        "Marked: the screening bound is at least {size} MW in at least {share}% of the hours of FY2024.",
+      "Size mark, count, generation side":
+        "{marked} of the {total} substations with a reverse-flow headroom value in the current selection are marked.",
+      "Size mark, count, generation side_one":
+        "{marked} of the {total} substations with a reverse-flow headroom value in the current selection is marked.",
+      "Size mark, count, demand side":
+        "{marked} of the {total} substations with a load value in the current selection are marked.",
+      "Size mark, count, demand side_one":
+        "{marked} of the {total} substations with a load value in the current selection is marked.",
+      "Size mark, caveat":
+        "A statement about this estimate, on thermal capacity only: voltage, the lines, protection and loss of a circuit (N-1) are not tested.",
       "Size mark, no value": "Substations with no value are neither marked nor counted.",
       "Size mark, heading, set": "Mark a size · {size} MW",
       "Size mark, show marked only": "Show only the marked substations",
       "Size mark, shown, marked": "Showing {marked} marked substations in the current selection.",
       "Size mark, shown, marked_one": "Showing {marked} marked substation in the current selection.",
       "Size mark, shown, hidden": "The other {unmarked} with a value are hidden; substations with no value stay shown.",
-      "Size mark, shown, hidden_one": "The other {unmarked} with a value is hidden; substations with no value stay shown.",
+      "Size mark, shown, hidden_one":
+        "The other {unmarked} with a value is hidden; substations with no value stay shown.",
       "No value, no capacity": "No headroom is shown: this substation has no operating capacity.",
       "memberReason.noOwnSeries": "No headroom is shown: this substation has no series of its own.",
-      "memberReason.negativeDemand": "No headroom is shown for now: this substation's estimated total demand is below zero in at least one FY2024 hour.",
-      "No value, load, level from capacity": "No load headroom value here. No published flow sets this substation's level, so its level comes from its equipment capacity, and a load value would only repeat that capacity.",
+      "memberReason.negativeDemand":
+        "No headroom is shown for now: this substation's estimated total demand is below zero in at least one FY2024 hour.",
+      "No value, load, level from capacity":
+        "No load headroom value here. No published flow sets this substation's level, so its level comes from its equipment capacity, and a load value would only repeat that capacity.",
       "No value, count": "{excluded} of {total} substations show no reverse-flow headroom value.",
       "No value, count_one": "{excluded} of {total} substations shows no reverse-flow headroom value.",
       "No value, count, demand side": "{excluded} of {total} substations show no load headroom value.",
@@ -883,22 +1063,30 @@ export const SERVED_COPY: Copy = {
       "No value, why, series-shared": "No series of its own: {n}",
       "No value, why, no-covariates": "No series of its own: {n}",
       "No value, why, negative-demand": "Estimated total demand below zero in at least one FY2024 hour: {n}",
-      "No value, why, no-published-flow": "Level from equipment capacity, not set by a published flow, so load headroom would only restate that capacity: {n}",
-      "Headroom, caveat": "Indicative headroom is a screening value from each substation's operating capacity and this project's estimated hourly net flow ({run}). It is a screening bound on thermal capacity only. It does not test voltage, which on a long feeder can limit connection first, so the value may overstate what can be connected; it also leaves out the thermal limits of lines, protection and loss of a circuit (N-1), and it is not at feeder level. It is least reliable for substations with large, sparsely populated estimated service areas. It is not the available capacity a utility publishes, and it does not replace the utility's connection study. Outside the Tokyo area the estimated levels rest on two constants fitted in Tokyo, whose inputs cannot be rebuilt or checked today. Where no published flow set a substation's level, its estimated level comes from its equipment capacity, so its load headroom would only restate that capacity: no load headroom is shown for it.",
-      "Headroom, caveat, member": "Indicative headroom is a screening value from each substation's operating capacity and this project's estimated hourly net flow (an estimate under development, built {built}). It is a screening bound on thermal capacity only. It does not test voltage, which on a long feeder can limit connection first, so the value may overstate what can be connected; it also leaves out the thermal limits of lines, protection and loss of a circuit (N-1), and it is not at feeder level. It is least reliable for substations with large, sparsely populated estimated service areas. It is not the available capacity a utility publishes, and it does not replace the utility's connection study. Outside the Tokyo area the estimated levels rest on two constants fitted in Tokyo, whose inputs cannot be rebuilt or checked today. Where no published flow set a substation's level, its estimated level comes from its equipment capacity, so its load headroom would only restate that capacity: no load headroom is shown for it.",
-      "Headroom, caveat, member, lead": "A screening value on thermal capacity only: not a utility's available capacity or a connection study.",
+      "No value, why, no-published-flow":
+        "Level from equipment capacity, not set by a published flow, so load headroom would only restate that capacity: {n}",
+      "Headroom, caveat":
+        "Indicative headroom is a screening value from each substation's operating capacity and this project's estimated hourly net flow ({run}). It is a screening bound on thermal capacity only. It does not test voltage, which on a long feeder can limit connection first, so the value may overstate what can be connected; it also leaves out the thermal limits of lines, protection and loss of a circuit (N-1), and it is not at feeder level. It is least reliable for substations with large, sparsely populated estimated service areas. It is not the available capacity a utility publishes, and it does not replace the utility's connection study. Outside the Tokyo area the estimated levels rest on two constants fitted in Tokyo, whose inputs cannot be rebuilt or checked today. Where no published flow set a substation's level, its estimated level comes from its equipment capacity, so its load headroom would only restate that capacity: no load headroom is shown for it.",
+      "Headroom, caveat, member":
+        "Indicative headroom is a screening value from each substation's operating capacity and this project's estimated hourly net flow (an estimate under development, built {built}). It is a screening bound on thermal capacity only. It does not test voltage, which on a long feeder can limit connection first, so the value may overstate what can be connected; it also leaves out the thermal limits of lines, protection and loss of a circuit (N-1), and it is not at feeder level. It is least reliable for substations with large, sparsely populated estimated service areas. It is not the available capacity a utility publishes, and it does not replace the utility's connection study. Outside the Tokyo area the estimated levels rest on two constants fitted in Tokyo, whose inputs cannot be rebuilt or checked today. Where no published flow set a substation's level, its estimated level comes from its equipment capacity, so its load headroom would only restate that capacity: no load headroom is shown for it.",
+      "Headroom, caveat, member, lead":
+        "A screening value on thermal capacity only: not a utility's available capacity or a connection study.",
       "Headroom, connection study": "Whether a connection is possible is decided by the utility's connection study.",
       "Differs, heading": "How this differs from a utility's available capacity",
-      "Differs, text": "A utility's published available capacity and this indicative headroom are different quantities, and they will not match. They can differ in what they describe (here a distribution substation, in a utility's figures often a transformer bank), in the flow direction they cover, in their date, and in what they rest on (here an estimated flow, there the utility's planning values). TEPCO Power Grid's notes on its forecast-flow information (read 2026-10-22) say that the operating capacity values in its forecast-flow tables are calculated in principle from thermal capacity, that voltage, stability and protection can still limit a connection, and that the values are a guide and a connection study decides. Its colour-coded available-capacity map is not published in that form at the date read, so a comparison today is with those tables.",
-      "Download, file note": "Indicative headroom, estimate {run}, as of {date}. Screening values, not connectable capacity; the caveat is in this file.",
-      "Download, file note, member": "Indicative headroom, from an estimate under development built {built}, as of {date}. Screening values, not connectable capacity; the caveat is in this file.",
+      "Differs, text":
+        "A utility's published available capacity and this indicative headroom are different quantities, and they will not match. They can differ in what they describe (here a distribution substation, in a utility's figures often a transformer bank), in the flow direction they cover, in their date, and in what they rest on (here an estimated flow, there the utility's planning values). TEPCO Power Grid's notes on its forecast-flow information (read 2026-10-22) say that the operating capacity values in its forecast-flow tables are calculated in principle from thermal capacity, that voltage, stability and protection can still limit a connection, and that the values are a guide and a connection study decides. Its colour-coded available-capacity map is not published in that form at the date read, so a comparison today is with those tables.",
+      "Download, file note":
+        "Indicative headroom, estimate {run}, as of {date}. Screening values, not connectable capacity; the caveat is in this file.",
+      "Download, file note, member":
+        "Indicative headroom, from an estimate under development built {built}, as of {date}. Screening values, not connectable capacity; the caveat is in this file.",
       "Download, file scope": "This file holds {n} substations that show a value, from {scope}.",
       "Download, file scope_one": "This file holds {n} substation that shows a value, from {scope}.",
       "Download, file scope, all areas": "all areas",
       "Claim reference": "What this value is, and its limits",
       "Card, estimate built": "Estimate built {built}",
       "Card, details": "Details",
-      "Card, screened on": "Screened on: thermal capacity at the substation. Not screened: voltage, the lines, protection, loss of a circuit (N-1).",
+      "Card, screened on":
+        "Screened on: thermal capacity at the substation. Not screened: voltage, the lines, protection, loss of a circuit (N-1).",
       "Card, capacity source": "As filed in the register",
       "Card, year profile, heading": "Headroom in every hour of FY2024 (MW)",
       "Card, nearby, heading": "Other substations in {municipality}, on the same value",
@@ -906,7 +1094,8 @@ export const SERVED_COPY: Copy = {
       "Card, nearby, no value": "{n} others in {municipality} show no value on this side.",
       "Card, nearby, no value_one": "{n} other in {municipality} shows no value on this side.",
       "Card, nearby, no value, of total": "{n} of the {total} others in {municipality} show no value on this side.",
-      "Card, nearby, no value, of total_one": "{n} of the {total} others in {municipality} shows no value on this side.",
+      "Card, nearby, no value, of total_one":
+        "{n} of the {total} others in {municipality} shows no value on this side.",
       "Strip, cell, added generation": "Added generation",
       "Strip, cell, added load": "Added load",
       "Strip, cell, added generation, this substation": "Added generation, this substation",
@@ -917,8 +1106,10 @@ export const SERVED_COPY: Copy = {
       "Inspector, head, with a value_one": "{n} of {m} eligible substations has a value",
       "Inspector, head, with a value, short": "{n} of {m} with a value",
       "What-if, heading": "Screen a project at this substation",
-      "What-if, intro": "Enter a project and run it on this project's published estimate. The result sets the year without the project beside the year with it, next to this substation's indicative headroom.",
-      "What-if, caveat": "A screening result on an estimate. It is not a connection study, and it does not say whether a project can connect.",
+      "What-if, intro":
+        "Enter a project and run it on this project's published estimate. The result sets the year without the project beside the year with it, next to this substation's indicative headroom.",
+      "What-if, caveat":
+        "A screening result on an estimate. It is not a connection study, and it does not say whether a project can connect.",
       "What-if, kind": "Project",
       "What-if, kind, demand": "Added load",
       "What-if, kind, storage": "Storage",
@@ -929,10 +1120,12 @@ export const SERVED_COPY: Copy = {
       "What-if, profile, demand": "Shaped like this substation's demand",
       "What-if, dispatch": "How the storage runs",
       "What-if, dispatch, reverse flow": "Charges from reverse flow, discharges into load",
-      "What-if, dispatch, peak shave": "Peak shaving: discharges above the operating margin, charges from the grid below it",
+      "What-if, dispatch, peak shave":
+        "Peak shaving: discharges above the operating margin, charges from the grid below it",
       "What-if, connection": "Connection",
       "What-if, connection, firm": "Firm: never curtailed",
-      "What-if, connection, flexible": "Flexible (non-firm): curtailed last in, first out where it would take the flow above the operating margin",
+      "What-if, connection, flexible":
+        "Flexible (non-firm): curtailed last in, first out where it would take the flow above the operating margin",
       "What-if, power": "Power (kW)",
       "What-if, duration": "Hours at full power (h)",
       "What-if, efficiency": "Round-trip efficiency",
@@ -946,9 +1139,11 @@ export const SERVED_COPY: Copy = {
       "What-if, status, succeeded": "Done",
       "What-if, status, failed": "The run did not finish. Try again later.",
       "What-if, already run": "Your organisation has run this project before; that run is shown.",
-      "What-if, refused, organisation": "Your account is not linked to one organisation, so it cannot run a project. Contact the person who invited you.",
+      "What-if, refused, organisation":
+        "Your account is not linked to one organisation, so it cannot run a project. Contact the person who invited you.",
       "What-if, refused, invalid": "The project was not accepted. Check its values and try again.",
-      "What-if, refused, quota": "Your organisation has as many runs waiting or running as it may. Try again when one has finished.",
+      "What-if, refused, quota":
+        "Your organisation has as many runs waiting or running as it may. Try again when one has finished.",
       "What-if, refused, not ready": "The result is not ready yet. It is shown when the run is done.",
       "What-if, refused, unavailable": "Running a project is not available right now. Try again later.",
       "What-if, refused, other": "The run could not be started. Try again later.",
@@ -982,60 +1177,75 @@ export const SERVED_COPY: Copy = {
       "What-if, compare": "Two of my runs side by side",
       "What-if, compare, select": "Compare",
       "What-if, compare, difference": "Difference, second run less first",
-      "What-if, compare, different base case": "These runs were screened on different published estimates, so they are not set side by side. Run both projects again to compare them.",
+      "What-if, compare, different base case":
+        "These runs were screened on different published estimates, so they are not set side by side. Run both projects again to compare them.",
       "What-if, compare, end": "Stop comparing",
       "What-if, part": "Part {n}",
       "What-if, add part": "Add a part",
       "What-if, remove part": "Remove part {n}",
-      "What-if, order": "The parts run in the order shown: each is screened on the year the parts above it leave, and an added PV listed later is curtailed first.",
+      "What-if, order":
+        "The parts run in the order shown: each is screened on the year the parts above it leave, and an added PV listed later is curtailed first.",
       "What-if, file, part": "Part {n}, {kind}: {kpi}",
       "What-if, curve": "The same project at other sizes",
-      "What-if, curve, intro": "Screened with this run at smaller and larger sizes, every part scaled alike; a store keeps its hours at full power. The first row is the year without the project.",
+      "What-if, curve, intro":
+        "Screened with this run at smaller and larger sizes, every part scaled alike; a store keeps its hours at full power. The first row is the year without the project.",
       "What-if, curve, size": "Project size (MW)",
       "What-if, curve, entered": "{size} (as entered)",
       "What-if, curve, overload": "Overload hours by project size",
       "What-if, curve, curtailed": "Curtailed energy by project size",
-      "What-if, curve, none": "This run has no curve: it was run before curves were added, or a part has no size to scale.",
+      "What-if, curve, none":
+        "This run has no curve: it was run before curves were added, or a part has no size to scale.",
       "What-if, unit, energy, large": "MWh",
       "What-if, curve, flexible": "Load curtailed by project size",
       "What-if, flexible": "Firm size and curtailment",
-      "What-if, flexible, firm size": "Firm size: the largest load of this shape that adds no hour above the operating margin",
+      "What-if, flexible, firm size":
+        "Firm size: the largest load of this shape that adds no hour above the operating margin",
       "What-if, flexible, hours": "Hours curtailed",
       "What-if, flexible, energy": "Energy curtailed",
       "What-if, flexible, share": "Share of the load's energy curtailed",
-      "What-if, flexible, caveat": "A screening estimate at one substation. It is not a utility's flexible connection offer or a connection study, and it ranks no site.",
+      "What-if, flexible, caveat":
+        "A screening estimate at one substation. It is not a utility's flexible connection offer or a connection study, and it ranks no site.",
       "What-if, hourly": "Which hours: net flow over the year",
-      "What-if, hourly, intro": "Net flow at this substation in every hour of the year, without the project and with it, set against the operating margin, {margin} of the operating capacity, either way. A screening delta on an estimate: it is not the headroom left after the project.",
-      "What-if, hourly, no margin": "This substation has no operating capacity in the register, so no operating margin is drawn.",
+      "What-if, hourly, intro":
+        "Net flow at this substation in every hour of the year, without the project and with it, set against the operating margin, {margin} of the operating capacity, either way. A screening delta on an estimate: it is not the headroom left after the project.",
+      "What-if, hourly, no margin":
+        "This substation has no operating capacity in the register, so no operating margin is drawn.",
       "What-if, hourly, duration": "Net flow without and with the project, hours from highest to lowest (MW)",
       "What-if, hourly, heat map": "Net flow with the project, by day and hour of the day (MW)",
       "What-if, hourly, months": "Highest and lowest net flow by month (MW)",
       "What-if, hourly, months, with": "Highest and lowest net flow by month, with the project (MW)",
       "What-if, monthhour": "Month-by-hour headroom with the project, {side} (MW): indicative, not a connection study",
-      "What-if, monthhour, intro": "With the project, the least headroom left in each month at each hour of the day, on the side chosen; ▲ and a number count the days of that month past the operating margin at that hour. Indicative, from the estimate: not a connection study.",
+      "What-if, monthhour, intro":
+        "With the project, the least headroom left in each month at each hour of the day, on the side chosen; ▲ and a number count the days of that month past the operating margin at that hour. Indicative, from the estimate: not a connection study.",
       "What-if, monthhour, forward": "Load headroom",
       "What-if, monthhour, reverse": "Reverse-flow headroom",
       "What-if, monthhour, past": "▲{days}",
       "What-if, monthhour, past, read": "past the margin on {days} days",
       "What-if, curtailment grid": "When curtailment falls",
-      "What-if, curtailment grid, intro": "In each month at each hour of the day, the energy curtailed and the hours with any curtailment. One substation's year, from the estimate: not a utility's curtailment forecast or offer.",
+      "What-if, curtailment grid, intro":
+        "In each month at each hour of the day, the energy curtailed and the hours with any curtailment. One substation's year, from the estimate: not a utility's curtailment forecast or offer.",
       "What-if, curtailment grid, caption": "Month-by-hour curtailment, {side} ({unit})",
       "What-if, curtailment grid, flexible": "Flexible loads",
       "What-if, curtailment grid, pv": "Added PV",
       "What-if, curtailment grid, side": "Curtailment of",
       "What-if, curtailment grid, hours": "({hours} h)",
       "What-if, curtailment grid, hours, read": "curtailed in {hours} hours",
-      "What-if, curtailment grid, before": "This run was stored before hourly curtailment was kept. Run it again to see when its curtailment falls.",
+      "What-if, curtailment grid, before":
+        "This run was stored before hourly curtailment was kept. Run it again to see when its curtailment falls.",
       "What-if, curtailment grid, none": "No hour of this run is curtailed.",
       "What-if, hourly, month": "Month",
       "What-if, hourly, highest": "{side}, highest",
       "What-if, hourly, lowest": "{side}, lowest",
       "What-if, hourly, margin": "Operating margin",
-      "What-if, hourly, different base case": "This run was screened on an earlier published estimate, so its hours are not added to the current year. Run the project again to see them.",
-      "What-if, hourly, curtailed": "pv_curtailed_kw is the added PV curtailed in the hour, and load_curtailed_kw the flexible added load curtailed, in kW; the PV and demand changes are after curtailment. Empty where the run was stored before these columns. A screening estimate, not a utility's curtailment estimate or offer.",
-      "What-if, hourly, not served": "This run holds more substations than hourly results are kept for, so its hours are not shown. Its totals above are.",
+      "What-if, hourly, different base case":
+        "This run was screened on an earlier published estimate, so its hours are not added to the current year. Run the project again to see them.",
+      "What-if, hourly, curtailed":
+        "pv_curtailed_kw is the added PV curtailed in the hour, and load_curtailed_kw the flexible added load curtailed, in kW; the PV and demand changes are after curtailment. Empty where the run was stored before these columns. A screening estimate, not a utility's curtailment estimate or offer.",
+      "What-if, hourly, not served":
+        "This run holds more substations than hourly results are kept for, so its hours are not shown. Its totals above are.",
       "What-if, limiting": "Limiting hour",
-      "What-if, limiting, intro": "The hour of the year, with the project, that comes nearest the operating margin or goes furthest past it, on either side. Screened against the substation's operating capacity only: line thermal limits, voltage, protection and N-1 are not screened.",
+      "What-if, limiting, intro":
+        "The hour of the year, with the project, that comes nearest the operating margin or goes furthest past it, on either side. Screened against the substation's operating capacity only: line thermal limits, voltage, protection and N-1 are not screened.",
       "What-if, limiting, side": "Side of the margin",
       "What-if, limiting, hour": "Date and hour",
       "What-if, limiting, at": "{date}, {hh}:00",
@@ -1047,7 +1257,8 @@ export const SERVED_COPY: Copy = {
       "What-if, limiting, first past": "First hour past the margin",
       "What-if, limiting, never past": "No hour of the year goes past the margin on this side.",
       "What-if, assumptions": "Scenario assumptions",
-      "What-if, assumptions, intro": "What this run was screened with: each input with its unit and where it comes from, and the public sources the estimate rests on. It describes this one run only; it is not a ranking, a verdict or an input set for a connection study.",
+      "What-if, assumptions, intro":
+        "What this run was screened with: each input with its unit and where it comes from, and the public sources the estimate rests on. It describes this one run only; it is not a ranking, a verdict or an input set for a connection study.",
       "What-if, assumptions, item": "Assumption",
       "What-if, assumptions, value": "Value",
       "What-if, assumptions, station": "{name} ({key})",
@@ -1056,7 +1267,8 @@ export const SERVED_COPY: Copy = {
       "What-if, assumptions, duration": "Hours at full power",
       "What-if, assumptions, weather year": "Weather year",
       "What-if, assumptions, data date": "Data as of",
-      "What-if, assumptions, margin, not served": "Not shown: this run's hours are not served, so its margin is not either.",
+      "What-if, assumptions, margin, not served":
+        "Not shown: this run's hours are not served, so its margin is not either.",
       "What-if, assumptions, spec": "Scenario spec hash",
       "What-if, assumptions, vintage": "{provides}. Dates of the files held: {dates}",
       "What-if, assumptions, entered": "as entered",
@@ -1067,7 +1279,8 @@ export const SERVED_COPY: Copy = {
       "What-if, assumptions, copy": "Copy as text",
       "What-if, assumptions, copied": "Copied",
       "What-if, report, print": "Print report",
-      "What-if, report": "Scenario report, indicative: one run at one substation, neither a pre-application report nor a connection study",
+      "What-if, report":
+        "Scenario report, indicative: one run at one substation, neither a pre-application report nor a connection study",
       "What-if, report, substation": "Substation",
       "What-if, report, area": "Utility area",
       "What-if, report, printed": "Printed on",
@@ -1078,19 +1291,23 @@ export const SERVED_COPY: Copy = {
       "What-if, report, monthhour": "Month-by-hour headroom with the project, {side} (MW, indicative)",
       "What-if, report, sources": "Rules and sources (indicative)",
       "What-if, report, caveat": "What this value is, and its limits (indicative)",
-      "What-if, report, footer": "Indicative scenario report, not a connection study · data as of {built} · page {page} of {pages}",
+      "What-if, report, footer":
+        "Indicative scenario report, not a connection study · data as of {built} · page {page} of {pages}",
       "What-if, storage hint": "Storage sizing hint",
-      "What-if, storage hint, intro": "The battery that would keep this run's year at or under the operating margin on the load side, sized by one stated rule: it discharges whatever flows above the margin, and in the other hours charges from the grid without lifting the flow above it. A screening figure for this substation and this run.",
+      "What-if, storage hint, intro":
+        "The battery that would keep this run's year at or under the operating margin on the load side, sized by one stated rule: it discharges whatever flows above the margin, and in the other hours charges from the grid without lifting the flow above it. A screening figure for this substation and this run.",
       "What-if, storage hint, power": "Power (MW)",
       "What-if, storage hint, energy": "Energy (MWh)",
       "What-if, storage hint, duration": "Hours at full power (h)",
       "What-if, storage hint, efficiency": "Round-trip efficiency",
       "What-if, storage hint, beyond": "This size is beyond what a run takes as added storage.",
-      "What-if, storage hint, short": "No store meets the rule: over the year, the hours under the margin cannot recharge {short} {unit} of the energy above it.",
+      "What-if, storage hint, short":
+        "No store meets the rule: over the year, the hours under the margin cannot recharge {short} {unit} of the energy above it.",
       "What-if, storage hint, none": "This run has no storage sizing hint: it was run before the hint was added.",
-      "What-if, storage hint, caveat": "A run with added storage at this size, in peak-shaving dispatch and listed after the other parts, reproduces the hint within rounding. It is not a connection study."
+      "What-if, storage hint, caveat":
+        "A run with added storage at this size, in peak-shaving dispatch and listed after the other parts, reproduces the hint within rounding. It is not a connection study.",
     },
-    "ja": {
+    ja: {
       "Headroom, member heading": "発電の追加(逆潮流)の余地。太陽光発電や蓄電池の放電など",
       "Headroom, load not shown": "データセンターや蓄電池の充電など、需要の追加の余地は表示していません。",
       "Headroom, side, heading": "余地の対象",
@@ -1102,20 +1319,27 @@ export const SERVED_COPY: Copy = {
       "Technology, battery discharging": "蓄電池の放電(逆潮流)",
       "Technology, PV": "太陽光発電(逆潮流)",
       "Legend, headroom statistic": "2024年度の時間の{share}%以上で確保される余地(MW)",
-      "Panel, nothing selected, headroom": "地図上で配変を選ぶか名前で検索すると、その配変の2024年度の余地を表示します。",
+      "Panel, nothing selected, headroom":
+        "地図上で配変を選ぶか名前で検索すると、その配変の2024年度の余地を表示します。",
       "Panel, municipality, substations": "{municipality}の配変",
       "Detail, capacity": "運用容量:{capacity} MVA(MWとして扱っています)",
-      "Area note, capacity gap": "{area_list}では、{share}の配変で届け出られた運用容量が設備容量を下回っているため、ここで示す余地は設備容量で求めた場合より小さくなっています。",
-      "Flag, long feeder": "推定供給区域が広く人口がまばら:配電線が長いと見込まれ、この熱容量の上限より先に電圧が接続を制約することがあります。",
+      "Area note, capacity gap":
+        "{area_list}では、{share}の配変で届け出られた運用容量が設備容量を下回っているため、ここで示す余地は設備容量で求めた場合より小さくなっています。",
+      "Flag, long feeder":
+        "推定供給区域が広く人口がまばら:配電線が長いと見込まれ、この熱容量の上限より先に電圧が接続を制約することがあります。",
       "Flag, long feeder, chip": "長い配電線の見込み",
-      "Legend, long feeder, note": "印がなくても、電圧が接続を制約しないとは限りません。推定供給区域の大きさは、最も長い配電線の長さの下限にすぎません。",
-      "Area note, long feeder share": "このエリアの配変の{share}%に長い配電線の印が付いています。印は土地の条件によるもので、エリアの評価ではありません。",
+      "Legend, long feeder, note":
+        "印がなくても、電圧が接続を制約しないとは限りません。推定供給区域の大きさは、最も長い配電線の長さの下限にすぎません。",
+      "Area note, long feeder share":
+        "このエリアの配変の{share}%に長い配電線の印が付いています。印は土地の条件によるもので、エリアの評価ではありません。",
       "Detail, median": "余地の中央値:{value} MW",
       "Detail, hours above capacity": "推計潮流が運用容量を超える時間:{hours}時間",
       "Detail, duration curve, heading": "2024年度の余地(時間を大きい順に並べたデュレーションカーブ)",
       "Detail, lowest hour": "推計で最も小さい時間の値:{value} MW。時間ごとの値は検証していません。",
-      "Detail, above capacity": "これらの時間は、いまの潮流が逆向きで新たな潮流を打ち消すため、余地が運用容量を上回ります。",
-      "Mark, flow exceeds capacity": "2024年度のうち{hours}時間は、推計したネット潮流がこの配変の運用容量を上回っているため、その時間の余地を0として示しています。実際の過負荷を示すものではなく、容量と推計の食い違いを示します。",
+      "Detail, above capacity":
+        "これらの時間は、いまの潮流が逆向きで新たな潮流を打ち消すため、余地が運用容量を上回ります。",
+      "Mark, flow exceeds capacity":
+        "2024年度のうち{hours}時間は、推計したネット潮流がこの配変の運用容量を上回っているため、その時間の余地を0として示しています。実際の過負荷を示すものではなく、容量と推計の食い違いを示します。",
       "Basis marker, published flow": "公開された潮流に基づく",
       "Basis marker, model estimate": "モデルによる推計",
       "Card label, capacity": "運用容量(MVA、MWとして扱っています)",
@@ -1129,9 +1353,12 @@ export const SERVED_COPY: Copy = {
       "Size mark, side, generation side": "逆潮流の余地:運用容量に推計ネット潮流を加えた値",
       "Size mark, side, demand side": "需要の余地:運用容量から推計ネット潮流を引いた値",
       "Size mark, statement": "印:2024年度の時間の{share}%以上で、スクリーニング用の上限が{size} MW以上",
-      "Size mark, count, generation side": "現在の選択で逆潮流の余地の値がある{total}か所のうち、{marked}か所に印がついています。",
-      "Size mark, count, demand side": "現在の選択で需要の余地の値がある{total}か所のうち、{marked}か所に印がついています。",
-      "Size mark, caveat": "この推計についての記述で、熱容量だけを見ています。電圧、線路、保護、1回線故障(N-1)は確かめていません。",
+      "Size mark, count, generation side":
+        "現在の選択で逆潮流の余地の値がある{total}か所のうち、{marked}か所に印がついています。",
+      "Size mark, count, demand side":
+        "現在の選択で需要の余地の値がある{total}か所のうち、{marked}か所に印がついています。",
+      "Size mark, caveat":
+        "この推計についての記述で、熱容量だけを見ています。電圧、線路、保護、1回線故障(N-1)は確かめていません。",
       "Size mark, no value": "値のない配変には印をつけず、数にも入れません。",
       "Size mark, heading, set": "規模の印:{size} MW",
       "Size mark, show marked only": "印のついた配変だけを表示",
@@ -1139,23 +1366,32 @@ export const SERVED_COPY: Copy = {
       "Size mark, shown, hidden": "値のあるほかの{unmarked}か所は隠しています。値のない配変は表示したままです。",
       "No value, no capacity": "この配変には運用容量がないため、余地を表示しません。",
       "memberReason.noOwnSeries": "この配変には独自の系列がないため、余地を表示しません。",
-      "memberReason.negativeDemand": "この配変は、2024年度のある時間に推計した総需要が負になっているため、当面、余地を表示しません。",
-      "No value, load, level from capacity": "ここには需要の余地の値がありません。この配変の水準は公開された潮流で決まっておらず設備容量から来ているため、需要の余地は容量を言い直すだけになります。",
+      "memberReason.negativeDemand":
+        "この配変は、2024年度のある時間に推計した総需要が負になっているため、当面、余地を表示しません。",
+      "No value, load, level from capacity":
+        "ここには需要の余地の値がありません。この配変の水準は公開された潮流で決まっておらず設備容量から来ているため、需要の余地は容量を言い直すだけになります。",
       "No value, count": "{total}か所の配変のうち{excluded}か所には、逆潮流の余地の値がありません。",
       "No value, count, demand side": "{total}か所の配変のうち{excluded}か所には、需要の余地の値がありません。",
       "No value, why, no-capacity": "運用容量がない:{n}か所",
       "No value, why, series-shared": "独自の系列がない:{n}か所",
       "No value, why, no-covariates": "独自の系列がない:{n}か所",
       "No value, why, negative-demand": "2024年度のある時間に推計した総需要が負:{n}か所",
-      "No value, why, no-published-flow": "水準が公開された潮流ではなく設備容量から来ており、需要の余地は容量を言い直すだけになる:{n}か所",
-      "Headroom, caveat": "接続余地の目安は、各配変の運用容量と、本プロジェクトが推計した時間別のネット潮流({run})から求めたスクリーニング用の値です。熱容量だけを見た上限で、電圧は確かめていません。配電線が長いと電圧が先に接続を制約することがあるため、この値は接続できる量を多めに示すことがあります。線路の熱容量、保護、1回線故障(N-1)も考慮しておらず、配電線単位の値でもありません。推定供給区域が広く人口がまばらな配変では、最も当てになりません。電力会社が公開している空容量ではなく、電力会社の接続検討に代わるものでもありません。東京エリア以外の推計の水準は、東京で求めた2つの定数に基づいており、その入力は現在、作り直すことも確かめることもできません。公開された潮流で水準が決まっていない配変では、推計の水準が設備容量から来ているため、需要の余地は容量を言い直すだけになります。そのため、その配変には需要の余地を表示しません。",
-      "Headroom, caveat, member": "接続余地の目安は、各配変の運用容量と、本プロジェクトが推計した時間別のネット潮流(開発中の推計、{built}作成)から求めたスクリーニング用の値です。熱容量だけを見た上限で、電圧は確かめていません。配電線が長いと電圧が先に接続を制約することがあるため、この値は接続できる量を多めに示すことがあります。線路の熱容量、保護、1回線故障(N-1)も考慮しておらず、配電線単位の値でもありません。推定供給区域が広く人口がまばらな配変では、最も当てになりません。電力会社が公開している空容量ではなく、電力会社の接続検討に代わるものでもありません。東京エリア以外の推計の水準は、東京で求めた2つの定数に基づいており、その入力は現在、作り直すことも確かめることもできません。公開された潮流で水準が決まっていない配変では、推計の水準が設備容量から来ているため、需要の余地は容量を言い直すだけになります。そのため、その配変には需要の余地を表示しません。",
-      "Headroom, caveat, member, lead": "熱容量だけを見たスクリーニング用の値で、電力会社の空容量でも接続検討の結果でもありません。",
+      "No value, why, no-published-flow":
+        "水準が公開された潮流ではなく設備容量から来ており、需要の余地は容量を言い直すだけになる:{n}か所",
+      "Headroom, caveat":
+        "接続余地の目安は、各配変の運用容量と、本プロジェクトが推計した時間別のネット潮流({run})から求めたスクリーニング用の値です。熱容量だけを見た上限で、電圧は確かめていません。配電線が長いと電圧が先に接続を制約することがあるため、この値は接続できる量を多めに示すことがあります。線路の熱容量、保護、1回線故障(N-1)も考慮しておらず、配電線単位の値でもありません。推定供給区域が広く人口がまばらな配変では、最も当てになりません。電力会社が公開している空容量ではなく、電力会社の接続検討に代わるものでもありません。東京エリア以外の推計の水準は、東京で求めた2つの定数に基づいており、その入力は現在、作り直すことも確かめることもできません。公開された潮流で水準が決まっていない配変では、推計の水準が設備容量から来ているため、需要の余地は容量を言い直すだけになります。そのため、その配変には需要の余地を表示しません。",
+      "Headroom, caveat, member":
+        "接続余地の目安は、各配変の運用容量と、本プロジェクトが推計した時間別のネット潮流(開発中の推計、{built}作成)から求めたスクリーニング用の値です。熱容量だけを見た上限で、電圧は確かめていません。配電線が長いと電圧が先に接続を制約することがあるため、この値は接続できる量を多めに示すことがあります。線路の熱容量、保護、1回線故障(N-1)も考慮しておらず、配電線単位の値でもありません。推定供給区域が広く人口がまばらな配変では、最も当てになりません。電力会社が公開している空容量ではなく、電力会社の接続検討に代わるものでもありません。東京エリア以外の推計の水準は、東京で求めた2つの定数に基づいており、その入力は現在、作り直すことも確かめることもできません。公開された潮流で水準が決まっていない配変では、推計の水準が設備容量から来ているため、需要の余地は容量を言い直すだけになります。そのため、その配変には需要の余地を表示しません。",
+      "Headroom, caveat, member, lead":
+        "熱容量だけを見たスクリーニング用の値で、電力会社の空容量でも接続検討の結果でもありません。",
       "Headroom, connection study": "接続できるかどうかは、電力会社の接続検討で決まります。",
       "Differs, heading": "電力会社の空容量との違い",
-      "Differs, text": "電力会社が公開している空容量と、この接続余地の目安は別の量であり、一致しません。対象(ここでは配電用変電所、電力会社の値ではバンク単位のことが多い)、対象とする潮流の向き、時点、そして根拠(ここでは推計した潮流、電力会社の値では計画上の値)が異なることがあります。東京電力パワーグリッドは、予想潮流等の情報についての留意事項(2026年10月22日に確認)で、予想潮流等の一覧表に載せる運用容量の値は原則として熱容量に基づいて算定していること、電圧・系統安定度・保護などにより接続が制約されることがあること、値は目安であり接続検討で決まることを示しています。色分けした空容量のマップは確認日の時点でその形では公開されていないため、現在比べる相手はこの一覧表です。",
-      "Download, file note": "接続余地の目安、推計{run}、{date}時点。接続可能量ではなくスクリーニング用の値です。注意書きはこのファイルに含まれています。",
-      "Download, file note, member": "接続余地の目安({built}作成の開発中の推計による)、{date}時点。接続可能量ではなくスクリーニング用の値です。注意書きはこのファイルに含まれています。",
+      "Differs, text":
+        "電力会社が公開している空容量と、この接続余地の目安は別の量であり、一致しません。対象(ここでは配電用変電所、電力会社の値ではバンク単位のことが多い)、対象とする潮流の向き、時点、そして根拠(ここでは推計した潮流、電力会社の値では計画上の値)が異なることがあります。東京電力パワーグリッドは、予想潮流等の情報についての留意事項(2026年10月22日に確認)で、予想潮流等の一覧表に載せる運用容量の値は原則として熱容量に基づいて算定していること、電圧・系統安定度・保護などにより接続が制約されることがあること、値は目安であり接続検討で決まることを示しています。色分けした空容量のマップは確認日の時点でその形では公開されていないため、現在比べる相手はこの一覧表です。",
+      "Download, file note":
+        "接続余地の目安、推計{run}、{date}時点。接続可能量ではなくスクリーニング用の値です。注意書きはこのファイルに含まれています。",
+      "Download, file note, member":
+        "接続余地の目安({built}作成の開発中の推計による)、{date}時点。接続可能量ではなくスクリーニング用の値です。注意書きはこのファイルに含まれています。",
       "Download, file scope": "このファイルには、{scope}から値のある配変{n}か所を収めています。",
       "Download, file scope, all areas": "全エリア",
       "Claim reference": "この値の意味と限界",
@@ -1167,7 +1403,8 @@ export const SERVED_COPY: Copy = {
       "Card, nearby, heading": "{municipality}のほかの配変(同じ値で比較)",
       "Card, nearby, note": "同じスクリーニング用の値で比べたもので、値の大きさの順には並べていません。",
       "Card, nearby, no value": "{municipality}のほかの{n}か所には、この側の値がありません。",
-      "Card, nearby, no value, of total": "{municipality}のほかの{total}か所のうち、{n}か所にはこの側の値がありません。",
+      "Card, nearby, no value, of total":
+        "{municipality}のほかの{total}か所のうち、{n}か所にはこの側の値がありません。",
       "Strip, cell, added generation": "発電の追加",
       "Strip, cell, added load": "需要の追加",
       "Strip, cell, added generation, this substation": "発電の追加(この配変)",
@@ -1176,8 +1413,10 @@ export const SERVED_COPY: Copy = {
       "Inspector, head, with a value": "対象の配変{m}か所中{n}か所に値あり",
       "Inspector, head, with a value, short": "{m}か所中{n}か所に値あり",
       "What-if, heading": "この配変で事業を試算する",
-      "What-if, intro": "事業の内容を入力すると、本プロジェクトが公開している推計をもとに試算します。事業がない場合とある場合の1年間を、この配変の接続余地の目安と並べて示します。",
-      "What-if, caveat": "推計にもとづくスクリーニングの結果です。接続検討ではなく、事業が接続できるかどうかを示すものでもありません。",
+      "What-if, intro":
+        "事業の内容を入力すると、本プロジェクトが公開している推計をもとに試算します。事業がない場合とある場合の1年間を、この配変の接続余地の目安と並べて示します。",
+      "What-if, caveat":
+        "推計にもとづくスクリーニングの結果です。接続検討ではなく、事業が接続できるかどうかを示すものでもありません。",
       "What-if, kind": "事業の種類",
       "What-if, kind, demand": "需要の追加",
       "What-if, kind, storage": "蓄電池",
@@ -1191,7 +1430,8 @@ export const SERVED_COPY: Copy = {
       "What-if, dispatch, peak shave": "ピークカット運転:運用マージンを超える分を放電し、下回る時間に系統から充電する",
       "What-if, connection": "接続の種類",
       "What-if, connection, firm": "ファーム型:抑制しない",
-      "What-if, connection, flexible": "ノンファーム型接続:運用マージンを超える分を、後から接続したものから順に抑制する",
+      "What-if, connection, flexible":
+        "ノンファーム型接続:運用マージンを超える分を、後から接続したものから順に抑制する",
       "What-if, power": "出力(kW)",
       "What-if, duration": "最大出力で続く時間(時間)",
       "What-if, efficiency": "往復効率",
@@ -1205,9 +1445,11 @@ export const SERVED_COPY: Copy = {
       "What-if, status, succeeded": "完了",
       "What-if, status, failed": "試算が完了しませんでした。しばらくしてからもう一度お試しください。",
       "What-if, already run": "所属組織でこの事業を試算済みのため、その結果を示します。",
-      "What-if, refused, organisation": "このアカウントは1つの組織に結び付いていないため、試算できません。招待した担当者にお問い合わせください。",
+      "What-if, refused, organisation":
+        "このアカウントは1つの組織に結び付いていないため、試算できません。招待した担当者にお問い合わせください。",
       "What-if, refused, invalid": "事業の内容を受け付けられませんでした。値を確かめて、もう一度お試しください。",
-      "What-if, refused, quota": "所属組織の試算が、待機中・実行中の上限に達しています。どれかが完了してから、もう一度お試しください。",
+      "What-if, refused, quota":
+        "所属組織の試算が、待機中・実行中の上限に達しています。どれかが完了してから、もう一度お試しください。",
       "What-if, refused, not ready": "結果はまだ準備できていません。試算が完了すると表示します。",
       "What-if, refused, unavailable": "現在、試算は利用できません。しばらくしてからもう一度お試しください。",
       "What-if, refused, other": "試算を開始できませんでした。しばらくしてからもう一度お試しください。",
@@ -1241,20 +1483,24 @@ export const SERVED_COPY: Copy = {
       "What-if, compare": "試算の比較",
       "What-if, compare, select": "比較する",
       "What-if, compare, difference": "差(後の試算から先の試算を引いた値)",
-      "What-if, compare, different base case": "もとにした推計が異なる試算どうしのため、並べて示しません。比べるには、両方の事業をもう一度試算してください。",
+      "What-if, compare, different base case":
+        "もとにした推計が異なる試算どうしのため、並べて示しません。比べるには、両方の事業をもう一度試算してください。",
       "What-if, compare, end": "比較を終える",
       "What-if, part": "要素{n}",
       "What-if, add part": "要素を追加",
       "What-if, remove part": "要素{n}を除く",
-      "What-if, order": "要素は表示の順に試算します。各要素は、上の要素を加えた後の1年間に対して試算し、後に並ぶ太陽光発電の追加から先に出力を抑制します。",
+      "What-if, order":
+        "要素は表示の順に試算します。各要素は、上の要素を加えた後の1年間に対して試算し、後に並ぶ太陽光発電の追加から先に出力を抑制します。",
       "What-if, file, part": "要素{n}({kind}):{kpi}",
       "What-if, curve": "規模を変えた同じ事業",
-      "What-if, curve, intro": "この試算とあわせて、規模を小さくした場合と大きくした場合を試算しました。各要素の規模を同じ割合で変え、蓄電池は最大出力で続く時間を変えません。最初の行は事業がない場合の1年間です。",
+      "What-if, curve, intro":
+        "この試算とあわせて、規模を小さくした場合と大きくした場合を試算しました。各要素の規模を同じ割合で変え、蓄電池は最大出力で続く時間を変えません。最初の行は事業がない場合の1年間です。",
       "What-if, curve, size": "事業の規模(MW)",
       "What-if, curve, entered": "{size}(入力した規模)",
       "What-if, curve, overload": "事業の規模ごとの過負荷の時間",
       "What-if, curve, curtailed": "事業の規模ごとの出力抑制の電力量",
-      "What-if, curve, none": "この試算には規模ごとの結果がありません。この機能より前の試算か、規模を変えられない要素を含む試算です。",
+      "What-if, curve, none":
+        "この試算には規模ごとの結果がありません。この機能より前の試算か、規模を変えられない要素を含む試算です。",
       "What-if, unit, energy, large": "MWh",
       "What-if, curve, flexible": "事業の規模ごとの負荷の抑制電力量",
       "What-if, flexible": "ファーム容量と抑制",
@@ -1262,39 +1508,48 @@ export const SERVED_COPY: Copy = {
       "What-if, flexible, hours": "抑制される時間",
       "What-if, flexible, energy": "抑制される電力量",
       "What-if, flexible, share": "負荷の電力量のうち抑制される割合",
-      "What-if, flexible, caveat": "1つの配変での試算による推計です。電力会社のノンファーム型接続の提示でも接続検討でもなく、地点の順位付けでもありません。",
+      "What-if, flexible, caveat":
+        "1つの配変での試算による推計です。電力会社のノンファーム型接続の提示でも接続検討でもなく、地点の順位付けでもありません。",
       "What-if, hourly": "どの時間か:1年間のネット潮流",
-      "What-if, hourly, intro": "この配変のネット潮流を、事業がない場合とある場合について1年間の毎時で示し、順方向と逆方向の両側で、運用容量の{margin}に当たる運用マージンと比べます。推計にもとづくスクリーニングの差分であり、事業の後に残る接続余地ではありません。",
+      "What-if, hourly, intro":
+        "この配変のネット潮流を、事業がない場合とある場合について1年間の毎時で示し、順方向と逆方向の両側で、運用容量の{margin}に当たる運用マージンと比べます。推計にもとづくスクリーニングの差分であり、事業の後に残る接続余地ではありません。",
       "What-if, hourly, no margin": "この配変は台帳に運用容量がないため、運用マージンの線を示しません。",
       "What-if, hourly, duration": "事業なしと事業ありのネット潮流を、大きい順に並べた時間(MW)",
       "What-if, hourly, heat map": "事業ありのネット潮流、日と時刻ごと(MW)",
       "What-if, hourly, months": "月ごとのネット潮流の最大と最小(MW)",
       "What-if, hourly, months, with": "事業ありの月ごとのネット潮流の最大と最小(MW)",
       "What-if, monthhour": "事業ありの月×時刻の余地、{side}(MW):目安であり、接続検討ではありません",
-      "What-if, monthhour, intro": "事業がある場合に、選んだ側で各月の各時刻に残る余地の最小値です。▲と数字は、その月のうち、その時刻に運用マージンを超える日数です。推計にもとづく目安であり、接続検討ではありません。",
+      "What-if, monthhour, intro":
+        "事業がある場合に、選んだ側で各月の各時刻に残る余地の最小値です。▲と数字は、その月のうち、その時刻に運用マージンを超える日数です。推計にもとづく目安であり、接続検討ではありません。",
       "What-if, monthhour, forward": "需要の余地",
       "What-if, monthhour, reverse": "逆潮流の余地",
       "What-if, monthhour, past": "▲{days}",
       "What-if, monthhour, past, read": "運用マージンを超える日が{days}日",
       "What-if, curtailment grid": "抑制が生じる時期",
-      "What-if, curtailment grid, intro": "各月の各時刻に抑制される電力量と、抑制が生じる時間数です。推計にもとづく1つの配変の1年分であり、電力会社の抑制見通しや提示ではありません。",
+      "What-if, curtailment grid, intro":
+        "各月の各時刻に抑制される電力量と、抑制が生じる時間数です。推計にもとづく1つの配変の1年分であり、電力会社の抑制見通しや提示ではありません。",
       "What-if, curtailment grid, caption": "月×時刻の抑制、{side}({unit})",
       "What-if, curtailment grid, flexible": "ノンファーム型接続の負荷",
       "What-if, curtailment grid, pv": "追加する太陽光",
       "What-if, curtailment grid, side": "抑制の対象",
       "What-if, curtailment grid, hours": "({hours}時間)",
       "What-if, curtailment grid, hours, read": "抑制される時間は{hours}時間",
-      "What-if, curtailment grid, before": "この試算は、時刻別の抑制を保存する前に実行されました。抑制が生じる時期を見るには、もう一度試算してください。",
+      "What-if, curtailment grid, before":
+        "この試算は、時刻別の抑制を保存する前に実行されました。抑制が生じる時期を見るには、もう一度試算してください。",
       "What-if, curtailment grid, none": "この試算では、抑制される時間はありません。",
       "What-if, hourly, month": "月",
       "What-if, hourly, highest": "{side}の最大",
       "What-if, hourly, lowest": "{side}の最小",
       "What-if, hourly, margin": "運用マージン",
-      "What-if, hourly, different base case": "この試算は以前に公開した推計にもとづくため、その時間別の結果を現在の1年間に加えません。表示するには、事業をもう一度試算してください。",
-      "What-if, hourly, curtailed": "pv_curtailed_kw は追加した太陽光のうちその時間に抑制される出力、load_curtailed_kw はノンファーム型接続で追加した負荷のうち抑制される分で、単位はkWです。太陽光と需要の変化は抑制した後の値です。これらの列ができる前に保存した試算では空欄です。試算による推計であり、電力会社の出力抑制の見込みや提示ではありません。",
-      "What-if, hourly, not served": "この試算は、時間別の結果を保存する配変の数の上限を超えるため、時間別の結果を表示しません。上の集計は表示しています。",
+      "What-if, hourly, different base case":
+        "この試算は以前に公開した推計にもとづくため、その時間別の結果を現在の1年間に加えません。表示するには、事業をもう一度試算してください。",
+      "What-if, hourly, curtailed":
+        "pv_curtailed_kw は追加した太陽光のうちその時間に抑制される出力、load_curtailed_kw はノンファーム型接続で追加した負荷のうち抑制される分で、単位はkWです。太陽光と需要の変化は抑制した後の値です。これらの列ができる前に保存した試算では空欄です。試算による推計であり、電力会社の出力抑制の見込みや提示ではありません。",
+      "What-if, hourly, not served":
+        "この試算は、時間別の結果を保存する配変の数の上限を超えるため、時間別の結果を表示しません。上の集計は表示しています。",
       "What-if, limiting": "制約となる時間",
-      "What-if, limiting, intro": "事業ありの1年間のうち、順方向と逆方向のどちらかで運用マージンに最も近づく、または最も大きく超える時間です。配変の運用容量だけと比べた結果であり、線路の熱容量、電圧、保護、N-1は見ていません。",
+      "What-if, limiting, intro":
+        "事業ありの1年間のうち、順方向と逆方向のどちらかで運用マージンに最も近づく、または最も大きく超える時間です。配変の運用容量だけと比べた結果であり、線路の熱容量、電圧、保護、N-1は見ていません。",
       "What-if, limiting, side": "運用マージンの側",
       "What-if, limiting, hour": "日時",
       "What-if, limiting, at": "{date} {hh}時",
@@ -1306,7 +1561,8 @@ export const SERVED_COPY: Copy = {
       "What-if, limiting, first past": "運用マージンを初めて超える時間",
       "What-if, limiting, never past": "この側では、1年間のどの時間も運用マージンを超えません。",
       "What-if, assumptions": "試算の前提",
-      "What-if, assumptions, intro": "この試算に用いた入力を、単位と出どころとともに並べ、推計のもとになった公開の出典を添えています。この1件の試算を説明するものであり、順位づけや判定ではなく、接続検討に用いる入力でもありません。",
+      "What-if, assumptions, intro":
+        "この試算に用いた入力を、単位と出どころとともに並べ、推計のもとになった公開の出典を添えています。この1件の試算を説明するものであり、順位づけや判定ではなく、接続検討に用いる入力でもありません。",
       "What-if, assumptions, item": "前提",
       "What-if, assumptions, value": "値",
       "What-if, assumptions, station": "{name}({key})",
@@ -1315,7 +1571,8 @@ export const SERVED_COPY: Copy = {
       "What-if, assumptions, duration": "最大出力で続く時間",
       "What-if, assumptions, weather year": "気象年",
       "What-if, assumptions, data date": "データの時点",
-      "What-if, assumptions, margin, not served": "表示しません。この試算の時間別の結果を提供していないため、運用マージンも示しません。",
+      "What-if, assumptions, margin, not served":
+        "表示しません。この試算の時間別の結果を提供していないため、運用マージンも示しません。",
       "What-if, assumptions, spec": "試算条件のハッシュ",
       "What-if, assumptions, vintage": "{provides}。保有しているファイルの日付:{dates}",
       "What-if, assumptions, entered": "入力値",
@@ -1337,63 +1594,75 @@ export const SERVED_COPY: Copy = {
       "What-if, report, monthhour": "事業ありの月×時刻の余地、{side}(MW、目安)",
       "What-if, report, sources": "規則と出典(目安)",
       "What-if, report, caveat": "この値が示すものと、その限界(目安)",
-      "What-if, report, footer": "試算レポート(目安)、接続検討ではありません・データの時点 {built}・{page}/{pages}ページ",
+      "What-if, report, footer":
+        "試算レポート(目安)、接続検討ではありません・データの時点 {built}・{page}/{pages}ページ",
       "What-if, storage hint": "蓄電池の規模の目安",
-      "What-if, storage hint, intro": "この試算の1年間について、順方向のネット潮流を運用マージン以下に保つ蓄電池の規模を、定めた一つの規則で求めた値です。運用マージンを超える分を放電し、それ以外の時間には潮流が運用マージンを超えない範囲で系統から充電します。この配変とこの試算についてのスクリーニングの値です。",
+      "What-if, storage hint, intro":
+        "この試算の1年間について、順方向のネット潮流を運用マージン以下に保つ蓄電池の規模を、定めた一つの規則で求めた値です。運用マージンを超える分を放電し、それ以外の時間には潮流が運用マージンを超えない範囲で系統から充電します。この配変とこの試算についてのスクリーニングの値です。",
       "What-if, storage hint, power": "出力(MW)",
       "What-if, storage hint, energy": "容量(MWh)",
       "What-if, storage hint, duration": "最大出力で続く時間(時間)",
       "What-if, storage hint, efficiency": "往復効率",
       "What-if, storage hint, beyond": "この規模は、試算で蓄電池として入力できる範囲を超えています。",
-      "What-if, storage hint, short": "この規則を満たす蓄電池はありません。1年間を通じて、運用マージンを下回る時間の充電では、運用マージンを超える電力量のうち{short} {unit}を補えません。",
+      "What-if, storage hint, short":
+        "この規則を満たす蓄電池はありません。1年間を通じて、運用マージンを下回る時間の充電では、運用マージンを超える電力量のうち{short} {unit}を補えません。",
       "What-if, storage hint, none": "この試算には蓄電池の規模の目安がありません。この機能より前の試算です。",
-      "What-if, storage hint, caveat": "この規模の蓄電池をピークカット運転とし、ほかの事業の後に並べて試算すると、端数の誤差の範囲でこの目安が再現されます。接続検討ではありません。"
-    }
-  },
-  "claims": {
-    "en": {
-      "headroom-indicative.text": "Indicative headroom is a screening value from each substation's operating capacity and this project's estimated hourly net flow; it is not an engineering study and not the available capacity a utility publishes.",
-      "headroom-indicative.caveat": "Indicative headroom is a screening value from each substation's operating capacity and this project's estimated hourly net flow. It is a screening bound on thermal capacity only. It does not test voltage, which on a long feeder can limit connection first, so the value may overstate what can be connected; it also leaves out the thermal limits of lines, protection and loss of a circuit (N-1), and it is not at feeder level. It is least reliable for substations with large, sparsely populated estimated service areas. It is not the available capacity a utility publishes, and it does not replace the utility's connection study. Outside the Tokyo area the estimated levels rest on two constants fitted in Tokyo, whose inputs cannot be rebuilt or checked today. Where no published flow set a substation's level, its estimated level comes from its equipment capacity, so its load headroom would only restate that capacity: no load headroom is shown for it."
+      "What-if, storage hint, caveat":
+        "この規模の蓄電池をピークカット運転とし、ほかの事業の後に並べて試算すると、端数の誤差の範囲でこの目安が再現されます。接続検討ではありません。",
     },
-    "ja": {
-      "headroom-indicative.text": "接続余地の目安は、各配変の運用容量と、本プロジェクトが推計した時間別のネット潮流から求めたスクリーニング用の値です。工学的な検討ではなく、電力会社が公開している空容量でもありません。",
-      "headroom-indicative.caveat": "接続余地の目安は、各配変の運用容量と、本プロジェクトが推計した時間別のネット潮流から求めたスクリーニング用の値です。熱容量だけを見た上限で、電圧は確かめていません。配電線が長いと電圧が先に接続を制約することがあるため、この値は接続できる量を多めに示すことがあります。線路の熱容量、保護、1回線故障(N-1)も考慮しておらず、配電線単位の値でもありません。推定供給区域が広く人口がまばらな配変では、最も当てになりません。電力会社が公開している空容量ではなく、電力会社の接続検討に代わるものでもありません。東京エリア以外の推計の水準は、東京で求めた2つの定数に基づいており、その入力は現在、作り直すことも確かめることもできません。公開された潮流で水準が決まっていない配変では、推計の水準が設備容量から来ているため、需要の余地は容量を言い直すだけになります。そのため、その配変には需要の余地を表示しません。"
-    }
   },
-  "account": {
-    "en": {
+  claims: {
+    en: {
+      "headroom-indicative.text":
+        "Indicative headroom is a screening value from each substation's operating capacity and this project's estimated hourly net flow; it is not an engineering study and not the available capacity a utility publishes.",
+      "headroom-indicative.caveat":
+        "Indicative headroom is a screening value from each substation's operating capacity and this project's estimated hourly net flow. It is a screening bound on thermal capacity only. It does not test voltage, which on a long feeder can limit connection first, so the value may overstate what can be connected; it also leaves out the thermal limits of lines, protection and loss of a circuit (N-1), and it is not at feeder level. It is least reliable for substations with large, sparsely populated estimated service areas. It is not the available capacity a utility publishes, and it does not replace the utility's connection study. Outside the Tokyo area the estimated levels rest on two constants fitted in Tokyo, whose inputs cannot be rebuilt or checked today. Where no published flow set a substation's level, its estimated level comes from its equipment capacity, so its load headroom would only restate that capacity: no load headroom is shown for it.",
+    },
+    ja: {
+      "headroom-indicative.text":
+        "接続余地の目安は、各配変の運用容量と、本プロジェクトが推計した時間別のネット潮流から求めたスクリーニング用の値です。工学的な検討ではなく、電力会社が公開している空容量でもありません。",
+      "headroom-indicative.caveat":
+        "接続余地の目安は、各配変の運用容量と、本プロジェクトが推計した時間別のネット潮流から求めたスクリーニング用の値です。熱容量だけを見た上限で、電圧は確かめていません。配電線が長いと電圧が先に接続を制約することがあるため、この値は接続できる量を多めに示すことがあります。線路の熱容量、保護、1回線故障(N-1)も考慮しておらず、配電線単位の値でもありません。推定供給区域が広く人口がまばらな配変では、最も当てになりません。電力会社が公開している空容量ではなく、電力会社の接続検討に代わるものでもありません。東京エリア以外の推計の水準は、東京で求めた2つの定数に基づいており、その入力は現在、作り直すことも確かめることもできません。公開された潮流で水準が決まっていない配変では、推計の水準が設備容量から来ているため、需要の余地は容量を言い直すだけになります。そのため、その配変には需要の余地を表示しません。",
+    },
+  },
+  account: {
+    en: {
       "Header, signed in": "Signed in as {account}",
       "Header, sign out": "Sign out",
       "Header, sign in again": "Sign in again",
       "Sign-in failed": "Sign-in did not succeed. Try again, or contact the person who invited you.",
-      "Sign-in unreachable": "The sign-in page could not be reached. Try again in a few minutes, or contact the person who invited you.",
+      "Sign-in unreachable":
+        "The sign-in page could not be reached. Try again in a few minutes, or contact the person who invited you.",
       "Session expired": "Your session has expired. Sign in again to continue.",
       "Signed out": "You have signed out.",
       "Not signed in, heading": "Sign in to continue",
       "Not signed in, text": "These pages are for invited accounts only. Taking you to the sign-in page.",
       "Not signed in, link": "Go to the sign-in page",
       "No access, heading": "You do not have access to this page",
-      "No access, text": "Your account cannot open this page. If you think it should, contact the person who invited you.",
-      "No access, link": "Back to the Overview"
+      "No access, text":
+        "Your account cannot open this page. If you think it should, contact the person who invited you.",
+      "No access, link": "Back to the Overview",
     },
-    "ja": {
+    ja: {
       "Header, signed in": "{account}でログイン中",
       "Header, sign out": "ログアウト",
       "Header, sign in again": "もう一度ログイン",
       "Sign-in failed": "ログインできませんでした。もう一度お試しいただくか、招待した担当者にお問い合わせください。",
-      "Sign-in unreachable": "ログインのページに接続できませんでした。しばらくしてからもう一度お試しいただくか、招待した担当者にお問い合わせください。",
+      "Sign-in unreachable":
+        "ログインのページに接続できませんでした。しばらくしてからもう一度お試しいただくか、招待した担当者にお問い合わせください。",
       "Session expired": "ログインの有効期限が切れました。続けるには、もう一度ログインしてください。",
       "Signed out": "ログアウトしました。",
       "Not signed in, heading": "ログインしてください",
       "Not signed in, text": "このサイトは招待されたアカウント専用です。ログインのページに移動します。",
       "Not signed in, link": "ログインのページへ進む",
       "No access, heading": "このページを表示する権限がありません",
-      "No access, text": "このアカウントでは、このページを開けません。開けるはずの場合は、招待した担当者にお問い合わせください。",
-      "No access, link": "概要に戻る"
-    }
+      "No access, text":
+        "このアカウントでは、このページを開けません。開けるはずの場合は、招待した担当者にお問い合わせください。",
+      "No access, link": "概要に戻る",
+    },
   },
-  "shell": {
-    "en": {
+  shell: {
+    en: {
       "Shell, navigation, map": "Map",
       "Shell, navigation, register": "Register",
       "Shell, navigation, validation account": "Validation account",
@@ -1401,7 +1670,8 @@ export const SERVED_COPY: Copy = {
       "Shell, navigation, PV grid": "PV capacity (500 m)",
       "Shell, navigation, label": "Sections",
       "Shell, language switch": "日本語",
-      "Shell, landing line": "Estimated hourly net flow, total demand and PV for distribution substations across Japan's ten utility areas, FY2024. Find a substation on the map or by search, and open it to see its year.",
+      "Shell, landing line":
+        "Estimated hourly net flow, total demand and PV for distribution substations across Japan's ten utility areas, FY2024. Find a substation on the map or by search, and open it to see its year.",
       "Shell, landing line, dismiss": "Got it",
       "Shell, loading": "Loading…",
       "Shell, load failed": "This part of the page could not load. Reload the page to try again.",
@@ -1413,7 +1683,8 @@ export const SERVED_COPY: Copy = {
       "Panel, heading, year": "FY2024, hour by hour",
       "Panel, heading, typical days": "Typical days by month",
       "Panel, heading, sources and method": "Sources and method",
-      "Panel, sources and method, line": "Where this substation's values come from, and how the estimate is made, are on the About page. The validation account says what has been checked and what has not.",
+      "Panel, sources and method, line":
+        "Where this substation's values come from, and how the estimate is made, are on the About page. The validation account says what has been checked and what has not.",
       "Panel, action, show on map": "Show on the map",
       "Panel, action, open in register": "Open in the register",
       "Panel, action, copy link": "Copy link to this substation",
@@ -1423,40 +1694,54 @@ export const SERVED_COPY: Copy = {
       "Register, filter, all prefectures": "All prefectures",
       "About, heading": "About this site",
       "About, what this is, heading": "What this is",
-      "About, what this is, text": "An internal preview of the project's hourly estimate for distribution substations, for the project team only. It is not for publication, and consortium members cannot use it or its data yet.",
-      "About, what this is, text, member": "This project's hourly estimate of net flow, total demand and PV for each distribution substation, for consortium members who have signed in. Every value is an estimate, and each page says what it rests on.",
+      "About, what this is, text":
+        "An internal preview of the project's hourly estimate for distribution substations, for the project team only. It is not for publication, and consortium members cannot use it or its data yet.",
+      "About, what this is, text, member":
+        "This project's hourly estimate of net flow, total demand and PV for each distribution substation, for consortium members who have signed in. Every value is an estimate, and each page says what it rests on.",
       "About, sources, heading": "Sources",
-      "About, sources, intro": "Every recorded source, with its publisher, its terms and the date it was read, is listed under \"Sources and terms\".",
+      "About, sources, intro":
+        'Every recorded source, with its publisher, its terms and the date it was read, is listed under "Sources and terms".',
       "About, method, heading": "How the estimate is made",
-      "About, method, intro": "How the estimates are made is under \"Method\" in Docs, and how they compare with measurements, area by area, is under \"Validation\" in Monitoring.",
+      "About, method, intro":
+        'How the estimates are made is under "Method" in Docs, and how they compare with measurements, area by area, is under "Validation" in Monitoring.',
       "About, glossary, heading": "Terms used",
       "About, glossary, intro": "The Japanese and English terms these pages use, one term for each concept.",
       "About, data console, heading": "Data console (for the data team)",
-      "About, data console, text": "Lineage, data freshness and run history are on the data team's console, a separate site. It shows how the data behind these pages is built and how current it is.",
+      "About, data console, text":
+        "Lineage, data freshness and run history are on the data team's console, a separate site. It shows how the data behind these pages is built and how current it is.",
       "About, data console, link": "Open the data console",
-      "Map, attribution": "[GSI Tiles](https://maps.gsi.go.jp/development/ichiran.html) · Borders: MLIT N03, simplified; utility areas derived by this project",
-      "Map, attribution, shoreline": "Shoreline data is derived from: United States. National Imagery and Mapping Agency. \"Vector Map Level 0 (VMAP0).\" Bethesda, MD: Denver, CO: The Agency; USGS Information Services, 1997.",
+      "Map, attribution":
+        "[GSI Tiles](https://maps.gsi.go.jp/development/ichiran.html) · Borders: MLIT N03, simplified; utility areas derived by this project",
+      "Map, attribution, shoreline":
+        'Shoreline data is derived from: United States. National Imagery and Mapping Agency. "Vector Map Level 0 (VMAP0)." Bethesda, MD: Denver, CO: The Agency; USGS Information Services, 1997.',
       "Map, attribution, place names": "GSI optimal vector tiles",
       "Map, attribution, borders": "Borders: MLIT N03, simplified; utility areas derived by this project",
       "Map, place names note": "Place names on the map are in Japanese.",
-      "Map, tile source note": "The basemap comes from this site's own server. Your browser loads the map's place names directly from the tile server of the Geospatial Information Authority of Japan (GSI). The place names are optional: if they do not load, the map is drawn without them.",
+      "Map, tile source note":
+        "The basemap comes from this site's own server. Your browser loads the map's place names directly from the tile server of the Geospatial Information Authority of Japan (GSI). The place names are optional: if they do not load, the map is drawn without them.",
       "About, basemap and borders, heading": "Basemap and borders",
       "Validation account, English-only note": "The account below is in English only. The line above is its summary.",
-      "About, basemap and borders, text": "The basemap is drawn from a tile file kept on this site's own server: OpenStreetMap data, built in Protomaps' tile schema. The map credits it as \"Protomaps © OpenStreetMap contributors\", linked to OpenStreetMap's copyright page. The place names above the estimated service areas come from GSI's optimal vector tiles, a trial publication of the Geospatial Information Authority of Japan (GSI), which your browser reads directly from GSI; they are credited on the map. Only the names are drawn, in the same typeface as the rest of this site, and if they do not load the map is drawn without them. Prefecture borders are MLIT's administrative boundaries (N03, CC BY 4.0), simplified by this project. Utility-area borders are not official boundaries. Each is the outer edge of the merged estimated service areas of that utility's substations, which this project draws around the register's substations that have a location, clipped to a generalised coastline and simplified for the page. The borders are approximate, and the edge between two neighbouring utilities is this project's, not the utilities'.",
-      "Headline": "Hourly estimates for {kn:stations.headline} distribution substations, FY2024. The validation account says how many have been compared with measurements.",
+      "About, basemap and borders, text":
+        "The basemap is drawn from a tile file kept on this site's own server: OpenStreetMap data, built in Protomaps' tile schema. The map credits it as \"Protomaps © OpenStreetMap contributors\", linked to OpenStreetMap's copyright page. The place names above the estimated service areas come from GSI's optimal vector tiles, a trial publication of the Geospatial Information Authority of Japan (GSI), which your browser reads directly from GSI; they are credited on the map. Only the names are drawn, in the same typeface as the rest of this site, and if they do not load the map is drawn without them. Prefecture borders are MLIT's administrative boundaries (N03, CC BY 4.0), simplified by this project. Utility-area borders are not official boundaries. Each is the outer edge of the merged estimated service areas of that utility's substations, which this project draws around the register's substations that have a location, clipped to a generalised coastline and simplified for the page. The borders are approximate, and the edge between two neighbouring utilities is this project's, not the utilities'.",
+      Headline:
+        "Hourly estimates for {kn:stations.headline} distribution substations, FY2024. The validation account says how many have been compared with measurements.",
       "Map hint": "Click an estimated service area to open its substation's details.",
       "Map hint, dismiss": "Close the hint",
-      "Panel, before a choice": "Choose a substation to see its FY2024 hourly net flow, total demand and PV, its typical days by month, and its sources. Click its estimated service area on the map, or search by name, code or municipality.",
+      "Panel, before a choice":
+        "Choose a substation to see its FY2024 hourly net flow, total demand and PV, its typical days by month, and its sources. Click its estimated service area on the map, or search by name, code or municipality.",
       "Panel, details could not load": "This substation's details could not be read. Reload the page to try again.",
       "About, how to use, heading": "How to use",
       "About, how to use, language": "Choose 日本語 or English from the language menu. The pages remember the choice.",
-      "About, how to use, open": "Open a substation by clicking its estimated service area on the map, or by searching for its name, code or municipality.",
-      "About, how to use, time": "On the net-flow map, move the slider or press Play to step through the year hour by hour. Drag across the year chart to zoom the charts; the map does not change.",
-      "About, how to use, register": "The register, under Data, lists every substation with an estimate and finds one by name, code or municipality.",
+      "About, how to use, open":
+        "Open a substation by clicking its estimated service area on the map, or by searching for its name, code or municipality.",
+      "About, how to use, time":
+        "On the net-flow map, move the slider or press Play to step through the year hour by hour. Drag across the year chart to zoom the charts; the map does not change.",
+      "About, how to use, register":
+        "The register, under Data, lists every substation with an estimate and finds one by name, code or municipality.",
       "Sources, terms, more": "More",
-      "Sources, terms, less": "Less"
+      "Sources, terms, less": "Less",
     },
-    "ja": {
+    ja: {
       "Shell, navigation, map": "地図",
       "Shell, navigation, register": "台帳",
       "Shell, navigation, validation account": "検証の説明",
@@ -1464,7 +1749,8 @@ export const SERVED_COPY: Copy = {
       "Shell, navigation, PV grid": "太陽光の認定容量(500mメッシュ)",
       "Shell, navigation, label": "メニュー",
       "Shell, language switch": "English",
-      "Shell, landing line": "全国10エリアの配電用変電所(配変)について、2024年度の時間別のネット潮流・総需要・太陽光発電を推計しています。地図または検索で配変を探し、開くと1年間の推移を確認できます。",
+      "Shell, landing line":
+        "全国10エリアの配電用変電所(配変)について、2024年度の時間別のネット潮流・総需要・太陽光発電を推計しています。地図または検索で配変を探し、開くと1年間の推移を確認できます。",
       "Shell, landing line, dismiss": "閉じる",
       "Shell, loading": "読み込み中…",
       "Shell, load failed": "この部分を読み込めませんでした。ページを再読み込みしてください。",
@@ -1476,7 +1762,8 @@ export const SERVED_COPY: Copy = {
       "Panel, heading, year": "2024年度の時間別推移",
       "Panel, heading, typical days": "月別の代表的な日",
       "Panel, heading, sources and method": "出典と推計方法",
-      "Panel, sources and method, line": "この配変の値の出典と推計の方法は「このサイトについて」に記載しています。何が確認済みで何が未確認かは「検証の説明」に記載しています。",
+      "Panel, sources and method, line":
+        "この配変の値の出典と推計の方法は「このサイトについて」に記載しています。何が確認済みで何が未確認かは「検証の説明」に記載しています。",
       "Panel, action, show on map": "地図で表示",
       "Panel, action, open in register": "台帳で見る",
       "Panel, action, copy link": "この配変へのリンクをコピー",
@@ -1486,78 +1773,103 @@ export const SERVED_COPY: Copy = {
       "Register, filter, all prefectures": "すべての都道府県",
       "About, heading": "このサイトについて",
       "About, what this is, heading": "このサイトの位置づけ",
-      "About, what this is, text": "配変ごとの時間別推計を、プロジェクトチーム内で確認するための内部プレビューです。公開用ではなく、コンソーシアムの会員はまだこのサイトとそのデータを利用できません。",
-      "About, what this is, text, member": "本プロジェクトが推計した、配変ごとの時間別のネット潮流・総需要・太陽光発電です。ログインしたコンソーシアムの会員が利用できます。値はすべて推計値で、何に基づくかは各ページに示しています。",
+      "About, what this is, text":
+        "配変ごとの時間別推計を、プロジェクトチーム内で確認するための内部プレビューです。公開用ではなく、コンソーシアムの会員はまだこのサイトとそのデータを利用できません。",
+      "About, what this is, text, member":
+        "本プロジェクトが推計した、配変ごとの時間別のネット潮流・総需要・太陽光発電です。ログインしたコンソーシアムの会員が利用できます。値はすべて推計値で、何に基づくかは各ページに示しています。",
       "About, sources, heading": "出典",
-      "About, sources, intro": "記録のあるすべての出典を、公表元・利用条件・確認日とともに「出典と利用条件」に一覧しています。",
+      "About, sources, intro":
+        "記録のあるすべての出典を、公表元・利用条件・確認日とともに「出典と利用条件」に一覧しています。",
       "About, method, heading": "推計の方法",
-      "About, method, intro": "推計の作り方は「資料」の「推計方法」に、エリアごとの実測との照合は「モニタリング」の「検証」に記載しています。",
+      "About, method, intro":
+        "推計の作り方は「資料」の「推計方法」に、エリアごとの実測との照合は「モニタリング」の「検証」に記載しています。",
       "About, glossary, heading": "用語",
-      "About, glossary, intro": "これらのページで使っている日本語と英語の用語です。1つの概念に1つの用語を使っています。",
+      "About, glossary, intro":
+        "これらのページで使っている日本語と英語の用語です。1つの概念に1つの用語を使っています。",
       "About, data console, heading": "データ管理画面(データ担当向け)",
-      "About, data console, text": "これらのページのデータがどのように作られ、どれだけ新しいか、処理がいつ実行されたかは、データ担当向けの別サイト「データ管理画面」で確認できます。",
+      "About, data console, text":
+        "これらのページのデータがどのように作られ、どれだけ新しいか、処理がいつ実行されたかは、データ担当向けの別サイト「データ管理画面」で確認できます。",
       "About, data console, link": "データ管理画面を開く",
-      "Map, attribution": "[地理院タイル](https://maps.gsi.go.jp/development/ichiran.html)・境界:国土数値情報 行政区域(N03)を簡略化、エリアの境界は本プロジェクトが作成",
-      "Map, attribution, shoreline": "Shoreline data is derived from: United States. National Imagery and Mapping Agency. \"Vector Map Level 0 (VMAP0).\" Bethesda, MD: Denver, CO: The Agency; USGS Information Services, 1997.",
+      "Map, attribution":
+        "[地理院タイル](https://maps.gsi.go.jp/development/ichiran.html)・境界:国土数値情報 行政区域(N03)を簡略化、エリアの境界は本プロジェクトが作成",
+      "Map, attribution, shoreline":
+        'Shoreline data is derived from: United States. National Imagery and Mapping Agency. "Vector Map Level 0 (VMAP0)." Bethesda, MD: Denver, CO: The Agency; USGS Information Services, 1997.',
       "Map, attribution, place names": "国土地理院最適化ベクトルタイル",
       "Map, attribution, borders": "境界:国土数値情報 行政区域(N03)を簡略化、エリアの境界は本プロジェクトが作成",
-      "Map, tile source note": "背景地図はこのサイトのサーバから読み込みます。地図上の地名は、閲覧者のブラウザが国土地理院のタイルサーバから直接読み込みます。地名は補助的な表示で、読み込めない場合は地名なしで地図を描きます。",
+      "Map, tile source note":
+        "背景地図はこのサイトのサーバから読み込みます。地図上の地名は、閲覧者のブラウザが国土地理院のタイルサーバから直接読み込みます。地名は補助的な表示で、読み込めない場合は地名なしで地図を描きます。",
       "About, basemap and borders, heading": "背景地図と境界",
       "Validation account, English-only note": "以下の説明は英語のみです。上の1行がその要約です。",
-      "About, basemap and borders, text": "背景地図は、このサイトのサーバに置いたタイルのファイルから描いています。データはOpenStreetMapのもので、Protomapsのタイルの形式で作られています。地図上には「Protomaps © OpenStreetMap contributors」と出典を記載し、OpenStreetMapの著作権のページにリンクしています。推定供給区域の上に示す地名は、国土地理院が試験公開している最適化ベクトルタイルによるもので、閲覧者のブラウザが国土地理院から直接読み込み、地図上に出典を記載しています。描くのは地名だけで、字体はこのサイトのほかの文字と同じです。地名を読み込めない場合は、地名なしで地図を描きます。都道府県の境界は国土交通省の国土数値情報 行政区域(N03、CC BY 4.0)を本プロジェクトが簡略化したものです。エリアの境界は公式の境界ではありません。各電力会社の配変の推定供給区域(位置の分かる台帳の配変をもとに本プロジェクトが作成)をつなぎ合わせた外縁を、一般化した海岸線で切り取り、表示用に簡略化したものです。境界はおおよそのもので、隣り合う電力会社の間の境界は本プロジェクトによるもので、電力会社が示したものではありません。",
-      "Headline": "全国10エリアの配電用変電所(配変){kn:stations.headline}か所の、2024年度の時間別推計です。実測と照合した配変の数とエリアは「検証の説明」に記載しています。",
+      "About, basemap and borders, text":
+        "背景地図は、このサイトのサーバに置いたタイルのファイルから描いています。データはOpenStreetMapのもので、Protomapsのタイルの形式で作られています。地図上には「Protomaps © OpenStreetMap contributors」と出典を記載し、OpenStreetMapの著作権のページにリンクしています。推定供給区域の上に示す地名は、国土地理院が試験公開している最適化ベクトルタイルによるもので、閲覧者のブラウザが国土地理院から直接読み込み、地図上に出典を記載しています。描くのは地名だけで、字体はこのサイトのほかの文字と同じです。地名を読み込めない場合は、地名なしで地図を描きます。都道府県の境界は国土交通省の国土数値情報 行政区域(N03、CC BY 4.0)を本プロジェクトが簡略化したものです。エリアの境界は公式の境界ではありません。各電力会社の配変の推定供給区域(位置の分かる台帳の配変をもとに本プロジェクトが作成)をつなぎ合わせた外縁を、一般化した海岸線で切り取り、表示用に簡略化したものです。境界はおおよそのもので、隣り合う電力会社の間の境界は本プロジェクトによるもので、電力会社が示したものではありません。",
+      Headline:
+        "全国10エリアの配電用変電所(配変){kn:stations.headline}か所の、2024年度の時間別推計です。実測と照合した配変の数とエリアは「検証の説明」に記載しています。",
       "Map hint": "推定供給区域をクリックすると、その配変の詳細が開きます。",
       "Map hint, dismiss": "ヒントを閉じる",
-      "Panel, before a choice": "配変を選ぶと、2024年度の時間別のネット潮流・総需要・太陽光発電、月別の代表的な日、出典が表示されます。地図上の推定供給区域をクリックするか、配変名・コード・市区町村名で検索してください。",
+      "Panel, before a choice":
+        "配変を選ぶと、2024年度の時間別のネット潮流・総需要・太陽光発電、月別の代表的な日、出典が表示されます。地図上の推定供給区域をクリックするか、配変名・コード・市区町村名で検索してください。",
       "Panel, details could not load": "この配変の詳細を読み込めませんでした。ページを再読み込みしてください。",
       "About, how to use, heading": "使い方",
       "About, how to use, language": "言語メニューで日本語またはEnglishを選びます。選んだ言語は次回以降も使われます。",
-      "About, how to use, open": "地図上の推定供給区域をクリックするか、配変名・コード・市区町村名で検索すると、その配変の詳細が開きます。",
-      "About, how to use, time": "ネット潮流の地図では、スライダーを動かすか「再生」を押すと、1年間を1時間ずつ順に表示します。年間のグラフ上をドラッグするとグラフが拡大します。地図は変わりません。",
-      "About, how to use, register": "「データ」の台帳には、推計のあるすべての配変が載っており、配変名・コード・市区町村名で探せます。",
+      "About, how to use, open":
+        "地図上の推定供給区域をクリックするか、配変名・コード・市区町村名で検索すると、その配変の詳細が開きます。",
+      "About, how to use, time":
+        "ネット潮流の地図では、スライダーを動かすか「再生」を押すと、1年間を1時間ずつ順に表示します。年間のグラフ上をドラッグするとグラフが拡大します。地図は変わりません。",
+      "About, how to use, register":
+        "「データ」の台帳には、推計のあるすべての配変が載っており、配変名・コード・市区町村名で探せます。",
       "Sources, terms, more": "続きを表示",
       "Sources, terms, less": "閉じる",
       "utility area": "一般送配電事業者1社の送配電網が受け持つ、全国10の区域の1つです。都道府県とは異なります。",
       "net flow": "計量器で見える値です。需要から、需要家側(計量器の内側)の太陽光発電を差し引いたものです。",
       "total demand": "ネット潮流に太陽光発電を加えたものです。太陽光発電がなかった場合の消費量に当たります。",
       "relative to the annual mean": "ある値を同じ場所の年間平均で割った百分率です。エリアの間の比較に使います。",
-      "internal preview": "プロジェクトチーム内だけで使うページで、公表用ではありません。該当するページにはすべて、その旨の帯を表示しています。",
-      "basemap": "本プロジェクトのレイヤーの下に描く地図です。国土地理院の淡色地図を使い、出典を地図上に示しています。",
-      "utility-area border": "ページ上では、1社の推定供給区域をまとめた外縁を、簡略化した海岸線で切り取り、単純化したものです。本プロジェクトが作成したもので、公式の境界ではありません。おおよその線であり、隣り合う2社の間の線は本プロジェクトによるものです。2社が接する所では、隣り合う配変の中間を通ります。"
-    }
+      "internal preview":
+        "プロジェクトチーム内だけで使うページで、公表用ではありません。該当するページにはすべて、その旨の帯を表示しています。",
+      basemap: "本プロジェクトのレイヤーの下に描く地図です。国土地理院の淡色地図を使い、出典を地図上に示しています。",
+      "utility-area border":
+        "ページ上では、1社の推定供給区域をまとめた外縁を、簡略化した海岸線で切り取り、単純化したものです。本プロジェクトが作成したもので、公式の境界ではありません。おおよその線であり、隣り合う2社の間の線は本プロジェクトによるものです。2社が接する所では、隣り合う配変の中間を通ります。",
+    },
   },
   "hourly-lead-view": {
-    "en": {
+    en: {
       "Tab title": "Hourly net flow map",
-      "Title": "Hourly net flow by estimated service area, FY2024 (estimate)",
-      "Subtitle": "Net flow is demand minus behind-the-meter PV, as a substation's meter would see it. Values below zero are shown in blue",
+      Title: "Hourly net flow by estimated service area, FY2024 (estimate)",
+      Subtitle:
+        "Net flow is demand minus behind-the-meter PV, as a substation's meter would see it. Values below zero are shown in blue",
       "Quantity label": "Net flow (MW)",
       "Aggregation unit, heading": "Sum to",
       "Aggregation unit, options": "Estimated service area · Municipality · Prefecture · 500 m cell",
-      "Aggregation unit, note": "Each unit's value is summed hour by hour from the 500 m cells whose centres fall inside it",
-      "Aggregation unit, note, estimated service area": "Each estimated service area shows its substation's hourly estimate. A series shared with another substation is marked in words",
+      "Aggregation unit, note":
+        "Each unit's value is summed hour by hour from the 500 m cells whose centres fall inside it",
+      "Aggregation unit, note, estimated service area":
+        "Each estimated service area shows its substation's hourly estimate. A series shared with another substation is marked in words",
       "Legend, colours": "Blue: net flow below zero · White: zero · Red: forward flow",
       "Legend, scale note": "Colour scale capped at the 95th percentile of the values shown",
       "Legend, blank": "Blank: no series shown, not zero",
       "Time bar, heading": "FY2024, April to March",
-      "Time bar, instruction": "Drag across the bar to choose a period, or click once for a single day. The map shows the mean of the hourly values over the period",
+      "Time bar, instruction":
+        "Drag across the bar to choose a period, or click once for a single day. The map shows the mean of the hourly values over the period",
       "Time bar, single day": "Single day",
       "Time bar, period": "{start} to {end} ({n} days)",
       "Day or hour toggle": "Daily · Hourly",
       "Daily statistic, heading": "Show each day as",
       "Daily statistic, options": "Highest net flow (daily maximum) · Lowest net flow (daily minimum) · Daily mean",
-      "Daily statistic, help: peak forward flow": "The hour of the day with the highest net flow, for the size and timing of forward-flow peaks. It is below zero on a day when net flow is below zero in every hour; on such a day, see the lowest net flow, which shows the hour farthest below zero",
-      "Daily statistic, help: lowest net flow": "The hour of the day with the lowest net flow. It can be below zero: in some hours local PV exceeds demand, and at some substations the estimate shows total demand below zero; see the note below",
+      "Daily statistic, help: peak forward flow":
+        "The hour of the day with the highest net flow, for the size and timing of forward-flow peaks. It is below zero on a day when net flow is below zero in every hour; on such a day, see the lowest net flow, which shows the hour farthest below zero",
+      "Daily statistic, help: lowest net flow":
+        "The hour of the day with the lowest net flow. It can be below zero: in some hours local PV exceeds demand, and at some substations the estimate shows total demand below zero; see the note below",
       "Daily statistic, help: daily mean": "The day's average, for energy over the day",
       "Hourly view, note": "Hour {hh}:00 on {date}",
       "Playback button": "Play",
       "Pause button": "Pause",
       "Playback speed": "Speed: slow · normal · fast",
       "Custom-area total, button": "Draw an area and total it",
-      "Custom-area total, instruction": "Drag on the map to draw an area. The total covers the cells whose centres fall inside it",
+      "Custom-area total, instruction":
+        "Drag on the map to draw an area. The total covers the cells whose centres fall inside it",
       "Custom-area total, empty": "The area you drew contains no cells with values",
       "Custom-area total, result rows": "Total · Mean · Median · Minimum / maximum",
-      "Custom-area total, footnote": "Cells are included when their centre falls inside the area. Any outline is totalled the same way",
+      "Custom-area total, footnote":
+        "Cells are included when their centre falls inside the area. Any outline is totalled the same way",
       "Utility borders, toggle": "Utility area borders",
       "Search, placeholder": "Find a substation or municipality",
       "Search, no result": "No substation or municipality by that name",
@@ -1574,53 +1886,70 @@ export const SERVED_COPY: Copy = {
       "Hover, no series": "Series not available. The area is left blank, which does not mean zero flow",
       "Time series panel, heading": "Hourly series for {area name}",
       "Time series, absolute or relative": "Absolute (MW) · Relative to the annual mean (%)",
-      "Time series, relative help": "Each value divided by the same area's annual mean. Use it for cross-area comparison, so that the largest areas do not dominate.",
+      "Time series, relative help":
+        "Each value divided by the same area's annual mean. Use it for cross-area comparison, so that the largest areas do not dominate.",
       "Time series panel, heading, no area picked": "Hourly net flow by utility area.",
-      "Time series, relative axis note": "Percent of each utility area's own annual mean over FY2024; 100 is the mean. Seven days around the day chosen on the time bar, centred on it except near either end of FY2024, where the window stays inside the year.",
-      "Time series, relative not meaningful": "Relative to the annual mean is not shown for {area name}: a ratio to its annual mean would not be meaningful. The absolute line is still shown.",
-      "Time series, relative help, rule": "The relative line is not drawn for a utility area whose annual mean is zero or below, or smaller than one tenth of its largest hourly value, above or below zero.",
-      "Time series, area line basis": "Each line adds up, hour by hour, the estimates for the utility area's substations in the register. It is drawn to compare shapes across areas and is not the area total in the consistency check.",
-      "Negative-demand note": "In some hours the estimate shows total demand below zero at some substations. Where a substation's flow is measured, the cause is that measured flow reversing, carried into the estimate; for the other substations the pattern is probably carried over from measured substations, which is not shown. PV is not the main cause. It is counted, not corrected.",
+      "Time series, relative axis note":
+        "Percent of each utility area's own annual mean over FY2024; 100 is the mean. Seven days around the day chosen on the time bar, centred on it except near either end of FY2024, where the window stays inside the year.",
+      "Time series, relative not meaningful":
+        "Relative to the annual mean is not shown for {area name}: a ratio to its annual mean would not be meaningful. The absolute line is still shown.",
+      "Time series, relative help, rule":
+        "The relative line is not drawn for a utility area whose annual mean is zero or below, or smaller than one tenth of its largest hourly value, above or below zero.",
+      "Time series, area line basis":
+        "Each line adds up, hour by hour, the estimates for the utility area's substations in the register. It is drawn to compare shapes across areas and is not the area total in the consistency check.",
+      "Negative-demand note":
+        "In some hours the estimate shows total demand below zero at some substations. Where a substation's flow is measured, the cause is that measured flow reversing, carried into the estimate; for the other substations the pattern is probably carried over from measured substations, which is not shown. PV is not the main cause. It is counted, not corrected.",
       "Negative-demand note, tail": "Units that sum those substations include these hours.",
       "Status, series not read": "The hourly values could not be read. Reload the page to try again",
       "Status, needs a standard browser": "The hourly values load in a standard browser",
-      "Values notice": "All values are preliminary calculations from the FY2024 estimate (preliminary). They are not published figures.",
-      "Values notice, display rounding": "They are shown to three significant figures; the stored values are not rounded.",
-      "Validation line": "The estimate is calibrated against measurements in the Tokyo area only. The load factor fitted there, scaled by a fixed adjustment for each area's industry and household mix, and a closure factor that makes the summed level match the measured Tokyo total, are carried to every area, so each area's level rests on those two Tokyo constants. Substation locations, which feed the estimate, come for most Tokyo substations from internal source files whose provenance is still being established, and for many others from a third party's web map whose terms we could not find. Everything else comes from public data, published flow included. Some substations are compared with measurements; most are not yet validated. No hourly or daily accuracy is stated.",
-      "Levels note": "Outside the Tokyo area, levels rest on two constants fitted in Tokyo: the load factor, scaled by a fixed adjustment for each area, and the closure factor on the level. The inputs to that adjustment cannot be rebuilt or checked today, and no date is set to rebuild them.",
-      "Source line": "Source: this project's FY2024 estimate (preliminary)"
+      "Values notice":
+        "All values are preliminary calculations from the FY2024 estimate (preliminary). They are not published figures.",
+      "Values notice, display rounding":
+        "They are shown to three significant figures; the stored values are not rounded.",
+      "Validation line":
+        "The estimate is calibrated against measurements in the Tokyo area only. The load factor fitted there, scaled by a fixed adjustment for each area's industry and household mix, and a closure factor that makes the summed level match the measured Tokyo total, are carried to every area, so each area's level rests on those two Tokyo constants. Substation locations, which feed the estimate, come for most Tokyo substations from internal source files whose provenance is still being established, and for many others from a third party's web map whose terms we could not find. Everything else comes from public data, published flow included. Some substations are compared with measurements; most are not yet validated. No hourly or daily accuracy is stated.",
+      "Levels note":
+        "Outside the Tokyo area, levels rest on two constants fitted in Tokyo: the load factor, scaled by a fixed adjustment for each area, and the closure factor on the level. The inputs to that adjustment cannot be rebuilt or checked today, and no date is set to rebuild them.",
+      "Source line": "Source: this project's FY2024 estimate (preliminary)",
     },
-    "ja": {
+    ja: {
       "Tab title": "時間別ネット潮流マップ",
-      "Title": "推定供給区域別の時間別ネット潮流(2024年度・推計)",
-      "Subtitle": "ネット潮流は、需要から需要家側の太陽光発電を差し引いた値で、配電用変電所(配変)の計量点で見える潮流にあたります。ネット潮流が負の値は青で示します。",
+      Title: "推定供給区域別の時間別ネット潮流(2024年度・推計)",
+      Subtitle:
+        "ネット潮流は、需要から需要家側の太陽光発電を差し引いた値で、配電用変電所(配変)の計量点で見える潮流にあたります。ネット潮流が負の値は青で示します。",
       "Quantity label": "ネット潮流(MW)",
       "Aggregation unit, heading": "集約単位",
       "Aggregation unit, options": "推定供給区域・市区町村・都道府県・500 mメッシュ",
       "Aggregation unit, note": "各単位の値は、中心点がその中にある500 mメッシュの値を時刻ごとに合計したものです。",
-      "Aggregation unit, note, estimated service area": "各推定供給区域には、その配変の時間別の推計値を表示します。他の配変と系列を共有している配変では、共有している系列を表示し、その旨を文字で示します。",
+      "Aggregation unit, note, estimated service area":
+        "各推定供給区域には、その配変の時間別の推計値を表示します。他の配変と系列を共有している配変では、共有している系列を表示し、その旨を文字で示します。",
       "Legend, colours": "青:ネット潮流が負・白:ゼロ・赤:順潮流",
       "Legend, scale note": "色の上限は、表示中の値の95パーセンタイルです。",
       "Legend, blank": "色なし:系列を表示していない区域です。ゼロではありません。",
       "Time bar, heading": "2024年度(4月〜3月)",
-      "Time bar, instruction": "バーをドラッグして期間を選ぶか、1回クリックして1日を選びます。地図には期間中の毎時の値の平均を表示します。",
+      "Time bar, instruction":
+        "バーをドラッグして期間を選ぶか、1回クリックして1日を選びます。地図には期間中の毎時の値の平均を表示します。",
       "Time bar, single day": "1日",
       "Time bar, period": "{start}〜{end}({n}日間)",
       "Day or hour toggle": "日別・時間別",
       "Daily statistic, heading": "1日の代表値",
       "Daily statistic, options": "日最大ネット潮流・日最小ネット潮流・日平均",
-      "Daily statistic, help: peak forward flow": "その日、ネット潮流が最も大きくなる時刻の値です。順潮流のピークの大きさと時刻の把握に使います。その日のすべての時間帯でネット潮流が負の場合は、この値も負になります。そのような日は、ネット潮流が最も大きく負になる時刻を示す日最小ネット潮流をご覧ください。",
-      "Daily statistic, help: lowest net flow": "その日、ネット潮流が最も小さくなる時刻の値です。負になることがあります。その配変の太陽光発電が需要を上回る時間帯のほか、推計の総需要が負になる配変もあります。下の注記をご覧ください。",
+      "Daily statistic, help: peak forward flow":
+        "その日、ネット潮流が最も大きくなる時刻の値です。順潮流のピークの大きさと時刻の把握に使います。その日のすべての時間帯でネット潮流が負の場合は、この値も負になります。そのような日は、ネット潮流が最も大きく負になる時刻を示す日最小ネット潮流をご覧ください。",
+      "Daily statistic, help: lowest net flow":
+        "その日、ネット潮流が最も小さくなる時刻の値です。負になることがあります。その配変の太陽光発電が需要を上回る時間帯のほか、推計の総需要が負になる配変もあります。下の注記をご覧ください。",
       "Daily statistic, help: daily mean": "その日の平均値です。1日を通したエネルギー量の把握に使います。",
       "Hourly view, note": "{date} {hh}時",
       "Playback button": "再生",
       "Pause button": "一時停止",
       "Playback speed": "速度:遅い・標準・速い",
       "Custom-area total, button": "範囲を描いて集計",
-      "Custom-area total, instruction": "地図上をドラッグして範囲を描きます。中心点が範囲内にあるメッシュを集計します。",
+      "Custom-area total, instruction":
+        "地図上をドラッグして範囲を描きます。中心点が範囲内にあるメッシュを集計します。",
       "Custom-area total, empty": "描いた範囲に、値のあるメッシュがありません。",
       "Custom-area total, result rows": "合計・平均・中央値・最小/最大",
-      "Custom-area total, footnote": "中心点が範囲内にあるメッシュを対象にしています。どのような形の範囲でも同じ方法で集計します。",
+      "Custom-area total, footnote":
+        "中心点が範囲内にあるメッシュを対象にしています。どのような形の範囲でも同じ方法で集計します。",
       "Utility borders, toggle": "エリアの境界",
       "Search, placeholder": "配変名・市区町村名で検索",
       "Search, no result": "その名前の配変・市区町村は見つかりません。",
@@ -1637,34 +1966,44 @@ export const SERVED_COPY: Copy = {
       "Hover, no series": "系列なし。この区域は色を付けていません。潮流がゼロという意味ではありません。",
       "Time series panel, heading": "{area name}の時間別推移",
       "Time series, absolute or relative": "実量(MW)・年平均比(%)",
-      "Time series, relative help": "各値を、同じエリアの年平均で割った値です。規模の大きいエリアに引きずられずに、エリア間比較ができます。",
+      "Time series, relative help":
+        "各値を、同じエリアの年平均で割った値です。規模の大きいエリアに引きずられずに、エリア間比較ができます。",
       "Time series panel, heading, no area picked": "エリア別の時間別ネット潮流。",
-      "Time series, relative axis note": "各エリア自身の2024年度の年平均に対する百分率です。100が年平均です。時間バーで選んだ日を中心とする7日間を表示します。年度の初めと終わりの近くでは、期間を年度内に収めるため、選んだ日が中央になりません。",
-      "Time series, relative not meaningful": "{area name}は年平均比を表示しません。年平均との比に意味がないためです。実量の線は表示しています。",
-      "Time series, relative help, rule": "年平均が0以下のエリアと、年平均が毎時の値の絶対値の最大の10分の1より小さいエリアは、年平均比の線を表示しません。",
-      "Time series, area line basis": "各線は、そのエリアの台帳に載る配変の推計値を時刻ごとに合計したものです。エリア間で形を比べるための線で、整合性の確認に示すエリアの合計値ではありません。",
-      "Negative-demand note": "一部の配変では、推計の総需要が負になる時間帯があります。潮流の実測がある配変では、実測の潮流が逆向きになり、それが推計に引き継がれたことが原因です。それ以外の配変では、実測のある配変の波形が引き継がれた可能性が高いものの、確認はできていません。太陽光発電は主な原因ではありません。この時間帯は補正せず、そのまま集計しています。",
+      "Time series, relative axis note":
+        "各エリア自身の2024年度の年平均に対する百分率です。100が年平均です。時間バーで選んだ日を中心とする7日間を表示します。年度の初めと終わりの近くでは、期間を年度内に収めるため、選んだ日が中央になりません。",
+      "Time series, relative not meaningful":
+        "{area name}は年平均比を表示しません。年平均との比に意味がないためです。実量の線は表示しています。",
+      "Time series, relative help, rule":
+        "年平均が0以下のエリアと、年平均が毎時の値の絶対値の最大の10分の1より小さいエリアは、年平均比の線を表示しません。",
+      "Time series, area line basis":
+        "各線は、そのエリアの台帳に載る配変の推計値を時刻ごとに合計したものです。エリア間で形を比べるための線で、整合性の確認に示すエリアの合計値ではありません。",
+      "Negative-demand note":
+        "一部の配変では、推計の総需要が負になる時間帯があります。潮流の実測がある配変では、実測の潮流が逆向きになり、それが推計に引き継がれたことが原因です。それ以外の配変では、実測のある配変の波形が引き継がれた可能性が高いものの、確認はできていません。太陽光発電は主な原因ではありません。この時間帯は補正せず、そのまま集計しています。",
       "Negative-demand note, tail": "これらの配変を合計する単位には、これらの時間帯も含まれます。",
       "Status, series not read": "時間別の値を読み込めませんでした。ページを再読み込みしてください。",
       "Status, needs a standard browser": "時間別の値は、標準的なブラウザで読み込まれます。",
       "Values notice": "値はすべて2024年度の推計による試算値で、公表値ではありません。",
       "Values notice, display rounding": "表示は有効数字3桁で、保存されている値は丸めていません。",
-      "Validation line": "推計は東京エリアのみで実測値により標定しています。そこで求めた負荷率(各エリアの産業・世帯構成による固定の補正を掛けたもの)と、合計した水準を東京の実測の合計に合わせる水準整合係数を全エリアに適用しているため、各エリアの水準はこの東京の2つの定数に基づいています。推計に使う配変の位置は、東京エリアの大半の配変では非公開の内部ファイルによるもので、その出所は確認中です。他の多くの配変では、利用条件が見つからない第三者のウェブ地図によるものです。それ以外は公開データ(公開されている潮流を含む)だけで作成しています。実測と照合できた配変は一部で、大半は未検証です。時間別・日別の精度は示していません。",
-      "Levels note": "東京エリア以外の水準は、東京で求めた2つの定数に基づいています。各エリアの固定の補正を掛けた負荷率と、水準整合係数です。この補正の入力は、現在は作り直すことも確かめることもできず、作り直す時期も決まっていません。",
-      "Source line": "出典:本プロジェクトによる2024年度の推計(試算)"
-    }
+      "Validation line":
+        "推計は東京エリアのみで実測値により標定しています。そこで求めた負荷率(各エリアの産業・世帯構成による固定の補正を掛けたもの)と、合計した水準を東京の実測の合計に合わせる水準整合係数を全エリアに適用しているため、各エリアの水準はこの東京の2つの定数に基づいています。推計に使う配変の位置は、東京エリアの大半の配変では非公開の内部ファイルによるもので、その出所は確認中です。他の多くの配変では、利用条件が見つからない第三者のウェブ地図によるものです。それ以外は公開データ(公開されている潮流を含む)だけで作成しています。実測と照合できた配変は一部で、大半は未検証です。時間別・日別の精度は示していません。",
+      "Levels note":
+        "東京エリア以外の水準は、東京で求めた2つの定数に基づいています。各エリアの固定の補正を掛けた負荷率と、水準整合係数です。この補正の入力は、現在は作り直すことも確かめることもできず、作り直す時期も決まっていません。",
+      "Source line": "出典:本プロジェクトによる2024年度の推計(試算)",
+    },
   },
   "station-card": {
-    "en": {
+    en: {
       "Tab title": "Substation card",
-      "Title": "Substation card",
-      "Subtitle": "Estimated hourly net flow for one distribution substation, FY2024. Choose an area, then search by name.",
+      Title: "Substation card",
+      Subtitle:
+        "Estimated hourly net flow for one distribution substation, FY2024. Choose an area, then search by name.",
       "Search, placeholder": "Search substations by name",
       "Series, own": "Own series",
       "Series, shared": "Series shared with another substation ({names})",
       "Series, shared, count only": "Series shared with another substation ({n} substations)",
       "Series, not available": "Series not available",
-      "Series, not available, larger shown": "Series not available. It is shown only for the larger substation of the same name: {names}",
+      "Series, not available, larger shown":
+        "Series not available. It is shown only for the larger substation of the same name: {names}",
       "Several series": "{n} series in the estimate for this substation; they are not combined",
       "Typical days, caption": "Typical days by month",
       "Typical weekday": "Typical weekday",
@@ -1675,24 +2014,27 @@ export const SERVED_COPY: Copy = {
       "Full year, loading": "Loading the full year...",
       "Full year, needs a standard browser": "The full-year series loads in a standard browser",
       "Full year, not read": "The full-year series could not be read",
-      "Levels note": "Outside the Tokyo area, levels rest on two constants fitted in Tokyo: the load factor, scaled by a fixed adjustment for each area, and the closure factor on the level. The inputs to that adjustment cannot be rebuilt or checked today, and no date is set to rebuild them.",
+      "Levels note":
+        "Outside the Tokyo area, levels rest on two constants fitted in Tokyo: the load factor, scaled by a fixed adjustment for each area, and the closure factor on the level. The inputs to that adjustment cannot be rebuilt or checked today, and no date is set to rebuild them.",
       "Validation tier, label": "Validation tier",
       "Validation tier, compared with measurements": "Compared with measurements",
       "Validation tier, checked against the area total": "Checked against the area total",
       "Validation tier, not yet validated": "Not yet validated",
       "Validation tier, none": "No validation tier yet",
-      "Validation tier, caveat": "Two limits apply: some of the Tokyo area's FY2023 measurements were loaded from a file that has since been lost, and the rule that chose which devices' measurements are held back for checking has not been recovered."
+      "Validation tier, caveat":
+        "Two limits apply: some of the Tokyo area's FY2023 measurements were loaded from a file that has since been lost, and the rule that chose which devices' measurements are held back for checking has not been recovered.",
     },
-    "ja": {
+    ja: {
       "Tab title": "配変カード",
-      "Title": "配変カード",
-      "Subtitle": "配電用変電所(配変)ごとの時間別の推計ネット潮流(2024年度)です。エリアを選び、名称で検索してください。",
+      Title: "配変カード",
+      Subtitle: "配電用変電所(配変)ごとの時間別の推計ネット潮流(2024年度)です。エリアを選び、名称で検索してください。",
       "Search, placeholder": "配変を名称で検索",
       "Series, own": "独自の系列",
       "Series, shared": "他の配変と系列を共有({names})",
       "Series, shared, count only": "他の配変と系列を共有({n}配変)",
       "Series, not available": "系列なし",
-      "Series, not available, larger shown": "系列なし。同じ名称の配変のうち、容量の大きい配変にのみ表示しています:{names}",
+      "Series, not available, larger shown":
+        "系列なし。同じ名称の配変のうち、容量の大きい配変にのみ表示しています:{names}",
       "Several series": "この配変には推計の系列が{n}本あり、合算していません",
       "Typical days, caption": "月ごとの代表日",
       "Typical weekday": "平日の代表日",
@@ -1703,17 +2045,19 @@ export const SERVED_COPY: Copy = {
       "Full year, loading": "通年データを読み込み中...",
       "Full year, needs a standard browser": "通年の系列は標準的なブラウザで読み込まれます",
       "Full year, not read": "通年の系列を読み込めませんでした",
-      "Levels note": "東京エリア以外の水準は、東京で求めた2つの定数に基づいています。各エリアの固定の補正を掛けた負荷率と、水準整合係数です。この補正の入力は、現在は作り直すことも確かめることもできず、作り直す時期も決まっていません。",
+      "Levels note":
+        "東京エリア以外の水準は、東京で求めた2つの定数に基づいています。各エリアの固定の補正を掛けた負荷率と、水準整合係数です。この補正の入力は、現在は作り直すことも確かめることもできず、作り直す時期も決まっていません。",
       "Validation tier, label": "検証区分",
       "Validation tier, compared with measurements": "実測と照合",
       "Validation tier, checked against the area total": "エリア合計とのみ照合",
       "Validation tier, not yet validated": "未検証",
       "Validation tier, none": "検証区分はまだありません",
-      "Validation tier, caveat": "2つの制約があります。東京エリアの2023年度の実測の一部は、取り込み元のファイルが失われています。また、検証のためにどの機器の実測を取り置くかを選んだ規則は復元できていません。"
-    }
+      "Validation tier, caveat":
+        "2つの制約があります。東京エリアの2023年度の実測の一部は、取り込み元のファイルが失われています。また、検証のためにどの機器の実測を取り置くかを選んだ規則は復元できていません。",
+    },
   },
   "workbench-controls": {
-    "en": {
+    en: {
       "App, copy failed to load": "The page's text could not load. Reload the page to try again.",
       "Period, FY2024": "FY2024",
       "Region, function": "Function",
@@ -1738,16 +2082,20 @@ export const SERVED_COPY: Copy = {
       "Legend, finer near zero": "Colour steps are finer near zero, not equal in MW; ticks are in MW.",
       "Map shows, heading": "Map shows",
       "Map shows, headroom": "Headroom reached or exceeded in at least {share}% of FY2024 hours",
-      "Map, net flow, label": "Map of estimated net flow by estimated service area. Arrow keys move between substations.",
+      "Map, net flow, label":
+        "Map of estimated net flow by estimated service area. Arrow keys move between substations.",
       "Map, headroom, label": "Map of indicative headroom. Arrow keys move between substations.",
       "Map, hour note": "The map shows the hour at the time cursor.",
-      "Map, whole-year note": "The map shows a value for the whole year, so it does not follow the time cursor. The cursor marks the hour on the day's chart.",
-      "Station, no service area": "This substation has no estimated service area and is not drawn on the map; search finds it.",
+      "Map, whole-year note":
+        "The map shows a value for the whole year, so it does not follow the time cursor. The cursor marks the hour on the day's chart.",
+      "Station, no service area":
+        "This substation has no estimated service area and is not drawn on the map; search finds it.",
       "Station, not drawn": "This substation has no recorded location and is not drawn on the map; search finds it.",
       "Search, tag, not on the map": "Not on the map",
       "Search, result, place": "{area} · {municipality}",
       "Cursor, slider": "Time cursor: one step is one hour",
-      "Cursor, keys hint": "Arrow keys step one hour, one day or one month, as chosen; Page Up and Page Down step one day.",
+      "Cursor, keys hint":
+        "Arrow keys step one hour, one day or one month, as chosen; Page Up and Page Down step one day.",
       "Cursor, previous day": "Move the time cursor back one day",
       "Cursor, next day": "Move the time cursor forward one day",
       "Year chart, label": "The FY2024 chart",
@@ -1801,12 +2149,15 @@ export const SERVED_COPY: Copy = {
       "Inspector, section, properties": "Properties",
       "Inspector, section, nearby": "In the same municipality",
       "Heat map, name": "Day × hour heat map",
-      "Heat map, info": "Each column is one day of the window and each row one hour of the day, midnight at the top. The colours are the map's, on the same scale. A blank cell has no value. A click on a cell moves the time cursor to that hour.",
+      "Heat map, info":
+        "Each column is one day of the window and each row one hour of the day, midnight at the top. The colours are the map's, on the same scale. A blank cell has no value. A click on a cell moves the time cursor to that hour.",
       "Duration curve, name": "Duration curve",
-      "Duration curve, info": "The window's hourly values, sorted from highest to lowest, one line per selected substation. An hour with no value is left out.",
+      "Duration curve, info":
+        "The window's hourly values, sorted from highest to lowest, one line per selected substation. An hour with no value is left out.",
       "Daily profile, name": "Daily profile",
       "Daily profile, band": "Mean and 10–90%",
-      "Daily profile, info": "For each hour of the day, the mean of that hour over the window's days, one line per selected substation. The band runs from the 10th to the 90th percentile of those days, for the highlighted substation. A day with no value at that hour is left out. The vertical line is the time cursor's hour.",
+      "Daily profile, info":
+        "For each hour of the day, the mean of that hour over the window's days, one line per selected substation. The band runs from the 10th to the 90th percentile of those days, for the highlighted substation. A day with no value at that hour is left out. The vertical line is the time cursor's hour.",
       "Chart axis, hours of the year": "Hours of the year, sorted",
       "Chart axis, hours of the window": "Hours of the window, sorted",
       "Compare, selected": "Compare selected ({count})",
@@ -1829,7 +2180,7 @@ export const SERVED_COPY: Copy = {
       "Legend mark, no value": "No value for this substation; its card says why",
       "Legend, all symbols": "All symbols",
       "Legend mark, from the list, short": "Shown from the list",
-      "Legend mark, from the list": "Substations chosen in the substation list and shown on the map with \"Show on map\"",
+      "Legend mark, from the list": 'Substations chosen in the substation list and shown on the map with "Show on map"',
       "Legend, method link": "How to read this map",
       "Legend, ramp title, headroom": "Headroom in at least {share}% of hours (MW)",
       "Legend, no value, generation side": "No reverse-flow headroom value: {excluded} of {total} substations",
@@ -1841,7 +2192,8 @@ export const SERVED_COPY: Copy = {
       "Series download, hint": "Estimated net flow, total demand and PV, for each hour of FY2024.",
       "Series download, preparing": "Preparing the file...",
       "Series download, not available": "Hourly downloads are not available yet.",
-      "Series download, too large": "This file would be larger than one download allows (at most {limit} substations). Download one substation at a time.",
+      "Series download, too large":
+        "This file would be larger than one download allows (at most {limit} substations). Download one substation at a time.",
       "Series download, failed": "The file could not be made.",
       "Series download, retry": "Try again",
       "Grid, heading": "Substations",
@@ -1850,10 +2202,12 @@ export const SERVED_COPY: Copy = {
       "Grid, column, area": "Area",
       "Grid, column, municipality": "Municipality",
       "Grid, column, operating capacity": "Operating capacity (MW)",
-      "Grid, column, operating capacity, note": "Each substation's filed operating capacity, from the register, in MVA read as MW.",
+      "Grid, column, operating capacity, note":
+        "Each substation's filed operating capacity, from the register, in MVA read as MW.",
       "Grid, column, headroom, demand side": "Load headroom (MW)",
       "Grid, column, headroom, generation side": "Reverse-flow headroom (MW)",
-      "Grid, column, headroom note": "Each value is the headroom reached or exceeded in at least {share}% of FY2024 hours.",
+      "Grid, column, headroom note":
+        "Each value is the headroom reached or exceeded in at least {share}% of FY2024 hours.",
       "Grid, column, caveat": "Caveat",
       "Grid, search, placeholder": "Substation name or code",
       "Grid, filter, area": "Area",
@@ -1877,9 +2231,12 @@ export const SERVED_COPY: Copy = {
       "Grid, drawer, close": "Close",
       "Grid, filters": "Filters",
       "Grid, sort": "Sort",
-      "Grid, order, headroom, key": "Ordered by indicative headroom, an estimate with its error: substations close in value are not ordered with any confidence, and the order is not a ranking of where to connect.",
-      "Grid, order, headroom, count": "{n} of the {m} substations shown have a value and are in the order. The other {none}, with no value, are listed after them as having none.",
-      "Grid, order, headroom, count_one": "{n} of the {m} substations shown has a value and is in the order. The other {none}, with no value, are listed after them as having none.",
+      "Grid, order, headroom, key":
+        "Ordered by indicative headroom, an estimate with its error: substations close in value are not ordered with any confidence, and the order is not a ranking of where to connect.",
+      "Grid, order, headroom, count":
+        "{n} of the {m} substations shown have a value and are in the order. The other {none}, with no value, are listed after them as having none.",
+      "Grid, order, headroom, count_one":
+        "{n} of the {m} substations shown has a value and is in the order. The other {none}, with no value, are listed after them as having none.",
       "Grid, order, headroom, count, all": "All {m} substations shown have a value and are in the order.",
       "Grid, order, headroom, count, all_one": "The {m} substation shown has a value and is in the order.",
       "Export, heading": "Download substations",
@@ -1896,16 +2253,21 @@ export const SERVED_COPY: Copy = {
       "Export, format, heading": "Format",
       "Export, count": "The file will hold {n} substations.",
       "Export, count_one": "The file will hold {n} substation.",
-      "Export, count, series fewer": "{n} of the {m} substations chosen have an hourly series. The file holds those {n}.",
-      "Export, count, series fewer_one": "{n} of the {m} substations chosen has an hourly series. The file holds that one.",
-      "Export, count, series none": "None of the substations chosen has an hourly series, so no hourly file can be made.",
-      "Export, too large": "This file would be larger than one download allows (at most {limit} substations). Narrow the list or choose one area.",
-      "Export, series too large": "This area has more substations with an hourly series than one file holds (at most {limit}). Choose one substation.",
+      "Export, count, series fewer":
+        "{n} of the {m} substations chosen have an hourly series. The file holds those {n}.",
+      "Export, count, series fewer_one":
+        "{n} of the {m} substations chosen has an hourly series. The file holds that one.",
+      "Export, count, series none":
+        "None of the substations chosen has an hourly series, so no hourly file can be made.",
+      "Export, too large":
+        "This file would be larger than one download allows (at most {limit} substations). Narrow the list or choose one area.",
+      "Export, series too large":
+        "This area has more substations with an hourly series than one file holds (at most {limit}). Choose one substation.",
       "Export, ready": "Your file is ready: {file}",
       "Export, not created": "The file was not created, and no part of it was kept.",
-      "Export, not available": "Substation downloads are not available yet."
+      "Export, not available": "Substation downloads are not available yet.",
     },
-    "ja": {
+    ja: {
       "App, copy failed to load": "ページの文言を読み込めませんでした。ページを再読み込みしてください。",
       "Period, FY2024": "2024年度",
       "Region, function": "機能",
@@ -1933,13 +2295,15 @@ export const SERVED_COPY: Copy = {
       "Map, net flow, label": "推定供給区域ごとの推計ネット潮流の地図です。矢印キーで配変を移動できます。",
       "Map, headroom, label": "接続余地の目安の地図です。矢印キーで配変を移動できます。",
       "Map, hour note": "地図には、時刻カーソルの時刻の値を示しています。",
-      "Map, whole-year note": "地図は通年の値を示しているため、時刻カーソルには連動しません。カーソルは、その日のグラフ上の時刻を示します。",
+      "Map, whole-year note":
+        "地図は通年の値を示しているため、時刻カーソルには連動しません。カーソルは、その日のグラフ上の時刻を示します。",
       "Station, no service area": "この配変は推定供給区域がないため、地図には示していません。検索では見つかります。",
       "Station, not drawn": "この配変は位置の記録がないため、地図には示していません。検索では見つかります。",
       "Search, tag, not on the map": "地図に表示なし",
       "Search, result, place": "{area}・{municipality}",
       "Cursor, slider": "時刻カーソル(1目盛りが1時間)",
-      "Cursor, keys hint": "矢印キーで、選んだ単位(1時間・1日・1か月)ずつ動かせます。Page Up・Page Downキーでは1日ずつ動かせます。",
+      "Cursor, keys hint":
+        "矢印キーで、選んだ単位(1時間・1日・1か月)ずつ動かせます。Page Up・Page Downキーでは1日ずつ動かせます。",
       "Cursor, previous day": "時刻カーソルを1日戻す",
       "Cursor, next day": "時刻カーソルを1日進める",
       "Year chart, label": "2024年度のグラフ",
@@ -1992,12 +2356,15 @@ export const SERVED_COPY: Copy = {
       "Inspector, section, properties": "属性",
       "Inspector, section, nearby": "同じ市区町村の配変",
       "Heat map, name": "日 × 時のヒートマップ",
-      "Heat map, info": "列は表示期間の1日、行は1日の時刻です(上が0時)。色は地図と同じ尺度です。空白のマスには値がありません。マスをクリックすると、時刻カーソルがその時刻に移ります。",
+      "Heat map, info":
+        "列は表示期間の1日、行は1日の時刻です(上が0時)。色は地図と同じ尺度です。空白のマスには値がありません。マスをクリックすると、時刻カーソルがその時刻に移ります。",
       "Duration curve, name": "デュレーションカーブ",
-      "Duration curve, info": "表示期間の時間ごとの値を、大きい順に並べたものです。選んだ配変ごとに1本の線です。値のない時間は含めません。",
+      "Duration curve, info":
+        "表示期間の時間ごとの値を、大きい順に並べたものです。選んだ配変ごとに1本の線です。値のない時間は含めません。",
       "Daily profile, name": "日内プロファイル",
       "Daily profile, band": "平均と10〜90%",
-      "Daily profile, info": "1日の時刻ごとに、表示期間の各日の値の平均を、選んだ配変ごとに1本の線で示します。帯は、強調中の配変について、各日の値の10パーセンタイルから90パーセンタイルまでの範囲です。その時刻に値のない日は含めません。縦線は時刻カーソルの時刻です。",
+      "Daily profile, info":
+        "1日の時刻ごとに、表示期間の各日の値の平均を、選んだ配変ごとに1本の線で示します。帯は、強調中の配変について、各日の値の10パーセンタイルから90パーセンタイルまでの範囲です。その時刻に値のない日は含めません。縦線は時刻カーソルの時刻です。",
       "Chart axis, hours of the year": "年間の時間(大きい順)",
       "Chart axis, hours of the window": "表示期間の時間(大きい順)",
       "Compare, selected": "選んだ配変を比べる({count})",
@@ -2032,7 +2399,8 @@ export const SERVED_COPY: Copy = {
       "Series download, hint": "2024年度の各時間について、推計したネット潮流、総需要、太陽光発電の出力です。",
       "Series download, preparing": "ファイルを準備しています...",
       "Series download, not available": "時間別の系列のダウンロードは、まだご利用いただけません。",
-      "Series download, too large": "1回でダウンロードできる量を超えます(1ファイルあたり{limit}か所まで)。配変を1か所ずつダウンロードしてください。",
+      "Series download, too large":
+        "1回でダウンロードできる量を超えます(1ファイルあたり{limit}か所まで)。配変を1か所ずつダウンロードしてください。",
       "Series download, failed": "ファイルを作成できませんでした。",
       "Series download, retry": "もう一度試す",
       "Grid, heading": "配変一覧",
@@ -2068,8 +2436,10 @@ export const SERVED_COPY: Copy = {
       "Grid, drawer, close": "閉じる",
       "Grid, filters": "絞り込み",
       "Grid, sort": "並べ替え",
-      "Grid, order, headroom, key": "接続余地の目安(誤差を含む推計値)の順に並べています。値の近い配変の順序に確かさはなく、接続先の順位でもありません。",
-      "Grid, order, headroom, count": "表示中の{m}か所のうち、値のある{n}か所を順に並べています。値のない{none}か所はその後に値なしとして並べています。",
+      "Grid, order, headroom, key":
+        "接続余地の目安(誤差を含む推計値)の順に並べています。値の近い配変の順序に確かさはなく、接続先の順位でもありません。",
+      "Grid, order, headroom, count":
+        "表示中の{m}か所のうち、値のある{n}か所を順に並べています。値のない{none}か所はその後に値なしとして並べています。",
       "Grid, order, headroom, count, all": "表示中の{m}か所すべてに値があり、順に並べています。",
       "Export, heading": "配変のダウンロード",
       "Export, button": "ダウンロード",
@@ -2083,21 +2453,27 @@ export const SERVED_COPY: Copy = {
       "Export, content, series": "2024年度の時間別の系列:推計したネット潮流、総需要、太陽光発電(MW、CSV)",
       "Export, format, heading": "形式",
       "Export, count": "ファイルには{n}か所の配変を収めます。",
-      "Export, count, series fewer": "選んだ{m}か所のうち、時間別の系列があるのは{n}か所です。ファイルにはその{n}か所を収めます。",
+      "Export, count, series fewer":
+        "選んだ{m}か所のうち、時間別の系列があるのは{n}か所です。ファイルにはその{n}か所を収めます。",
       "Export, count, series none": "選んだ配変には時間別の系列がないため、時間別のファイルは作成できません。",
-      "Export, too large": "1回でダウンロードできる量を超えます(1ファイルあたり{limit}か所まで)。一覧を絞り込むか、エリアを1つ選んでください。",
-      "Export, series too large": "このエリアには、時間別の系列がある配変が1ファイルに収められる数(最大{limit}か所)より多くあります。配変を1か所選んでください。",
+      "Export, too large":
+        "1回でダウンロードできる量を超えます(1ファイルあたり{limit}か所まで)。一覧を絞り込むか、エリアを1つ選んでください。",
+      "Export, series too large":
+        "このエリアには、時間別の系列がある配変が1ファイルに収められる数(最大{limit}か所)より多くあります。配変を1か所選んでください。",
       "Export, ready": "ファイルの準備ができました:{file}",
       "Export, not created": "ファイルは作成されませんでした。途中までのファイルも残していません。",
-      "Export, not available": "配変のダウンロードは、まだご利用いただけません。"
-    }
+      "Export, not available": "配変のダウンロードは、まだご利用いただけません。",
+    },
   },
   "grid-web": {
-    "en": {
-      "First screen, check line": "Estimates, built on the utilities' published flow where there is one, apart from the measurements held back for checking. Of {kn:stations.headline} substations, {kn:tiers.register.total.T1} are compared with measurements, most of them in the Tokyo area, where the method was calibrated; {kn:tiers.register.total.T2} are checked against the area total only; {kn:tiers.register.total.T3} are not yet validated; and {kn:tiers.register.total.none} have no validation tier yet.",
+    en: {
+      "First screen, check line":
+        "Estimates, built on the utilities' published flow where there is one, apart from the measurements held back for checking. Of {kn:stations.headline} substations, {kn:tiers.register.total.T1} are compared with measurements, most of them in the Tokyo area, where the method was calibrated; {kn:tiers.register.total.T2} are checked against the area total only; {kn:tiers.register.total.T3} are not yet validated; and {kn:tiers.register.total.none} have no validation tier yet.",
       "Opening, short": "Opened at the FY2024 hour of lowest total net flow across the counted substations",
-      "opening.hourLabel": "the hour of FY2024 with the lowest total net flow in the estimate, across the counted substations",
-      "Opening, after the cursor moves": "Opened at {date} {hh}:00: {reason}. You are now viewing {view_date} {view_hh}:00.",
+      "opening.hourLabel":
+        "the hour of FY2024 with the lowest total net flow in the estimate, across the counted substations",
+      "Opening, after the cursor moves":
+        "Opened at {date} {hh}:00: {reason}. You are now viewing {view_date} {view_hh}:00.",
       "Opening, return": "Back to the opening hour",
       "Opening, button": "Opening hour",
       "Chart, PV legend": "PV",
@@ -2105,70 +2481,104 @@ export const SERVED_COPY: Copy = {
       "Ranking, heading": "Share of the counted substations with net flow below zero at this hour, by area",
       "Ranking, left out": "{excluded} substations are left out of this count.",
       "Ranking, left out_one": "{excluded} substation is left out of this count.",
-      "Ranking, left out, internal": "{excluded} substations are left out of this count: those with hours of total demand below zero, those compared with measurements, and those without a series of their own.",
-      "Ranking, left out, internal_one": "{excluded} substation is left out of this count: one with hours of total demand below zero, one compared with measurements, or one without a series of its own.",
-      "Ranking, caveat": "A negative value here means the estimated PV is larger than the estimated demand at that substation. No substation's PV is checked against a measurement, so the largest values are estimates.",
+      "Ranking, left out, internal":
+        "{excluded} substations are left out of this count: those with hours of total demand below zero, those compared with measurements, and those without a series of their own.",
+      "Ranking, left out, internal_one":
+        "{excluded} substation is left out of this count: one with hours of total demand below zero, one compared with measurements, or one without a series of its own.",
+      "Ranking, caveat":
+        "A negative value here means the estimated PV is larger than the estimated demand at that substation. No substation's PV is checked against a measurement, so the largest values are estimates.",
       "Card, not counted": "Not among the counted substations.",
       "notCounted.series-shared": "Not among the counted substations: this substation has no series of its own.",
       "notCounted.no-covariates": "Not among the counted substations: this substation has no series of its own.",
-      "notCounted.negative-demand": "Not among the counted substations: this substation's estimated total demand is below zero in at least one FY2024 hour.",
-      "Legend, fixed scale": "Fixed scale for {period}: ±{scale} MW, so a colour means the same value at every hour. Values beyond it take the end colour.",
+      "notCounted.negative-demand":
+        "Not among the counted substations: this substation's estimated total demand is below zero in at least one FY2024 hour.",
+      "Legend, fixed scale":
+        "Fixed scale for {period}: ±{scale} MW, so a colour means the same value at every hour. Values beyond it take the end colour.",
       "Legend, follows the hour, toggle": "Scale follows the hour",
-      "Legend, follows the hour, note": "Scale for this hour only: ±{scale} MW. Colours at different hours cannot be compared.",
-      "Estimate status, member": "These figures are an indicative estimate, and the method behind them is still under development, so they may change as it is refined.",
-      "Map note, no service area": "{n_points} substations have no estimated service area and are not drawn on the map; search finds them.",
-      "Map note, no service area_one": "{n_points} substation has no estimated service area and is not drawn on the map; search finds it.",
-      "Map note, not drawn": "{n_unplaced} substations have no recorded location and are not drawn on the map; search finds them.",
-      "Map note, not drawn_one": "{n_unplaced} substation has no recorded location and is not drawn on the map; search finds it.",
+      "Legend, follows the hour, note":
+        "Scale for this hour only: ±{scale} MW. Colours at different hours cannot be compared.",
+      "Estimate status, member":
+        "These figures are an indicative estimate, and the method behind them is still under development, so they may change as it is refined.",
+      "Map note, no service area":
+        "{n_points} substations have no estimated service area and are not drawn on the map; search finds them.",
+      "Map note, no service area_one":
+        "{n_points} substation has no estimated service area and is not drawn on the map; search finds it.",
+      "Map note, not drawn":
+        "{n_unplaced} substations have no recorded location and are not drawn on the map; search finds them.",
+      "Map note, not drawn_one":
+        "{n_unplaced} substation has no recorded location and is not drawn on the map; search finds it.",
       "Map note, not drawn, all": "{n} substations not drawn",
       "Map note, not drawn, all_one": "{n} substation not drawn",
-      "Map note, service areas approximate": "Estimated service areas are approximate: each is drawn from the substations' recorded locations and simplified for the map, so its boundaries are indicative and are not a utility's own supply territory."
+      "Map note, service areas approximate":
+        "Estimated service areas are approximate: each is drawn from the substations' recorded locations and simplified for the map, so its boundaries are indicative and are not a utility's own supply territory.",
     },
-    "ja": {
-      "First screen, check line": "推計値です。電力会社が潮流を公開している箇所では、検証のために取り置いている実測を除き、それを用いています。配変{kn:stations.headline}か所のうち、実測と照合した配変が{kn:tiers.register.total.T1}(大半は手法を標定した東京エリア)、エリア合計とのみ照合した配変が{kn:tiers.register.total.T2}、未検証の配変が{kn:tiers.register.total.T3}、検証区分が未付与の配変が{kn:tiers.register.total.none}です。",
+    ja: {
+      "First screen, check line":
+        "推計値です。電力会社が潮流を公開している箇所では、検証のために取り置いている実測を除き、それを用いています。配変{kn:stations.headline}か所のうち、実測と照合した配変が{kn:tiers.register.total.T1}(大半は手法を標定した東京エリア)、エリア合計とのみ照合した配変が{kn:tiers.register.total.T2}、未検証の配変が{kn:tiers.register.total.T3}、検証区分が未付与の配変が{kn:tiers.register.total.none}です。",
       "Opening, short": "2024年度のうち、集計対象の配変のネット潮流の合計が最も小さい時刻で開いています",
       "opening.hourLabel": "2024年度のうち、推計で集計対象の配変のネット潮流の合計が最も小さい時刻です",
-      "Opening, after the cursor moves": "{date} {hh}時に開きました。{reason}。いま表示しているのは{view_date} {view_hh}時です。",
+      "Opening, after the cursor moves":
+        "{date} {hh}時に開きました。{reason}。いま表示しているのは{view_date} {view_hh}時です。",
       "Opening, return": "開いた時刻に戻る",
       "Opening, button": "開いた時刻",
       "Chart, PV legend": "太陽光発電",
       "Panel, nothing selected": "地図上で配変を選んでください。",
       "Ranking, heading": "集計対象の配変のうち、この時刻にネット潮流が負の配変の割合(エリア別)",
       "Ranking, left out": "この集計からは{excluded}か所の配変を除いています。",
-      "Ranking, left out, internal": "この集計からは{excluded}か所の配変を除いています。総需要が負になる時間がある配変、実測と照合した配変、系列を持たない配変です。",
-      "Ranking, caveat": "ここでの負の値は、その配変で推計した太陽光発電が推計した需要を上回っていることを示します。太陽光発電を実測と照合した配変はないため、最も大きな値も推計値です。",
+      "Ranking, left out, internal":
+        "この集計からは{excluded}か所の配変を除いています。総需要が負になる時間がある配変、実測と照合した配変、系列を持たない配変です。",
+      "Ranking, caveat":
+        "ここでの負の値は、その配変で推計した太陽光発電が推計した需要を上回っていることを示します。太陽光発電を実測と照合した配変はないため、最も大きな値も推計値です。",
       "Card, not counted": "集計対象の配変に含めていません。",
       "notCounted.series-shared": "集計対象の配変に含めていません。この配変には独自の系列がありません。",
       "notCounted.no-covariates": "集計対象の配変に含めていません。この配変には独自の系列がありません。",
-      "notCounted.negative-demand": "集計対象の配変に含めていません。この配変は、2024年度のある時間に推計した総需要が負になっています。",
-      "Legend, fixed scale": "{period}を通じて固定したスケール:±{scale} MW。同じ色はどの時刻でも同じ値を表します。範囲を超える値は端の色で示します。",
+      "notCounted.negative-demand":
+        "集計対象の配変に含めていません。この配変は、2024年度のある時間に推計した総需要が負になっています。",
+      "Legend, fixed scale":
+        "{period}を通じて固定したスケール:±{scale} MW。同じ色はどの時刻でも同じ値を表します。範囲を超える値は端の色で示します。",
       "Legend, follows the hour, toggle": "スケールを時刻に合わせる",
       "Legend, follows the hour, note": "この時刻だけのスケール:±{scale} MW。時刻が違うと、色どうしは比べられません。",
-      "Estimate status, member": "これらの値は目安としての推計で、その手法は引き続き開発中です。手法の改良にあわせて値が変わることがあります。",
-      "Map note, no service area": "{n_points}か所の配変は推定供給区域がないため、地図には示していません。検索では見つかります。",
-      "Map note, not drawn": "{n_unplaced}か所の配変は位置の記録がないため、地図には示していません。検索では見つかります。",
+      "Estimate status, member":
+        "これらの値は目安としての推計で、その手法は引き続き開発中です。手法の改良にあわせて値が変わることがあります。",
+      "Map note, no service area":
+        "{n_points}か所の配変は推定供給区域がないため、地図には示していません。検索では見つかります。",
+      "Map note, not drawn":
+        "{n_unplaced}か所の配変は位置の記録がないため、地図には示していません。検索では見つかります。",
       "Map note, not drawn, all": "地図に示していない配変{n}か所",
-      "Map note, service areas approximate": "推定供給区域は近似です。配変の記録された位置から描き、地図用に簡略化しているため、境界は目安であり、電力会社が実際に供給している範囲ではありません。"
-    }
+      "Map note, service areas approximate":
+        "推定供給区域は近似です。配変の記録された位置から描き、地図用に簡略化しているため、境界は目安であり、電力会社が実際に供給している範囲ではありません。",
+    },
   },
-  "register": {
-    "en": {
+  register: {
+    en: {
       "Tab title": "Substation register",
-      "Title": "Distribution substations in the register, with their FY2024 estimate",
+      Title: "Distribution substations in the register, with their FY2024 estimate",
       "Coverage line": "{kn:stations.headline} substations in the register have an estimate",
       "Consistency, heading": "Does it add up?",
-      "Consistency, explanation": "Each area's estimated total compared, after the estimate is made, with the area's published sales to high- and low-voltage customers over FY2024. That statistic never enters the estimate",
-      "Hokkaido area": "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.HOKKAIDO} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
-      "Tohoku area": "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.TOHOKU} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
-      "Tokyo area": "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.TEPCO} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
-      "Chubu area": "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.CHUBU} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
-      "Hokuriku area": "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.HOKURIKU} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
-      "Kansai area": "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.KANSAI} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
-      "Chugoku area": "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.CHUGOKU} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
-      "Shikoku area": "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.SHIKOKU} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
-      "Kyushu area": "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.KYUSHU} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
-      "Okinawa area": "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.OKINAWA} percent of the area's mean published sales to high- and low-voltage customers over the same year, outside the tolerance band of {kn:capture.tolerance_lower_pct} to {kn:capture.tolerance_upper_pct} percent; that statistic never enters the estimate",
-      "Consistency, closing line": "This is a check on area totals, not on any one substation. No hourly or daily accuracy is stated",
+      "Consistency, explanation":
+        "Each area's estimated total compared, after the estimate is made, with the area's published sales to high- and low-voltage customers over FY2024. That statistic never enters the estimate",
+      "Hokkaido area":
+        "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.HOKKAIDO} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
+      "Tohoku area":
+        "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.TOHOKU} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
+      "Tokyo area":
+        "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.TEPCO} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
+      "Chubu area":
+        "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.CHUBU} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
+      "Hokuriku area":
+        "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.HOKURIKU} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
+      "Kansai area":
+        "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.KANSAI} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
+      "Chugoku area":
+        "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.CHUGOKU} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
+      "Shikoku area":
+        "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.SHIKOKU} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
+      "Kyushu area":
+        "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.KYUSHU} percent of the area's mean published sales to high- and low-voltage customers over the same year; that statistic never enters the estimate",
+      "Okinawa area":
+        "Over FY2024 (April 2024 to March 2025), the estimate's mean net flow, summed over every substation the estimate covers in the area, which includes some not listed in the register, is {kn:capture_fy2024.by_region.OKINAWA} percent of the area's mean published sales to high- and low-voltage customers over the same year, outside the tolerance band of {kn:capture.tolerance_lower_pct} to {kn:capture.tolerance_upper_pct} percent; that statistic never enters the estimate",
+      "Consistency, closing line":
+        "This is a check on area totals, not on any one substation. No hourly or daily accuracy is stated",
       "Filter, area": "Area: all · <name> area",
       "Search, placeholder": "Find a substation by name, code or municipality",
       "Search, placeholder, short": "Search substations",
@@ -2180,49 +2590,72 @@ export const SERVED_COPY: Copy = {
       "Column: area": "Area",
       "Column: municipality": "Municipality (largest overlap with the estimated service area)",
       "Municipality, empty cell": "No estimated service area, so no municipality is shown",
-      "Municipality, rule": "Each substation shows the one municipality that overlaps its estimated service area the most, by area. The overlap is estimated on the 500 m grid, not by intersecting the two boundaries: the part of each cell inside the service area is split among municipalities in proportion to the cell's area in each, and the parts are added up over the cells. A tie goes to the lower municipality code. It is a label, not a share: no municipal total is shown",
+      "Municipality, rule":
+        "Each substation shows the one municipality that overlaps its estimated service area the most, by area. The overlap is estimated on the 500 m grid, not by intersecting the two boundaries: the part of each cell inside the service area is split among municipalities in proportion to the cell's area in each, and the parts are added up over the cells. A tie goes to the lower municipality code. It is a label, not a share: no municipal total is shown",
       "Column: mean net flow": "Mean net flow, FY2024 (MW)",
       "Column: mean PV": "Mean PV, FY2024 (MW)",
-      "Levels note": "Outside the Tokyo area, levels rest on two constants fitted in Tokyo: the load factor, scaled by a fixed adjustment for each area, and the closure factor on the level. The inputs to that adjustment cannot be rebuilt or checked today, and no date is set to rebuild them.",
+      "Levels note":
+        "Outside the Tokyo area, levels rest on two constants fitted in Tokyo: the load factor, scaled by a fixed adjustment for each area, and the closure factor on the level. The inputs to that adjustment cannot be rebuilt or checked today, and no date is set to rebuild them.",
       "Column: municipality, short": "Municipality",
       "Column: mean net flow, short": "Mean net flow (MW)",
       "Column: mean PV, short": "Mean PV (MW)",
       "Column: validation tier": "Validation tier",
-      "Validation tier values": "Compared with measurements · Checked against the area total · Not yet validated · No validation tier yet",
-      "Filter, validation tier": "Validation tier: all · Compared with measurements · Checked against the area total · Not yet validated · No validation tier yet",
-      "Validation tier, caveat": "Two limits apply: some of the Tokyo area's FY2023 measurements were loaded from a file that has since been lost, and the rule that chose which devices' measurements are held back for checking has not been recovered.",
+      "Validation tier values":
+        "Compared with measurements · Checked against the area total · Not yet validated · No validation tier yet",
+      "Filter, validation tier":
+        "Validation tier: all · Compared with measurements · Checked against the area total · Not yet validated · No validation tier yet",
+      "Validation tier, caveat":
+        "Two limits apply: some of the Tokyo area's FY2023 measurements were loaded from a file that has since been lost, and the rule that chose which devices' measurements are held back for checking has not been recovered.",
       "Column: series": "Series",
       "Series values": "Own series · Series shared with another substation · Series not available",
-      "Count line": "Showing {shown} of {matching} substations ({kn:stations.headline} in the register have an estimate)",
+      "Count line":
+        "Showing {shown} of {matching} substations ({kn:stations.headline} in the register have an estimate)",
       "Narrow line": "Narrow by area or name to see the rest",
       "Empty result": "No substation matches these filters",
-      "Negative-demand note": "In some hours the estimate shows total demand below zero at some substations. Where a substation's flow is measured, the cause is that measured flow reversing, carried into the estimate; for the other substations the pattern is probably carried over from measured substations, which is not shown. PV is not the main cause. It is counted, not corrected.",
+      "Negative-demand note":
+        "In some hours the estimate shows total demand below zero at some substations. Where a substation's flow is measured, the cause is that measured flow reversing, carried into the estimate; for the other substations the pattern is probably carried over from measured substations, which is not shown. PV is not the main cause. It is counted, not corrected.",
       "Negative-demand note, tail": "The means on this page include those hours.",
-      "Values notice": "Values are preliminary calculations from the FY2024 estimate (preliminary). They are not published figures.",
-      "Values notice, display rounding": "They are shown to three significant figures; the stored values are not rounded.",
+      "Values notice":
+        "Values are preliminary calculations from the FY2024 estimate (preliminary). They are not published figures.",
+      "Values notice, display rounding":
+        "They are shown to three significant figures; the stored values are not rounded.",
       "Sources, heading": "Sources",
       "Sources, columns": "Source · Publisher · What it provides · Terms of use · Date read",
-      "Sources, terms note": "Terms are stated as each publisher gives them. A row links its source and its terms and gives the date read; where a row has no link, no terms link or no date, its own cells say why. The source of one input is not recorded, so no row names it: the table that matches FIT facility names to municipalities. The 500 m population mesh, used only to check mesh codes, comes from e-Stat, but its statistics table is not recorded.",
-      "Validation line": "The estimate is calibrated against measurements in the Tokyo area only. The load factor fitted there, scaled by a fixed adjustment for each area's industry and household mix, and a closure factor that makes the summed level match the measured Tokyo total, are carried to every area, so each area's level rests on those two Tokyo constants. Substation locations, which feed the estimate, come for most Tokyo substations from internal source files whose provenance is still being established, and for most of the register's substations from a third party's web map whose terms we could not find. Everything else comes from public data, published flow included. Some substations are compared with measurements; most are not yet validated. No hourly or daily accuracy is stated.",
-      "Source line": "Source: this project's FY2024 estimate (preliminary)"
+      "Sources, terms note":
+        "Terms are stated as each publisher gives them. A row links its source and its terms and gives the date read; where a row has no link, no terms link or no date, its own cells say why. The source of one input is not recorded, so no row names it: the table that matches FIT facility names to municipalities. The 500 m population mesh, used only to check mesh codes, comes from e-Stat, but its statistics table is not recorded.",
+      "Validation line":
+        "The estimate is calibrated against measurements in the Tokyo area only. The load factor fitted there, scaled by a fixed adjustment for each area's industry and household mix, and a closure factor that makes the summed level match the measured Tokyo total, are carried to every area, so each area's level rests on those two Tokyo constants. Substation locations, which feed the estimate, come for most Tokyo substations from internal source files whose provenance is still being established, and for most of the register's substations from a third party's web map whose terms we could not find. Everything else comes from public data, published flow included. Some substations are compared with measurements; most are not yet validated. No hourly or daily accuracy is stated.",
+      "Source line": "Source: this project's FY2024 estimate (preliminary)",
     },
-    "ja": {
+    ja: {
       "Tab title": "配変台帳",
-      "Title": "台帳の配電用変電所(配変)と2024年度の推計",
+      Title: "台帳の配電用変電所(配変)と2024年度の推計",
       "Coverage line": "台帳の配変のうち{kn:stations.headline}か所に推計があります。",
       "Consistency, heading": "合計は合っているか",
-      "Consistency, explanation": "各エリアの推計合計を、推計の後で、そのエリアの2024年度の公表されている高圧・低圧の販売電力量と比べたものです。この統計は推計には使っていません。",
-      "Hokkaido area": "北海道エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.HOKKAIDO}%です。この統計は推計には使っていません。",
-      "Tohoku area": "東北エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.TOHOKU}%です。この統計は推計には使っていません。",
-      "Tokyo area": "東京エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.TEPCO}%です。この統計は推計には使っていません。",
-      "Chubu area": "中部エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.CHUBU}%です。この統計は推計には使っていません。",
-      "Hokuriku area": "北陸エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.HOKURIKU}%です。この統計は推計には使っていません。",
-      "Kansai area": "関西エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.KANSAI}%です。この統計は推計には使っていません。",
-      "Chugoku area": "中国エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.CHUGOKU}%です。この統計は推計には使っていません。",
-      "Shikoku area": "四国エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.SHIKOKU}%です。この統計は推計には使っていません。",
-      "Kyushu area": "九州エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.KYUSHU}%です。この統計は推計には使っていません。",
-      "Okinawa area": "沖縄エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.OKINAWA}%で、許容帯({kn:capture.tolerance_lower_pct}〜{kn:capture.tolerance_upper_pct}%)の外です。この統計は推計には使っていません。",
-      "Consistency, closing line": "これはエリア合計の確認であり、個々の配変の確認ではありません。時間別・日別の精度は示していません。",
+      "Consistency, explanation":
+        "各エリアの推計合計を、推計の後で、そのエリアの2024年度の公表されている高圧・低圧の販売電力量と比べたものです。この統計は推計には使っていません。",
+      "Hokkaido area":
+        "北海道エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.HOKKAIDO}%です。この統計は推計には使っていません。",
+      "Tohoku area":
+        "東北エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.TOHOKU}%です。この統計は推計には使っていません。",
+      "Tokyo area":
+        "東京エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.TEPCO}%です。この統計は推計には使っていません。",
+      "Chubu area":
+        "中部エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.CHUBU}%です。この統計は推計には使っていません。",
+      "Hokuriku area":
+        "北陸エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.HOKURIKU}%です。この統計は推計には使っていません。",
+      "Kansai area":
+        "関西エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.KANSAI}%です。この統計は推計には使っていません。",
+      "Chugoku area":
+        "中国エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.CHUGOKU}%です。この統計は推計には使っていません。",
+      "Shikoku area":
+        "四国エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.SHIKOKU}%です。この統計は推計には使っていません。",
+      "Kyushu area":
+        "九州エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.KYUSHU}%です。この統計は推計には使っていません。",
+      "Okinawa area":
+        "沖縄エリア:2024年度(2024年4月〜2025年3月)を通して、推計の対象となるエリア内のすべての配変(台帳に載っていない配変を含む)の推計ネット潮流の平均を合計した値は、同じ年度のエリアの公表されている高圧・低圧の販売電力量の平均の{kn:capture_fy2024.by_region.OKINAWA}%で、許容帯({kn:capture.tolerance_lower_pct}〜{kn:capture.tolerance_upper_pct}%)の外です。この統計は推計には使っていません。",
+      "Consistency, closing line":
+        "これはエリア合計の確認であり、個々の配変の確認ではありません。時間別・日別の精度は示していません。",
       "Filter, area": "エリア:すべて・〇〇エリア",
       "Search, placeholder": "配変名・コード・市区町村名で検索",
       "Search, placeholder, short": "配変を検索",
@@ -2234,32 +2667,39 @@ export const SERVED_COPY: Copy = {
       "Column: area": "エリア",
       "Column: municipality": "市区町村(推定供給区域と最も重なる市区町村)",
       "Municipality, empty cell": "推定供給区域がないため、市区町村は表示しません",
-      "Municipality, rule": "各配変には、推定供給区域と面積で最も重なる市区町村を1つ表示します。重なりは、2つの区域を直接重ね合わせるのではなく、500mメッシュ上で推定します。各メッシュのうち推定供給区域に入る部分を、そのメッシュが各市区町村に占める面積の割合で配分し、メッシュごとに足し合わせます。重なりが同じ場合は、市区町村コードの小さい方です。配分ではなく目印であり、市区町村の合計は表示しません。",
+      "Municipality, rule":
+        "各配変には、推定供給区域と面積で最も重なる市区町村を1つ表示します。重なりは、2つの区域を直接重ね合わせるのではなく、500mメッシュ上で推定します。各メッシュのうち推定供給区域に入る部分を、そのメッシュが各市区町村に占める面積の割合で配分し、メッシュごとに足し合わせます。重なりが同じ場合は、市区町村コードの小さい方です。配分ではなく目印であり、市区町村の合計は表示しません。",
       "Column: mean net flow": "年間平均ネット潮流(2024年度、MW)",
       "Column: mean PV": "年間平均太陽光発電(2024年度、MW)",
-      "Levels note": "東京エリア以外の水準は、東京で求めた2つの定数に基づいています。各エリアの固定の補正を掛けた負荷率と、水準整合係数です。この補正の入力は、現在は作り直すことも確かめることもできず、作り直す時期も決まっていません。",
+      "Levels note":
+        "東京エリア以外の水準は、東京で求めた2つの定数に基づいています。各エリアの固定の補正を掛けた負荷率と、水準整合係数です。この補正の入力は、現在は作り直すことも確かめることもできず、作り直す時期も決まっていません。",
       "Column: municipality, short": "市区町村",
       "Column: mean net flow, short": "平均ネット潮流(MW)",
       "Column: mean PV, short": "平均太陽光発電(MW)",
       "Column: validation tier": "検証区分",
       "Validation tier values": "実測と照合・エリア合計とのみ照合・未検証・検証区分はまだありません",
       "Filter, validation tier": "検証区分:すべて・実測と照合・エリア合計とのみ照合・未検証・検証区分はまだありません",
-      "Validation tier, caveat": "2つの制約があります。東京エリアの2023年度の実測の一部は、取り込み元のファイルが失われています。また、検証のためにどの機器の実測を取り置くかを選んだ規則は復元できていません。",
+      "Validation tier, caveat":
+        "2つの制約があります。東京エリアの2023年度の実測の一部は、取り込み元のファイルが失われています。また、検証のためにどの機器の実測を取り置くかを選んだ規則は復元できていません。",
       "Column: series": "系列",
       "Series values": "独自の系列・他の配変と系列を共有・系列なし",
-      "Count line": "条件に合う配変{matching}か所のうち、{shown}か所を表示しています(推計のある台帳の配変は{kn:stations.headline}か所)。",
+      "Count line":
+        "条件に合う配変{matching}か所のうち、{shown}か所を表示しています(推計のある台帳の配変は{kn:stations.headline}か所)。",
       "Narrow line": "エリアや名称で絞り込むと、残りも表示できます。",
       "Empty result": "条件に合う配変はありません。",
-      "Negative-demand note": "一部の配変では、推計の総需要が負になる時間帯があります。潮流の実測がある配変では、実測の潮流が逆向きになり、それが推計に引き継がれたことが原因です。それ以外の配変では、実測のある配変の波形が引き継がれた可能性が高いものの、確認はできていません。太陽光発電は主な原因ではありません。この時間帯は補正せず、そのまま集計しています。",
+      "Negative-demand note":
+        "一部の配変では、推計の総需要が負になる時間帯があります。潮流の実測がある配変では、実測の潮流が逆向きになり、それが推計に引き継がれたことが原因です。それ以外の配変では、実測のある配変の波形が引き継がれた可能性が高いものの、確認はできていません。太陽光発電は主な原因ではありません。この時間帯は補正せず、そのまま集計しています。",
       "Negative-demand note, tail": "このページの平均値には、これらの時間帯も含まれています。",
       "Values notice": "値は2024年度の推計による試算値で、公表値ではありません。",
       "Values notice, display rounding": "表示は有効数字3桁で、保存されている値は丸めていません。",
       "Sources, heading": "出典",
       "Sources, columns": "出典・公表元・内容・利用条件・確認日",
-      "Sources, terms note": "利用条件は各公表元の記載のとおりです。各行には出典と利用条件へのリンクと確認日を付けています。リンク、利用条件へのリンク、確認日のいずれかがない行は、その理由を行内に記載しています。次の入力は出典が記録されていないため、どの行にも載せていません:FITの設備名と市区町村の対応表。メッシュコードの確認にだけ使う500mメッシュの人口はe-Statから取得していますが、その統計表は記録されていません。",
-      "Validation line": "推計は東京エリアのみで実測値により標定しています。そこで求めた負荷率(各エリアの産業・世帯構成による固定の補正を掛けたもの)と、合計した水準を東京の実測の合計に合わせる水準整合係数を全エリアに適用しているため、各エリアの水準はこの東京の2つの定数に基づいています。推計に使う配変の位置は、東京エリアの大半の配変では非公開の内部ファイルによるもので、その出所は確認中です。台帳の大半の配変では、利用条件が見つからない第三者のウェブ地図によるものです。それ以外は公開データ(公開されている潮流を含む)だけで作成しています。実測と照合できた配変は一部で、大半は未検証です。時間別・日別の精度は示していません。",
-      "Source line": "出典:本プロジェクトによる2024年度の推計(試算)"
-    }
+      "Sources, terms note":
+        "利用条件は各公表元の記載のとおりです。各行には出典と利用条件へのリンクと確認日を付けています。リンク、利用条件へのリンク、確認日のいずれかがない行は、その理由を行内に記載しています。次の入力は出典が記録されていないため、どの行にも載せていません:FITの設備名と市区町村の対応表。メッシュコードの確認にだけ使う500mメッシュの人口はe-Statから取得していますが、その統計表は記録されていません。",
+      "Validation line":
+        "推計は東京エリアのみで実測値により標定しています。そこで求めた負荷率(各エリアの産業・世帯構成による固定の補正を掛けたもの)と、合計した水準を東京の実測の合計に合わせる水準整合係数を全エリアに適用しているため、各エリアの水準はこの東京の2つの定数に基づいています。推計に使う配変の位置は、東京エリアの大半の配変では非公開の内部ファイルによるもので、その出所は確認中です。台帳の大半の配変では、利用条件が見つからない第三者のウェブ地図によるものです。それ以外は公開データ(公開されている潮流を含む)だけで作成しています。実測と照合できた配変は一部で、大半は未検証です。時間別・日別の精度は示していません。",
+      "Source line": "出典:本プロジェクトによる2024年度の推計(試算)",
+    },
   },
 };
 // cjk-ok-end

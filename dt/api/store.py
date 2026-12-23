@@ -80,7 +80,11 @@ SCENARIO_SAME_SPEC = (
     "SELECT run_id, status, spec_hash, created_at, updated_at FROM scenario.scenario_run WHERE spec_hash = %s "
     "AND status IN ('queued', 'running', 'succeeded') ORDER BY created_at DESC LIMIT 1"
 )
-SCENARIO_READ = "SELECT run_id, status, spec_hash, created_at, updated_at FROM scenario.scenario_run WHERE run_id = %s"
+# One run, as the list names it: the five status fields, the project as entered and the base case it names (#1726)
+SCENARIO_READ = (
+    "SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
+    "spec_json->'base_case' AS base_case FROM scenario.scenario_run WHERE run_id = %s"
+)
 SCENARIO_SPEC = "SELECT spec_json FROM scenario.scenario_run WHERE run_id = %s"  # the project as entered, for a result's file header
 # One subject's runs, newest first, a page at a time after the keyset (created_at, run_id) of the last row of the previous page (#1478). The subject is
 # the token's `sub`; row-level security bounds the organisation. The project as entered is the spec's list of modifications, and the base case it was
@@ -309,8 +313,8 @@ class ScenarioRuns:
         return cast(tuple[Row, bool], self._as_organisation(organisation, work))
 
     def status(self, organisation: str, run_id: str) -> Row | None:
-        """The run's run_id, status, spec_hash, created_at and updated_at, or None: for a run id that is not a UUID, an unknown run, and another
-        organisation's run alike (row-level security hides it)."""
+        """The run's run_id, status, spec_hash, created_at, updated_at, modifications and base_case, or None: for a run id that is not a
+        UUID, an unknown run, and another organisation's run alike (row-level security hides it)."""
         try:
             key = uuid.UUID(run_id)
         except (ValueError, TypeError, AttributeError):
