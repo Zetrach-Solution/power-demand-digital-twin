@@ -28,9 +28,7 @@ def add_routes(router: APIRouter, store: Any) -> None:
                 status_code=404, content={"code": "not-found", "message": "not found"}
             )
         suffix = f"?run_id={quote(run_id, safe='')}" if run_id else ""
-        return RedirectResponse(
-            with_year(f"/v1/service-areas/{digest}{suffix}"), status_code=307
-        )
+        return RedirectResponse(with_year(f"/v1/service-areas/{digest}{suffix}"), status_code=307)
 
     @router.get(
         "/v1/service-areas/{buildHash}",

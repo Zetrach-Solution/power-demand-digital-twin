@@ -140,7 +140,9 @@ SCENARIO_HOURLY_SERVED = (
 
 # The fiscal year the request names (`fy`, #1935), set once per request by the routes' dependency (dt/api/app.py, FISCAL_YEAR) and read by `PubStore.run`, so
 # no store method takes it as an argument. None: the request named none, and the latest published year is served.
-SELECTED_YEAR: contextvars.ContextVar[int | None] = contextvars.ContextVar("fiscal_year", default=None)
+SELECTED_YEAR: contextvars.ContextVar[int | None] = contextvars.ContextVar(
+    "fiscal_year", default=None
+)
 
 
 class FiscalYearUnknown(LookupError):

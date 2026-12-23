@@ -72,13 +72,14 @@ NO_ORGANISATION = {
 NOT_FOUND = {"code": "not-found", "message": "not found"}
 UNAVAILABLE = {"code": "unavailable", "message": "unavailable"}
 INVALID = {"code": "invalid", "message": "the body is not a valid scenario spec"}
-# the submit's 422 (#1911): INVALID as an RFC 9457 problem, with one RFC 6901 pointer into the body per error, at most ERRORS_MAX of them
+# the submit's 422 (#1911): INVALID as an RFC 9457 problem (api.problem), with one RFC 6901 pointer into the body per error, at most ERRORS_MAX of them
+PROBLEM_TITLE = "Unprocessable Content"
 PROBLEM = {
     **INVALID,
     "type": "about:blank",
-    "title": "Unprocessable Content",
+    "title": PROBLEM_TITLE,
     "status": 422,
-}
+}  # its members but the errors, as the tests hold the answer to
 ERRORS_MAX = 20
 OVER_THE_BOUND = "the body is over the spec's byte bound (SPEC_JSON_BYTES_MAX)"
 REPEATED = "a member name is repeated (I-JSON, RFC 7493)"
@@ -217,9 +218,7 @@ def refused(request: Request, status: int, content: dict[str, Any], word: str) -
 
 def spec_refused(request: Request, errors: list[dict[str, str]]) -> JSONResponse:
     """The submit's 422: INVALID's code and message as an RFC 9457 problem with its `errors` extension, at most ERRORS_MAX of them."""
-    return api.problem(
-        request, 422, PROBLEM["title"], INVALID, "body-invalid", errors[:ERRORS_MAX]
-    )
+    return api.problem(request, 422, PROBLEM_TITLE, INVALID, "body-invalid", errors[:ERRORS_MAX])
 
 
 def json_pointer(loc: tuple[Any, ...], body: Any) -> str:
