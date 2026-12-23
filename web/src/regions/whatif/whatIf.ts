@@ -1027,7 +1027,7 @@ export function resultScope(
 
 /** The tab's scope line: the rows joined as the page's language joins a list, then "What-if, scope, out of" when the hour basis is given. */
 export function scopeLine(scope: ResultScope, t: TFunction, lang: Lang): string[] {
-  const list = new Intl.ListFormat(lang === "ja" ? "ja-JP" : "en-GB", { type: "unit", style: "short" });
+  const list = new Intl.ListFormat(lang === "ja" ? "ja-JP" : "en-GB", { type: "conjunction", style: "narrow" });
   const parts = list.format(scope.rows.map(([label, value]) => `${label} ${value}`));
   return scope.hours === null ? [parts] : [parts, t("What-if, scope, out of", { hours: nf(scope.hours, lang, 0) })];
 }
