@@ -9,14 +9,20 @@ import pytest
 from hypothesis import given
 from pydantic import ValidationError
 
+from dt.core.fiscal_calendar import fiscal_year_hours
+from pddt_scenarios import spec as spec_module
 from pddt_scenarios.d1_added_pv import AddPV
 from pddt_scenarios.spec import (
+    CUSTOM_PROFILES_MAX,
+    SHAPE_HOURS_MAX,
+    SIZE_KW_MAX,
     BaseCaseRef,
     ScenarioSpec,
     canonical_json,
     spec_hash,
     spec_json_schema,
 )
+from tests.unit.scenario_fixture_specs import fixture_specs
 from tests.unit.scenario_strategies import specs
 
 
@@ -104,7 +110,10 @@ def test_a_flexible_load_keeps_its_hash_without_a_share_and_writes_a_share_under
 
     def spec(**fields: object) -> ScenarioSpec:
         return ScenarioSpec.model_validate(
-            {"base_case": {"model_name": "m", "weather_year": 2024}, "modifications": [load | fields]}
+            {
+                "base_case": {"model_name": "m", "weather_year": 2024},
+                "modifications": [load | fields],
+            }
         )
 
     flexible = (
@@ -114,15 +123,127 @@ def test_a_flexible_load_keeps_its_hash_without_a_share_and_writes_a_share_under
     )
     assert canonical_json(spec(connection="flexible")) == flexible.encode()
     assert canonical_json(spec(connection="flexible", non_firm_share=1)) == flexible.encode()
-    assert spec_hash(spec(connection="flexible", non_firm_share=1)) == spec_hash(spec(connection="flexible"))
+    assert spec_hash(spec(connection="flexible", non_firm_share=1)) == spec_hash(
+        spec(connection="flexible")
+    )
     assert spec_hash(spec()) == "37b2a24a5c2968ec52d6b91a50e747585f8a5dd82e5ef8f5f33f1b32db020f4c"
-    partial = flexible.replace('"connection":"flexible",', '"connection":"flexible","non_firm_share":0.3,')
+    partial = flexible.replace(
+        '"connection":"flexible",', '"connection":"flexible","non_firm_share":0.3,'
+    )
     assert canonical_json(spec(connection="flexible", non_firm_share=0.3)) == partial.encode()
-    assert ScenarioSpec.model_validate_json(partial) == spec(connection="flexible", non_firm_share=0.3)
-    for refused in ({"non_firm_share": 0.3}, {"connection": "firm", "non_firm_share": 0.3},
-                    {"connection": "flexible", "non_firm_share": 0}, {"connection": "flexible", "non_firm_share": 1.5}):
+    assert ScenarioSpec.model_validate_json(partial) == spec(
+        connection="flexible", non_firm_share=0.3
+    )
+    for refused in (
+        {"non_firm_share": 0.3},
+        {"connection": "firm", "non_firm_share": 0.3},
+        {"connection": "flexible", "non_firm_share": 0},
+        {"connection": "flexible", "non_firm_share": 1.5},
+    ):
         with pytest.raises(ValidationError):
             spec(**refused)
+
+
+def _load_spec(weather_year: int = 2024, **fields: object) -> ScenarioSpec:
+    load = {"type": "add_load", "station_id": "s1", "size_kw": 60}
+    return ScenarioSpec.model_validate(
+        {
+            "base_case": {"model_name": "m", "weather_year": weather_year},
+            "modifications": [load | fields],
+        }
+    )
+
+
+def test_a_load_spec_without_a_shape_keeps_its_hash():
+    # shape_kw is left out when it is None, so a flat or demand load hashes as it did before the custom profile existed (pinned above).
+    for profile in ("flat", "demand"):
+        assert canonical_json(_load_spec(profile=profile, shape_kw=None)) == canonical_json(
+            _load_spec(profile=profile)
+        )
+        assert b"shape_kw" not in canonical_json(_load_spec(profile=profile))
+    assert (
+        spec_hash(_load_spec(shape_kw=None))
+        == "37b2a24a5c2968ec52d6b91a50e747585f8a5dd82e5ef8f5f33f1b32db020f4c"
+    )
+
+
+def test_every_spec_of_the_shared_fixtures_keeps_its_hash():
+    # The digest of the hashes of every accepted spec in tests/fixtures/scenario_*_cases.json, computed before the custom profile existed.
+    specs = fixture_specs()
+    assert len(specs) == 27
+    assert not any(b"shape_kw" in canonical_json(s) for s in specs)
+    digest = hashlib.sha256(" ".join(spec_hash(s) for s in specs).encode()).hexdigest()
+    assert digest == "94c3572e71b864aa2bc009081f8ce7d768ad2ee526774dcc7492efa7f28ff2ff"
+
+
+def test_a_custom_load_spec_round_trips_with_one_hash():
+    hours = fiscal_year_hours(2024)
+    shape = [
+        round(0.5 + 0.5 * ((h % 24) < 6), 3) for h in range(hours)
+    ]  # a night-time load: 1 from 00:00 to 06:00, 0.5 otherwise
+    spec = _load_spec(profile="custom", shape_kw=shape)
+    assert b'"profile":"custom","shape_kw":[1,1,1,1,1,1,0.5,' in canonical_json(spec)
+    again = ScenarioSpec.model_validate_json(spec.model_dump_json())
+    assert again == spec and spec_hash(again) == spec_hash(spec)
+    _assert_strict_round_trip(spec)
+    assert spec_hash(_load_spec(profile="custom", shape_kw=[2 * v for v in shape])) != spec_hash(
+        spec
+    )
+
+
+def test_the_hours_of_a_custom_profile_are_the_weather_years_from_the_calendar():
+    # FY2023 holds 29 February 2024, FY2024 does not; the spec's count is dt.core.fiscal_calendar's.
+    for year in (2023, 2024):
+        hours = fiscal_year_hours(year)
+        assert spec_module._fiscal_year_hours(year) == hours
+        _load_spec(year, profile="custom", shape_kw=[1.0] * hours)
+        for wrong in (hours - 24, hours + 24, 1):
+            # past SHAPE_HOURS_MAX the list's own bound refuses it first
+            match = (
+                "at most" if wrong > SHAPE_HOURS_MAX else f"fiscal year {year} has {hours} hours"
+            )
+            with pytest.raises(ValidationError, match=match):
+                _load_spec(year, profile="custom", shape_kw=[1.0] * wrong)
+    assert fiscal_year_hours(2023) == fiscal_year_hours(2024) + 24
+
+
+def test_a_custom_profile_is_refused_without_its_shape_and_a_shape_without_it():
+    hours = fiscal_year_hours(2024)
+    for refused, match in (
+        ({"profile": "custom"}, "needs shape_kw"),
+        ({"profile": "flat", "shape_kw": [1.0] * hours}, "takes none"),
+        ({"profile": "demand", "shape_kw": [1.0] * hours}, "takes none"),
+        ({"shape_kw": [1.0] * hours}, "takes none"),
+        ({"profile": "custom", "shape_kw": [0.0] * hours}, "never above zero"),
+        ({"profile": "custom", "shape_kw": [1.0] * (hours - 1) + [-1.0]}, "greater than or equal"),
+        ({"profile": "custom", "shape_kw": [1.0] * (hours - 1) + [float("nan")]}, "finite"),
+        ({"profile": "custom", "shape_kw": [1.0] * (hours - 1) + [float("inf")]}, "finite"),
+        (
+            {"profile": "custom", "shape_kw": [1.0] * (hours - 1) + [SIZE_KW_MAX + 1]},
+            "less than or equal",
+        ),
+    ):
+        with pytest.raises(ValidationError, match=match):
+            _load_spec(**refused)
+    # a load of size 0 may have a shape of zeros: it adds nothing
+    _load_spec(size_kw=0, profile="custom", shape_kw=[0.0] * hours)
+
+
+def test_a_spec_carries_at_most_the_bound_of_custom_profiles():
+    shape = [1.0] * fiscal_year_hours(2024)
+    load = {
+        "type": "add_load",
+        "station_id": "s1",
+        "size_kw": 1,
+        "profile": "custom",
+        "shape_kw": shape,
+    }
+    base = {"model_name": "m", "weather_year": 2024}
+    ScenarioSpec.model_validate({"base_case": base, "modifications": [load] * CUSTOM_PROFILES_MAX})
+    with pytest.raises(ValidationError, match="CUSTOM_PROFILES_MAX"):
+        ScenarioSpec.model_validate(
+            {"base_case": base, "modifications": [load] * (CUSTOM_PROFILES_MAX + 1)}
+        )
 
 
 def test_an_added_pv_after_a_peak_shaving_store_is_refused_and_before_it_is_taken():
@@ -199,7 +320,9 @@ def test_every_spec_built_here_round_trips_through_its_canonical_json_in_strict_
         _storage(),
         _storage(dispatch="peak_shave"),
         ScenarioSpec.model_validate({"base_case": ref, "modifications": [load]}),
-        ScenarioSpec.model_validate({"base_case": ref, "modifications": [load | {"connection": "flexible"}]}),
+        ScenarioSpec.model_validate(
+            {"base_case": ref, "modifications": [load | {"connection": "flexible"}]}
+        ),
         ScenarioSpec.model_validate({"base_case": ref, "parameters": {"n": 2**53 - 1}}),
     ):
         _assert_strict_round_trip(spec)

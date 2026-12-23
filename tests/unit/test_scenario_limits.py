@@ -20,12 +20,14 @@ from pddt_scenarios.d2_added_load import AddLoad
 from pddt_scenarios.d3_added_storage import AddStorage
 from pddt_scenarios.spec import (
     ALIAS_MAX,
+    CUSTOM_PROFILES_MAX,
     MODEL_NAME_MAX,
     MODIFICATIONS_MAX,
     PARAMETER_NAME_MAX,
     PARAMETER_TEXT_MAX,
     PARAMETERS_MAX,
     RUN_COST_MAX,
+    SHAPE_HOURS_MAX,
     SIZE_KW_MAX,
     SPEC_JSON_BYTES_MAX,
     STATION_ID_MAX,
@@ -109,10 +111,11 @@ def test_a_large_spec_validates_exactly_when_it_is_under_the_cost_cap(spec: dict
 def test_the_largest_spec_the_bounds_allow_is_under_the_byte_limit():
     # The largest canonical form: the most modifications, each the longest type at the longest station id and the longest numbers,
     # over as many stations as the cost cap allows; the most parameters at the longest names and the longest values, each character one
-    # that RFC 8785 escapes as six bytes; the longest model name and alias.
+    # that RFC 8785 escapes as six bytes; the longest model name and alias. Of the modifications, the most custom load profiles a spec
+    # carries, each of the longest weather year's hours at the longest numbers.
     stations = RUN_COST_MAX // MODIFICATIONS_MAX
     station = "S" * (STATION_ID_MAX - 6)
-    mods = [
+    mods: list[dict[str, Any]] = [
         {
             "type": "add_storage",
             "station_id": f"{station}{i % stations:06d}",
@@ -122,11 +125,22 @@ def test_the_largest_spec_the_bounds_allow_is_under_the_byte_limit():
         }
         for i in range(MODIFICATIONS_MAX)
     ]
+    for i in range(CUSTOM_PROFILES_MAX):
+        mods[i] = {
+            "type": "add_load",
+            "station_id": mods[i]["station_id"],
+            "size_kw": LONG_FLOAT,
+            "profile": "custom",
+            "shape_kw": [LONG_FLOAT] * SHAPE_HOURS_MAX,
+            "connection": "flexible",
+            "non_firm_share": LONG_FLOAT,
+        }
     parameters = {
         f"p{i:02d}".ljust(PARAMETER_NAME_MAX, "x"): "\x01" * PARAMETER_TEXT_MAX
         for i in range(PARAMETERS_MAX)
     }
-    base = {"model_name": "m" * MODEL_NAME_MAX, "alias": "a" * ALIAS_MAX, "weather_year": 2024}
+    leap = 2023  # FY2023 holds 29 February 2024: its hours are SHAPE_HOURS_MAX
+    base = {"model_name": "m" * MODEL_NAME_MAX, "alias": "a" * ALIAS_MAX, "weather_year": leap}
     spec = ScenarioSpec.model_validate(
         {"base_case": base, "modifications": mods, "parameters": parameters}
     )

@@ -8,9 +8,9 @@ import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from pddt_scenarios.base_case import HOURS, BaseCase, apply_delta
+from pddt_scenarios.base_case import HOURS, BaseCase, Delta, apply_delta
 from pddt_scenarios.d2_added_load import AddLoad, apply
-from pddt_scenarios.limits import SIZE_KW_MAX
+from pddt_scenarios.limits import SHAPE_HOURS_MAX, SIZE_KW_MAX
 from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
 
 _size = st.floats(min_value=0, max_value=50_000, allow_nan=False, allow_infinity=False)
@@ -157,7 +157,9 @@ def test_the_curtailment_profile_sums_to_the_curtailed_energy_and_stays_within_t
     flexible = _flexible(base, size, profile)
     firm = apply(base, AddLoad(station_id="S1", size_kw=size, profile=profile))
     curtailed = flexible.load_curtailed_kw
-    assert curtailed.sum() == pytest.approx(flexible.kpis["load_curtailed_energy_kwh"], rel=1e-9, abs=1e-6)
+    assert curtailed.sum() == pytest.approx(
+        flexible.kpis["load_curtailed_energy_kwh"], rel=1e-9, abs=1e-6
+    )
     assert np.all(curtailed >= 0) and np.all(curtailed <= firm.demand_kw)
     assert np.allclose(flexible.demand_kw + curtailed, firm.demand_kw, rtol=1e-12, atol=1e-9)
     assert not np.any(firm.load_curtailed_kw) and not np.any(flexible.pv_curtailed_kw)
@@ -239,6 +241,18 @@ def test_the_firm_size_by_hand_for_each_profile():
         {"size_kw": 1.0, "connection": "flexible", "non_firm_share": 0.0},
         {"size_kw": 1.0, "connection": "flexible", "non_firm_share": 1.01},
         {"size_kw": 1.0, "connection": "flexible", "non_firm_share": float("nan")},
+        # a custom profile needs its shape, a shape needs the custom profile, and every value is finite, within the size bound, and not
+        # all of them 0 when the load has a size
+        {"size_kw": 1.0, "profile": "custom"},
+        {"size_kw": 1.0, "profile": "custom", "shape_kw": [0.0] * 24},
+        {"size_kw": 1.0, "profile": "custom", "shape_kw": [1.0, -1.0]},
+        {"size_kw": 1.0, "profile": "custom", "shape_kw": [1.0, float("nan")]},
+        {"size_kw": 1.0, "profile": "custom", "shape_kw": [1.0, float("inf")]},
+        {"size_kw": 1.0, "profile": "custom", "shape_kw": [SIZE_KW_MAX * 2]},
+        {"size_kw": 1.0, "profile": "custom", "shape_kw": [1.0] * (SHAPE_HOURS_MAX + 1)},
+        {"size_kw": 1.0, "shape_kw": [1.0] * 24},
+        {"size_kw": 1.0, "profile": "flat", "shape_kw": [1.0] * 24},
+        {"size_kw": 1.0, "profile": "demand", "shape_kw": [1.0] * 24},
     ],
 )
 def test_the_size_and_profile_are_bounded_by_the_model(fields: dict[str, object]):
@@ -311,3 +325,79 @@ def test_a_partially_firm_load_and_its_needed_share_by_hand():
     assert apply(base, AddLoad(station_id="S1", size_kw=0)).kpis["non_firm_share_needed"] == 0
     over = _station([100.0] + [50.0] * 23, 100)
     assert apply(over, AddLoad(station_id="S1", size_kw=10)).kpis["non_firm_share_needed"] == 1
+
+
+# ---- the custom profile: the developer's own hourly shape, normalised to its peak ----------------------------------------------------
+
+
+def _custom(size: float, shape: np.ndarray, connection: str = "firm") -> AddLoad:
+    return AddLoad(
+        station_id="S1",
+        size_kw=size,
+        profile="custom",
+        shape_kw=shape.tolist(),
+        connection=connection,
+    )
+
+
+def _same(a: Delta, b: Delta) -> None:
+    """Two deltas equal to the bit: every series and every KPI."""
+    assert a.kpis == b.kpis
+    for name in ("net_flow_kw", "demand_kw", "pv_kw", "load_curtailed_kw"):
+        assert getattr(a, name).tobytes() == getattr(b, name).tobytes(), name
+
+
+_connection = st.sampled_from(["firm", "flexible"])
+
+
+@given(base_cases(), _size, _connection)
+def test_a_custom_shape_equal_to_the_flat_one_is_the_flat_load(
+    base: BaseCase, size: float, connection: str
+):
+    flat = apply(base, AddLoad(station_id="S1", size_kw=size, connection=connection))
+    _same(apply(base, _custom(size, np.ones(HOURS), connection)), flat)
+
+
+@given(base_cases(), _size, _connection)
+def test_a_custom_shape_equal_to_the_demand_shape_is_the_demand_load(
+    base: BaseCase, size: float, connection: str
+):
+    assume(base.demand_kw.max() > 0)
+    spec = AddLoad(station_id="S1", size_kw=size, profile="demand", connection=connection)
+    _same(
+        apply(base, _custom(size, np.maximum(base.demand_kw, 0.0), connection)), apply(base, spec)
+    )
+
+
+@given(base_cases(), _size, st.sampled_from([0.25, 2.0, 32.0]))
+def test_scaling_the_custom_shape_leaves_the_delta_unchanged(
+    base: BaseCase, size: float, scale: float
+):
+    # The size is the peak, so the shape's own unit does not matter. Scaled by a power of two, the normalised shape is the same to the bit.
+    assume(base.demand_kw.max() > 0)
+    shape = np.maximum(base.demand_kw, 0.0)
+    _same(apply(base, _custom(size, shape * scale)), apply(base, _custom(size, shape)))
+
+
+def test_a_night_time_custom_load_by_hand():
+    # Margin 180 kW; demand and net flow 100 kW in hours 0 to 11 and 170 kW in hours 12 to 23. A 100 kW load drawn only in hours 0 to 11
+    # makes those hours 200 kW, 20 kW over the margin: 12 overload hours a day, 20 kWh each. Its firm size is 180 - 100 = 80 kW, so it
+    # needs a non-firm share of 0.2; the flat load's firm size is 180 - 170 = 10 kW.
+    base = _station([100.0] * 12 + [170.0] * 12, 200)
+    kpis = apply(base, _custom(100, tile_day([5.0] * 12 + [0.0] * 12))).kpis
+    assert kpis["overload_hours"] == 12 * DAYS
+    assert kpis["overload_energy_kwh"] == pytest.approx(20 * 12 * DAYS)
+    assert kpis["added_energy_kwh"] == pytest.approx(100 * 12 * DAYS)
+    assert kpis["firm_size_kw"] == pytest.approx(80)
+    assert kpis["non_firm_share_needed"] == pytest.approx(0.2)
+    assert apply(base, AddLoad(station_id="S1", size_kw=100)).kpis["firm_size_kw"] == pytest.approx(
+        10
+    )
+
+
+def test_a_custom_shape_of_another_length_than_the_base_case_is_refused():
+    base = _station([40.0] * 24, 100)
+    with pytest.raises(ValueError, match="custom profile has"):
+        apply(base, _custom(10, np.ones(HOURS - 24)))
+    # a load of size 0 may have a shape of zeros: it adds nothing
+    assert apply(base, _custom(0, np.zeros(HOURS))).is_empty()
