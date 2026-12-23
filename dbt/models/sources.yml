@@ -393,10 +393,11 @@ sources:
             description: "When the row was loaded: the source's freshness is read from it."
       - name: fit_setsubi_pv
         config:
-          # A person fetches each edition of the 47 prefecture workbooks from the portal and pins it until the fetch slice lands, so no page is
-          # read: a fiscal year is released when its year-end edition (the first complete one saved in the next fiscal year) is held (`held`,
-          # from the loader's own year rule). A year announced again is safe: the loader replaces one year in one transaction.
-          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "migrate_076", inventory: "fit_facilities",
+          # The portal revises the list monthly; `fit_setsubi_land` (the loader's --fetch) lands an edition of the 47 prefecture workbooks as
+          # data/fit_setsubi/<edition date> once FY N-1's year-end edition is due. A fiscal year is released when its year-end edition (the first
+          # complete one saved in the next fiscal year) is held (`held`, from the loader's own year rule). A year announced again is safe: the
+          # loader replaces one year in one transaction.
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "monthly", source: "migrate_076", inventory: "fit_facilities",
                  published_through: {fiscal_year: null, checked: null, page: "https://www.fit-portal.go.jp/publicinfo",
                                      release: {held: "dt.ingest.ingest_fit_setsubi_national:held_years"}},
                  ingested_by: "pgdt_load_fit_facilities: dt.ingest.ingest_fit_setsubi_national",
