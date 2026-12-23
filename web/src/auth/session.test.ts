@@ -6,15 +6,7 @@ import { leakedIdentifier } from "@/data/identifierGuard";
 import { mockHandlers } from "@/data/mockApi";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  audienceOfToken,
-  authSettings,
-  claimsOf,
-  idTokenFault,
-  LEEWAY_S,
-  organisationOf,
-  signinArgs,
-} from "./session";
+import { audienceOfToken, authSettings, claimsOf, idTokenFault, LEEWAY_S, organisationOf, signinArgs } from "./session";
 
 const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const token = (claims: object) => `${b64({ alg: "none" })}.${b64(claims)}.sig`;
@@ -202,7 +194,10 @@ describe("signing out", () => {
 describe("the returning sign-in", () => {
   async function callback(claims: object) {
     vi.resetModules();
-    vi.stubGlobal("window", { location: { pathname: "/oidc/callback", search: "?code=c&state=s" }, history: { replaceState() {} } });
+    vi.stubGlobal("window", {
+      location: { pathname: "/oidc/callback", search: "?code=c&state=s" },
+      history: { replaceState() {} },
+    });
     const steps: string[] = [];
     vi.doMock("oidc-client-ts", () => ({
       WebStorageStateStore: class {},
@@ -210,14 +205,22 @@ describe("the returning sign-in", () => {
         events = { addUserLoaded() {}, addUserUnloaded() {}, addAccessTokenExpiring() {}, addAccessTokenExpired() {} };
         signinCallback = async () => {
           steps.push("signinCallback");
-          const id_token = token({ iss: "https://idp/", aud: "pgdt-web", sub: "s", exp: Date.now() / 1000 + 300, ...claims });
+          const id_token = token({
+            iss: "https://idp/",
+            aud: "pgdt-web",
+            sub: "s",
+            exp: Date.now() / 1000 + 300,
+            ...claims,
+          });
           return { expired: false, access_token: partner, id_token, state: "/", profile: { name: "Test User" } };
         };
         removeUser = async () => void steps.push("removeUser");
       },
     }));
     const m = await import("./session");
-    const session = m.createSession(m.authSettings({ VITE_OIDC_AUTHORITY: "https://idp" }, "https://x", {} as Storage)!);
+    const session = m.createSession(
+      m.authSettings({ VITE_OIDC_AUTHORITY: "https://idp" }, "https://x", {} as Storage)!,
+    );
     return { m, steps, failure: await m.signIn(session, "/oidc/callback", "?code=c&state=s") };
   }
   afterEach(() => {
