@@ -340,9 +340,13 @@ describe("useScenarioRun's queries", () => {
     expect(pages.mock.calls.length).toBeGreaterThan(1);
     const keys = rows.map((r) => `${r.station_id} ${r.kpi}`);
     expect(new Set(keys).size).toBe(keys.length);
-    // The two modifications' KPIs (D1: 7 with its firm size and its curtailed hours and share, D2: 7 with its firm size and its needed non-firm
-    // share), all of them.
-    expect(keys).toHaveLength(14);
+    // Each station's rows, all of them: those of its own one-station run, as the engine runs each station of a spec alone (#1940).
+    for (const m of spec(500).modifications!) {
+      const own = await data.submitScenario({ ...spec(500), modifications: [m] });
+      for (let i = 0; i < 3; i++) await data.getScenarioRun(own.run_id);
+      const alone = (await allKpis(data, own.run_id))!;
+      expect(rows.filter((r) => r.station_id === m.station_id)).toEqual(alone);
+    }
   });
 
   it("keeps polling the KPIs while the route answers 409 not_ready", async () => {

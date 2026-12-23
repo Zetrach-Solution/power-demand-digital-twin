@@ -123,11 +123,11 @@ describe("profileRefusal", () => {
     });
     const bad = new Array<number>(hours).fill(1);
     bad[5] = -1;
-    const e = await data.submitScenario(specOf(base, "AREA_A/S01", [part(bad)])).catch((x: unknown) => x);
+    const e = await data.submitScenario(specOf(base, ["AREA_A/S01"], [part(bad)])).catch((x: unknown) => x);
     expect(profileRefusal(e, [{ header: true }])?.parts.get(0)).toEqual([{ row: 7, rule: "refused" }]);
-    const short = await data.submitScenario(specOf(base, "AREA_A/S01", [part([1, 2])])).catch((x: unknown) => x);
+    const short = await data.submitScenario(specOf(base, ["AREA_A/S01"], [part([1, 2])])).catch((x: unknown) => x);
     expect(profileRefusal(short, [{ header: false }])?.parts.get(0)).toEqual([{ row: null, rule: "refused" }]);
-    const accepted = await data.submitScenario(specOf(base, "AREA_A/S01", [part(new Array<number>(hours).fill(1))]));
+    const accepted = await data.submitScenario(specOf(base, ["AREA_A/S01"], [part(new Array<number>(hours).fill(1))]));
     expect(accepted.run_id).toBeTruthy();
   });
 });

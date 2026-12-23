@@ -119,6 +119,10 @@ export function createApiData(baseUrl: string, fetchImpl?: typeof fetch): GridDa
       await need(
         client.GET("/v1/scenarios/runs/{run_id}/stations/{key}/hourly", { params: { path: { run_id, key } } }),
       ),
+    getScenarioStations: async (run_id, order) =>
+      await need(
+        client.GET("/v1/scenarios/runs/{run_id}/stations", { params: { path: { run_id }, query: { order } } }),
+      ),
     getCopy: async () => (await need(client.GET("/v1/copy", {}))) as Copy,
     getKeyNumbers: async () => (await need(client.GET("/v1/key-numbers", {}))).values,
     getRegisterSources: async () => {

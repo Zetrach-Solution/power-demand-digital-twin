@@ -67,6 +67,13 @@ KPIS = (
 # A capture store's own KPIs (#1846), the tab's CAPTURE_KPIS: part rows only, after the storage KPIs; a run without them has no row, never a zero.
 CAPTURE_KPIS = ("captured_energy_kwh", "captured_share")
 PART_ORDER = (*KPIS, *CAPTURE_KPIS)
+# The constraint KPIs a multi-site screening is ordered by (#1940, `screened`), the first its default.
+SCREEN_KPIS = (
+    "overload_hours",
+    "overload_energy_kwh",
+    "reverse_flow_hours",
+    "curtailed_energy_kwh",
+)
 # A part's own KPIs a combined project shows: the flow KPIs are the scenario's, one connection's.
 PART_KPIS = PART_ORDER[3:]
 KIND_ROW = {
@@ -208,6 +215,33 @@ def compare_rows(rows: Sequence[Mapping[str, Any]], station: str) -> list[dict[s
     ]
 
 
+def screened(
+    rows: Sequence[Mapping[str, Any]], register: Mapping[str, Mapping[str, Any]], order: str
+) -> list[dict[str, Any]]:
+    """A multi-site screening's stations (#1940, GET .../stations): per station of the KPI rows, its key, `counted` (the register's
+    `rank_eligible_member`; a key the register lacks is not counted), its reason when not counted, and each of SCREEN_KPIS paired as
+    `compare_rows` pairs it, {base, scenario, change}, null where the run serves none. Counted stations first, by `order`'s scenario value
+    ascending (one without it after them), ties by key; then the stations not counted, by key."""
+    out = []
+    for key in sorted({r["station_id"] for r in rows}):
+        paired = {c["kpi"]: c for c in compare_rows(rows, key)}
+        held = register.get(key) or {}
+        counted = bool(held.get("rank_eligible_member"))
+        kpis = {}
+        for k in SCREEN_KPIS:
+            base, value = paired.get(k, {}).get("base"), paired.get(k, {}).get("scenario")
+            change = None if base is None or value is None else value - base
+            kpis[k] = {"base": base, "scenario": value, "change": change}
+        reason = None if counted else held.get("flag_reason")
+        out.append({"station_id": key, "counted": counted, "reason": reason, "kpis": kpis})
+
+    def place(s: Mapping[str, Any]) -> tuple[Any, ...]:
+        value = s["kpis"][order]["scenario"] if s["counted"] else None
+        return (not s["counted"], value is None, value or 0.0, s["station_id"])
+
+    return sorted(out, key=place)
+
+
 def part_rows(rows: Sequence[Mapping[str, Any]], station: str) -> list[dict[str, Any]]:
     """A combined project's part rows at the station, as the tab reads them: {position, type, kpi, scenario} per part's own KPI of PART_KPIS, by
     position and then the tab's KPI order. None for a run of one part, whose own KPIs are its compare rows."""
@@ -290,11 +324,13 @@ def connection_rows(
     then its `curtailed_hours` and `curtailed_share` (#1840) when the run has them. A part's own `<position>.<type>.<kpi>`, or the bare name in a run of one part. A part without a firm size (a run from before #1681,
     or #1801 for PV) has none."""
     at = {r["kpi"]: r["value"] for r in rows if r["station_id"] == station}
-    one = len(modifications) == 1
+    # positions count the station's own modifications, as the engine runs each station's (pddt_scenarios.job.station_spec, #1940)
+    here = [m for m in modifications if m.get("station_id") == station]
+    one = len(here) == 1
     out: list[dict[str, Any]] = []
-    for position, m in enumerate(modifications):
+    for position, m in enumerate(here):
         kind = m.get("type")
-        if kind not in ("add_load", "add_pv") or m.get("station_id") != station:
+        if kind not in ("add_load", "add_pv"):
             continue
         values = {
             k: at.get(f"{position}.{kind}.{k}", at.get(k) if one else None)

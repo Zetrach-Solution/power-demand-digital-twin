@@ -12,7 +12,7 @@ const store = (efficiency: string): Part => ({
   values: { ...NEW_PART.values, power_kw: "2000", duration_h: "4", round_trip_efficiency: efficiency },
 });
 const sent = (p: Part) => {
-  const m = specOf(base, "A/1", [p]).modifications![0]!;
+  const m = specOf(base, ["A/1"], [p]).modifications![0]!;
   return m.type === "add_storage" ? m.round_trip_efficiency : undefined;
 };
 
@@ -24,7 +24,7 @@ describe("the round-trip efficiency in percent (#1868)", () => {
   });
   it("sends 0.9 for a typed 90, and gives 90 back from the run", () => {
     expect(sent(store("90"))).toBe(0.9);
-    const m = specOf(base, "A/1", [store("90")]).modifications![0]!;
+    const m = specOf(base, ["A/1"], [store("90")]).modifications![0]!;
     expect(partOf(m).values.round_trip_efficiency).toBe("90");
   });
   it("round-trips a stored fraction to the same JSON number, so a re-opened run keeps its spec hash", () => {

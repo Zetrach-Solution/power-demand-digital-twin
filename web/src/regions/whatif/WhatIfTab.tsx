@@ -34,6 +34,7 @@ import {
   CAPACITY_ROW,
   CONNECTIONS,
   CONNECTION_ROW,
+  CUSTOM_PROFILES_MAX,
   DISPATCH_ROW,
   FIELDS,
   HEADROOM_KINDS,
@@ -44,6 +45,7 @@ import {
   PARTS_MAX,
   PROFILE_FILE,
   SHARE,
+  STATIONS_MAX,
   alreadyRun,
   beyondCapacity,
   blockers,
@@ -75,6 +77,7 @@ import {
   scopeLine,
   shownParts,
   specOf,
+  stationsOf,
   tickable,
   typed,
   type Blocker,
@@ -105,6 +108,7 @@ import { ScenarioHourly } from "./ScenarioHourly";
 import { CompareReport, type ComparedRunHead } from "./CompareReport";
 import { ScenarioReport } from "./ScenarioReport";
 import { SensitivityCurve } from "./SensitivityCurve";
+import { ScreenedStations, SitesField } from "./Sites";
 import { StorageHint } from "./StorageHint";
 import { Tornado } from "./Tornado";
 
@@ -189,6 +193,8 @@ export function WhatIfTab() {
   // address's one writer: a store write that follows keeps them (#1719).
   const [params, setParams] = useSearchParams();
   const [parts, setParts] = useState<Part[]>([NEW_PART]);
+  // The substations the project is also screened at, in the order added (#1940).
+  const [sites, setSites] = useState<string[]>([]);
   const [runId, setRunId] = useState(() => scenarioRunOf(params));
   // The modifications of the run shown, in the order entered: what its result and its headroom shares are read against.
   const [submitted, setSubmitted] = useState<Modification[] | null>(null);
@@ -218,8 +224,9 @@ export function WhatIfTab() {
     const mods = r.modifications ?? [];
     const station = mods[0]?.station_id;
     if (station) {
-      setSubmitted(projectsAt(r, station));
+      setSubmitted(mods);
       setParts(projectsAt(r, station).map(partOf));
+      setSites(stationsOf(mods).slice(1));
       if (station !== focus) select(station);
     }
     submit.reset();
@@ -277,11 +284,15 @@ export function WhatIfTab() {
       </div>
     );
 
-  const blocked = blockers(parts);
+  // The inspector's station first, then those it is also screened at (#1940).
+  const stations = [focus, ...sites.filter((s) => s !== focus)].slice(0, STATIONS_MAX);
+  const blocked = blockers(parts, stations.length);
   const combined = parts.length > 1;
-  // The control a blocker points at: its field's input, or for a problem of the order the part's kind or dispatch select.
+  // The control a blocker points at: its field's input, a custom profile's select when one run would carry too many, or for a problem of the order the part's
+  // kind or dispatch select.
   const inputId = (b: Blocker) =>
-    `${id}-${b.position}-${"field" in b ? b.field : "file" in b ? b.file : orderControl(b.rule)}`;
+    `${id}-${b.position}-${"field" in b ? b.field : "file" in b ? b.file : "profiles" in b ? "profile" : orderControl(b.rule)}`;
+  const profilesBlocked = blocked.flatMap((b) => ("profiles" in b ? [b] : []));
   // Why Run cannot run: each blocking field's row, after its part's row in a combined project, then each problem of the order after its part's row, each
   // list joined as the page's language joins a list.
   const list = new Intl.ListFormat(lang === "ja" ? "ja-JP" : "en-GB", { type: "conjunction" });
@@ -303,6 +314,9 @@ export function WhatIfTab() {
       t("What-if, submit, order", {
         problems: list.format(orderBlocked.map(({ position, rule }) => `${partRow(position)} ${t(ORDER_ROW[rule])}`)),
       }),
+    ...profilesBlocked.map((b) =>
+      t("What-if, submit, profiles", { max: nf(CUSTOM_PROFILES_MAX, lang, 0), n: nf(b.profiles, lang, 0) }),
+    ),
   ]
     .filter(Boolean)
     .join(" ");
@@ -334,7 +348,7 @@ export function WhatIfTab() {
     }
     if (!base.data) return;
     setTried(false);
-    submit.mutate(specOf(base.data, focus, parts));
+    submit.mutate(specOf(base.data, stations, parts));
   };
 
   return (
@@ -383,6 +397,7 @@ export function WhatIfTab() {
             {t("What-if, add part")}
           </button>
         )}
+        <SitesField id={id} focus={focus} sites={sites} lang={lang} onChange={setSites} />
         <CapacityNotice items={parts} station={focus} lang={lang} />
         {/* A blocking field leaves Run focusable and described, never a silent `disabled` (WAI-ARIA APG on aria-disabled). */}
         <button
@@ -429,6 +444,9 @@ export function WhatIfTab() {
           lang={lang}
           onEnd={endCompare}
         />
+      )}
+      {!comparing && status === "succeeded" && runId && stationsOf(run.data?.modifications).length > 1 && (
+        <ScreenedStations runId={runId} focus={focus} lang={lang} onOpen={(key) => key !== focus && select(key)} />
       )}
       {!comparing && status === "succeeded" && rows.length > 0 && run.data && (
         <ScopeLine runs={[run.data]} station={focus} served={base.data} lang={lang} />

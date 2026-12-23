@@ -1737,7 +1737,8 @@ class PubStore:
     ) -> dict[str, Any] | str | None:
         """The rows of the station-list export for one scope, in the register's fixed order (the area's place in the area list, then the register key), or a word:
         None for an unknown run or a scope that names no station; "stale" for a list whose build hash is not the run's; "bad" for unit indexes the run does not hold.
-        {run, built, rows}: a row is the grid's columns, the member-safe reason inputs and, when `geometry`, the service area. Tables are schema pub only.
+        {run, built, rows}: a row is the grid's columns, the member-safe reason inputs, whether it is counted (`rank_eligible_member`, the ranked read of a
+        scenario run's stations, #1940) and, when `geometry`, the service area. Tables are schema pub only.
         The scope "keys" is the register keys `keys` (a scenario result's stations, dt/api/scenario_export.py); no URL names it."""
         run = self.run(None, view)
         if run is None or scope not in (*station_list_export.SCOPES, "keys"):
@@ -1754,7 +1755,7 @@ class PubStore:
         rows = self.query(
             view,
             "SELECT s.station_key, s.utility, s.name, s.municipality, s.operating_capacity_mw, lo.reached90 AS load_mw, re.reached90 AS generation_mw, "  # noqa: S608 (filter from the scope dict; geometry columns are a literal)
-            f"re.member_reason, f.reason AS flag_reason{extra} "
+            f"re.member_reason, f.reason AS flag_reason, s.rank_eligible_member{extra} "
             "FROM pub.station s JOIN pub.area ar ON ar.run_id = s.run_id AND ar.utility = s.utility "
             "LEFT JOIN pub.service_area g ON g.run_id = s.run_id AND g.station_key = s.station_key "
             "LEFT JOIN pub.headroom_load lo ON lo.run_id = s.run_id AND lo.station_key = s.station_key "

@@ -75,6 +75,17 @@ export function mockHandlers(audience: Audience, base = "http://127.0.0.1:18960"
         .getScenarioKpis(String(params.runId), q(request).get("cursor") ?? undefined)
         .then((p) => HttpResponse.json(p satisfies S["ScenarioRunKpis"]), refusal),
     ),
+    // A multi-site screening's stations in the order the route gives them (#1940); an order outside the four is the fixed 400.
+    http.get(url("/v1/scenarios/runs/:runId/stations"), async ({ params, request }) => {
+      const order = (q(request).get("order") ?? "overload_hours") as S["ScenarioScreenKpi"];
+      if (!["overload_hours", "overload_energy_kwh", "reverse_flow_hours", "curtailed_energy_kwh"].includes(order))
+        return HttpResponse.json({ code: "bad-request", message: "invalid request" } satisfies S["Error"], {
+          status: 400,
+        });
+      return data
+        .getScenarioStations(String(params.runId), order)
+        .then((s) => HttpResponse.json(s satisfies S["ScenarioRunStations"]), refusal);
+    }),
     // One station's hourly delta and the fixture's operating margin (409 not_ready until the run succeeds; 404 for a station the run does not name).
     http.get(url("/v1/scenarios/runs/:runId/stations/:key/hourly"), async ({ params }) =>
       data

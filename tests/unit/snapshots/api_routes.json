@@ -2189,6 +2189,73 @@
      ]
     }
    },
+   "/v1/scenarios/runs/{run_id}/stations": {
+    "get": {
+     "description": "A multi-site screening (#1940): the stations of one succeeded run of the caller's organisation, counted stations first by the scenario value\nof `order` (one of SCREEN_KPIS, default overload_hours) ascending, ties by key, then the stations not counted by key (`scenario_export.screened`):\nrun_id, spec_hash, order and stations, each station_id, counted, reason and the four KPIs' base, scenario and change. The KPI route's 403, 404,\n409 `not_ready` and 503; 400 for any other parameter, a repeat or an order outside SCREEN_KPIS.",
+     "operationId": "scenario_run_stations_v1_scenarios_runs__run_id__stations_get",
+     "parameters": [
+      {
+       "in": "path",
+       "name": "run_id",
+       "required": true,
+       "schema": {
+        "title": "Run Id",
+        "type": "string"
+       }
+      },
+      {
+       "in": "query",
+       "name": "order",
+       "required": false,
+       "schema": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Order"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {}
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Scenario Run Stations",
+     "x-grain": "station_summary",
+     "x-reads": [
+      "pub.station",
+      "pub.area",
+      "pub.service_area",
+      "pub.headroom_load",
+      "pub.station_headroom",
+      "pub.headroom_flags",
+      "metadata.build_info"
+     ],
+     "x-reads-organisation": [
+      "scenario.scenario_result_kpi"
+     ]
+    }
+   },
    "/v1/scenarios/runs/{run_id}/stations/{key}/hourly": {
     "get": {
      "description": "The hourly delta of one succeeded scenario run of the caller's organisation at one station: run_id, spec_hash, station_id and net_flow_kw,\ndemand_kw and pv_kw, one value per hour of the base case's year, pv_curtailed_kw and load_curtailed_kw likewise or null (`curtailed`), and operating_margin, the engine's share of the operating capacity its overload\nand curtailment are read against (`pddt_scenarios.base_case.OPERATING_MARGIN`). The KPI route's 403, 404, 409 `not_ready` and 503; 404 for a station the run\ndoes not hold, 404 `not_served` for a run whose hours were not served (over the serving bound); 400 for any parameter.",
@@ -3238,6 +3305,13 @@
     "GET"
    ],
    "scenario_run_kpis"
+  ],
+  [
+   "/v1/scenarios/runs/{run_id}/stations",
+   [
+    "GET"
+   ],
+   "scenario_run_stations"
   ],
   [
    "/v1/scenarios/runs/{run_id}/stations/{key:path}/hourly",

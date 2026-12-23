@@ -256,6 +256,10 @@ export type ScenarioRunPage = components["schemas"]["ScenarioRunList"];
 export type ScenarioRunListed = ScenarioRun;
 /** A succeeded run's hourly delta at one station, in kW, hour 0 first, and the operating margin the engine reads it against. */
 export type ScenarioRunHourly = components["schemas"]["ScenarioRunHourly"];
+/** A constraint KPI a multi-site screening is ordered by (#1940). */
+export type ScenarioScreenKpi = components["schemas"]["ScenarioScreenKpi"];
+/** A multi-site screening's stations as the API orders them: counted substations first by the KPI, then those not counted (#1940). */
+export type ScenarioRunStations = components["schemas"]["ScenarioRunStations"];
 
 export interface GridData {
   /** The base case of a member's scenario spec (GET /v1/scenarios/base-case). A refusal (403, 503) throws an `ApiError`. */
@@ -272,6 +276,8 @@ export interface GridData {
   getScenarioKpis(runId: string, cursor?: string): Promise<ScenarioKpiPage>;
   /** A succeeded run's hourly delta at one station. 409 not_ready, 404 and 404 `not_served` (over the serving bound) throw an `ApiError`. */
   getScenarioHourly(runId: string, key: string): Promise<ScenarioRunHourly>;
+  /** A succeeded run's stations in the API's order by `order` (GET .../stations, #1940); the page never sorts them. 409 not_ready throws an `ApiError`. */
+  getScenarioStations(runId: string, order: ScenarioScreenKpi): Promise<ScenarioRunStations>;
   /**
    * A succeeded run's result as one file the data side makes (GET /v1/scenarios/runs/{run_id}/export). The page saves it as it is. With `compare`, another
    * succeeded run on the same base case, the file is the two side by side, CSV only (#1767); 409 `different_base_case` otherwise. A refusal throws an `ApiError`.

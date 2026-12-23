@@ -244,12 +244,29 @@ function modificationOf(
 }
 
 /**
- * The spec of the parts at one station on the served base case, in the order shown: the engine applies each to the year the parts before it leave (decision
- * 0081 point 1). The member names no alias: the base case is the API's.
+ * The spec of the parts at each station on the served base case: at every station the same parts in the order shown, the engine applying each to the year the
+ * parts before it leave and running each station on its own base case (decision 0081 point 1; multi-site screening, #1940). The member names no alias: the
+ * base case is the API's.
  */
-export function specOf(base: ScenarioBaseCase, station_id: string, parts: Part[]): ScenarioSpec {
-  return { base_case: base, modifications: parts.map((p) => modificationOf(station_id, p)) };
+export function specOf(base: ScenarioBaseCase, stations: readonly string[], parts: Part[]): ScenarioSpec {
+  return { base_case: base, modifications: stations.flatMap((s) => parts.map((p) => modificationOf(s, p))) };
 }
+
+/**
+ * The multi-site screening's bounds (#1940), the API's own (x-screening, in scenarioBounds.json): the stations one project is screened at, the hourly serving
+ * bound, so every row still opens its hours; and the custom load profiles one spec carries. The API's 422 stays the authority.
+ */
+export const STATIONS_MAX = BOUNDS.screening.stations_max;
+export const CUSTOM_PROFILES_MAX = BOUNDS.screening.custom_profiles_max;
+
+/** The custom load profiles the spec carries: one per custom-profile load at each station. */
+const profilesOf = (parts: Part[], stations: number) =>
+  parts.filter((p) => p.kind === "add_load" && p.profile === "custom").length * stations;
+
+/** The stations a run's modifications name, each once, in the order entered: the inspector's first, then those it was also screened at. */
+export const stationsOf = (mods: readonly Modification[] | null | undefined) => [
+  ...new Set((mods ?? []).map((m) => m.station_id)),
+];
 
 /** The custom profile's file input, as a blocker names it: the spec's own field. */
 export const PROFILE_FILE = "shape_kw" as const;
@@ -258,7 +275,10 @@ export const PROFILE_FILE = "shape_kw" as const;
  * (`orderProblems`).
  */
 export type Blocker =
-  { position: number; field: Field } | { position: number; file: typeof PROFILE_FILE } | OrderProblem;
+  | { position: number; field: Field }
+  | { position: number; file: typeof PROFILE_FILE }
+  | { position: number; profiles: number }
+  | OrderProblem;
 
 /** True when the part sends a custom profile it has no hours for: no file and none carried, or a file with problems (#1930). */
 export const profileBlocked = (p: Part) =>
@@ -271,17 +291,22 @@ const orderOf = (parts: Part[]) =>
 /**
  * Every field of every part that `outOfRange` refuses, an empty or unreadable one included, in the order the form draws them (#1632, #1710), and a custom
  * profile with no hours to send (`profileBlocked`, #1930); then every problem of the parts' order (`orderProblems`), so the form spares a member the API's
- * refusal (#1857).
+ * refusal (#1857); and, screened at `stations` stations (#1940), more custom profiles than one spec carries, at the first custom-profile part.
  */
-export const blockers = (parts: Part[]): Blocker[] => [
-  ...parts.flatMap((p, position): Blocker[] => [
-    ...fieldsOf(p)
-      .filter((f) => outOfRange(p.values[f], boundOf(p.kind, f), p.unreadable[f]) !== null)
-      .map((field) => ({ position, field })),
-    ...(profileBlocked(p) ? [{ position, file: PROFILE_FILE }] : []),
-  ]),
-  ...orderProblems(orderOf(parts)),
-];
+export const blockers = (parts: Part[], stations = 1): Blocker[] => {
+  const profiles = profilesOf(parts, stations);
+  const first = parts.findIndex((p) => p.kind === "add_load" && p.profile === "custom");
+  return [
+    ...parts.flatMap((p, position): Blocker[] => [
+      ...fieldsOf(p)
+        .filter((f) => outOfRange(p.values[f], boundOf(p.kind, f), p.unreadable[f]) !== null)
+        .map((field) => ({ position, field })),
+      ...(profileBlocked(p) ? [{ position, file: PROFILE_FILE }] : []),
+    ]),
+    ...(profiles > CUSTOM_PROFILES_MAX ? [{ position: first, profiles }] : []),
+    ...orderProblems(orderOf(parts)),
+  ];
+};
 
 /** Each rule of the order of parts as its copy row names it, with the remedy. */
 export const ORDER_ROW: Record<OrderRule, string> = {
@@ -370,12 +395,15 @@ export function refusalRow(e: unknown): string {
 export const projectsAt = (r: { modifications?: Modification[] | null }, station: string | null) =>
   (r.modifications ?? []).filter((m) => m.station_id === station);
 
-/** The run shown's parts at the station: as submitted or re-opened, else as the run's own status answer names them (a reload on ?run=, #1726). */
+/**
+ * The run shown's parts at the station: as submitted or re-opened, else as the run's own status answer names them (a reload on ?run=, #1726); of a
+ * multi-site screening (#1940), those at the station shown.
+ */
 export const shownParts = (
   submitted: Modification[] | null,
   run: { modifications?: Modification[] | null } | undefined,
   station: string | null,
-) => submitted ?? projectsAt(run ?? {}, station);
+) => projectsAt(submitted ? { modifications: submitted } : (run ?? {}), station);
 
 /** True when "My scenarios" draws a run's comparison tick: a succeeded run with a project at the station. */
 export const tickable = (r: ScenarioRunListed, station: string | null) =>

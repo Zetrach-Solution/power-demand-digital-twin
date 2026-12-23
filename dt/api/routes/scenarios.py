@@ -2,7 +2,7 @@
 202 with the status route in `Location`), reads the status of their own organisation's run (GET /v1/scenarios/runs/{run_id}) and, once it has
 succeeded, its KPIs (GET /v1/scenarios/runs/{run_id}/kpis; 409 `not_ready` before) and the same result as a file (GET .../export, CSV or GeoJSON, #1467),
 and one station's hourly delta (GET .../stations/{key}/hourly, #1564, from scenario.scenario_result_hourly), and every served station's hours as one
-CSV file (GET .../hourly/export, #1650).
+CSV file (GET .../hourly/export, #1650). A multi-site screening's stations, counted first and ordered by a constraint KPI, are GET .../stations (#1940).
 A member finds their own runs again in GET /v1/scenarios/runs (#1478): the token's subject's runs, newest first, in pages with an opaque page token.
 A member names a run of their own with PATCH /v1/scenarios/runs/{run_id} (#1727): its display_name, never part of the spec or its hash.
 
@@ -116,6 +116,8 @@ EXPORT_READS = [
 # what the status and the list read beside the organisation's rows: the newest sealed build and a run's build date (#1742). The write routes read
 # the same, but declare no reads: an exposure is one per path (dbt/api_exposures.py), and their GET twins declare them
 BASE_READS = ["metadata.build_info", "metadata.build_definition"]
+# the ranked read of a run's stations (#1940) reads the result file's register rows (PubStore.station_list) and nothing else of it
+STATIONS_READS = [r for r in EXPORT_READS if r != "pub.product_copy"]
 # the hourly file reads, beyond them, the served year's net flow and the newest sealed build's base case (the base-case route's seal)
 HOURLY_EXPORT_READS = [*EXPORT_READS, "pub.station_series", "metadata.build_definition"]
 # every file's header names the register's sources with their vintage (#1897), as GET /v1/register-sources serves them
@@ -539,6 +541,53 @@ def add_routes(
         }
 
     @router.get(
+        "/v1/scenarios/runs/{run_id}/stations",
+        **api.route(
+            "station_summary", STATIONS_READS, organisation_reads=["scenario.scenario_result_kpi"]
+        ),
+    )  # per-station KPIs and the counted flag, no hourly value: the KPI route's grain
+    def scenario_run_stations(request: Request, run_id: str, order: str | None = None) -> Any:
+        """A multi-site screening (#1940): the stations of one succeeded run of the caller's organisation, counted stations first by the scenario value
+        of `order` (one of SCREEN_KPIS, default overload_hours) ascending, ties by key, then the stations not counted by key (`scenario_export.screened`):
+        run_id, spec_hash, order and stations, each station_id, counted, reason and the four KPIs' base, scenario and change. The KPI route's 403, 404,
+        409 `not_ready` and 503; 400 for any other parameter, a repeat or an order outside SCREEN_KPIS."""
+        organisation = request.scope.get("organisation")
+        if not isinstance(organisation, str) or not organisation:
+            return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
+        order = request.query_params.get("order", scenario_export.SCREEN_KPIS[0])
+        if (
+            order not in scenario_export.SCREEN_KPIS
+        ):  # the contract's enum refuses it first (the ParameterValidator, app.py)
+            return JSONResponse(status_code=400, content=api.MEMBER_REFUSED)
+        listed: Any = None
+        try:
+            found = every_kpi(runs(), organisation, run_id)
+            if found is not None and found[0]["status"] == "succeeded":
+                keys = sorted({r["station_id"] for r in found[1]})
+                view = request.scope["audience_view"]
+                listed = (
+                    store.station_list("keys", None, None, None, False, view, keys)
+                    if keys
+                    else None
+                )
+        except Exception as e:  # as the KPI route
+            log.warning("the scenario run stations are unavailable: %s", type(e).__name__)
+            return JSONResponse(status_code=503, content=UNAVAILABLE)
+        if found is None:
+            return run_not_found(request)
+        row, rows = found
+        if row["status"] != "succeeded":
+            return JSONResponse(status_code=409, content={**NOT_READY, "status": row["status"]})
+        # a station the register does not hold, or a build with none, is not counted
+        register = {r["station_key"]: r for r in listed["rows"]} if isinstance(listed, dict) else {}
+        return {
+            "run_id": str(row["run_id"]),
+            "spec_hash": row["spec_hash"],
+            "order": order,
+            "stations": scenario_export.screened(rows, register, order),
+        }
+
+    @router.get(
         "/v1/scenarios/runs/{run_id}/stations/{key:path}/hourly",
         **api.route("station_hourly", [], organisation_reads=["scenario.scenario_result_hourly"]),
     )  # one station's delta, hour by hour: the series routes' grain
@@ -610,20 +659,13 @@ def add_routes(
 
         def read(rid: str) -> tuple[dict[str, Any], list[dict[str, Any]], Any] | None:
             """(the status row, every KPI row, the spec once succeeded) of a run, or None for the one 404."""
-            rows: list[dict[str, Any]] = []
-            after = ("", "")
-            while True:  # keyset pages of KPI_LIMIT_MAX until a short one
-                found = runs().kpis(organisation, rid, KPI_LIMIT_MAX, after)
-                if found is None:
-                    return None
-                rows += found[1]
-                if len(found[1]) < KPI_LIMIT_MAX:
-                    break
-                after = (found[1][-1]["station_id"], found[1][-1]["kpi"])
+            found = every_kpi(runs(), organisation, rid)
+            if found is None:
+                return None
             if found[0]["status"] != "succeeded":
-                return found[0], rows, None
+                return found[0], found[1], None
             spec = runs().spec(organisation, rid)
-            return found[0], rows, (json.loads(spec) if isinstance(spec, str | bytes) else spec)
+            return found[0], found[1], (json.loads(spec) if isinstance(spec, str | bytes) else spec)
 
         try:
             asked = [read(r) for r in (run_id, *([] if other is None else [other]))]
@@ -798,6 +840,22 @@ def add_routes(
             media_type="text/csv; charset=utf-8",
             headers=api.attachment(file),
         )
+
+
+def every_kpi(
+    store: Any, organisation: str, run_id: str
+) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+    """(the status row, every KPI row in order) of a run, read in keyset pages of KPI_LIMIT_MAX until a short one; None for the one 404."""
+    rows: list[dict[str, Any]] = []
+    after = ("", "")
+    while True:
+        found = store.kpis(organisation, run_id, KPI_LIMIT_MAX, after)
+        if found is None:
+            return None
+        rows += found[1]
+        if len(found[1]) < KPI_LIMIT_MAX:
+            return found[0], rows
+        after = (found[1][-1]["station_id"], found[1][-1]["kpi"])
 
 
 def cursor_of(station_id: str, kpi: str) -> str:
