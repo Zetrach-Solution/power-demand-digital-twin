@@ -6,7 +6,7 @@ import { mapArrives, show } from "./helpers";
 
 const LANGS = [
   { lang: "en", named: (fy: number) => `FY${fy}` },
-  { lang: "ja", named: (fy: number) => `${fy}年度` }, // cjk-ok: ja-ui
+  { lang: "ja", named: (fy: number) => `${fy}\u{5e74}\u{5ea6}` }, // "{fy} nendo"
 ] as const;
 
 const fyOf = (page: Page) => new URL(page.url()).searchParams.get("fy");
@@ -15,8 +15,8 @@ const timeText = async (page: Page) => {
   await show(page, "time");
   return page.getByTestId("cursor-text").or(page.getByTestId("phone-hour")).first();
 };
-// The Method page's line on the values' year and build, a row that states the served year.
-const methodYear = (page: Page) => page.getByText(/The values are for FY\d{4}|値は\d{4}年度のもの/); // cjk-ok: ja-ui
+// The Method page's line on the values' year and build, a row that states the served year. The Japanese is written as escapes (the language rule).
+const methodYear = (page: Page) => page.getByText(/The values are for FY\d{4}|\u{5024}\u{306f}\d{4}\u{5e74}\u{5ea6}\u{306e}\u{3082}\u{306e}/u);
 
 for (const { lang, named } of LANGS) {
   test.describe(`the fiscal-year selector, ${lang}`, () => {

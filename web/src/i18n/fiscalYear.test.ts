@@ -11,11 +11,13 @@ const copy: Copy = {
       year: "FY{fy}",
       figure: "{kn:stations.headline} substations, FY{fy}",
     },
+    // The Japanese is written as escapes (the language rule): "{fy} nendo (April to March)", "FY2024 distribution capture (%)", "{fy} nendo",
+    // "{kn:stations.headline} distribution substations, {fy} nendo".
     ja: {
-      heading: "{fy}年度(4月〜3月)",
-      fixed: "2024年度の配電捕捉(%)",
-      year: "{fy}年度",
-      figure: "配変{kn:stations.headline}か所、{fy}年度",
+      heading: "{fy}\u{5e74}\u{5ea6}(4\u{6708}\u{301c}3\u{6708})",
+      fixed: "2024\u{5e74}\u{5ea6}\u{306e}\u{914d}\u{96fb}\u{6355}\u{6349}(%)",
+      year: "{fy}\u{5e74}\u{5ea6}",
+      figure: "\u{914d}\u{5909}{kn:stations.headline}\u{304b}\u{6240}\u{3001}{fy}\u{5e74}\u{5ea6}",
     },
   },
 };
@@ -26,9 +28,9 @@ describe("createI18n and the served fiscal year", () => {
     const en = createI18n(copy, kn, "en", 2022).getFixedT("en", "shell");
     const ja = createI18n(copy, kn, "ja", 2022).getFixedT("ja", "shell");
     expect(en("heading")).toBe("FY2022, April to March");
-    expect(ja("heading")).toBe("2022年度(4月〜3月)");
+    expect(ja("heading")).toBe("2022\u{5e74}\u{5ea6}(4\u{6708}\u{301c}3\u{6708})");
     expect(en("figure")).toBe("1,234 substations, FY2022");
-    expect(ja("figure")).toBe("配変1,234か所、2022年度");
+    expect(ja("figure")).toBe("\u{914d}\u{5909}1,234\u{304b}\u{6240}\u{3001}2022\u{5e74}\u{5ea6}");
   });
   it("leaves a row that names its own year as it is", () => {
     const en = createI18n(copy, kn, "en", 2022).getFixedT("en", "shell");
