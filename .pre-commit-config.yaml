@@ -552,7 +552,6 @@ repos:
             db/dev_database\.py$|
             db/pub/apply_pub\.py$|
             db/pub/hash_fill1\.py$|
-            db/pub/load_build_record\.py$|
             db/pub/load_check_results\.py$|
             db/pub/make_snapshot\.py$|
             db/pub/pub-restore\.sh$|
@@ -651,7 +650,6 @@ repos:
             db/archive_warehouse\.py$|
             db/pub/archive_pub\.py$|
             db/pub/hash_fill1\.py$|
-            db/pub/load_build_record\.py$|
             db/pub/load_check_results\.py$|
             db/pub/make_snapshot\.py$|
             db/pub/restore_check\.py$|
