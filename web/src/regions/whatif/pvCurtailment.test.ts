@@ -9,7 +9,13 @@ import { connectionRowsOf, type Modification } from "./whatIf";
 
 const row = (kpi: string, value: number): ScenarioKpiRow => ({ station_id: "A/1", kpi, value });
 const pv: Modification = { type: "add_pv", station_id: "A/1", size_kw: 150 };
-const load: Modification = { type: "add_load", station_id: "A/1", size_kw: 60, connection: "flexible" };
+const load: Modification = {
+  type: "add_load",
+  station_id: "A/1",
+  size_kw: 60,
+  profile: "flat",
+  connection: "flexible",
+};
 
 describe("an added PV's curtailment rows", () => {
   it("read its curtailed hours and share by the engine's names, its energy left to the run's own row", () => {
@@ -30,7 +36,11 @@ describe("an added PV's curtailment rows", () => {
     expect(connectionKpiRow("add_pv", "curtailed_hours")).toBe("What-if, flexible, hours");
     expect(connectionKpiRow("add_pv", "curtailed_share")).toBe("What-if, pv, share");
     // A run of one PV reads the bare rows the fixture serves.
-    const [alone] = loadConnectionsOf([row("firm_size_kw", 30), row("curtailed_hours", 0), row("curtailed_share", 0)], "A/1", [pv]);
+    const [alone] = loadConnectionsOf(
+      [row("firm_size_kw", 30), row("curtailed_hours", 0), row("curtailed_share", 0)],
+      "A/1",
+      [pv],
+    );
     expect(connectionKpis(alone!).map((k) => k.kpi)).toEqual(["firm_size_kw", "curtailed_hours", "curtailed_share"]);
   });
 
@@ -50,7 +60,11 @@ describe("an added PV's curtailment rows", () => {
 
   it("show a run from before #1840 its sizes alone, never a zero", () => {
     const t = createI18n(SERVED_COPY, {}, "en").getFixedT("en", "headroom");
-    const [solar] = loadConnectionsOf([row("0.add_pv.firm_size_kw", 30), row("0.add_pv.curtailed_energy_kwh", 5)], "A/1", [pv, load]);
+    const [solar] = loadConnectionsOf(
+      [row("0.add_pv.firm_size_kw", 30), row("0.add_pv.curtailed_energy_kwh", 5)],
+      "A/1",
+      [pv, load],
+    );
     expect(solar).toMatchObject({ curtailedHours: null, curtailedShare: null });
     expect(connectionRowsOf(solar!, t, "en").map((r) => r.kpi)).toEqual(["firm_size_kw"]);
   });
