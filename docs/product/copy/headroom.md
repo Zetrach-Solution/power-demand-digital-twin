@@ -564,6 +564,13 @@ first. The rows live here, not in a file of their own, because the tab is part o
   head its chart; the curtailed one shows only when some point is above zero, in "What-if, unit, energy, large".
   "What-if, curve, none" is a run without a curve. No row gives a verdict on any size. A run with a flexible load adds
   "What-if, curve, flexible", in the same unit, when some point is above zero.
+- **Efficiency sensitivity** ([#1785](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1785)):
+  under the curve of a run with added storage, "What-if, efficiency sensitivity" captions a table of the same project
+  with every store at each round-trip efficiency, computed with the run; "What-if, efficiency sensitivity, intro" says
+  how. The first column is "What-if, efficiency", and "What-if, efficiency sensitivity, entered" (`{efficiency}`)
+  marks the efficiency entered. Each other column is "What-if, efficiency sensitivity, column" (`{kpi}` a "What-if,
+  kpi" row, `{unit}` "What-if, unit, hours" or "What-if, unit, energy, large"). A run without storage, or one stored
+  before the table, shows none. Figures only: no verdict on any efficiency.
 - **Flexible connection** ([#1681](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1681)): an
   added load's "What-if, connection" select offers "What-if, connection, firm" (the default) and "What-if, connection,
   flexible". Under a succeeded run, "What-if, flexible" captions one table per added load, headed by its project row:
@@ -701,6 +708,10 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, curve, none | This run has no curve: it was run before curves were added, or a part has no size to scale. |
 | What-if, unit, energy, large | MWh |
 | What-if, curve, flexible | Load curtailed by project size |
+| What-if, efficiency sensitivity | The same project at other round-trip efficiencies |
+| What-if, efficiency sensitivity, intro | Screened with this run with every store at each round-trip efficiency and the rest of the project as entered. The loss is counted on charge. |
+| What-if, efficiency sensitivity, entered | {efficiency} (as entered) |
+| What-if, efficiency sensitivity, column | {kpi} ({unit}) |
 | What-if, flexible | Firm size and curtailment |
 | What-if, flexible, firm size | Firm size: the largest load of this shape that adds no hour above the operating margin |
 | What-if, flexible, hours | Hours curtailed |
@@ -897,6 +908,10 @@ JA UI copy:
 | What-if, curve, none | この試算には規模ごとの結果がありません。この機能より前の試算か、規模を変えられない要素を含む試算です。 |
 | What-if, unit, energy, large | MWh |
 | What-if, curve, flexible | 事業の規模ごとの負荷の抑制電力量 |
+| What-if, efficiency sensitivity | 往復効率を変えた同じ事業 |
+| What-if, efficiency sensitivity, intro | この試算とあわせて、すべての蓄電池の往復効率をそれぞれの値に変え、ほかの要素は入力したままで試算しました。損失は充電時に計上します。 |
+| What-if, efficiency sensitivity, entered | {efficiency}(入力した効率) |
+| What-if, efficiency sensitivity, column | {kpi}({unit}) |
 | What-if, flexible | ファーム容量と抑制 |
 | What-if, flexible, firm size | ファーム容量:運用マージンを超える時間を生じない、この形の負荷の最大の規模 |
 | What-if, flexible, hours | 抑制される時間 |
