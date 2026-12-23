@@ -56,8 +56,8 @@ REFUSED = _interop(REPO) or _interop(PYTHON)
 # a DSN would move the checks to another database (the frozen one included), and
 # ALLOW_DB_WRITE=1 would unlock the scripts that write. Every script reads an empty
 # value as unset (dt/db/client.py, the ALLOW_DB_WRITE != "1" gates). DT_DB_ROLE and PGDT_ENGINE_DSN_FILE are pinned empty for the
-# same reason: a role and its DSN file would move a task to another login (dt/db/client.py, DSN_FILE_ROLES). The one task that runs as
-# another role, pgdt_pipeline's estimate, sets both on its own command line, as it sets ALLOW_DB_WRITE=1.
+# same reason: a role and its DSN file would move a task to another login (dt/db/client.py, DSN_FILE_ROLES). The two tasks that run as
+# the engine's login, pgdt_pipeline's estimate and estimate_run's plan, set both on their own command line (AS_ENGINE, below).
 #
 # WSLENV lists every pinned variable, in case anything a task starts is a Windows program. Such a
 # program takes a listed variable from Linux, and an empty one arrives unset; an unlisted
@@ -85,6 +85,16 @@ ENV = {"DT_DB_CONTAINER": "pgdt-db", "DT_DSN": "", "ALLOW_DB_WRITE": "", "PYTHON
 
 # The read layer's docker exec login, a member of pgdt_read (db/migrate_202612181620_ops_read_role.sql); a read-only task sets it on its command line.
 READ_ROLE = "pgdt_ops_ro"
+
+# The engine's login (db/migrate_080): pgdt_engine, over the DSN in a file by path, the host setting PGDT_ENGINE_DSN_FILE (dt/db/client.py,
+# DSN_FILE_ROLES). Read when a DAG file is parsed; the file itself is read by dt/db in the task's own process. A task that runs as it puts
+# AS_ENGINE before its command, and runs NO_ENGINE_DSN instead when the setting is unset.
+ENGINE_DSN_FILE = paths.setting("PGDT_ENGINE_DSN_FILE", required=False) or ""
+AS_ENGINE = f'DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="{ENGINE_DSN_FILE}"'
+NO_ENGINE_DSN = (
+    "echo \"refusing to run: the host setting PGDT_ENGINE_DSN_FILE (the file that holds pgdt_engine's DSN) is not set, in the environment "
+    'or in the host env file (conf/deploy/host.env.template)" >&2; exit 1'
+)
 
 
 def read_secret_file(var, path, what):

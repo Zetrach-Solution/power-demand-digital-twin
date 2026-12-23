@@ -97,8 +97,9 @@ ROWS_REQUIRED = frozenset(
     }
 )
 CHUNK_ROWS = 200_000
-# The reader of the prod target's schema is a ruling of the project lead's (the design note, "For the Lead", step 4).
-READER_ROLE = "the model platform's reader role for the prod target's schema"
+# The one reader of the prod target's schema, the engine's login (decision 0080 point 2; the design note, "For the Lead", step 4): dbt grants it
+# SELECT on the engine input models and USAGE on the schema, on the prod target only (dbt/dbt_project.yml, engine_inputs).
+READER_ROLE = "pgdt_engine"
 
 # The contract's data types and the Parquet types the engine's files store (an hour at millisecond resolution, schemas.Hour).
 ARROW_TYPES = {
@@ -524,8 +525,8 @@ def main(
     schema = prod_schema()
     if not reader(schema):
         sys.exit(
-            f"[model_inputs] this connection cannot read {schema}: it needs {READER_ROLE}, which does not exist yet "
-            f"({DESIGN_NOTE}, For the Lead, step 4); not falling back to another role."
+            f"[model_inputs] this connection cannot read {schema}: run as DT_DB_ROLE={READER_ROLE}, the one role it is granted to; "
+            f"the grants arrive with the prod target's build (pgdt_dbt). Not falling back to another role."
         )
     manifest = export(args.out, fiscal_year=args.fiscal_year, areas=areas, read=read)
     for e in manifest["exported"]:

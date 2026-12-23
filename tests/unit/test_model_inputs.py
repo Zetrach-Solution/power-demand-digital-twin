@@ -337,7 +337,8 @@ def test_the_command_stops_naming_the_reader_role_when_the_schema_cannot_be_read
     with pytest.raises(SystemExit) as stop:
         M.main(["export", "--out", str(tmp_path), "--fiscal-year", "2024"], read=Reader(duckdb.connect()), reader=lambda schema: False)
     message = str(stop.value)
-    assert SCHEMA in message and M.READER_ROLE in message and "\n" not in message
+    assert SCHEMA in message and M.READER_ROLE == "pgdt_engine" and "\n" not in message
+    assert "run as DT_DB_ROLE=pgdt_engine" in message and "prod target's build" in message and "does not exist yet" not in message
     assert not (tmp_path / M.MANIFEST).exists()
 
 

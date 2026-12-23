@@ -165,6 +165,43 @@ def test_the_checkout_steps_take_the_params_and_the_run_from_their_environment_o
         assert set(env["WSLENV"].split(":")) >= {"PGDT_ESTIMATE_PLAN", "PGDT_DAG_RUN_ID", "PGDT_ESTIMATE_MODEL"}
 
 
+ENGINE_DSN = "/srv/secrets/pgdt_engine.dsn"                # test_dag_files' stand-in for the host setting PGDT_ENGINE_DSN_FILE
+
+
+def test_plan_alone_runs_as_the_engines_login_and_every_other_task_keeps_the_pinned_empty_role(monkeypatch):
+    """#1725: plan reads the engine's inputs in dbt_prod, which only pgdt_engine may read: DT_DB_ROLE and the DSN file on its own command line,
+    before the checkout's code, the definition pgdt_pipeline's estimate shares (pgdt_pins.AS_ENGINE); no ALLOW_DB_WRITE, as plan writes nothing to the
+    warehouse. Every other task names neither, and its environment pins both empty."""
+    tasks, pins = _load(monkeypatch)
+    assert pins.ENGINE_DSN_FILE == ENGINE_DSN and pins.AS_ENGINE == f'DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="{ENGINE_DSN}"'
+    cmd = tasks["plan"].kw["bash_command"]
+    assert f'{pins.AS_ENGINE} "{pins.PYTHON}" -c \'import sys; from dt.registry.estimate_job import plan_main' in cmd
+    assert "ALLOW_DB_WRITE" not in cmd
+    for name, t in tasks.items():
+        env = t.kw.get("env") or t.kw.get("environment") or {}
+        assert env.get("DT_DB_ROLE", "") == "" and env.get("PGDT_ENGINE_DSN_FILE", "") == "", name
+        if name != "plan":
+            text = json.dumps({k: t.kw.get(k) for k in ("bash_command", "command")}, default=str)
+            assert "pgdt_engine" not in text and ENGINE_DSN not in text, name
+
+
+def test_plan_refuses_without_the_engines_dsn_file(monkeypatch):
+    """With the host setting unset, plan runs pgdt_pipeline's refusal, the same message (pgdt_pins.NO_ENGINE_DSN), and the checkout's code never."""
+    orig = monkeypatch.setenv
+
+    def setenv(name, value, prepend=None):                 # the loader's stand-ins, all but the engine's DSN file
+        if name != "PGDT_ENGINE_DSN_FILE":
+            orig(name, value, prepend)
+
+    monkeypatch.setattr(monkeypatch, "setenv", setenv)
+    monkeypatch.delenv("PGDT_ENGINE_DSN_FILE", raising=False)
+    tasks, pins = _load(monkeypatch)
+    cmd = tasks["plan"].kw["bash_command"]
+    assert pins.ENGINE_DSN_FILE == "" and cmd.endswith(pins.NO_ENGINE_DSN) and "plan_main" not in cmd
+    out = subprocess.run(["bash", "-c", pins.NO_ENGINE_DSN], capture_output=True, text=True)
+    assert out.returncode == 1 and "PGDT_ENGINE_DSN_FILE" in out.stderr and "is not set" in out.stderr
+
+
 @pytest.mark.parametrize("line, want", [
     (json.dumps(PLAN), RUN),
     ("None", None),
