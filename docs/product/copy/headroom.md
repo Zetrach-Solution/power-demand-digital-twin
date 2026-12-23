@@ -681,6 +681,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, profile | Shape over the year |
 | What-if, profile, flat | The same in every hour, as a data centre |
 | What-if, profile, demand | Shaped like this substation's demand |
+| What-if, profile, custom | Your own hourly load profile |
 | What-if, dispatch | How the storage runs |
 | What-if, dispatch, reverse flow | Charges from reverse flow, discharges into load |
 | What-if, dispatch, peak shave | Peak shaving: discharges above the operating margin, charges from the grid below it |
@@ -916,6 +917,7 @@ JA UI copy:
 | What-if, profile | 1年間の形 |
 | What-if, profile, flat | 毎時同じ(データセンターなど) |
 | What-if, profile, demand | この配変の需要と同じ形 |
+| What-if, profile, custom | 持ち込んだ1時間ごとの負荷の形 |
 | What-if, dispatch | 蓄電池の運転方法 |
 | What-if, dispatch, reverse flow | 逆潮流で充電し、需要に向けて放電する |
 | What-if, dispatch, peak shave | ピークカット運転:運用マージンを超える分を放電し、下回る時間に系統から充電する |
