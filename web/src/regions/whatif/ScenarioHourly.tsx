@@ -18,12 +18,15 @@ import { useGrid } from "@/state/store";
 import {
   GRID_SIDE,
   SIDE_CELL,
+  curtailmentDuration,
+  exceedanceRows,
   hourlyWithProject,
   limitingHour,
   limitingRows,
   monthHourCurtailment,
   monthHourHeadroom,
   monthlyExtremes,
+  type CurtailmentDuration,
   type GridSide,
   type LimitingHour,
   type Modification,
@@ -45,15 +48,24 @@ const KEY = [
   { token: "--ink", dashed: true, row: "What-if, hourly, margin" },
 ] as const;
 
-/** The duration curve of net flow without and with the project over the year, the operating margin drawn either way when there is one. */
+/** One line of a duration curve: its hourly values over the year and its colour. */
+interface DurationLine {
+  values: ArrayLike<number>;
+  color: string;
+}
+
+/**
+ * A duration curve over the year, one line per series sorted highest first, on one axis in `unit`: net flow without and with the project, with the
+ * operating margin drawn either way when there is one, or a run's curtailment profiles with no margin.
+ */
 function durationOption(
-  without: Float32Array,
-  withProject: Float32Array,
+  lines: DurationLine[],
   marginMw: number | null,
+  unit: string,
   lang: Lang,
   colours: ChartColours,
 ): EChartsCoreOption {
-  const line = (values: Float32Array) =>
+  const line = (values: ArrayLike<number>) =>
     sampleCurve(windowDuration(values, YEAR), CURVE_POINTS).map((v, i) => [
       Math.round((i / (CURVE_POINTS - 1)) * (HOURS - 1)) + 1,
       v,
@@ -90,9 +102,27 @@ function durationOption(
       splitLine: { show: false },
       axisLabel: { ...label, formatter: (v: number) => nf(v, lang, 0) },
     },
-    yAxis: { type: "value", name: MW, splitLine: { lineStyle: { color: colours.line } }, axisLabel: label },
-    series: [series(line(without), colours.mute), series(line(withProject), colours.net), ...margins],
+    yAxis: { type: "value", name: unit, splitLine: { lineStyle: { color: colours.line } }, axisLabel: label },
+    series: [...lines.map((l) => series(line(l.values), l.color)), ...margins],
   };
+}
+
+/** The key under a duration curve: each line's colour token, its stroke (the margin dashed) and its copy row, as a legend the eye reads. */
+function CurveKey({ keys }: { keys: readonly { token: string; dashed: boolean; row: string }[] }) {
+  const { t } = useTranslation("headroom");
+  return (
+    <ul className="flex flex-wrap gap-x-3 text-xs text-mute" aria-hidden="true">
+      {keys.map((k) => (
+        <li key={k.row} className="flex items-center gap-1">
+          <span
+            className="inline-block w-4"
+            style={{ borderTop: `${k.dashed ? 1 : 2}px ${k.dashed ? "dashed" : "solid"} hsl(var(${k.token}))` }}
+          />
+          {t(k.row)}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** A month's highest and lowest net flow, as a table a screen reader and a phone read before the view it stands for. */
@@ -282,6 +312,11 @@ function MonthHourTable({
 type CurtailSide = "load" | "pv";
 const CURTAIL_SIDE = { load: "What-if, curtailment grid, flexible", pv: "What-if, curtailment grid, pv" } as const;
 const energyOf = (g: MonthHourCurtailment | null) => (g ? g.energyKwh.flat().reduce((s, v) => s + v, 0) : 0);
+/** The profiles a run has at the station: a flexible load's and an added PV's, in that order. */
+const curtailSides = (mods: Modification[]) =>
+  (["load", "pv"] as const).filter((s) =>
+    mods.some((m) => (s === "pv" ? m.type === "add_pv" : m.type === "add_load" && m.connection === "flexible")),
+  );
 
 /**
  * When curtailment falls (#1713): the month-by-hour curtailment of a run with a flexible load or an added PV at the station, a 12 × 24 table as
@@ -304,9 +339,7 @@ function CurtailmentGrid({
   const heading = useId();
   const [picked, setPicked] = useState<CurtailSide | null>(null);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
-  const sides = (["load", "pv"] as const).filter((s) =>
-    mods.some((m) => (s === "pv" ? m.type === "add_pv" : m.type === "add_load" && m.connection === "flexible")),
-  );
+  const sides = curtailSides(mods);
   if (sides.length === 0) return null;
   const grids = {
     load: monthHourCurtailment(series.load_curtailed_kw),
@@ -420,6 +453,140 @@ function CurtailmentGrid({
   );
 }
 
+/** The curtailment duration curve's marks as a table (#1757): hours a year down the side, one column per profile in kW; the tab and the report print it. */
+export function DurationTable({
+  caption,
+  sides,
+  lang,
+  className,
+  captionClass,
+  testId,
+}: {
+  caption: string;
+  sides: { side: CurtailSide; curve: CurtailmentDuration }[];
+  lang: Lang;
+  className: string;
+  captionClass: string;
+  testId: string;
+}) {
+  const { t } = useTranslation("headroom");
+  return (
+    <table className={className} data-testid={testId}>
+      <caption className={captionClass}>{caption}</caption>
+      <thead>
+        <tr>
+          <th scope="col">{t("What-if, curtailment duration, hours")}</th>
+          {/* Each column carries its profile's curtailed hours and energy, the figures the flexible table and the grid print. */}
+          {sides.map(({ side, curve }) => (
+            <th
+              key={side}
+              scope="col"
+              data-side={side}
+              data-hours={curve.hours}
+              data-kwh={curve.sorted.reduce((s, v) => s + (Number.isFinite(v) ? v : 0), 0)}
+            >
+              {t("What-if, curtailment duration, column", {
+                side: t(CURTAIL_SIDE[side]),
+                unit: t("What-if, unit, power"),
+              })}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {exceedanceRows(sides.map((s) => s.curve)).map((r) => (
+          <tr key={r.hours} data-testid={`${testId}-mark`} data-hours={r.hours}>
+            <th scope="row" className="font-normal">
+              {nf(r.hours, lang, 0)}
+            </th>
+            {r.kw.map((kw, i) => (
+              <td key={sides[i]!.side} data-kw={kw ?? undefined}>
+                {kw === null ? "" : nf(kw, lang, 0)}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** Each profile's line colour on the curtailment duration curve: the flexible load in the demand colour, the added PV in the PV colour. */
+const CURTAIL_TOKEN = { load: "--var-demand", pv: "--var-pv" } as const;
+
+/**
+ * How deep and how often (#1757): on the runs `CurtailmentGrid` draws, each profile with a curtailed hour as a duration curve over the year, highest
+ * first, in kW on one axis, after its marks as a table (`curtailmentDuration`). A profile the run did not store or a year with no hour curtailed draws the
+ * grid's own line, no curve. The run's own result, never added to the served year. A screening estimate at one substation: no line is ranked.
+ */
+function CurtailmentDurationView({
+  series,
+  mods,
+  lang,
+}: {
+  series: { load_curtailed_kw: number[] | null; pv_curtailed_kw: number[] | null };
+  mods: Modification[];
+  lang: Lang;
+}) {
+  const { t } = useTranslation("headroom");
+  const heading = useId();
+  const sides = curtailSides(mods);
+  const { before, shown } = useMemo(() => {
+    const curves = { load: series.load_curtailed_kw, pv: series.pv_curtailed_kw };
+    const all = curtailSides(mods).map((side) => ({ side, curve: curtailmentDuration(curves[side]) }));
+    return {
+      before: all.some((s) => s.curve === null),
+      shown: all.flatMap(({ side, curve }) => (curve && curve.hours > 0 ? [{ side, curve }] : [])),
+    };
+  }, [series, mods]);
+  if (sides.length === 0) return null;
+  return (
+    <section className="space-y-1 text-xs" data-testid="whatif-duration" aria-labelledby={heading}>
+      <h5 id={heading} className="font-medium">
+        {t("What-if, curtailment duration")}
+      </h5>
+      {before || shown.length === 0 ? (
+        <p data-testid={before ? "whatif-duration-before" : "whatif-duration-none"}>
+          {t(before ? "What-if, curtailment grid, before" : "What-if, curtailment grid, none")}
+        </p>
+      ) : (
+        <>
+          <p className="text-mute">{t("What-if, curtailment duration, intro")}</p>
+          <DurationTable
+            caption={t("What-if, curtailment duration, caption")}
+            sides={shown}
+            lang={lang}
+            className="w-full text-left text-xs tabular-nums"
+            captionClass="text-left font-medium"
+            testId="whatif-duration-table"
+          />
+          <EChartBox
+            build={(colours) =>
+              durationOption(
+                shown.map(({ side, curve }) => ({
+                  values: curve.sorted,
+                  color: side === "pv" ? colours.pv : colours.demand,
+                })),
+                null,
+                t("What-if, unit, power"),
+                lang,
+                colours,
+              )
+            }
+            deps={[shown, lang]}
+            label={t("What-if, curtailment duration, chart")}
+            height={CURVE_HEIGHT}
+            testId="whatif-duration-chart"
+          />
+          <CurveKey
+            keys={shown.map(({ side }) => ({ token: CURTAIL_TOKEN[side], dashed: false, row: CURTAIL_SIDE[side] }))}
+          />
+        </>
+      )}
+    </section>
+  );
+}
+
 /**
  * Which hours (#1564): a succeeded run's net flow at the station over the base case's year, without the project and with it, as a duration curve against
  * the operating margin either way and as a day by hour heat map on the net-flow map's own scale, each after a table of the months. The year with the
@@ -494,6 +661,7 @@ export function ScenarioHourly({
           />
         )}
         <CurtailmentGrid series={hourly.data!} mods={mods} dots={dots} lang={lang} />
+        <CurtailmentDurationView series={hourly.data!} mods={mods} lang={lang} />
         <MonthTable
           months={months}
           caption={t("What-if, hourly, months")}
@@ -502,23 +670,24 @@ export function ScenarioHourly({
           testId="whatif-hourly-duration-table"
         />
         <EChartBox
-          build={(colours) => durationOption(result.without, result.with, result.marginMw, lang, colours)}
+          build={(colours) =>
+            durationOption(
+              [
+                { values: result.without, color: colours.mute },
+                { values: result.with, color: colours.net },
+              ],
+              result.marginMw,
+              MW,
+              lang,
+              colours,
+            )
+          }
           deps={[result, lang]}
           label={t("What-if, hourly, duration")}
           height={CURVE_HEIGHT}
           testId="whatif-hourly-duration-chart"
         />
-        <ul className="flex flex-wrap gap-x-3 text-xs text-mute" aria-hidden="true">
-          {KEY.filter((k) => k.dashed === false || result.marginMw !== null).map((k) => (
-            <li key={k.row} className="flex items-center gap-1">
-              <span
-                className="inline-block w-4"
-                style={{ borderTop: `${k.dashed ? 1 : 2}px ${k.dashed ? "dashed" : "solid"} hsl(var(${k.token}))` }}
-              />
-              {t(k.row)}
-            </li>
-          ))}
-        </ul>
+        <CurveKey keys={KEY.filter((k) => k.dashed === false || result.marginMw !== null)} />
         <MonthTable
           months={months}
           caption={t("What-if, hourly, months, with")}

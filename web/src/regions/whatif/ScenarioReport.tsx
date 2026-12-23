@@ -7,6 +7,7 @@ import { builtDate } from "@/lib/caveat";
 import { button } from "@/lib/controlStyles";
 import { pageFooterCss, printedName, usePrintTitle } from "@/lib/methodPdf";
 import { longDate, nf } from "@/lib/time";
+import { DurationTable } from "./ScenarioHourly";
 import {
   KIND_ROW,
   SIDE_CELL,
@@ -222,6 +223,17 @@ function Section({ s, lang }: { s: ReportSection; lang: Lang }) {
         </table>
       );
     }
+    case "curtailment":
+      return (
+        <DurationTable
+          caption={t("What-if, report, curtailment")}
+          sides={s.sides}
+          lang={lang}
+          className={`${TABLE} tabular-nums`}
+          captionClass={CAPTION}
+          testId="whatif-report-curtailment"
+        />
+      );
     case "sources":
       return (
         <div className="col-span-2">
@@ -301,6 +313,7 @@ export function ScenarioReport({
         area: unit ? (bundle.data?.areaNames[unit.area]?.[lang] ?? unit.area) : undefined,
         year: withProject,
         hourly: hourly.data ?? null,
+        curtailed: { load: hourly.data?.load_curtailed_kw ?? null, pv: hourly.data?.pv_curtailed_kw ?? null },
         builtAt: built.data?.builtAt,
         printedOn: new Date().toLocaleDateString("sv-SE"),
         sources: sources.data ?? [],
