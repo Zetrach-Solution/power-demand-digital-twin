@@ -1,8 +1,8 @@
 -- The stops of the hourly ranks that read the run's tables (#1598): one row per problem. The stage raises on every other stop of dt/publish/station_rank.py.
 --   * a staged set is other than member or strict, or a staged or served rank is not 8,760 two-byte values;
 --   * the run's pub.station_rank or pub_internal.station_rank_strict holds a station outside its stage set. The merge deletes nothing (pub_build_w holds
---     no DELETE on either), so a stray would stay, served; the remedy is the run's rollback by the Operator (load_build_record.py --rollback removes
---     the run's ranks with its series), then the record loaded again and steps 4 and 5 run.
+--     no DELETE on either), so a stray would stay, served; the remedy is the run's discard by the Operator (seal_run.py --discard removes
+--     the run's ranks with its series), then the record built again and steps 4 and 5 run.
 -- The run's rows are read from the attached tables themselves, not through the models, so this test runs before the models are built.
 {{ config(tags=['pub_after_series']) }}
 {%- set pub = var('pub_target') %}

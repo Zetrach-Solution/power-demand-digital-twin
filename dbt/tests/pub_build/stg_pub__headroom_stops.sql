@@ -2,8 +2,8 @@
 --   * a staged station has other than two flag rows, one load and one reverse, or other than one reverse row;
 --   * a staged or served duration curve is not the rule's: 8,760 two-byte values (dt/publish/headroom.py, HOURS float16 values), or none;
 --   * the run's pub.station_headroom, pub.headroom_load or pub.headroom_flags holds a row the stage does not. The merge deletes nothing (pub_build_w
---     holds no DELETE on any of them), so a stray would stay, served; the remedy is the run's rollback by the Operator (load_build_record.py --rollback
---     removes the run's headroom first), then the record loaded again and steps 4 to 6 run.
+--     holds no DELETE on any of them), so a stray would stay, served; the remedy is the run's discard by the Operator (seal_run.py --discard
+--     removes the run's headroom first), then the record built again and steps 4 to 6 run.
 -- The run's rows are read from the attached tables themselves, not through the models, so this test runs before the models are built.
 {{ config(tags=['pub_after_headroom']) }}
 {%- set pub = var('pub_target') %}

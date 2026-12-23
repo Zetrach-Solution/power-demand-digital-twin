@@ -3,7 +3,7 @@
 --   * the stage's stations are not the run's pub.station (pub_station builds it: this test reads that model, so it runs after it), either way;
 --   * frame_col is not 0 to n-1, each once: stg_pub__frames reads the units by it;
 --   * a station of the run's pub.service_area that the stage does not hold: the merge deletes nothing (pub_build_w holds no DELETE on
---     pub.service_area), so it would stay, served (a stray). The remedy is the run's rollback by the Operator (load_build_record.py --rollback deletes
+--     pub.service_area), so it would stay, served (a stray). The remedy is the run's discard by the Operator (seal_run.py --discard deletes
 --     the run's service areas with its areas and its record, after the later tables' rollbacks), then the run built again.
 -- The run's service areas are read from the attached table itself, not through the model, so this test runs before the model is built.
 {%- set pub = var('pub_target') %}

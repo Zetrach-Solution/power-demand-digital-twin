@@ -2,7 +2,8 @@
 # from). Declared so the routes that read them have their exposure (dbt/models/exposures.yml). Each description is read from the migration that creates
 # the table (db/pub/migrate_pub_001 and 011) and the loader that fills it. The source is pgdt_pub's, in schema metadata: the warehouse database has a schema
 # of that name too, which is why only a model of the pub target, which attaches pgdt_pub as its database, may name this source (stg_pub__finding reads
-# build_info and build_definition; stg_pub__lens, stg_pub__station_series and stg_pub__headroom read build_info). Contract C43 reads the publish schema `pub` only, so
+# build_info and build_definition; stg_pub__lens, stg_pub__station_series and stg_pub__headroom read build_info; pub_build_info and pub_build_definition
+# write the two). Contract C43 reads the publish schema `pub` only, so
 # these three are outside its catalogue and on no baseline. No `meta.dataset`: dt/api/datasets.py lists no table of this file.
 #
 # The tables of pgdt_pub that hold a member's data (#1780): metadata.access_log, scenario.scenario_run and tenancy.tenant. No model reads them; they
@@ -21,7 +22,7 @@ sources:
       served_from: pgdt_pub
     tables:
       - name: build_info
-        description: "One row per build of the publication database: what its content was built from. Written by the build record's loader (db/pub/load_build_record.py), which every dbt build of the run (target pub) needs first."
+        description: "One row per build of the publication database: what its content was built from. Written by dbt (target pub, pub_build_info: the champion's commit and version and the two file digests) as its own step, which every other dbt build of the run needs first."
         columns:
           - {name: run_id, data_type: text, description: "The estimate run the build serves."}
           - {name: main_sha, data_type: text, description: "The commit of the repository the build was made from."}
