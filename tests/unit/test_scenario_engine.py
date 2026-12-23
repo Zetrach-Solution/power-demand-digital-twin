@@ -19,6 +19,7 @@ from pddt_scenarios.d3_added_storage import AddStorage
 from pddt_scenarios.engine import (
     EFFICIENCY_PERCENT,
     LOAD_CURTAILED,
+    STORAGE_BACKED,
     SWEEP_KPIS,
     SWEEP_PERCENT,
     efficiency_sweep,
@@ -279,6 +280,66 @@ def test_the_pv_firm_size_adds_one_kpi_and_leaves_every_other_as_it_was(
         "1.add_pv.firm_size_kw": kpis["1.add_pv.firm_size_kw"],
     }
     assert kpis["curtailed_energy_kwh"] == float(curtailed.sum())
+
+
+def test_a_store_in_the_run_lifts_a_30_kw_firm_pv_by_hand():
+    # D1's station: the PV's firm size is 30 kW, bound by hour 12 (net -60 kW, margin 90 kW, shape 1). A co-located store charges what D1
+    # would curtail, S - 30 kW in hour 12 (hours 11 and 13 curtail only past 160 kW), and empties into the room of hour 11 before it,
+    # -10 + 90 - 0.5 * S kW, at least 50 kW here. 30 kW for 2 hours: the power binds, S - 30 <= 30, so 60 kW. 40 kW for half an hour,
+    # 20 kWh: the energy binds, S - 30 <= 20, so 50 kW. The store's dispatch mode does not matter, and the PV's curtailment is unchanged.
+    base = _station()
+    added_pv = AddPV(station_id="S1", size_kw=150)
+    power_bound = run(base, _spec(added_pv, AddStorage(station_id="S1", power_kw=30, duration_h=2)))
+    assert power_bound.kpis["0.add_pv.firm_size_kw"] == pytest.approx(30)
+    assert power_bound.kpis[f"0.add_pv.{STORAGE_BACKED}"] == pytest.approx(60, rel=1e-6)
+    store = AddStorage(station_id="S1", power_kw=40, duration_h=0.5, dispatch="peak_shave")
+    energy_bound = run(base, _spec(added_pv, store))
+    assert energy_bound.kpis[f"0.add_pv.{STORAGE_BACKED}"] == pytest.approx(50, rel=1e-6)
+    assert (
+        power_bound.kpis["curtailed_energy_kwh"]
+        == run(base, _spec(added_pv)).kpis["curtailed_energy_kwh"]
+    )
+
+
+@given(base_cases(), _size, _size, _size, _duration, _efficiency, _dispatch)
+def test_storage_adds_one_kpi_to_each_pv_and_load_and_leaves_every_other_as_it_was(
+    base: BaseCase,
+    pv_kw: float,
+    load_kw: float,
+    power: float,
+    duration: float,
+    efficiency: float,
+    dispatch: str,
+):
+    parts = [AddPV(station_id="S1", size_kw=pv_kw), AddLoad(station_id="S1", size_kw=load_kw)]
+    store = AddStorage(
+        station_id="S1",
+        power_kw=power,
+        duration_h=duration,
+        round_trip_efficiency=efficiency,
+        dispatch=dispatch,
+    )
+    plain = run(base, _spec(*parts)).kpis
+    assert not any(k.endswith(STORAGE_BACKED) for k in plain)
+    kpis = run(base, _spec(*parts, store)).kpis
+    for name, value in plain.items():
+        if name.startswith(("0.", "1.")):
+            assert kpis[name] == value
+    backed = {k: v for k, v in kpis.items() if k.endswith(STORAGE_BACKED)}
+    assert set(backed) == {f"0.add_pv.{STORAGE_BACKED}", f"1.add_load.{STORAGE_BACKED}"}
+    assert backed[f"0.add_pv.{STORAGE_BACKED}"] >= kpis["0.add_pv.firm_size_kw"]
+    assert backed[f"1.add_load.{STORAGE_BACKED}"] >= kpis["1.add_load.firm_size_kw"]
+
+
+@given(base_cases(), _size, _duration, _efficiency)
+def test_a_store_of_no_power_gives_the_pv_its_firm_size_exactly(
+    base: BaseCase, pv_kw: float, duration: float, efficiency: float
+):
+    store = AddStorage(
+        station_id="S1", power_kw=0, duration_h=duration, round_trip_efficiency=efficiency
+    )
+    kpis = run(base, _spec(AddPV(station_id="S1", size_kw=pv_kw), store)).kpis
+    assert kpis[f"0.add_pv.{STORAGE_BACKED}"] == kpis["0.add_pv.firm_size_kw"]
 
 
 def test_the_order_of_a_storage_and_a_pv_matters_by_hand():

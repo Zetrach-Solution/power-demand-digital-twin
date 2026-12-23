@@ -3,16 +3,26 @@ smallest energy, its monotonicity under a larger flat added load (D2), and examp
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from pddt_scenarios.base_case import BaseCase, Delta, apply_delta
-from pddt_scenarios.d2_added_load import AddLoad, apply
+from pddt_scenarios.base_case import OPERATING_MARGIN, BaseCase, Delta, apply_delta
+from pddt_scenarios.d1_added_pv import pv_shape
+from pddt_scenarios.d2_added_load import AddLoad, apply, load_shape
 from pddt_scenarios.d3_added_storage import AddStorage, peak_shave
 from pddt_scenarios.engine import run
 from pddt_scenarios.limits import SIZE_KW_MAX
-from pddt_scenarios.sizing import EFFICIENCY, ROUNDING, storage_hint
+from pddt_scenarios.sizing import (
+    EFFICIENCY,
+    ROUNDING,
+    TOLERANCE,
+    firm_size,
+    storage_backed_firm_size,
+    storage_hint,
+)
 from pddt_scenarios.spec import BaseCaseRef, ScenarioSpec
 from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
 
@@ -140,6 +150,59 @@ def test_sizes_by_hand():
     # The two hours in a row need 40 kWh from a store the hours before have filled: E = 40 kWh.
     hint = storage_hint(_station([110.0, 110.0] + [80.0] * 22, 100), 0.5)
     assert hint[POWER] == 20.0 and hint[ENERGY] == 40.0
+
+
+@given(
+    base_cases(),
+    st.sampled_from(["flat", "demand"]),
+    st.floats(min_value=1, max_value=20_000),
+    st.floats(min_value=0.25, max_value=24),
+    _efficiency,
+)
+def test_a_load_of_the_storage_backed_firm_size_and_a_peak_shaving_store_add_no_hour_above_the_margin(
+    base: BaseCase, profile: str, power: float, duration: float, efficiency: float
+):
+    # A frame with no hour above the margin of its own, so the firm size is kept and every hour above it is the load's.
+    frame = replace(
+        base, capacity_kva=max(base.capacity_kva, base.net_flow_kw.max() / OPERATING_MARGIN)
+    )
+    assume(profile == "flat" or frame.demand_kw.max() > 0)
+    load = AddLoad(station_id="S1", size_kw=1, profile=profile)
+    shape = load_shape(frame, load)
+    size = storage_backed_firm_size(frame, shape, "load", power, power * duration, efficiency)
+    assert size >= firm_size(frame, shape, "load")
+    store = _store(power, power * duration * (1 + ROUNDING), efficiency)
+    spec = ScenarioSpec(
+        base_case=BaseCaseRef(model_name="m", weather_year=2024),
+        modifications=[load.model_copy(update={"size_kw": size}), store],
+    )
+    scenario = apply_delta(frame, run(frame, spec))
+    assert np.all(scenario.net_flow_kw <= frame.limit_kw * (1 + ROUNDING))
+
+
+@given(base_cases(), st.floats(min_value=0, max_value=20_000), _efficiency, st.booleans())
+def test_the_storage_backed_firm_size_is_never_below_the_firm_size_and_is_it_without_power(
+    base: BaseCase, energy: float, efficiency: float, pv: bool
+):
+    shape = pv_shape(base) if pv else np.ones(DAYS * 24)
+    side = "pv" if pv else "load"
+    firm = firm_size(base, shape, side)
+    assert storage_backed_firm_size(base, shape, side, 0.0, energy, efficiency) == firm
+    assert storage_backed_firm_size(base, shape, side, 100.0, energy, efficiency) >= firm
+
+
+def test_a_larger_store_never_lowers_the_storage_backed_firm_size_by_hand():
+    # D1's station: demand 40 kW, PV 20, 50, 100, 50, 20 kW in hours 10 to 14, margin 90 kW; the PV firm size is 30 kW (hour 12).
+    pv = tile_day(
+        [{10: 20.0, 11: 50.0, 12: 100.0, 13: 50.0, 14: 20.0}.get(h, 0.0) for h in range(24)]
+    )
+    base = BaseCase("S1", 40.0 - pv, np.full(DAYS * 24, 40.0), pv, 100)
+    sizes = [
+        storage_backed_firm_size(base, pv_shape(base), "pv", power, energy, 1.0)
+        for power, energy in ((0, 0), (10, 10), (30, 20), (30, 60))
+    ]
+    assert sizes == sorted(sizes)
+    assert sizes[0] == 30.0 and abs(sizes[-1] - 60.0) <= 60.0 * TOLERANCE
 
 
 def test_a_year_that_cannot_recharge_has_a_shortfall_and_no_sizes():

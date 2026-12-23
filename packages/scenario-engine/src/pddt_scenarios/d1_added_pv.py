@@ -27,9 +27,10 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
-from pddt_scenarios.base_case import BaseCase, Delta
+from pddt_scenarios.base_case import BaseCase, Delta, Series
 from pddt_scenarios.contract import ModificationType
 from pddt_scenarios.limits import SIZE_KW_MAX, STATION_ID_MAX, STATION_ID_PATTERN
+from pddt_scenarios.sizing import firm_size
 
 
 class AddPV(BaseModel):
@@ -52,6 +53,12 @@ class AddPV(BaseModel):
     )
 
 
+def pv_shape(base_case: BaseCase) -> Series:
+    """The added PV of 1 kW peak in each hour: the base case's PV over its peak hour, or zero in every hour when it has no PV."""
+    peak = float(base_case.pv_kw.max())
+    return base_case.pv_kw / peak if peak > 0 else np.zeros_like(base_case.pv_kw)
+
+
 def apply(base_case: BaseCase, spec: AddPV) -> Delta:
     """The delta of adding `spec.size_kw` kW of PV at the base case's station.
 
@@ -72,12 +79,11 @@ def apply(base_case: BaseCase, spec: AddPV) -> Delta:
             f"the modification is for station {spec.station_id!r}, the base case for {base_case.station_id!r}"
         )
     net = base_case.net_flow_kw
-    peak = float(base_case.pv_kw.max())
-    if spec.size_kw > 0 and peak <= 0:
+    shape = pv_shape(base_case)
+    if spec.size_kw > 0 and not shape.any():
         raise ValueError(
             f"station {base_case.station_id!r}: the base case has no PV, so there is no profile to shape added PV"
         )
-    shape = base_case.pv_kw / peak if peak > 0 else np.zeros_like(net)
     added = spec.size_kw * shape
     limit = base_case.limit_kw
 
@@ -90,12 +96,8 @@ def apply(base_case: BaseCase, spec: AddPV) -> Delta:
         "added_energy_kwh": float(added.sum()),
         "curtailed_energy_kwh": float(curtailed.sum()),
     }
-    if peak > 0:
-        produces = shape > 0
-        # An hour of a vanishing share of the peak bounds nothing: its quotient overflows to infinity, as in D2.
-        with np.errstate(over="ignore"):
-            firm = float(np.min((net[produces] + limit) / shape[produces]))
-        kpis["firm_size_kw"] = min(max(firm, 0.0), SIZE_KW_MAX)
+    if shape.any():
+        kpis["firm_size_kw"] = firm_size(base_case, shape, "pv")
 
     return Delta(
         station_id=base_case.station_id,
