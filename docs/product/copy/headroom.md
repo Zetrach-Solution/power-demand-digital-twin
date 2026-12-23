@@ -502,6 +502,11 @@ first. The rows live here, not in a file of their own, because the tab is part o
   409, 503) and one for anything else.
 - **The same project twice** answers the organisation's earlier run; the tab says so with "What-if, already run",
   not as an error.
+- **A run on an earlier estimate** ([#1742](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1742)):
+  when a newer estimate has been published since a run was screened, the opened run shows "What-if, base case
+  refreshed" above its result, and its printed report carries it. `{screened}` is the date of the estimate the run
+  read, `{built}` the current one's; neither names a build. Its hours are not added to the current year, and Run
+  screens the project again on the current estimate rather than answering the earlier run.
 - **Net flow below zero** names the reverse-flow hours, as the Method tab words it.
 - **Run says why it cannot run** ([#1632](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1632)):
   while a field is empty, not a number, or out of range, "What-if, submit, blocked" sits under Run and describes it.
@@ -707,6 +712,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, hourly, lowest | {side}, lowest |
 | What-if, hourly, margin | Operating margin |
 | What-if, hourly, different base case | This run was screened on an earlier published estimate, so its hours are not added to the current year. Run the project again to see them. |
+| What-if, base case refreshed | This run was screened on the estimate published on {screened}. A newer estimate was published on {built}, so this run's hours are not added to the current year. Run the project to screen it on the current estimate. |
 | What-if, hourly, curtailed | pv_curtailed_kw is the added PV curtailed in the hour, and load_curtailed_kw the flexible added load curtailed, in kW; the PV and demand changes are after curtailment. Empty where the run was stored before these columns. A screening estimate, not a utility's curtailment estimate or offer. |
 | What-if, hourly, not served | This run holds more substations than hourly results are kept for, so its hours are not shown. Its totals above are. |
 | What-if, limiting | Limiting hour |
@@ -890,6 +896,7 @@ JA UI copy:
 | What-if, hourly, lowest | {side}の最小 |
 | What-if, hourly, margin | 運用マージン |
 | What-if, hourly, different base case | この試算は以前に公開した推計にもとづくため、その時間別の結果を現在の1年間に加えません。表示するには、事業をもう一度試算してください。 |
+| What-if, base case refreshed | この試算は{screened}に公開した推計にもとづきます。{built}に新しい推計を公開したため、この試算の時間別の結果を現在の1年間に加えません。現在の推計で試算するには、事業を試算してください。 |
 | What-if, hourly, curtailed | pv_curtailed_kw は追加した太陽光のうちその時間に抑制される出力、load_curtailed_kw はノンファーム型接続で追加した負荷のうち抑制される分で、単位はkWです。太陽光と需要の変化は抑制した後の値です。これらの列ができる前に保存した試算では空欄です。試算による推計であり、電力会社の出力抑制の見込みや提示ではありません。 |
 | What-if, hourly, not served | この試算は、時間別の結果を保存する配変の数の上限を超えるため、時間別の結果を表示しません。上の集計は表示しています。 |
 | What-if, limiting | 制約となる時間 |

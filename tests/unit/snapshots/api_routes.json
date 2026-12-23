@@ -1818,7 +1818,10 @@
      },
      "summary": "List Scenario Runs",
      "x-grain": "area_hourly",
-     "x-reads": [],
+     "x-reads": [
+      "metadata.build_info",
+      "metadata.build_definition"
+     ],
      "x-reads-organisation": [
       "scenario.scenario_run"
      ]
@@ -1846,7 +1849,7 @@
    },
    "/v1/scenarios/runs/{run_id}": {
     "get": {
-     "description": "One scenario run of the caller's organisation, as the list names it (#1726): run_id, status, spec_hash, created_at, updated_at,\nmodifications and base_case. 403 when the token names no single organisation; the one 404 for another organisation's run, an unknown run and a\nmalformed id; 503 when the store cannot be used.",
+     "description": "One scenario run of the caller's organisation, as the list names it (#1726): run_id, status, spec_hash, created_at, updated_at,\nmodifications, base_case, display_name, base_case_current and base_built_on (`base_states`). 403 when the token names no single organisation;\nthe one 404 for another organisation's run, an unknown run and a\nmalformed id; 503 when the store cannot be used.",
      "operationId": "scenario_run_status_v1_scenarios_runs__run_id__get",
      "parameters": [
       {
@@ -1881,7 +1884,10 @@
      },
      "summary": "Scenario Run Status",
      "x-grain": "area_hourly",
-     "x-reads": [],
+     "x-reads": [
+      "metadata.build_info",
+      "metadata.build_definition"
+     ],
      "x-reads-organisation": [
       "scenario.scenario_run"
      ]

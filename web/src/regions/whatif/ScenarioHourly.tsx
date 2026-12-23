@@ -430,6 +430,7 @@ export function ScenarioHourly({
   station,
   served,
   run,
+  current,
   mods,
   lang,
 }: {
@@ -437,6 +438,8 @@ export function ScenarioHourly({
   station: string;
   served: ScenarioBaseCase | undefined;
   run: ScenarioRunListed["base_case"] | undefined;
+  /** The run's `base_case_current` (#1742): false, screened on an earlier build, adds nothing to the served year. */
+  current: boolean | null;
   mods: Modification[];
   lang: Lang;
 }) {
@@ -454,9 +457,12 @@ export function ScenarioHourly({
   const result = useMemo(
     () =>
       hourly.data && year.data
-        ? hourlyWithProject({ net: year.data.net, baseCase: served, capacityMw }, { ...hourly.data, baseCase: run })
+        ? hourlyWithProject(
+            { net: year.data.net, baseCase: served, capacityMw },
+            { ...hourly.data, baseCase: run, current },
+          )
         : undefined,
-    [hourly.data, year.data, served, run, capacityMw],
+    [hourly.data, year.data, served, run, current, capacityMw],
   );
   const months = useMemo(() => (result ? monthlyExtremes(result.without, result.with) : []), [result]);
   const limit = useMemo(() => (result ? limitingHour(result) : null), [result]);

@@ -520,8 +520,22 @@ export type RunKeeper = Pick<Storage, "getItem" | "setItem">;
 const KEPT_RUNS = "pgdt-fixture-scenario-runs";
 /** The fixture's page of a member's runs: two, so a page of the list follows its token. */
 const RUNS_PAGE = 2;
+/** The fixture's builds a run can be screened on (#1742): the newest sealed one, whose date `getBuild` serves, and an earlier one. Synthetic ids, never served. */
+const BUILDS = {
+  current: { id: "fixture-build-2", on: "2026-10-20" },
+  earlier: { id: "fixture-build-1", on: "2026-09-15" },
+};
 
-export function createFixtureData(audience: Audience = "member", openingAgreed = false, kept?: RunKeeper): GridData {
+/**
+ * `refreshed` plays a newer build sealed since the runs kept were screened (a development-build switch, `?scenarioBase=refreshed`): every run stored before
+ * this load is marked as screened on the earlier build.
+ */
+export function createFixtureData(
+  audience: Audience = "member",
+  openingAgreed = false,
+  kept?: RunKeeper,
+  refreshed = false,
+): GridData {
   // The run id is the internal build's: a member response carries no run id, estimate version or build id (rulings of 2026-10-23, kept by decision 0038).
   const idOf = (): { runId?: string } => (audience === "internal" ? { runId: FIXTURE_RUN_ID } : {});
   const units = makeUnits();
@@ -607,15 +621,22 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
     if (i === undefined) throw new Error(`unknown unit ${key}`);
     return i;
   };
-  // The organisation's scenario runs, as the write route keeps them: one per spec, so a second submit of the same spec answers the first run.
+  // The organisation's scenario runs, as the write route keeps them: a second submit of the same spec answers its open run, or its succeeded one on the
+  // newest build (#1742). `build` is the build the run was screened on; a run kept before it has none.
   type Kept = {
-    run: Omit<ScenarioRun, "modifications" | "base_case" | "display_name">;
+    run: Omit<ScenarioRun, "modifications" | "base_case" | "display_name" | "base_case_current" | "base_built_on">;
     spec: ScenarioSpec;
     polls: number;
     name?: string | null;
+    build?: string;
   };
   const runs = new Map<string, Kept>(JSON.parse(kept?.getItem(KEPT_RUNS) ?? "[]") as [string, Kept][]);
   const keep = () => kept?.setItem(KEPT_RUNS, JSON.stringify([...runs]));
+  if (refreshed) {
+    for (const r of runs.values()) r.build = BUILDS.earlier.id;
+    keep();
+  }
+  const builtOn = (build: string | undefined) => Object.values(BUILDS).find((b) => b.id === build)?.on ?? null;
   const runOf = (id: string) => {
     const r = runs.get(id);
     if (!r) throw new ApiError(404, { code: "not_found", message: "Not found" });
@@ -627,6 +648,8 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
     modifications: r.spec.modifications ?? [],
     base_case: r.spec.base_case ?? null,
     display_name: r.name ?? null,
+    base_case_current: r.build === undefined ? null : r.build === BUILDS.current.id,
+    base_built_on: builtOn(r.build),
   });
   // A synthetic model name, never a registered one; the weather year is the one the fixture's series start in, as a published build's FY.
   const baseCase = {
@@ -670,7 +693,13 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
     getScenarioBaseCase: async () => baseCase,
     submitScenario: async (spec) => {
       const spec_hash = hashOf(JSON.stringify(spec));
-      const old = [...runs.values()].find((r) => r.run.spec_hash === spec_hash && r.run.status !== "failed");
+      const old = [...runs.values()].find(
+        (r) =>
+          r.run.spec_hash === spec_hash &&
+          (r.run.status === "queued" ||
+            r.run.status === "running" ||
+            (r.run.status === "succeeded" && r.build === BUILDS.current.id)),
+      );
       if (old) return { run_id: old.run.run_id, status: old.run.status as ScenarioRunAccepted["status"], spec_hash };
       const run_id = `00000000-0000-4000-8000-${String(runs.size + 1).padStart(12, "0")}`;
       // A synthetic time, a minute later for each run, so the list's order is the order of submission.
@@ -679,6 +708,7 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
         run: { run_id, status: "queued", spec_hash, created_at: at, updated_at: at },
         spec,
         polls: 0,
+        build: BUILDS.current.id, // the engine records it at plan; the fixture at once
       });
       keep();
       return { run_id, status: "queued", spec_hash };
@@ -744,7 +774,7 @@ export function createFixtureData(audience: Audience = "member", openingAgreed =
       const day = "2024-04-01";
       const keys = [...new Set((r.spec.modifications ?? []).map((m) => m.station_id))].sort((a, b) => at(a) - at(b));
       const hours = await Promise.all(keys.map((k) => hourlyAt(id, k)));
-      const same = sameBaseCase(r.spec.base_case ?? null, baseCase);
+      const same = sameBaseCase(r.spec.base_case ?? null, baseCase) && answerOf(r).base_case_current !== false;
       const station = (r.spec.modifications?.[0]?.station_id ?? "none").replace(/[^A-Za-z0-9_-]+/g, "_");
       const filename = `pddt_whatif_hourly_${station}_${day}_${r.run.spec_hash.slice(0, 8)}.csv`;
       const title = SERVED_COPY["headroom"]![lang]!["What-if, file, title"]!.replace("{built}", day);

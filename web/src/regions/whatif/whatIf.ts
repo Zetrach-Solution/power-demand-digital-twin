@@ -363,19 +363,38 @@ export interface HourlyYear {
 /**
  * The station's year with the project (#1564): the series route's net flow plus the run's hourly delta in kW, and the margin, `operating_margin` times the
  * operating capacity C in MW, as the answer and the headroom record serve them. Null unless the run's base case is the served one (`sameBaseCase`): a
- * delta on another base case is never added to this year (#1488).
+ * delta on another base case is never added to this year (#1488), nor one screened on an earlier build of it (`current` false, the run's
+ * `base_case_current`, #1742). A run that records no build (`current` null) is read as before.
  */
 export function hourlyWithProject(
   base: { net: ArrayLike<number>; baseCase: BaseCase; capacityMw: number | null },
-  delta: { net_flow_kw: ArrayLike<number>; operating_margin: number; baseCase: BaseCase },
+  delta: { net_flow_kw: ArrayLike<number>; operating_margin: number; baseCase: BaseCase; current: boolean | null },
 ): HourlyYear | null {
-  if (!sameBaseCase(base.baseCase ?? null, delta.baseCase ?? null)) return null;
+  if (delta.current === false || !sameBaseCase(base.baseCase ?? null, delta.baseCase ?? null)) return null;
   const without = Float32Array.from(base.net);
   return {
     without,
     with: Float32Array.from(without, (v, h) => v + (delta.net_flow_kw[h] ?? Number.NaN) / KW_PER_MW),
     marginMw: base.capacityMw === null ? null : delta.operating_margin * base.capacityMw,
   };
+}
+
+/**
+ * The line an opened run shows above its result, and its printed report carries, when a newer build has been sealed since it was screened (#1742): "What-if,
+ * base case refreshed", `{screened}` the run's build date and `{built}` the served build's. Null for a run on the newest build, one that records no build, or
+ * while either date is unknown. The run's build id is never served: only its date.
+ */
+export function refreshedLine(
+  run: Pick<ScenarioRunListed, "base_case_current" | "base_built_on"> | undefined,
+  builtAt: string | undefined,
+  t: TFunction,
+  lang: Lang,
+): string | null {
+  if (run?.base_case_current !== false || !run.base_built_on || !builtAt) return null;
+  return t("What-if, base case refreshed", {
+    screened: longDate(run.base_built_on, lang),
+    built: longDate(builtDate(builtAt), lang),
+  });
 }
 
 /** One month of the year without and with the project: its first hour, and the highest and lowest net flow of each, NaN where it has no value. */
@@ -713,6 +732,7 @@ export type ReportSection =
   | { kind: "storage"; hint: StorageHint }
   | { kind: "monthhour"; side: GridSide; grid: MonthHourGrid }
   | { kind: "sources"; rows: Assumption[] }
+  | { kind: "refreshed"; text: string }
   | { kind: "caveat"; text: string };
 
 /** What the scenario report reads: only what the What-if tab already holds for a succeeded run. */
@@ -729,6 +749,8 @@ export interface ReportInput {
   /** The day printed, `YYYY-MM-DD`. */
   printedOn: string;
   sources: RegisterSource[];
+  /** The tab's line for a run screened on an earlier build (`refreshedLine`), printed under the header; null or absent for any other run. */
+  refreshed?: string | null;
 }
 
 /**
@@ -764,6 +786,7 @@ export function reportOf(input: ReportInput, t: TFunction, lang: Lang): ReportSe
     [t("What-if, report, printed"), longDate(input.printedOn, lang)],
   ];
   const sections: ReportSection[] = [{ kind: "header", rows: header }];
+  if (input.refreshed) sections.push({ kind: "refreshed", text: input.refreshed });
   if (parts.length > 0) sections.push({ kind: "parts", rows: parts });
   const rows = compareRows(kpis, station);
   const own = partRows(kpis, station);

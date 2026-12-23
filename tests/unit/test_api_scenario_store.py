@@ -43,8 +43,9 @@ class FakeConn:
         elif sql == store.SCENARIO_INSERT:
             out = [{"run_id": uuid.UUID(int=1), "status": "queued", "spec_hash": params[0], "created_at": "t", "updated_at": None}]
         elif sql == store.SCENARIO_SAME_SPEC:
-            out = [r for r in self.rows if r["spec_hash"] == params[0] and r["organisation"] == self._organisation()
-                   and r["status"] in ("queued", "running", "succeeded")][:1]
+            out = [r for r in self.rows if r["spec_hash"] == params[0] and r["organisation"] == self._organisation()   # SQL: NULL = x matches nothing
+                   and (r["status"] in ("queued", "running") or (r["status"] == "succeeded" and params[1] is not None
+                                                                 and r.get("base_build") == params[1]))][:1]
         elif sql == store.SCENARIO_READ:
             out = [r for r in self.rows if r["run_id"] == params[0] and r["organisation"] == self._organisation()]
         elif sql == store.SCENARIO_SPEC:
@@ -87,13 +88,13 @@ def test_a_missing_dsn_stops_the_write_naming_the_variable():
 
 def test_a_submit_is_one_transaction_organisation_then_lock_then_same_spec_then_count_then_insert_all_bound():
     conn = FakeConn()
-    row, inserted = runs(conn).submit(ORG, "sub-1", HASH, '{"a":1}', 2, 3)
+    row, inserted = runs(conn).submit(ORG, "sub-1", HASH, '{"a":1}', 2, 3, "build-1")
     assert inserted and row["status"] == "queued" and row["spec_hash"] == HASH and conn.transactions == 1
     work = [(s, p) for s, p, in_tx in conn.seen if in_tx]
     assert work == [
         (store.SCENARIO_SET_ORGANISATION, (ORG,)),
         (store.SCENARIO_LOCK, (ORG,)),
-        (store.SCENARIO_SAME_SPEC, (HASH,)),
+        (store.SCENARIO_SAME_SPEC, (HASH, "build-1")),
         (store.SCENARIO_OPEN_RUNS, (ORG,)),
         (store.SCENARIO_INSERT, (HASH, '{"a":1}', ORG, "sub-1", 2, 3)),
     ]
@@ -103,14 +104,25 @@ def test_a_submit_is_one_transaction_organisation_then_lock_then_same_spec_then_
         assert ORG not in sql and HASH not in sql and "{" not in sql                                         # no value in the text
 
 
-@pytest.mark.parametrize("status", ["queued", "running", "succeeded"])
-def test_a_submit_of_a_spec_with_an_open_or_succeeded_run_returns_it_before_the_quota_and_inserts_nothing(status):
-    old = {"run_id": uuid.UUID(int=7), "organisation": ORG, "status": status, "spec_hash": HASH}
+@pytest.mark.parametrize("status, base_build", [("queued", None), ("running", "build-0"), ("succeeded", "build-1")])
+def test_a_submit_of_a_spec_with_an_open_run_or_a_succeeded_one_on_the_newest_build_returns_it_before_the_quota_and_inserts_nothing(status, base_build):
+    old = {"run_id": uuid.UUID(int=7), "organisation": ORG, "status": status, "spec_hash": HASH, "base_build": base_build}
     conn = FakeConn(open_runs=store.SCENARIO_OPEN_RUNS_MAX, rows=[old])                                    # the quota is spent: a reuse is not counted
-    row, inserted = runs(conn).submit(ORG, "sub", HASH, "{}", 1, 1)
+    row, inserted = runs(conn).submit(ORG, "sub", HASH, "{}", 1, 1, "build-1")
     assert not inserted and row["run_id"] == uuid.UUID(int=7)
     assert not {store.SCENARIO_OPEN_RUNS, store.SCENARIO_INSERT} & {s for s, _, _ in conn.seen}
-    assert "('queued', 'running', 'succeeded')" in store.SCENARIO_SAME_SPEC and "ORDER BY created_at DESC LIMIT 1" in store.SCENARIO_SAME_SPEC
+    assert ("(status IN ('queued', 'running') OR (status = 'succeeded' AND base_build = %s))" in store.SCENARIO_SAME_SPEC
+            and "ORDER BY created_at DESC LIMIT 1" in store.SCENARIO_SAME_SPEC)
+
+
+@pytest.mark.parametrize("base_build, newest", [("build-0", "build-1"), (None, "build-1"), ("build-1", None)])
+def test_a_succeeded_run_on_another_build_none_recorded_or_an_unread_newest_build_is_not_reused(base_build, newest):
+    """#1742: a succeeded run on an earlier build, one from before base_build, and any when the newest build could not be read: a new run."""
+    old = {"run_id": uuid.UUID(int=7), "organisation": ORG, "status": "succeeded", "spec_hash": HASH, "base_build": base_build}
+    conn = FakeConn(rows=[old])
+    row, inserted = runs(conn).submit(ORG, "sub", HASH, "{}", 1, 1, newest)
+    assert inserted and row["run_id"] == uuid.UUID(int=1)
+    assert (store.SCENARIO_SAME_SPEC, (HASH, newest)) in [(s, p) for s, p, _ in conn.seen]
 
 
 def test_a_failed_run_or_another_organisations_run_of_the_same_spec_is_not_reused():
@@ -236,7 +248,7 @@ def test_the_list_is_one_bound_select_of_the_subject_as_the_organisation_newest_
                     (store.SCENARIO_SET_ORGANISATION, (ORG,)), (store.SCENARIO_LIST_AFTER, ("sub-1", *after, 3))]
     for sql in (store.SCENARIO_LIST_FIRST, store.SCENARIO_LIST_AFTER):
         assert sql.startswith("SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
-                              "spec_json->'base_case' AS base_case, display_name FROM")                    # the base case beside the project (#1488), the name (#1727)
+                              "spec_json->'base_case' AS base_case, display_name, base_build FROM")        # the base case beside the project (#1488), the name (#1727), the build (#1742)
         assert "WHERE subject = %s" in sql and sql.endswith("ORDER BY created_at DESC, run_id DESC LIMIT %s")
         assert "organisation" not in sql and ORG not in sql and "sub-1" not in sql                       # bound; RLS bounds the organisation
         for column in ("subject,", "dag_run_id", "error", "organisation"):

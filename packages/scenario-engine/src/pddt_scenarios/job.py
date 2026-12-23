@@ -4,7 +4,8 @@ A run is one row of `scenario.scenario_run` in the publication database, which t
 The steps, each a separate process under Airflow:
 
 1. `plan(run_id)`: claim the row (`queued` becomes `running`; any other status is refused), register the spec as a scenario version in
-   Iceberg (`lake.register`), resolve its base case's alias once (`tracking.resolve_base_case`), start the run's MLflow run with that
+   Iceberg (`lake.register`), resolve its base case's alias once (`tracking.resolve_base_case`), record on the row the build that version's
+   base cases are read from (`RunStore.record_base`, so the API can say when a newer build has been sealed), start the run's MLflow run with that
    resolution (`tracking.scenario_run`), and return the sorted areas of the spec's stations;
 2. `run_area(run_id, area)`, once per area: read the resolution back from the MLflow run (`ResolvedBaseCase.from_run`), so every area
    reads the same model version however the alias moves; for each station of the spec in that area, `engine.run` on its base case with
@@ -102,11 +103,19 @@ class RunStore(Protocol):
         """Turn a `running` row into `status` with `error`; True when it did, False when the row was not running (it is left as it is)."""
         ...
 
+    def record_base(self, run_id: str, build: str) -> None:
+        """Record the build the `running` row's base case is read from (`base_build`, migrate_pub_202612231900); any other row is left."""
+        ...
+
 
 class BaseCaseSource(Protocol):
     """Where a station's area and its base case come from: the base case of the model version `plan` resolved, never of an alias."""
 
     def area_of(self, station_id: str) -> str: ...
+
+    def build(self, resolved: ResolvedBaseCase) -> str:
+        """The id of the published build the resolved version's base cases are read from."""
+        ...
 
     def base_case(self, resolved: ResolvedBaseCase, station_id: str) -> BaseCase: ...
 
@@ -143,8 +152,8 @@ def plan(
     client: MlflowClient,
     dag_run_id: str | None = None,
 ) -> list[str]:
-    """Claim the run, register its spec as a scenario version, resolve its base case once and start its MLflow run with that resolution,
-    and return the sorted areas of its stations."""
+    """Claim the run, register its spec as a scenario version, resolve its base case once, record the build it is read from, start its
+    MLflow run with that resolution, and return the sorted areas of its stations."""
     try:
         spec, organisation = store.claim(run_id)
     except ValidationError as exc:  # claimed, but the stored spec is over a bound added since it was stored: the row says which
@@ -154,6 +163,7 @@ def plan(
         lake.ensure_tables(catalog)
         version = lake.register(catalog, spec, organisation)
         resolved = tracking.resolve_base_case(spec.base_case, client)
+        store.record_base(run_id, source.build(resolved))
         areas = sorted({source.area_of(s) for s in stations(spec)})
         with tracking.scenario_run(
             spec, version=version, run_id=run_id, resolved=resolved, dag_run_id=dag_run_id
@@ -267,6 +277,10 @@ class PgRunStore:
         "UPDATE scenario.scenario_run SET status = %s, updated_at = now(), error = %s "
         "WHERE run_id = %s::uuid AND status = 'running' RETURNING run_id"
     )
+    RECORD_BASE = (
+        "UPDATE scenario.scenario_run SET base_build = %s "
+        "WHERE run_id = %s::uuid AND status = 'running' RETURNING run_id"
+    )
 
     def __init__(
         self,
@@ -310,6 +324,9 @@ class PgRunStore:
         if status not in (SUCCEEDED, FAILED):
             raise ValueError(f"a run finishes {SUCCEEDED} or {FAILED}, not {status!r}")
         return bool(self._rows(self.FINISH, (status, error, run_id)))
+
+    def record_base(self, run_id: str, build: str) -> None:
+        self._rows(self.RECORD_BASE, (build, run_id))
 
 
 def connect_as_runner(dsn: str, connect: Callable[[str], Any]) -> Any:

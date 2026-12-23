@@ -75,23 +75,26 @@ SCENARIO_INSERT = (
     "INSERT INTO scenario.scenario_run (spec_hash, spec_json, organisation, subject, stations, modifications) "
     "VALUES (%s, %s::jsonb, %s, %s, %s, %s) RETURNING run_id, status, spec_hash, created_at, updated_at"
 )
-# The run a re-submit of the same spec reuses: the newest open or succeeded one (row-level security limits it to the organisation; a failed run is not reused)
+# The run a re-submit of the same spec reuses (row-level security limits it to the organisation; a failed run is not reused): the newest open one, or
+# the newest succeeded one whose base case was read from the build given, the newest sealed one (#1742): a cache keyed on every input the run read. A
+# null build (unread, or a run from before base_build) matches no row, so no succeeded run is reused.
 SCENARIO_SAME_SPEC = (
     "SELECT run_id, status, spec_hash, created_at, updated_at FROM scenario.scenario_run WHERE spec_hash = %s "
-    "AND status IN ('queued', 'running', 'succeeded') ORDER BY created_at DESC LIMIT 1"
+    "AND (status IN ('queued', 'running') OR (status = 'succeeded' AND base_build = %s)) ORDER BY created_at DESC LIMIT 1"
 )
-# One run, as the list names it: the five status fields, the project as entered, the base case it names (#1726) and the member's name of it (#1727).
+# One run, as the list names it: the five status fields, the project as entered, the base case it names (#1726), the member's name of it (#1727) and
+# the build its base case was read from (#1742; the route compares it and never serves it).
 # SCENARIO_READ, SCENARIO_RENAME and SCENARIO_LIST_COLUMNS read the same columns (tests/unit/test_api_scenario_store.py holds them equal).
 SCENARIO_READ = (
     "SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
-    "spec_json->'base_case' AS base_case, display_name FROM scenario.scenario_run WHERE run_id = %s"
+    "spec_json->'base_case' AS base_case, display_name, base_build FROM scenario.scenario_run WHERE run_id = %s"
 )
 # A member names a run of their own (migrate_pub_202612231700): the one column pub_scenario_w may update, under row-level security on the organisation;
 # the subject narrows it to the member's own runs. No row: an unknown run, another organisation's run and a colleague's run alike.
 SCENARIO_RENAME = (
     "UPDATE scenario.scenario_run SET display_name = %s WHERE run_id = %s AND subject = %s "
     "RETURNING run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
-    "spec_json->'base_case' AS base_case, display_name"
+    "spec_json->'base_case' AS base_case, display_name, base_build"
 )
 SCENARIO_SPEC = "SELECT spec_json FROM scenario.scenario_run WHERE run_id = %s"  # the project as entered, for a result's file header
 # One subject's runs, newest first, a page at a time after the keyset (created_at, run_id) of the last row of the previous page (#1478). The subject is
@@ -99,7 +102,7 @@ SCENARIO_SPEC = "SELECT spec_json FROM scenario.scenario_run WHERE run_id = %s" 
 # screened on is the spec's base_case, so two runs are compared only on one (#1488).
 SCENARIO_LIST_COLUMNS = (
     "SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
-    "spec_json->'base_case' AS base_case, display_name FROM scenario.scenario_run WHERE subject = %s"
+    "spec_json->'base_case' AS base_case, display_name, base_build FROM scenario.scenario_run WHERE subject = %s"
 )
 SCENARIO_LIST_ORDER = " ORDER BY created_at DESC, run_id DESC LIMIT %s"
 SCENARIO_LIST_FIRST = SCENARIO_LIST_COLUMNS + SCENARIO_LIST_ORDER
@@ -300,14 +303,16 @@ class ScenarioRuns:
         spec_json: str,
         stations: int,
         modifications: int,
+        base_build: str | None = None,
     ) -> tuple[Row, bool]:
-        """The organisation's newest queued, running or succeeded run of the same spec hash, or else one queued run inserted: (its run_id, status,
+        """The organisation's newest queued or running run of the same spec hash, or its newest succeeded one on `base_build` (the newest sealed
+        build, read by the caller before this transaction; None reuses no succeeded run), or else one queued run inserted: (its run_id, status,
         spec_hash, created_at and updated_at; whether it was inserted). Raises QuotaSpent, before an insert, when the organisation already has
         `open_runs_max` runs queued or running; a reused run is not counted."""
 
         def work(conn: Any) -> tuple[Row, bool]:
             conn.execute(SCENARIO_LOCK, (organisation,))
-            same = conn.execute(SCENARIO_SAME_SPEC, (spec_hash,)).fetchall()
+            same = conn.execute(SCENARIO_SAME_SPEC, (spec_hash, base_build)).fetchall()
             if same:
                 return cast(Row, same[0]), False
             open_runs = conn.execute(SCENARIO_OPEN_RUNS, (organisation,)).fetchall()[0]["n"]

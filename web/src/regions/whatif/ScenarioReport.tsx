@@ -12,6 +12,7 @@ import {
   SIDE_CELL,
   figuresOf,
   hourlyWithProject,
+  refreshedLine,
   reportOf,
   type Assumption,
   type ReportSection,
@@ -227,6 +228,12 @@ function Section({ s, lang }: { s: ReportSection; lang: Lang }) {
           <RowsTable caption={t("What-if, report, sources")} rows={assumed(s.rows)} testId="whatif-report-sources" />
         </div>
       );
+    case "refreshed":
+      return (
+        <p className="col-span-2 font-semibold" data-testid="whatif-report-refreshed">
+          {s.text}
+        </p>
+      );
     case "caveat":
       return (
         <section className="col-span-2" data-testid="whatif-report-caveat">
@@ -282,7 +289,7 @@ export function ScenarioReport({
       hourly.data && year.data
         ? hourlyWithProject(
             { net: year.data.net, baseCase: served, capacityMw },
-            { ...hourly.data, baseCase: run.base_case },
+            { ...hourly.data, baseCase: run.base_case, current: run.base_case_current ?? null },
           )
         : null;
     return reportOf(
@@ -297,6 +304,7 @@ export function ScenarioReport({
         builtAt: built.data?.builtAt,
         printedOn: new Date().toLocaleDateString("sv-SE"),
         sources: sources.data ?? [],
+        refreshed: refreshedLine(run, built.data?.builtAt, t, lang),
       },
       t,
       lang,

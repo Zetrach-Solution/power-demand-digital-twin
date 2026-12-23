@@ -605,6 +605,8 @@ describe("the focus when a comparison ends", () => {
     modifications: [{ type: "add_pv", station_id: station, size_kw: 1000 }],
     base_case: null,
     display_name: null,
+    base_case_current: null,
+    base_built_on: null,
   });
   it("goes to the second pick's tick while the list draws it", () => {
     expect(focusAfterCompare(["a", "b"], [listed("a"), listed("b")], "A/1")).toBe("b");
@@ -776,6 +778,7 @@ describe("the hourly result (#1564)", () => {
     net_flow_kw: Array.from({ length: HOURS }, () => kw),
     operating_margin: 0.9,
     baseCase: served,
+    current: true as boolean | null,
   });
 
   it("adds the run's delta in kW to the year in MW, and puts the margin at operating_margin times C", () => {
@@ -788,6 +791,12 @@ describe("the hourly result (#1564)", () => {
     const other = { ...delta(1500), baseCase: { ...served, weather_year: 2023 } };
     expect(hourlyWithProject({ net, baseCase: served, capacityMw: 20 }, other)).toBeNull();
     expect(hourlyWithProject({ net, baseCase: served, capacityMw: 20 }, { ...delta(1), baseCase: null })).toBeNull();
+  });
+  it("adds nothing to a year of a newer build than the run was screened on, and reads a run that records no build as before (#1742)", () => {
+    const base = { net, baseCase: served, capacityMw: 20 };
+    expect(hourlyWithProject(base, { ...delta(1500), current: false })).toBeNull();
+    expect(hourlyWithProject(base, { ...delta(1500), current: true })!.with[5]).toBeCloseTo(net[5]! + 1.5, 5);
+    expect(hourlyWithProject(base, { ...delta(1500), current: null })!.with[5]).toBeCloseTo(net[5]! + 1.5, 5);
   });
   it("has no margin where the station has no operating capacity", () => {
     expect(hourlyWithProject({ net, baseCase: served, capacityMw: null }, delta(1500))!.marginMw).toBeNull();

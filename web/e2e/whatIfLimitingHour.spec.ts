@@ -37,7 +37,7 @@ async function expected(page: Page, key: string): Promise<LimitingHour> {
       const m = (await import(/* @vite-ignore */ path)) as typeof import("../src/regions/whatif/whatIf");
       const year = m.hourlyWithProject(
         { net, baseCase, capacityMw },
-        { net_flow_kw: delta, operating_margin: margin, baseCase },
+        { net_flow_kw: delta, operating_margin: margin, baseCase, current: true },
       );
       return m.limitingHour(year!)!;
     },
