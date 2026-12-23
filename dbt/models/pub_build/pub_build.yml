@@ -312,12 +312,14 @@ models:
     description: >-
       The run's build record as metadata.build_info's one row: dt/publish/build_record.py (info, file_sha256), loaded by file path, applied to the
       champion's commit and version (PGDT_PUB_CHAMPION, the line `python -m dt model-registry resolve --provenance` prints), the tier file
-      (PGDT_PUB_TIER_NOTES, rule bytes) and docs/key_numbers.json (rule lf). A Python model: a missing or malformed champion file and every stop of the
-      rule (a commit that is not a full hash, a digest that is not 64 hex characters, a version that is not a plain name) fail the build here. The
-      record is its own step, before the run's build (tag pub_record). A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub.
+      (PGDT_PUB_TIER_NOTES, rule bytes), docs/key_numbers.json (rule lf) and the fiscal year of the run's hourly export manifest (PGDT_PUB_EXPORT). A
+      Python model: a missing or malformed champion file or export manifest and every stop of the rule (a commit that is not a full hash, a digest that
+      is not 64 hex characters, a version that is not a plain name, a manifest without a fiscal year) fail the build here. The record is its own step,
+      before the run's build (tag pub_record). A table of the pub target's in-memory catalog: nothing of it reaches pgdt_pub.
     config:
       tags: [pub_record]
       run_id: "{{ env_var(var('pub_target').run_id_var, '') }}"
+      export_dir: "{{ env_var('PGDT_PUB_EXPORT', '') }}"
       champion_file: "{{ env_var('PGDT_PUB_CHAMPION', '') }}"
       tier_notes_file: "{{ env_var('PGDT_PUB_TIER_NOTES', '') }}"
       key_number_file: "{{ var('pub_target').key_number_file }}"
@@ -329,6 +331,7 @@ models:
       - {name: estimate_version, description: "The champion's registered model and version, <engine>.<version>."}
       - {name: tier_notes_sha256, description: "The SHA-256 hash of the tier file, as it sits on disk."}
       - {name: key_numbers_sha256, description: "The SHA-256 hash of docs/key_numbers.json, with CRLF read as LF."}
+      - {name: fiscal_year, description: "The fiscal year of the run's hourly export, as its manifest records it: the build's partition key."}
 
   - name: pub_build_info
     description: >-

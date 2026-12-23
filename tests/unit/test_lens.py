@@ -9,26 +9,28 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from dt.core.fiscal_calendar import fiscal_year_hours  # noqa: E402
 from dt.publish import lens  # noqa: E402
 
-HOURS = lens.HOURS
+FY = 2024                                                                       # the fixtures' year
+HOURS = fiscal_year_hours(FY)
 
 
 def run_of(values):
     return np.asarray(values, dtype="<f2").tobytes()
 
 
-def series_of(scale, rng):
-    gross = rng.uniform(0.5, 1.0, HOURS) * scale
-    pv = np.clip(np.sin(np.linspace(0, 365 * 2 * np.pi, HOURS)), 0, None) * scale * 0.3
+def series_of(scale, rng, hours=HOURS):
+    gross = rng.uniform(0.5, 1.0, hours) * scale
+    pv = np.clip(np.sin(np.linspace(0, 365 * 2 * np.pi, hours)), 0, None) * scale * 0.3
     return {"gross": run_of(gross), "pv": run_of(pv), "net": run_of(np.asarray(gross, dtype="<f2").astype(np.float64) - np.asarray(pv, dtype="<f2").astype(np.float64))}
 
 
-def world(spec):
+def world(spec, hours=HOURS):
     """spec: {station: {unit: weight}} with one weight for demand and PV alike; returns the build's arguments."""
     stations = list(spec)
     rng = np.random.default_rng(5)                                     # the same spec is always the same series
-    series = {s: series_of(10.0 + 5 * i, rng) for i, s in enumerate(spec)}
+    series = {s: series_of(10.0 + 5 * i, rng, hours) for i, s in enumerate(spec)}
     pairs = {s: {u: (1, w, w) for u, w in units.items()} for s, units in spec.items() if units}
     units = sorted({u for us in spec.values() for u in us})
     return stations, series, pairs, units
@@ -36,7 +38,7 @@ def world(spec):
 
 def built(spec, prefecture_of=None):
     stations, series, pairs, units = world(spec)
-    return lens.build(stations, series, pairs, units, prefecture_of or {u: "01" for u in units})
+    return lens.build(stations, series, pairs, units, prefecture_of or {u: "01" for u in units}, FY)
 
 
 def col(out, lens_name, variable, i):
@@ -68,7 +70,7 @@ def test_every_unit_with_a_contributor_is_hourly_not_a_daily_mean():
 def test_a_unit_with_no_contributing_station_or_only_stations_without_a_series_is_blank_never_zero():
     stations, series, pairs, units = world({"A/1": {"u1": 1.0}})
     pairs["A/ghost"] = {"u2": (3, 1.0, 1.0)}                              # allocated to u2 but no series
-    out = lens.build(stations, series, pairs, units + ["u2", "nobody"], {"u1": "01", "u2": "01", "nobody": "02"})
+    out = lens.build(stations, series, pairs, units + ["u2", "nobody"], {"u1": "01", "u2": "01", "nobody": "02"}, FY)
     grain = dict(zip(out["municipality"]["units"], out["municipality"]["grain"], strict=True))
     assert grain == {"u1": "hourly", "u2": None, "nobody": None}
     for v in lens.VARIABLES:
@@ -82,7 +84,7 @@ def test_a_variable_with_no_weight_in_a_unit_is_blank_there_never_zero_and_net_i
     """u1 has demand weight and no PV weight, u3 has PV weight and no demand weight, u2 has both. The Validator's ruling (2026-11-13): a zero PV would read as "no PV here", a claim the lens cannot make."""
     stations, series, pairs, units = world({"A/1": {"u1": 1.0}})
     pairs["A/1"] = {"u1": (1, 3.0, 0.0), "u2": (1, 1.0, 2.0), "u3": (1, 0.0, 1.0)}      # (meshes, demand weight, PV weight)
-    out = lens.build(stations, series, pairs, ["u1", "u2", "u3"], {"u1": "01", "u2": "01", "u3": "02"})
+    out = lens.build(stations, series, pairs, ["u1", "u2", "u3"], {"u1": "01", "u2": "01", "u3": "02"}, FY)
     m = out["municipality"]
     frame = {v: np.frombuffer(m["frames"][v], dtype="<f2").reshape(HOURS, 3) for v in lens.VARIABLES}
     assert np.isnan(frame["pv"][:, 0]).all() and not np.isnan(frame["demand"][:, 0]).any() and np.isnan(frame["net"][:, 0]).all()          # u1: demand only
@@ -121,7 +123,7 @@ def test_an_allocation_that_loses_value_stops_the_build(monkeypatch):
         return {s: {u: x * 0.9 for u, x in us.items()} for s, us in share.items()}, fallback
     monkeypatch.setattr(lens, "shares", leaking)
     with pytest.raises(SystemExit, match="does not conserve"):
-        lens.build(stations, series, pairs, units, {u: "01" for u in units})
+        lens.build(stations, series, pairs, units, {u: "01" for u in units}, FY)
 
 
 def test_a_station_with_no_weight_in_any_unit_falls_back_to_its_mesh_count_and_is_counted():
@@ -142,7 +144,7 @@ def test_the_prefecture_is_the_sum_of_its_municipalities_before_rounding():
 def test_coverage_is_the_share_of_a_units_weight_on_stations_with_a_series_and_unserved_weight_is_never_spread():
     stations, series, pairs, units = world({"A/1": {"u1": 3.0, "u2": 1.0}, "A/2": {"u2": 1.0}})
     pairs["A/ghost"] = {"u1": (4, 1.0, 1.0), "u3": (1, 5.0, 5.0)}              # allocated meshes, no series
-    out = lens.build(stations, series, pairs, units + ["u3"], {"u1": "01", "u2": "01", "u3": "01"})
+    out = lens.build(stations, series, pairs, units + ["u3"], {"u1": "01", "u2": "01", "u3": "01"}, FY)
     cov = dict(zip(out["municipality"]["units"], zip(out["municipality"]["coverage"]["demand"], out["municipality"]["coverage"]["pv"], strict=True), strict=True))
     assert cov["u1"] == (0.75, 0.75) and cov["u2"] == (1.0, 1.0) and cov["u3"] == (0.0, 0.0)
     assert out["prefecture"]["coverage"]["demand"] == [round(5.0 / 11.0, 4)]
@@ -154,7 +156,7 @@ def test_coverage_is_the_share_of_a_units_weight_on_stations_with_a_series_and_u
 
 def test_a_unit_with_no_weight_at_all_has_no_coverage_figure_not_zero():
     stations, series, pairs, units = world({"A/1": {"u1": 1.0}})
-    out = lens.build(stations, series, pairs, units + ["empty"], {"u1": "01", "empty": "01"})
+    out = lens.build(stations, series, pairs, units + ["empty"], {"u1": "01", "empty": "01"}, FY)
     assert dict(zip(out["municipality"]["units"], out["municipality"]["coverage"]["demand"], strict=True))["empty"] is None
 
 
@@ -176,9 +178,17 @@ def test_the_same_inputs_give_the_same_bytes_and_a_planted_unknown_unit_stops():
     assert a["definitions"] == b["definitions"]
     stations, series, pairs, units = world(spec)
     with pytest.raises(SystemExit, match="not in the unit list"):
-        lens.build(stations, series, pairs, ["u1"], {"u1": "01"})
+        lens.build(stations, series, pairs, ["u1"], {"u1": "01"}, FY)
     with pytest.raises(SystemExit, match="has no prefecture"):
-        lens.build(stations, series, pairs, units, {"u1": "01"})
+        lens.build(stations, series, pairs, units, {"u1": "01"}, FY)
+    with pytest.raises(lens.LensStop, match="fiscal year is not recorded"):
+        lens.build(stations, series, pairs, units, {u: "01" for u in units}, None)
+
+
+def test_the_frames_are_of_the_runs_year():
+    stations, series, pairs, units = world({"A/1": {"u1": 1.0}}, hours=fiscal_year_hours(2027))
+    out = lens.build(stations, series, pairs, units, {"u1": "01"}, 2027)
+    assert all(len(out[n]["frames"][v]) == 8784 * len(out[n]["units"]) * 2 for n in lens.LENSES for v in lens.VARIABLES)
 
 
 def test_a_station_outside_the_register_is_unserved_weight_but_not_an_unserved_station():
@@ -186,7 +196,7 @@ def test_a_station_outside_the_register_is_unserved_weight_but_not_an_unserved_s
     stations, series, pairs, units = world({"A/1": {"u1": 3.0}})
     pairs["A/ghost"] = {"u1": (4, 1.0, 1.0)}                                    # a register station with no series
     pairs["Z/unregistered"] = {"u1": (6, 4.0, 2.0)}                             # a key the register does not hold
-    out = lens.build(stations, series, pairs, units, {"u1": "01"}, register={"A/1", "A/ghost"})
+    out = lens.build(stations, series, pairs, units, {"u1": "01"}, FY, register={"A/1", "A/ghost"})
     d = out["definitions"]
     assert out["unserved"]["stations"] == ["A/ghost"] and d["lens_unserved_stations"] == ("1", "stations")
     assert out["unregistered"]["stations"] == ["Z/unregistered"] and d["lens_unregistered_stations"][0] == "1" and d["lens_unregistered_meshes"] == ("6", "meshes")
@@ -194,7 +204,7 @@ def test_a_station_outside_the_register_is_unserved_weight_but_not_an_unserved_s
     assert d["lens_unserved_weight_share_demand"][0] == f"{5.0 / 8.0:.4f}", "the unserved weight share counts both kinds"
     assert out["municipality"]["coverage"]["demand"] == [round(3.0 / 8.0, 4)]
     assert max(out["stats"]["conservation_gap_mw"].values()) < 1e-6
-    none = lens.build(stations, series, pairs, units, {"u1": "01"})             # no register given: nothing is unregistered
+    none = lens.build(stations, series, pairs, units, {"u1": "01"}, FY)         # no register given: nothing is unregistered
     assert none["unregistered"]["stations"] == [] and none["definitions"]["lens_unregistered_stations"][0] == "0"
 
 
@@ -219,7 +229,7 @@ def inputs_world():
 
 
 def test_prepare_builds_units_frames_and_the_definitions_the_rollback_removes():
-    prepared = lens.prepare(*inputs_world())
+    prepared = lens.prepare(*inputs_world(), FY)
     units = prepared["units"]
     assert [(u["lens"], u["unit_key"], u["grain"]) for u in units] == [("municipality", "Aken1", "hourly"), ("municipality", "Aken2", "hourly"), ("municipality", "Bken1", None),
                                                                         ("prefecture", "01", "hourly"), ("prefecture", "02", None)]
@@ -235,7 +245,7 @@ def test_an_allocated_station_the_register_does_not_hold_is_built_as_a_station_w
     weight lowers the coverage of its unit and counts in the unserved weight share, and it is recorded apart (lens_unregistered_*, internal) and never as a station of the register."""
     inputs, geometry, series, register = inputs_world()
     inputs["pairs"] = inputs["pairs"] + [["U/ghost", "Aken1", 2, 4.0, 4.0]]                     # a key the register does not hold, with weight in Aken1
-    prepared = lens.prepare(inputs, geometry, series, register)
+    prepared = lens.prepare(inputs, geometry, series, register, FY)
     d = prepared["definitions"]
     assert d["lens_unregistered_stations"] == ("1", "stations, allocation basis, internal, not published") and d["lens_unregistered_meshes"] == ("2", "meshes")
     assert d["lens_unregistered_weight_share_demand"][0] == f"{4.0 / 8.0:.4f}" and d["lens_unserved_weight_share_demand"][0] == f"{4.0 / 8.0:.4f}"
@@ -250,7 +260,7 @@ def test_prepare_stops_on_a_prefecture_with_no_name():
     inputs, geometry, series, register = inputs_world()
     inputs["prefectures"] = inputs["prefectures"][:1]
     with pytest.raises(lens.LensStop, match="a prefecture code has no name in the inputs"):
-        lens.prepare(inputs, geometry, series, register)
+        lens.prepare(inputs, geometry, series, register, FY)
 
 
 def test_no_route_reads_an_unregistered_definition():

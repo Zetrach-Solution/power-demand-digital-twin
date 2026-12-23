@@ -2,11 +2,11 @@
 -- other stop of dt/publish/station_frames.py.
 --   * the stage, and the run's pub.frames, hold other variables than exactly net, pv and demand;
 --   * a frame's column order is not the run's service areas by frame_col, or its length is not 2 bytes x the hours of the run's fiscal year
---     (pub_target.fiscal_year, macros/fiscal_calendar.sql) x n units: the API reads it so.
+--     (its build record's, macros/fiscal_calendar.sql) x n units: the API reads it so.
 -- pub.frames is keyed by (run_id, variable) and checked to those three names, so the merge, which deletes nothing, leaves no stray.
 {{ config(tags=['pub_after_series']) }}
 {%- set run_id = env_var(var('pub_target').run_id_var, '') %}
-{%- set year_bytes = '2 * ' ~ fiscal_year_hours(var('pub_target').fiscal_year) %}
+{%- set year_bytes = '2 * ' ~ fiscal_year_hours(pub_run_fiscal_year(var('pub_target'), run_id)) %}
 
 with want as (
     select s.side, v.variable

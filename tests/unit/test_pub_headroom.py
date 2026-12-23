@@ -292,12 +292,12 @@ def database(roster=None, build=True, version=VERSION):
     con.execute("attach ':memory:' as pgdt_pub")
     for schema in ("pub", "metadata"):
         con.execute(f"create schema pgdt_pub.{schema}")
-    con.execute("create table pgdt_pub.metadata.build_info (run_id varchar primary key, estimate_version varchar)")
+    con.execute("create table pgdt_pub.metadata.build_info (run_id varchar primary key, estimate_version varchar, fiscal_year integer default 2024)")  # the fixtures' year
     con.execute("create table pgdt_pub.metadata.build_definition (run_id varchar, name varchar, value varchar, unit varchar, primary key (run_id, name))")
     con.execute("create table pgdt_pub.pub.station (run_id varchar, station_key varchar, primary key (run_id, station_key))")
     for name, columns in TABLES.items():
         con.execute(f"create table pgdt_pub.pub.{name} ({columns})")
-    con.execute("insert into pgdt_pub.metadata.build_info values ('r0', 'estimate.2')" + (f", ('r1', '{version}')" if build else ""))
+    con.execute("insert into pgdt_pub.metadata.build_info (run_id, estimate_version) values ('r0', 'estimate.2')" + (f", ('r1', '{version}')" if build else ""))
     con.executemany("insert into pgdt_pub.pub.station values (?, ?)", [("r0", "Z/9")] + [("r1", r["key"]) for r in (roster or ROSTER)])
     con.execute("insert into pgdt_pub.pub.station_headroom values ('r0', 'Z/9', 'reverse', 5, 'opcap_mva', 1.5, false, false, 2, 0, 3, 0.5, from_hex('003c'),"
                 " null, '2026-10-22', 'c')")

@@ -10,13 +10,13 @@ import pytest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tests" / "unit"))
-from test_station_series import FILES, MANIFEST, NOTES  # noqa: E402  (the fake export)
+from test_station_series import FILES, FY, MANIFEST, NOTES  # noqa: E402  (the fake export, and its year)
 
-from dt.publish import hourly_export as he  # noqa: E402
+from dt.core.fiscal_calendar import fiscal_year_hours  # noqa: E402
 from dt.publish import station_frames as sf  # noqa: E402
 from dt.publish import station_series as ss  # noqa: E402
 
-HOURS = he.HOURS
+HOURS = fiscal_year_hours(FY)
 RNG = np.random.default_rng(11)
 
 
@@ -39,7 +39,7 @@ def column(frame, c, n=N_KEYS):
 
 @pytest.fixture(scope="module")
 def built():
-    return sf.build(KEYS, NET, POLY)
+    return sf.build(KEYS, NET, POLY, FY)
 
 
 def test_a_unit_with_a_series_and_a_geometry_equals_its_stored_net_series_byte_for_byte_whatever_its_size(built):
@@ -82,9 +82,19 @@ def test_the_counts_are_recorded_as_definitions_with_the_files_hash_and_no_floor
 
 def test_an_empty_or_repeating_unit_list_stops():
     with pytest.raises(SystemExit):
-        sf.build([], {}, {})
+        sf.build([], {}, {}, FY)
     with pytest.raises(SystemExit):
-        sf.build(["U/1", "U/1"], NET, POLY)
+        sf.build(["U/1", "U/1"], NET, POLY, FY)
+
+
+def test_the_frame_is_of_the_runs_year_a_series_of_another_years_length_stops_and_no_year_stops():
+    leap = {k: run_of(np.ones(fiscal_year_hours(2027))) for k in NET}
+    frame, stats, _ = sf.build(KEYS, leap, POLY, 2027)
+    assert len(frame) == 8784 * len(KEYS) * 2 and stats == {"hourly": 5, "blank": 2} and sf.blank_columns(frame, len(KEYS), 2027) == {4, 6}
+    with pytest.raises(sf.FramesStop, match="not 8784 finite values"):
+        sf.build(KEYS, NET, POLY, 2027)
+    with pytest.raises(sf.FramesStop, match="not recorded"):
+        sf.build(KEYS, NET, POLY, None)
 
 
 # ---- one frame per variable (migrate_pub_008) --------------------------------------------------------------------------------------------------
@@ -94,9 +104,9 @@ def test_the_three_frames_are_one_rule_over_three_series_with_the_same_hourly_an
     series = {v: {k: (A, B, C, D, E, A)[i] for i, k in enumerate(KEYS[:6])} for v in sf.VARIABLES}
     series["pv"] = {k: run_of(np.abs(np.frombuffer(r, dtype="<f2").astype(np.float64))) for k, r in series["net"].items()}
     series["demand"] = {k: run_of(np.abs(np.frombuffer(r, dtype="<f2").astype(np.float64)) + 3) for k, r in series["net"].items()}
-    got = {v: sf.build(KEYS, series[v], placed, variable=v) for v in sf.VARIABLES}
+    got = {v: sf.build(KEYS, series[v], placed, FY, variable=v) for v in sf.VARIABLES}
     assert got["net"][1] == got["pv"][1] == got["demand"][1], "the same hourly and blank units"
-    blanks = {v: sf.blank_columns(got[v][0], len(KEYS)) for v in sf.VARIABLES}
+    blanks = {v: sf.blank_columns(got[v][0], len(KEYS), FY) for v in sf.VARIABLES}
     assert blanks["net"] == blanks["pv"] == blanks["demand"] and blanks["net"]
     for v in ("pv", "demand"):
         assert len(got[v][0]) == len(got["net"][0])

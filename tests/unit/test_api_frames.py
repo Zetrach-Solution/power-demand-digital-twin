@@ -13,7 +13,9 @@ from test_api_disclosure import call, resolve  # noqa: E402
 
 from dt.api import app as api  # noqa: E402
 from dt.api import store as pubstore  # noqa: E402
-from dt.publish.hourly_export import HOURS  # noqa: E402
+from dt.core.fiscal_calendar import fiscal_year_hours  # noqa: E402
+
+HOURS = fiscal_year_hours(2024)  # the fixtures' fiscal year (the build record's, metadata.build_info)
 
 COLUMNS = ["HOKKAIDO/a", "TEPCO/b", "KANSAI/c"]
 FRAME = (np.arange(HOURS * len(COLUMNS)) % 251).astype("<u2").tobytes()                 # distinct bytes by position
@@ -23,12 +25,15 @@ DEFS = {"frames_sha256": SHA, "legend_scale_mw": "12.5"}
 
 
 class FrameDB:
-    def __init__(self, frame=FRAME, has_frame=True, defs=None, others=None):
+    def __init__(self, frame=FRAME, has_frame=True, defs=None, others=None, fiscal_year=2024):
         self.frame, self.has_frame, self.defs, self.calls = frame, has_frame, dict(DEFS if defs is None else defs), []
         self.others = others or {}                                                     # {variable: frame bytes} for the frames besides net
+        self.fiscal_year = fiscal_year                                                 # the build record's year (metadata.build_info, #1924)
 
     def __call__(self, view, sql, params=()):
         self.calls.append((view, sql, params))
+        if sql == pubstore.RUN_YEAR:
+            return [{"fiscal_year": self.fiscal_year}]
         if sql == pubstore.LATEST_RUN:
             return [{"run_id": "r1"}]
         if sql == pubstore.KNOWN_RUN:
@@ -67,6 +72,28 @@ def test_the_columns_route_gives_the_order_and_what_a_range_needs_and_is_the_sam
     member = {"columns": COLUMNS, "hours": HOURS, "bytesPerHour": 6, "bytes": SIZE}
     assert bodies[0] == bodies[1] == member, "a member receives no run id"
     assert bodies[2] == member | {"runId": "r1"}                                        # internal is the same body, with the run it was built on
+
+
+def test_a_fy2027_run_serves_its_8784_hours_and_its_last_hour_and_a_frame_of_the_other_years_length_fails_loudly():
+    """#1924: the hours are the run's own (its build record's year), never FY2024's: the columns route says 8,784 and the file holds them all. The contract's
+    hour parameters reach 8783 (dt/api/openapi.yaml) and the route bounds them by the run's own last hour, so hour 8783 is served and 8784 is the one 400."""
+    leap = fiscal_year_hours(2027)
+    frame = (np.arange(leap * len(COLUMNS)) % 251).astype("<u2").tobytes()
+    db, app = make(frame=frame, fiscal_year=2027)
+    assert leap == 8784 and json.loads(get(app, "/v1/frames/columns")["body"])["hours"] == leap
+    assert get(app, "/v1/frames/file")["body"] == frame
+    last = np.frombuffer(frame, dtype="<f2").reshape(leap, len(COLUMNS))[leap - 1].astype(np.float64)
+    want = [None if not np.isfinite(v) else round(float(v), 4) for v in last]
+    got, run, _ = pubstore.PubStore(db, "0.4.1").frame(leap - 1, leap - 1, None)
+    assert run == "r1" and got["values"] == want
+    served = get(app, "/v1/frames", query=f"hour={leap - 1}")                            # the last leap hour through the route and its contract
+    assert served["status"] == 200 and [None if v is None else round(v, 4) for v in json.loads(served["body"])["values"]] == want
+    assert get(app, "/v1/frames", query=f"from={leap - 24}&to={leap - 1}")["status"] == 200
+    assert get(app, "/v1/frames", query=f"hour={leap}")["status"] == 400                 # past the contract's bound
+    _, short = make(frame=FRAME, fiscal_year=2027)                                       # FY2024's length under a FY2027 record: an incomplete build
+    assert get(short, "/v1/frames/columns")["status"] == 500
+    _, app = make()
+    assert get(app, "/v1/frames", query=f"hour={HOURS}")["status"] == 400                  # FY2024 stops at hour 8759, as before
 
 
 def test_the_etag_carries_the_run_and_the_files_hash_and_a_matching_request_gets_304():

@@ -77,19 +77,19 @@ def series(session, run_id, chunk=CHUNK):
         offset += chunk
 
 
-def frames(frames_rule, keys, placed, by_field):
-    """([(variable, frame, column order)], [(name, value, unit)]) for every variable of the rule. Raises on every stop."""
+def frames(frames_rule, keys, placed, by_field, year):
+    """([(variable, frame, column order)], [(name, value, unit)]) for every variable of the rule, over the hours of the run's recorded `year`. Raises on every stop."""
     strays = sorted(set(by_field["net"]) - set(keys))
     if strays:
         raise ValueError(f"pub.station_series holds {len(strays)} stations of the run that are not units of pub.service_area, first {strays[0]!r}")
     try:
-        built = {v: frames_rule.build(keys, by_field[frames_rule.SERIES_FIELD[v]], placed, variable=v) for v in frames_rule.VARIABLES}
+        built = {v: frames_rule.build(keys, by_field[frames_rule.SERIES_FIELD[v]], placed, year, variable=v) for v in frames_rule.VARIABLES}
     except SystemExit as stop:                                          # FramesStop, from this copy of the rule or another
         raise ValueError(str(stop)) from None
     net_frame, net_stats, _ = built["net"]
-    blanks = frames_rule.blank_columns(net_frame, len(keys))
+    blanks = frames_rule.blank_columns(net_frame, len(keys), year)
     for v in frames_rule.VARIABLES:
-        if built[v][1] != net_stats or frames_rule.blank_columns(built[v][0], len(keys)) != blanks:
+        if built[v][1] != net_stats or frames_rule.blank_columns(built[v][0], len(keys), year) != blanks:
             raise ValueError(f"stop: the {v} frame and the net frame differ in their blank units, which one rule over the same units cannot produce")
     rows = [(v, built[v][0], list(keys)) for v in frames_rule.VARIABLES]
     return rows, sorted((name, value, unit or None) for v in frames_rule.VARIABLES for name, (value, unit) in built[v][2].items())
@@ -105,11 +105,15 @@ def model(dbt, session):
     dbt.ref("pub_service_area").create_view("stg_pub__frames_units", replace=True)
     dbt.ref("pub_station").create_view("stg_pub__frames_roster", replace=True)
     dbt.source("pgdt_pub", "estimated_net_flow").create_view("stg_pub__frames_series", replace=True)
+    dbt.source("pgdt_pub", "build_info").create_view("stg_pub__frames_build", replace=True)
+    recorded = session.execute("select fiscal_year from stg_pub__frames_build where run_id = ?", [run_id]).fetchall()
+    if len(recorded) != 1:
+        raise ValueError(f"run {run_id} is not in metadata.build_info: load the build record first")
     unit_rows = session.execute("select station_key, frame_col, coalesce(geometry ->> 'type', '') from stg_pub__frames_units where run_id = ?"
                                 " order by frame_col", [run_id]).fetchall()
     roster = [r[0] for r in session.execute("select station_key from stg_pub__frames_roster where run_id = ?", [run_id]).fetchall()]
     keys, placed = units(unit_rows, coverage, roster)
-    rows, definitions = frames(frames_rule, keys, placed, series(session, run_id))
+    rows, definitions = frames(frames_rule, keys, placed, series(session, run_id), recorded[0][0])
     session.execute(f"create or replace table {DEFINITIONS} (name varchar, value varchar, unit varchar)")
     session.executemany(f"insert into {DEFINITIONS} values (?, ?, ?)", definitions)  # noqa: S608 (a constant)
     session.execute("create or replace temp table stg_pub__frames_rows (variable varchar, frame blob, column_order varchar[])")

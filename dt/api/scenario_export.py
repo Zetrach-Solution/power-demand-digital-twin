@@ -43,7 +43,7 @@ from typing import Any
 
 from dt.api import series_export
 from dt.api import station_list_export as sle
-from dt.publish.hourly_export import HOURS
+from dt.core.fiscal_calendar import fiscal_year_hours
 
 COLUMNS = (
     "station_key",
@@ -567,9 +567,10 @@ def render_hourly(
     base: Mapping[str, Any] | None,
     register: Sequence[Mapping[str, Any]],
     assumed: Sequence[tuple[str, str]] = (),
+    fiscal_year: int,
 ) -> tuple[bytes, int]:
     """(the hourly file's bytes, its row count): every hour of the year at every station of `hourly_rows`, in the register's order as `stations` gives
-    it. The change, curtailed and storage columns are the run's as stored, a null (a run served before the curtailment profiles or the storage operating
+    it. The year is `fiscal_year`, the served run's (its build record's, `PubStore.fiscal_year`). The change, curtailed and storage columns are the run's as stored, a null (a run served before the curtailment profiles or the storage operating
     profile) an empty cell. `base` is {station key: the served year's net flow in MW, NaN where an hour has none} when
     the run's base case is the served one, else None: the without and with columns are then empty and the header says why (#1488). A missing hour, or
     a station without a served year, is an empty cell, never zero. Rows are made a station at a time into the station list's one CSV writer."""
@@ -587,12 +588,13 @@ def render_hourly(
     for r in hourly_rows:
         by_station.setdefault(r["station_id"], {})[int(r["hour"])] = r
     keys = [s["station_key"] for s in stations(hourly_rows, register)]
-    stamps = [series_export.hour_jst(h) for h in range(HOURS)]
+    n_hours = fiscal_year_hours(fiscal_year)
+    stamps = [series_export.hour_jst(h, fiscal_year) for h in range(n_hours)]
 
     def rows() -> Iterator[list[Any]]:
         for key in keys:
             hours, year = by_station[key], None if base is None else base.get(key)
-            for h in range(HOURS):
+            for h in range(n_hours):
                 r = hours.get(h, {})
                 change = r.get("net_flow_kw")
                 without = None
@@ -613,7 +615,7 @@ def render_hourly(
                     r.get("storage_soc_kwh"),
                 ]
 
-    return sle.write_csv(block, HOURLY_COLUMNS, rows()), len(keys) * HOURS
+    return sle.write_csv(block, HOURLY_COLUMNS, rows()), len(keys) * n_hours
 
 
 def _part_kpi(p: Mapping[str, Any]) -> str:

@@ -10,8 +10,11 @@ import pytest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
+from dt.core.fiscal_calendar import fiscal_year_hours  # noqa: E402
 from dt.publish import hourly_export as he  # noqa: E402
 from dt.publish import station_series as ss  # noqa: E402
+
+FY = 2024                                                                       # the fixtures' year
 
 
 def t(en):
@@ -27,14 +30,18 @@ NOTES = {"stations": {
 }}
 
 
-def block(base):
-    """A station file: net, gross, pv, each a ramp of 8,760 float16 values."""
-    ramp = np.arange(he.HOURS, dtype=np.float64) / 100.0
+def block(base, year=FY):
+    """A station file: net, gross, pv, each a ramp of one float16 value per hour of the year."""
+    ramp = np.arange(fiscal_year_hours(year), dtype=np.float64) / 100.0
     return np.stack([ramp + base, ramp + 2 * base, ramp * 0 + base / 10]).astype("<f2").tobytes()
 
 
+def manifest_of(files, year=FY):
+    return {"fiscal_year": year, "files": {n: {"sha256": hashlib.sha256(b).hexdigest(), "bytes": len(b)} for n, b in files.items()}}
+
+
 FILES = {he.station_path("TEPCO", "e1"): block(1.0), he.station_path("TEPCO", "e3"): block(2.0), he.station_path("KANSAI", "e2"): block(3.0)}
-MANIFEST = {n: {"sha256": hashlib.sha256(b).hexdigest(), "bytes": len(b)} for n, b in FILES.items()}
+MANIFEST = manifest_of(FILES)
 
 
 def fetch(path):
@@ -56,15 +63,30 @@ def test_the_three_runs_are_the_file_split_into_17520_bytes_each_and_the_means_a
     assert abs(row["mean_pv"] - 0.1) < 1e-3
 
 
+def test_an_fy2027_export_splits_into_runs_of_8784_hours_and_a_file_of_another_year_stops():
+    files = {p: block(i + 1.0, 2027) for i, p in enumerate(FILES)}
+    rows = ss.plan(NOTES, manifest_of(files, 2027), files.__getitem__)
+    assert [r["key"] for r in rows] == ["KANSAI/k1", "TEPCO/t1", "TEPCO/t2"] and all(len(r[v]) == 2 * 8784 for r in rows for v in ("net", "gross", "pv"))
+    with pytest.raises(ss.SeriesStop, match="has 52560 bytes, expected 52704"):
+        ss.plan(NOTES, {**MANIFEST, "fiscal_year": 2027}, fetch)                            # FY2024's files under an FY2027 manifest
+
+
+@pytest.mark.parametrize("year", [None, "2024", 2024.0])
+def test_a_manifest_without_a_fiscal_year_stops(year):
+    manifest = {"files": MANIFEST["files"]} if year is None else {**MANIFEST, "fiscal_year": year}
+    with pytest.raises(ss.SeriesStop, match="records no fiscal_year"):
+        ss.plan(NOTES, manifest, fetch)
+
+
 def test_a_file_the_manifest_does_not_list_or_that_does_not_match_it_or_is_not_finite_stops():
     with pytest.raises(SystemExit, match="not in the export's manifest"):
-        ss.plan(NOTES, {}, fetch)
+        ss.plan(NOTES, {**MANIFEST, "files": {}}, fetch)
     with pytest.raises(SystemExit, match="does not match the manifest sha256"):
-        ss.plan(NOTES, {n: {**e, "sha256": "0" * 64} for n, e in MANIFEST.items()}, fetch)
+        ss.plan(NOTES, {**MANIFEST, "files": {n: {**e, "sha256": "0" * 64} for n, e in MANIFEST["files"].items()}}, fetch)
     with pytest.raises(SystemExit, match="bytes, expected"):
         ss.plan(NOTES, MANIFEST, lambda p: FILES[p][:-2])
     bad = bytearray(FILES[he.station_path("TEPCO", "e1")])
     bad[0:2] = np.array([np.inf], dtype="<f2").tobytes()
-    manifest = {**MANIFEST, he.station_path("TEPCO", "e1"): {"sha256": hashlib.sha256(bytes(bad)).hexdigest(), "bytes": len(bad)}}
+    manifest = manifest_of({**FILES, he.station_path("TEPCO", "e1"): bytes(bad)})
     with pytest.raises(SystemExit, match="not finite"):
         ss.plan(NOTES, manifest, lambda p: bytes(bad) if p == he.station_path("TEPCO", "e1") else FILES[p])

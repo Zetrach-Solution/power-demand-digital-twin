@@ -17,7 +17,9 @@ from test_api_disclosure import call, resolve  # noqa: E402
 
 from dt.api import app as api  # noqa: E402
 from dt.api import store as pubstore  # noqa: E402
-from dt.publish.hourly_export import HOURS  # noqa: E402
+from dt.core.fiscal_calendar import fiscal_year_hours  # noqa: E402
+
+HOURS = fiscal_year_hours(2024)  # the fixtures' fiscal year (the build record's, metadata.build_info)
 
 COLUMNS = ["A/1", "A/2", "A/3"]
 SHA = "cd" * 32
@@ -44,6 +46,8 @@ class SeriesDB:
 
     def __call__(self, view, sql, params=()):
         self.calls.append((view, sql))
+        if sql == pubstore.RUN_YEAR:
+            return [{"fiscal_year": 2024}]  # the build record's year (#1924)
         if sql == pubstore.LATEST_RUN:
             return [{"run_id": "r1"}]
         if sql == pubstore.KNOWN_RUN:
@@ -166,11 +170,11 @@ def test_the_percentile_is_linear_between_the_sorted_values_not_the_nearest_rank
     lo, frac = int(pos), pos - int(pos)
     by_hand = ordered[lo] + (ordered[lo + 1] - ordered[lo]) * frac                                      # the definition of type 7
     store = pubstore.PubStore(SeriesDB(), "0.4.1")
-    store.query = lambda view, sql, params=(): [{"run_id": "r1"}] if sql == pubstore.LATEST_RUN else [{"v": values.tobytes()}]
+    store.query = lambda view, sql, params=(): [{"run_id": "r1"}] if sql == pubstore.LATEST_RUN else [{"fiscal_year": 2024}] if sql == pubstore.RUN_YEAR else [{"v": values.tobytes()}]
     assert store.station_statistics("net", "percentile", 25, None, None)[1] == [round(float(by_hand), 4)]
     ramp = np.array([1, 2, 3, 4] * 2190, dtype="<f2")
     store = pubstore.PubStore(SeriesDB(), "0.4.1")                                                       # a new store: the first one kept its matrix
-    store.query = lambda view, sql, params=(): [{"run_id": "r1"}] if sql == pubstore.LATEST_RUN else [{"v": ramp.tobytes()}]
+    store.query = lambda view, sql, params=(): [{"run_id": "r1"}] if sql == pubstore.LATEST_RUN else [{"fiscal_year": 2024}] if sql == pubstore.RUN_YEAR else [{"v": ramp.tobytes()}]
     assert store.station_statistics("net", "percentile", 50, None, None)[1] == [2.5]                    # between the 2 and the 3: the nearest rank would give 2 or 3
 
 
@@ -247,7 +251,7 @@ def test_the_kept_matrix_is_per_view_and_a_series_of_the_wrong_length_fails_loud
     stat("variable=net&stat=max", "internal", app=app)
     assert reads(db) == 2                                                                                # a matrix read as one view is never served to the other
     short = pubstore.PubStore(SeriesDB(), "0.4.1")
-    short.query = lambda view, sql, params=(): [{"run_id": "r1"}] if sql == pubstore.LATEST_RUN else [{"v": RAMP[:10].tobytes()}]
+    short.query = lambda view, sql, params=(): [{"run_id": "r1"}] if sql == pubstore.LATEST_RUN else [{"fiscal_year": 2024}] if sql == pubstore.RUN_YEAR else [{"v": RAMP[:10].tobytes()}]
     with pytest.raises(RuntimeError, match="expected 8760"):
         short.station_statistics("net", "max", None, None, None)
 
@@ -256,7 +260,7 @@ def test_a_statistic_that_is_not_a_finite_number_is_null_not_nan():
     values = RAMP.copy()
     values[7] = np.nan
     nan = pubstore.PubStore(SeriesDB(), "0.4.1")
-    nan.query = lambda view, sql, params=(): [{"run_id": "r1"}] if sql == pubstore.LATEST_RUN else [{"v": values.tobytes()}]
+    nan.query = lambda view, sql, params=(): [{"run_id": "r1"}] if sql == pubstore.LATEST_RUN else [{"fiscal_year": 2024}] if sql == pubstore.RUN_YEAR else [{"v": values.tobytes()}]
     assert nan.station_statistics("net", "max", None, None, None) == ("r1", [None])
     assert nan.station_statistics("net", "percentile", 50, None, None) == ("r1", [None])
 

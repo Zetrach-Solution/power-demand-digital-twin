@@ -29,10 +29,9 @@ import json
 
 import numpy as np
 
-from dt.publish import hourly_export as he
+from dt.core.fiscal_calendar import fiscal_year_hours
 from dt.publish import lens_geometry
 
-HOURS = he.HOURS
 VARIABLES = ("net", "pv", "demand")
 WEIGHTED = ("pv", "demand")  # the two variables that have weights; net is their difference
 SERIES_FIELD = {"net": "net", "pv": "pv", "demand": "gross"}
@@ -67,7 +66,7 @@ def shares(pairs, variable):
     return out, fallback
 
 
-def accumulate(units, share, series_by_station, field):
+def accumulate(units, share, series_by_station, field, hours):
     """{unit: float64 hourly array} of sum over stations of share x the station's `field` series, for the units asked."""
     acc = {}
     for station, split in share.items():
@@ -75,7 +74,7 @@ def accumulate(units, share, series_by_station, field):
         for unit, f in split.items():
             if unit in units:
                 if unit not in acc:
-                    acc[unit] = np.zeros(HOURS)
+                    acc[unit] = np.zeros(hours)
                 acc[unit] += f * x
     return acc
 
@@ -88,12 +87,16 @@ def weight_by_unit(table, column):
     return total
 
 
-def build(stations, series, pairs, municipalities, prefecture_of, register=None):
-    """The lens frames. `stations`: the register stations that have a series (their keys); `series`: {key: {"net", "gross", "pv": 17,520 bytes of float16}}; `pairs` {station: {municipality:
+def build(stations, series, pairs, municipalities, prefecture_of, year, register=None):
+    """The lens frames. `stations`: the register stations that have a series (their keys); `series`: {key: {"net", "gross", "pv": float16 bytes, one value per hour of the run's
+    fiscal `year`}}; `pairs` {station: {municipality:
     (n_mesh, w_demand, w_pv)}} for EVERY allocated station (one with no series is counted in the coverage and carries no value); `municipalities`: the unit keys in column order;
     `prefecture_of` {municipality: prefecture code}; `register`: the published register keys (None: every allocated station is a register station). An allocated station whose key is not in the register
     is treated like one with no series (its weight is in the coverage and in the unserved weight share, never spread) but is NOT counted as an unserved station: the count of stations a reader
     sees stays on the register basis, and these are recorded apart as `lens_unregistered_*` (allocation basis, internal, read by no route). Returns {"municipality": {...}, "prefecture": {...}, "residual", "unserved", "definitions", "stats"}."""
+    if type(year) is not int:
+        stop(f"the run's fiscal year is not recorded ({year!r})")
+    hours = fiscal_year_hours(year)
     stations = list(stations)
     if len(set(stations)) != len(stations) or any(s not in series for s in stations):
         stop("a station appears twice or has no series")
@@ -120,9 +123,9 @@ def build(stations, series, pairs, municipalities, prefecture_of, register=None)
     for v in WEIGHTED:
         share[v], fallback[v] = shares(pairs, v)
     members = set(municipalities)
-    pv_m = accumulate(members, share["pv"], series, "pv")
-    dem_m = accumulate(members, share["demand"], series, "gross")
-    zero = np.zeros(HOURS)
+    pv_m = accumulate(members, share["pv"], series, "pv", hours)
+    dem_m = accumulate(members, share["demand"], series, "gross", hours)
+    zero = np.zeros(hours)
     has_value = {u for u in municipalities if u in pv_m or u in dem_m}
     # a variable is present in a unit only where some station with a series carries weight of it there; net needs both (a blank input makes net blank)
     present_m = {
@@ -136,7 +139,7 @@ def build(stations, series, pairs, municipalities, prefecture_of, register=None)
         return {"demand": d, "pv": p, "net": d - p}
 
     prefectures = sorted(set(prefecture_of.values()))
-    pref_series = {p: {v: np.zeros(HOURS) for v in VARIABLES} for p in prefectures}
+    pref_series = {p: {v: np.zeros(hours) for v in VARIABLES} for p in prefectures}
     pref_has = set()
     for u in municipalities:
         s = municipal_series(u)
@@ -150,7 +153,7 @@ def build(stations, series, pairs, municipalities, prefecture_of, register=None)
     present_p["net"] = present_p["pv"] & present_p["demand"]
 
     def column(values, present):
-        return values.astype("<f2") if present else np.full(HOURS, np.nan, dtype="<f2")
+        return values.astype("<f2") if present else np.full(hours, np.nan, dtype="<f2")
 
     out = {}
     for lens, units, present, present_v, source in (
@@ -159,7 +162,7 @@ def build(stations, series, pairs, municipalities, prefecture_of, register=None)
     ):
         frames, defs = {}, {}
         for v in VARIABLES:
-            m = np.empty((HOURS, len(units)), dtype="<f2")
+            m = np.empty((hours, len(units)), dtype="<f2")
             for c, u in enumerate(units):
                 m[:, c] = column(source(u)[v], u in present_v[v])
             defs[f"lens_{lens}_blank_units_{v}"] = (
@@ -296,10 +299,11 @@ def definition_names():
     return tuple(names)
 
 
-def prepare(inputs, geometry, series_rows, register):
+def prepare(inputs, geometry, series_rows, register, year):
     """The whole lens build of a run as data, without a database: {"units": [row], "frames": {(lens, variable): bytes}, "definitions": {name: (value, unit)}, "report": {...}}.
     `inputs` and `geometry` are the parsed files of dt/publish/lens_inputs.py, `series_rows` [{"key", "net", "gross", "pv"}] of the stations with a series, `register` the set of
-    register station keys. dbt's stg_pub__lens (dbt/models/pub_build/) applies it to the run's served roster and series, and adds lens_inputs_sha256."""
+    register station keys, `year` the run's recorded fiscal year. dbt's stg_pub__lens (dbt/models/pub_build/) applies it to the run's served roster and series, and adds
+    lens_inputs_sha256."""
     keys = {r["key"] for r in series_rows}
     series = {r["key"]: {"net": r["net"], "gross": r["gross"], "pv": r["pv"]} for r in series_rows}
     # An allocated station whose key is not a register key (the allocation is on the grid crosswalk's basis, not the published one) is not a reason to stop: it carries no series, its weight lowers
@@ -309,7 +313,9 @@ def prepare(inputs, geometry, series_rows, register):
         pairs.setdefault(station, {})[unit] = (n, w_demand, w_pv)
     municipalities = [u["key"] for u in inputs["units"]]
     prefecture_of = {u["key"]: u["pref_code"] for u in inputs["units"]}
-    built = build(sorted(keys), series, pairs, municipalities, prefecture_of, register=register)
+    built = build(
+        sorted(keys), series, pairs, municipalities, prefecture_of, year, register=register
+    )
     shapes, report = lens_geometry.build(geometry["municipality"], municipalities)
     pref_codes = built["prefecture"]["units"]
     pref_names = {p["code"]: p["name_ja"] for p in inputs["prefectures"]}

@@ -26,6 +26,7 @@ from dt.publish import hourly_export as he  # noqa: E402
 
 RUNS = ["fill1.2026-10-28", "v6_5.KANSAI.2026-11-02", "v6_5.TEPCO.2026-11-02"]
 UTILITIES = ["CHUBU", "KANSAI", "TEPCO"]
+FY = 2024  # the allowed runs' fiscal year, which the export reads first (hourly_export.run_year, #1924)
 
 
 # ── db/tuning.py ──────────────────────────────────────────────────────────────────
@@ -56,7 +57,7 @@ def test_tuning_a_value_with_an_apostrophe_is_one_literal():
 
 # ── dt/publish/hourly_export.py ──────────────────────────────────────────────────
 def old_found():
-    return f"SELECT DISTINCT utility, run_id FROM {E}.estimated_demand WHERE fiscal_year={he.FISCAL_YEAR} ORDER BY 1, 2"
+    return f"SELECT DISTINCT utility, run_id FROM {E}.estimated_demand WHERE fiscal_year={FY} ORDER BY 1, 2"
 
 
 def old_series(u, run_ids):
@@ -66,7 +67,7 @@ def old_series(u, run_ids):
         "array_to_string(array_agg(demand_net_mw ORDER BY ts), ','), "
         "array_to_string(array_agg(demand_gross_mw ORDER BY ts), ','), "
         "array_to_string(array_agg(pv_mw ORDER BY ts), ',') "
-        f"FROM {E}.estimated_demand WHERE fiscal_year={he.FISCAL_YEAR} AND utility='{u}' AND run_id IN ({quoted}) "
+        f"FROM {E}.estimated_demand WHERE fiscal_year={FY} AND utility='{u}' AND run_id IN ({quoted}) "
         "GROUP BY station_id ORDER BY station_id"
     )
 
@@ -85,7 +86,7 @@ def test_hourly_export_binds_the_year_utility_and_run_ids(monkeypatch):
     monkeypatch.setattr(db, "rows", rows)
     monkeypatch.setattr(db, "text", text)
     monkeypatch.setattr(he, "check_runs", lambda found, allowed: None)
-    stations, found = he.read_stations(set(RUNS))
+    stations, found = he.read_stations(set(RUNS), FY)
     assert stations == [] and sorted(found) == UTILITIES
     assert sent[0] == old_found()  # the same text
     assert len(sent) == 1 + len(UTILITIES)
@@ -94,7 +95,7 @@ def test_hourly_export_binds_the_year_utility_and_run_ids(monkeypatch):
         # the one change: the hand-quoted IN list is now = ANY('{...}'), the same set of run ids, sorted as before
         listed = "IN (" + ",".join(f"'{r}'" for r in sorted(RUNS)) + ")"
         assert got == before.replace(listed, "= ANY('{" + ",".join(sorted(RUNS)) + "}')")
-        assert f"utility='{u}'" in got and f"fiscal_year={he.FISCAL_YEAR} " in got
+        assert f"utility='{u}'" in got and f"fiscal_year={FY} " in got
 
 
 # ── the freshness statement: dt/publish/freshness_rows.py ──

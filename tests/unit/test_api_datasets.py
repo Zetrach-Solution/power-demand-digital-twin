@@ -26,7 +26,9 @@ from dt.api import app as api  # noqa: E402
 from dt.api import dataset_export, datasets, series_export  # noqa: E402
 from dt.api import export as hroom_export  # noqa: E402
 from dt.api import store as pubstore
-from dt.publish.hourly_export import HOURS  # noqa: E402
+from dt.core.fiscal_calendar import fiscal_year_hours  # noqa: E402
+
+HOURS = fiscal_year_hours(2024)  # the fixtures' fiscal year (the build record's, metadata.build_info)
 
 RUN = "fill9.run-id-SECRET-0042"  # a run id no file, name, header or answer may carry
 BUILT = "2026-11-16"
@@ -60,6 +62,9 @@ class FakeStore:
 
     def built_on(self, run, view="member"):
         return BUILT if run == self._run else None
+
+    def fiscal_year(self, run, view="member"):
+        return 2024  # the build record's year (#1924)
 
     def dataset_stations(self, run, view="member"):
         return [{"station_key": k, "utility": a} for k, a in STATIONS]
@@ -517,7 +522,7 @@ def test_the_store_reads_a_table_by_plain_names_only_and_the_series_by_known_col
 
     def query(view, sql, params=()):
         seen.append((view, sql, params))
-        return []
+        return [{"fiscal_year": 2024}] if sql == pubstore.RUN_YEAR else []
 
     store = pubstore.PubStore(query, "t")
     store.dataset_table(RUN, "station", ["station_key", "name"], ["utility", "station_key"])

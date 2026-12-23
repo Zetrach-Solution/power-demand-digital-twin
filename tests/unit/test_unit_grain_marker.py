@@ -22,6 +22,7 @@ from dt.api import store as pubstore  # noqa: E402
 from dt.core import disclosure_rules  # noqa: E402
 from dt.publish import station_frames as sf  # noqa: E402
 
+FY = 2024
 HOURS = 8760
 # key: (capacity MW, has a series, has a geometry)
 UNITS = {"A/01": (40.0, True, True), "A/02": (20.0, True, True), "A/03": (19.99, True, True), "A/04": (5.0, True, True), "A/05": (None, True, True), "A/06": (30.0, False, True),
@@ -47,7 +48,7 @@ def frame():
     rng = np.random.default_rng(7)
     keys = list(UNITS)
     nets = {k: rng.normal(size=HOURS).astype("<f2").tobytes() for k, (cap, series, placed) in UNITS.items() if series}
-    data, stats, defs = sf.build(keys, nets, {k: v[2] for k, v in UNITS.items()})
+    data, stats, defs = sf.build(keys, nets, {k: v[2] for k, v in UNITS.items()}, FY)
     return np.frombuffer(data, dtype="<f2").reshape(HOURS, len(keys)), stats, defs
 
 

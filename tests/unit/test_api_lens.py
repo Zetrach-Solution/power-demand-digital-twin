@@ -14,8 +14,10 @@ from test_api_disclosure import call, resolve  # noqa: E402
 
 from dt.api import app as api  # noqa: E402
 from dt.api import store as pubstore  # noqa: E402
+from dt.core.fiscal_calendar import fiscal_year_hours  # noqa: E402
 from dt.publish import lens_geometry  # noqa: E402
-from dt.publish.hourly_export import HOURS  # noqa: E402
+
+HOURS = fiscal_year_hours(2024)  # the fixtures' fiscal year (the build record's, metadata.build_info)
 
 UNITS = [
     {"unit_index": 0, "unit_key": "Aken1", "name_ja": "n1", "parent": "01", "grain": "hourly", "coverage_demand": 1.0, "coverage_pv": 0.75, "centre_lon": 139.05, "centre_lat": 35.05, "has_polygon": True},
@@ -35,6 +37,8 @@ class LensDB:
 
     def __call__(self, view, sql, params=()):
         self.calls.append((view, sql, params))
+        if sql == pubstore.RUN_YEAR:
+            return [{"fiscal_year": 2024}]  # the build record's year (#1924)
         if sql == pubstore.LATEST_RUN:
             return [{"run_id": "r1"}]
         if sql == pubstore.KNOWN_RUN:

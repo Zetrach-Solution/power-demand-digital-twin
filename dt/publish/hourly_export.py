@@ -37,19 +37,46 @@ from dt.core.fiscal_calendar import fiscal_year_hours, fiscal_year_start
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
-FISCAL_YEAR = 2024
-HOURS = fiscal_year_hours(FISCAL_YEAR)
 VARIABLES = ("net", "gross", "pv")
-BLOCK_BYTES = HOURS * len(VARIABLES) * 2
 # The live rows are not equal to estimate-0.6.5 (the frozen Paper A values): the Validator found value differences in all ten areas
 # (2026-10-16). The label stays "unreleased" until the Lead names a version; a manifest or card never says "estimate-0.6.5".
 ESTIMATE_LABEL = "estimate: unreleased, after estimate-0.6.5"
-LAYOUT = f"one file per station-year at <utility lower>/<hex of the UTF-8 station id>.f16; three runs (net, gross, pv) of {HOURS} little-endian float16, MW"
 AREA_NAME = re.compile(r"^[A-Z]+$")
 
 
 class ExportStop(SystemExit):
     """A rule failed. Raised before anything is written; the message names the rule and the offending value."""
+
+
+# The year is the export's runs' own (run_year), written to the manifest; every reader takes it from the manifest it is given (manifest_year).
+def block_bytes(year):
+    """The bytes of one station file of fiscal year `year`: three float16 runs of its hours."""
+    return fiscal_year_hours(year) * len(VARIABLES) * 2
+
+
+def layout(year):
+    return (
+        "one file per station-year at <utility lower>/<hex of the UTF-8 station id>.f16; three runs (net, gross, pv) of "
+        f"{fiscal_year_hours(year)} little-endian float16, MW"
+    )
+
+
+def check_year(years):
+    """years: the distinct fiscal years of the allowed runs' rows. Exactly one, or the export stops naming what it found."""
+    found = sorted(set(years))
+    if len(found) != 1:
+        raise ExportStop(
+            f"stop: the allowed runs hold {len(found)} fiscal years ({found}); an export is of exactly one"
+        )
+    return int(found[0])
+
+
+def manifest_year(m):
+    """The fiscal year an export's manifest records. A manifest without one stops: the year is never assumed."""
+    year = m.get("fiscal_year") if isinstance(m, dict) else None
+    if type(year) is not int:
+        raise ExportStop(f"stop: the export's manifest records no fiscal_year ({year!r})")
+    return year
 
 
 def check_runs(found, allowed):
@@ -68,11 +95,13 @@ def check_runs(found, allowed):
             raise ExportStop(f"stop: run id {run!r} of {utility} is not in the allow-list")
 
 
-def station_block(values):
-    """values: array-like (HOURS, 3) in MW, columns net, gross, pv -> bytes of BLOCK_BYTES."""
+def station_block(values, year):
+    """values: array-like (hours of `year`, 3) in MW, columns net, gross, pv -> bytes of block_bytes(year)."""
     a = np.asarray(values, dtype=np.float64)
-    if a.shape != (HOURS, len(VARIABLES)):
-        raise ExportStop(f"stop: a station has shape {a.shape}, expected {(HOURS, len(VARIABLES))}")
+    if a.shape != (fiscal_year_hours(year), len(VARIABLES)):
+        raise ExportStop(
+            f"stop: a station has shape {a.shape}, expected {(fiscal_year_hours(year), len(VARIABLES))}"
+        )
     if not np.isfinite(a).all():
         raise ExportStop("stop: a station has NaN or infinite values")
     half = a.T.astype("<f2")
@@ -100,30 +129,30 @@ TYPICAL_SHAPE = (12, 2, 24)
 TYPICAL_BYTES = 12 * 2 * 24 * 2  # float16, 1,152 bytes per station and variable
 
 
-def _hour_calendar():
-    """For each hour of the fiscal year (from 1 April 00:00, Japan time): (month index 0..11 from April, weekend 0/1, hour of day)."""
+def _hour_calendar(year):
+    """For each hour of fiscal year `year` (from 1 April 00:00, Japan time): (month index 0..11 from April, weekend 0/1, hour of day)."""
     import datetime
 
-    start = fiscal_year_start(FISCAL_YEAR)
+    start = fiscal_year_start(year)
     out = []
-    for h in range(HOURS):
+    for h in range(fiscal_year_hours(year)):
         t = start + datetime.timedelta(hours=h)
         out.append(((t.month - 4) % 12, 1 if t.weekday() >= 5 else 0, t.hour))
     return out
 
 
-_CAL = None
+_CAL: dict = {}
 
 
-def typical_days(series):
-    """series: HOURS values (one variable) -> float32 array (12, 2, 24) of means. Every cell has hours, so no cell is empty."""
-    global _CAL
-    if _CAL is None:
-        _CAL = np.array(_hour_calendar(), dtype=np.int64)
+def typical_days(series, year):
+    """series: the hours of `year` (one variable) -> float32 array (12, 2, 24) of means. Every cell has hours, so no cell is empty."""
+    if year not in _CAL:
+        _CAL[year] = np.array(_hour_calendar(year), dtype=np.int64)
+    cal = _CAL[year]
     x = np.asarray(series, dtype=np.float64)
-    if x.shape != (HOURS,):
-        raise ExportStop(f"stop: a series has shape {x.shape}, expected {(HOURS,)}")
-    flat = _CAL[:, 0] * 48 + _CAL[:, 1] * 24 + _CAL[:, 2]
+    if x.shape != (len(cal),):
+        raise ExportStop(f"stop: a series has shape {x.shape}, expected {(len(cal),)}")
+    flat = cal[:, 0] * 48 + cal[:, 1] * 24 + cal[:, 2]
     sums = np.bincount(flat, weights=x, minlength=576)
     counts = np.bincount(flat, minlength=576)
     if (counts == 0).any():
@@ -131,17 +160,17 @@ def typical_days(series):
     return (sums / counts).reshape(TYPICAL_SHAPE).astype(np.float32)
 
 
-def typical_block(series):
+def typical_block(series, year):
     """The embedded bytes for one station and variable: the typical days as little-endian float16, TYPICAL_BYTES long."""
-    half = typical_days(series).astype("<f2")
+    half = typical_days(series, year).astype("<f2")
     if not np.isfinite(half).all():
         raise ExportStop("stop: a typical day overflows float16")
     return half.tobytes()
 
 
-def typical_table(notes, net_by_engine):
+def typical_table(notes, net_by_engine, year):
     """The embedded table: for each key of station_card.typical_keys(notes), in that order, the typical-day block of the net series
-    of its one engine id. net_by_engine: {(AREA, engine id): HOURS values}. A missing series stops: a card would show nothing."""
+    of its one engine id. net_by_engine: {(AREA, engine id): the hours of `year`}. A missing series stops: a card would show nothing."""
     from dt.publish import station_card as sc
 
     parts = []
@@ -152,7 +181,7 @@ def typical_table(notes, net_by_engine):
             raise ExportStop(
                 f"stop: no net series for {area}/{eid}, which the card for {key} needs"
             )
-        parts.append(typical_block(net_by_engine[(area, eid)]))
+        parts.append(typical_block(net_by_engine[(area, eid)], year))
     return b"".join(parts)
 
 
@@ -171,7 +200,7 @@ def decode_path(path):
     return area.upper(), bytes.fromhex(name[: -len(".f16")]).decode("utf-8")
 
 
-def station_files(stations):
+def station_files(stations, year):
     """stations: iterable of (utility, station_id, values). Returns {relative path: bytes}, sorted by path. A duplicate station or an
     unsafe name stops."""
     files = {}
@@ -179,24 +208,31 @@ def station_files(stations):
         path = station_path(utility, station_id)
         if path in files:
             raise ExportStop(f"stop: station {utility}/{station_id} appears twice")
-        files[path] = station_block(values)
+        files[path] = station_block(values, year)
     return files
 
 
-def decode_block(data):
-    """bytes of one station file -> array (3, HOURS) of float32 MW."""
-    if len(data) != BLOCK_BYTES:
-        raise ExportStop(f"stop: a station file has {len(data)} bytes, expected {BLOCK_BYTES}")
-    return np.frombuffer(data, dtype="<f2").reshape(len(VARIABLES), HOURS).astype(np.float32)
+def decode_block(data, year):
+    """bytes of one station file of `year` -> array (3, hours of `year`) of float32 MW."""
+    if len(data) != block_bytes(year):
+        raise ExportStop(
+            f"stop: a station file has {len(data)} bytes, expected {block_bytes(year)}"
+        )
+    return (
+        np.frombuffer(data, dtype="<f2")
+        .reshape(len(VARIABLES), fiscal_year_hours(year))
+        .astype(np.float32)
+    )
 
 
-def read_station(fetch, utility, station_id, expected_sha256=None):
+def read_station(fetch, utility, station_id, year, expected_sha256=None):
     """The one function a page (or a test) reads a station through. fetch(path) -> bytes (a GET today; a Range read of a packed file
-    later, behind this same signature). With expected_sha256 from the manifest, a file that does not match is refused."""
+    later, behind this same signature). `year` is the manifest's (manifest_year). With expected_sha256 from the manifest, a file that does
+    not match is refused."""
     data = fetch(station_path(utility, station_id))
     if expected_sha256 is not None and sha256(data) != expected_sha256:
         raise ExportStop(f"stop: {utility}/{station_id} does not match the manifest hash")
-    return decode_block(data)
+    return decode_block(data, year)
 
 
 def sha256(b):
@@ -219,18 +255,19 @@ def check_notes_cover(notes, files):
         )
 
 
-def manifest(files, run_ids, commit, source_label, tier_notes_sha256):
+def manifest(files, run_ids, commit, source_label, tier_notes_sha256, year):
     """files: {relative path: bytes}. Deterministic: no timestamp. The disclosure marker is carried so a later external build can apply
-    the 20 MW floor (governance/policies/disclosure.yaml). tier_notes_sha256 links the card's words to the exact notes file read."""
+    the 20 MW floor (governance/policies/disclosure.yaml). tier_notes_sha256 links the card's words to the exact notes file read. `year` is
+    the runs' own (run_year), and every reader of the export takes it from here."""
     if not tier_notes_sha256:
         raise ExportStop("stop: the manifest must record the sha256 of the tier notes it read")
     return {
         "estimate": ESTIMATE_LABEL,
-        "fiscal_year": FISCAL_YEAR,
-        "layout": LAYOUT,
-        "hours": HOURS,
+        "fiscal_year": year,
+        "layout": layout(year),
+        "hours": fiscal_year_hours(year),
         "variables": list(VARIABLES),
-        "block_bytes": BLOCK_BYTES,
+        "block_bytes": block_bytes(year),
         "run_ids": sorted(run_ids),
         "commit": commit,
         "source": source_label,
@@ -272,31 +309,45 @@ def read_allow_list(path):
     return {l.strip() for l in text.splitlines() if l.strip() and not l.startswith("#")}
 
 
-def parse_station_line(line):
-    """'id|net,...|gross,...|pv,...' -> (station id, float32 array (HOURS, 3)). The id may hold '|'; the series never do. A NULL is dropped
-    by array_to_string, so a series shorter than HOURS stops here rather than shifting hours."""
+def parse_station_line(line, year):
+    """'id|net,...|gross,...|pv,...' -> (station id, float32 array (hours of `year`, 3)). The id may hold '|'; the series never do. A NULL is
+    dropped by array_to_string, so a series shorter than the year stops here rather than shifting hours."""
     sid, net, gross, pv = line.rsplit("|", 3)
+    hours = fiscal_year_hours(year)
     cols = []
     for text in (net, gross, pv):
         v = np.array(text.split(","), dtype=np.float32)
-        if v.shape != (HOURS,):
+        if v.shape != (hours,):
             raise ExportStop(
-                f"stop: station {sid!r} has {v.shape[0]} values in a series, expected {HOURS} (a NULL, or a missing hour)"
+                f"stop: station {sid!r} has {v.shape[0]} values in a series, expected {hours} (a NULL, or a missing hour)"
             )
         cols.append(v)
     return sid, np.stack(cols, axis=1)
 
 
-def read_stations(run_ids):
-    """Reads the rows from the database, one utility at a time, in (station_id, ts) order. Returns (stations, found) where found is
-    {utility: set of run ids}. The filter names the allowed run ids, so a stray run is not read as data; the run ids actually
+def run_year(run_ids):
+    """The fiscal year of the allowed runs' rows, read from the table: exactly one (check_year), never a constant."""
+    from dt import db
+
+    return check_year(
+        y
+        for (y,) in db.rows(
+            "SELECT DISTINCT fiscal_year FROM lab_data.estimated_demand WHERE run_id = ANY(%s)",
+            params=[sorted(run_ids)],
+        )
+    )
+
+
+def read_stations(run_ids, year):
+    """Reads the rows of fiscal year `year` from the database, one utility at a time, in (station_id, ts) order. Returns (stations, found)
+    where found is {utility: set of run ids}. The filter names the allowed run ids, so a stray run is not read as data; the run ids actually
     present for the utility and year are read separately so that a stray one is reported rather than skipped."""
     from dt import db
 
     found = {}
     for u, r in db.rows(
         "SELECT DISTINCT utility, run_id FROM lab_data.estimated_demand WHERE fiscal_year=%s ORDER BY 1, 2",
-        params=[FISCAL_YEAR],
+        params=[year],
     ):
         found.setdefault(u, set()).add(r)
     check_runs(found, run_ids)
@@ -310,10 +361,10 @@ def read_stations(run_ids):
             "array_to_string(array_agg(pv_mw ORDER BY ts), ',') "
             "FROM lab_data.estimated_demand WHERE fiscal_year=%s AND utility=%s AND run_id = ANY(%s) "
             "GROUP BY station_id ORDER BY station_id",
-            params=[FISCAL_YEAR, u, sorted(run_ids)],
+            params=[year, u, sorted(run_ids)],
         ).splitlines():
             if line:
-                stations.append((u,) + parse_station_line(line))
+                stations.append((u,) + parse_station_line(line, year))
     return stations, found
 
 
@@ -344,12 +395,13 @@ def main(argv=None):
     from dt.publish import station_card
 
     notes = station_card.load_notes(notes_path)
-    stations, found = read_stations(allowed)
-    files = station_files(stations)
+    year = run_year(allowed)
+    stations, found = read_stations(allowed, year)
+    files = station_files(stations, year)
     check_notes_cover(notes, files)
     net = {(u, sid): buf[:, 0] for u, sid, buf in stations}
     files["typical_net.bin"] = typical_table(
-        notes, net
+        notes, net, year
     )  # the page build embeds this; it is not a station file
     import subprocess
 
@@ -362,6 +414,7 @@ def main(argv=None):
         commit,
         args.source_label,
         sha256(notes_path.read_bytes()),
+        year,
     )
     check_served_names(list(files) + ["manifest.json"])
     out.mkdir(parents=True, exist_ok=True)

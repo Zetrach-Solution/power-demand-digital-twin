@@ -14,7 +14,9 @@ from test_api_disclosure import call, resolve  # noqa: E402
 from dt.api import app as api  # noqa: E402
 from dt.api import store as pubstore  # noqa: E402
 from dt.core import disclosure_rules  # noqa: E402
-from dt.publish.hourly_export import HOURS  # noqa: E402
+from dt.core.fiscal_calendar import fiscal_year_hours  # noqa: E402
+
+HOURS = fiscal_year_hours(2024)  # the fixtures' fiscal year (the build record's, metadata.build_info)
 
 COLUMNS = ["u1", "u2", "u3"]
 SHA = {n: hashlib.sha256(n.encode()).hexdigest() for n in ("frames_sha256", "frames_demand_sha256", "lens_municipality_net_sha256", "lens_municipality_pv_sha256", "lens_municipality_demand_sha256")}
@@ -27,6 +29,8 @@ class FilesDB:
 
     def __call__(self, view, sql, params=()):
         self.calls.append((view, sql, params))
+        if sql == pubstore.RUN_YEAR:
+            return [{"fiscal_year": 2024}]  # the build record's year (#1924)
         if sql == pubstore.LATEST_RUN:
             return [{"run_id": "r1"}]
         if sql == pubstore.KNOWN_RUN:

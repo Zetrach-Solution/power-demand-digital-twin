@@ -223,6 +223,7 @@ def add_routes(router: APIRouter, store: Any, files: Any = None) -> None:
                 stations=included,
                 arrays=arrays,
                 left_out=left,
+                fiscal_year=store.fiscal_year(run, view),
             )
         )
         try:  # recorded only once the file exists: a build that cannot make it never writes "delivered"

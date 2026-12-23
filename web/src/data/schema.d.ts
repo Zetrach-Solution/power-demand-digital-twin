@@ -2278,9 +2278,11 @@ export interface operations {
             query?: {
                 /** @description The estimate run to serve; internal only. Omitted, the current champion run. A member that sends it, with any value, gets the fixed 400 `parameter-not-allowed`. */
                 run_id?: components["parameters"]["RunId"];
-                /** @description A single hour. Give hour, or from and to. */
+                /** @description A single hour. Give hour, or from and to. The run's last hour bounds it: 8759, or 8783 in a fiscal year that holds 29 February; an hour past it is 400. */
                 hour?: number;
+                /** @description First hour of a window (inclusive), bounded by the run's last hour as hour is. */
                 from?: number;
+                /** @description Last hour of a window (inclusive), bounded by the run's last hour as hour is. */
                 to?: number;
                 /** @description Which series the frame holds: net flow (the default, and what a request without this parameter has always got), PV generation, or gross demand. The three frames have the same units, the same columns and the same blank units. A run that holds no frame of the variable answers 404; a value outside the three, or a repeat, is a 400. The ETag is the hash of that variable's file. */
                 variable?: components["parameters"]["FrameVariable"];

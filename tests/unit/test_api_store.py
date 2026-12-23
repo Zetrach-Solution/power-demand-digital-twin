@@ -31,9 +31,12 @@ class FakeDB:
     def __init__(self):
         self.calls = []
         self.copy_gaps = set()  # copy rows a test removes from the build
+        self.fiscal_year = 2024  # the build record's year (metadata.build_info.fiscal_year, #1924)
 
     def __call__(self, view, sql, params=()):
         self.calls.append((view, sql))
+        if sql == pubstore.RUN_YEAR:
+            return [{"fiscal_year": self.fiscal_year}] if self.fiscal_year is not None else []
         if sql == pubstore.LATEST_RUN:
             return [{"run_id": "r1"}]
         if sql.startswith("SELECT run_id, main_sha"):

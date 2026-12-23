@@ -5,3 +5,9 @@
 {% macro fiscal_year_hours(fy) -%}
 cast(24 * (make_date(cast(({{ fy }}) as integer) + 1, 4, 1) - make_date(cast(({{ fy }}) as integer), 4, 1)) as integer)
 {%- endmacro %}
+
+{#- The fiscal year a publication run's build record holds (metadata.build_info.fiscal_year of the attached pgdt_pub, #1924), as a scalar subquery: the
+    stop tests of tests/pub_build/ hold every series to 2 x fiscal_year_hours(pub_run_fiscal_year(pub, run_id)) bytes. `pub` is var('pub_target'). -#}
+{% macro pub_run_fiscal_year(pub, run_id) -%}
+(select fiscal_year from {{ pub.database }}.{{ pub.metadata_schema }}.build_info where run_id = '{{ run_id }}')
+{%- endmacro %}

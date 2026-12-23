@@ -1,6 +1,6 @@
 -- The stops of the hourly ranks that read the run's tables (#1598): one row per problem. The stage raises on every other stop of dt/publish/station_rank.py.
 --   * a staged set is other than member or strict, or a staged or served rank is not one two-byte value per hour of the run's fiscal year
---     (pub_target.fiscal_year, macros/fiscal_calendar.sql);
+--     (the run's build record's fiscal_year, macros/fiscal_calendar.sql);
 --   * the run's pub.station_rank or pub_internal.station_rank_strict holds a station outside its stage set. The merge deletes nothing (pub_build_w holds
 --     no DELETE on either), so a stray would stay, served; the remedy is the run's discard by the Operator (seal_run.py --discard removes
 --     the run's ranks with its series), then the record built again and steps 4 and 5 run.
@@ -8,7 +8,7 @@
 {{ config(tags=['pub_after_series']) }}
 {%- set pub = var('pub_target') %}
 {%- set run_id = env_var(pub.run_id_var, '') %}
-{%- set year_bytes = '2 * ' ~ fiscal_year_hours(pub.fiscal_year) %}
+{%- set year_bytes = '2 * ' ~ fiscal_year_hours(pub_run_fiscal_year(pub, run_id)) %}
 
 with staged as (
     select rank_set, station_key, rank from {{ ref('stg_pub__station_rank') }}

@@ -26,16 +26,19 @@ def calendar_month(index):
 
 
 def decode(run):
-    """One float16 run (17,520 bytes) as float64 hours."""
+    """One float16 run (two bytes per hour of the year) as float64 hours."""
     return np.frombuffer(run, dtype="<f2").astype(np.float64)
 
 
-def rows(series_rows):
+def rows(series_rows, year):
     """[{key, month, daytype, net, gross, pv}] for every station of `series_rows`, in the order given, 24 rows each: month 4..12 then 1..3, weekday then weekend. Each of net,
-    gross and pv is a list of 24 float32 values (as Python floats). A value that is not finite stops."""
+    gross and pv is a list of 24 float32 values (as Python floats). `year` is the run's fiscal year, as its manifest and build record give it. A value that is not finite
+    stops, and so does a year that is not an integer."""
+    if type(year) is not int:
+        raise TypicalStop(f"stop: the run's fiscal year is not recorded ({year!r})")
     out = []
     for r in series_rows:
-        cells = {v: he.typical_days(decode(r[v])) for v in ("net", "gross", "pv")}
+        cells = {v: he.typical_days(decode(r[v]), year) for v in ("net", "gross", "pv")}
         for v, c in cells.items():
             if not np.isfinite(c).all():
                 raise TypicalStop(f"stop: {r['key']} has a typical day that is not finite ({v})")
