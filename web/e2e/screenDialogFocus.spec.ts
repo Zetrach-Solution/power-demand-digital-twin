@@ -66,6 +66,20 @@ for (const lang of ["en", "ja"] as const)
       await expect(page.getByTestId(opener)).toBeFocused();
     });
 
+    test("typing into a condition keeps the focus in that field: the focus moves in once, on open, and never again", async ({
+      page,
+    }) => {
+      await open(page, `/map?lang=${lang}`);
+      await openByKeyboard(page, "screen-button");
+      const field = page.getByTestId("screen-value-0");
+      await field.focus();
+      // One key at a time, so every keystroke re-renders the panel before the next one.
+      await field.pressSequentially("123", { delay: 50 });
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue("123");
+      await expect(page.getByTestId("screen-panel-close")).not.toBeFocused();
+    });
+
     test("the Screen button says it opens a dialog and, while it is open, which one", async ({ page }) => {
       await open(page, `/map?lang=${lang}`);
       const button = page.getByTestId("screen-button");

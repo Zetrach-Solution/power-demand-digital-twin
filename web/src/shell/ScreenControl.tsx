@@ -396,9 +396,12 @@ export function ScreenControl({ part = "all" }: { part?: "all" | "head" | "butto
     setPanel(false);
     returnFocusTo(opener.current, tagOpen.current ?? screenButton.current)?.focus();
   });
+  // Focus Close once when the panel opens at tablet or desktop; this effect depends on nothing else, so editing a condition never pulls the focus back.
+  useEffect(() => {
+    if (root && !phone) closeButton.current?.focus();
+  }, [root, phone]);
   useEffect(() => {
     if (!root) return;
-    if (!phone) closeButton.current?.focus();
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       // The panel takes this Escape: the tablet's drawer or the phone's sheet behind it stays as it is.
