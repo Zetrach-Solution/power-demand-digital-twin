@@ -7,6 +7,7 @@ import { SERVED_COPY } from "@/data/strings.served";
 import type { Copy } from "@/data/types";
 import { createI18n } from "@/i18n";
 import { HeadroomStrip, useHeadroomStrip } from "@/regions/headroom/HeadroomStrip";
+import { ControlTopBar } from "./ControlChrome";
 import { StatusBar } from "./StatusBar";
 
 // The data module reads the address at load; the test runs without a window.
@@ -154,5 +155,16 @@ describe("the status bar", () => {
   });
   it("links the Method page", () => {
     expect(render(copyWith(ROWS), <StatusBar search="?lang=en" />)).toContain('href="/docs/method?lang=en"');
+  });
+});
+
+describe("the top bar", () => {
+  it("writes the page's one level-1 heading, its name, on a page and on a map page", () => {
+    for (const map of [false, true]) {
+      const html = render(copyWith(ROWS), <ControlTopBar title="Scope bar, cell, headroom" map={map} />);
+      const h1 = html.match(/<h1[^>]*>([^<]*)<\/h1>/g) ?? [];
+      expect(h1, `map=${map}`).toHaveLength(1);
+      expect(h1[0], `map=${map}`).toContain(">Indicative headroom</h1>");
+    }
   });
 });

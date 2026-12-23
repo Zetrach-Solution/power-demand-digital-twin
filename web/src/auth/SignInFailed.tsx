@@ -1,7 +1,7 @@
 import { PUBLISHED_COPY } from "virtual:published-copy";
 import { useEffect } from "react";
 import type { Lang } from "@/data/types";
-import { Mark } from "@/shell/Mark";
+import { Mark, PRODUCT_MARK } from "@/shell/Mark";
 import { useShellTheme } from "@/shell/theme";
 import type { SignInFailure } from "./session";
 
@@ -41,6 +41,8 @@ export function SignInFailed({
         <Mark />
       </header>
       <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+        {/* The page's level-1 heading, for a screen reader: the product's name, which needs no copy row. */}
+        <h1 className="sr-only">{PRODUCT_MARK}</h1>
         {/* Balanced lines, and in Japanese a break only between phrases, so the sentence has no one-word last line and no break inside a unit. */}
         <p
           className="max-w-md text-balance text-sm leading-relaxed [word-break:auto-phrase]"
