@@ -642,12 +642,14 @@ def add_routes(
         format: str | None = None,
         lang: str | None = None,
         compare: str | None = None,
+        order: str | None = None,
     ) -> Any:
         """A succeeded run's base, scenario and change per station as one CSV or GeoJSON file (dt/api/scenario_export.py), recorded with
         dt.disclosure.release once it exists. With `compare`, another succeeded run of the organisation on the same base case: the two side by side
-        as one CSV (`scenario_export.render_compare`, #1767), 409 `different_base_case` on another base case. The KPI route's 403, 404 (either run),
-        409 `not_ready` (either run) and 503; 400 for any other parameter, a repeat, a format or lang outside csv|geojson and en|ja, or `compare`
-        with GeoJSON."""
+        as one CSV (`scenario_export.render_compare`, #1767), 409 `different_base_case` on another base case. With `order`, the multi-site screening
+        as one CSV in the stations route's order (`scenario_export.render_screening`, #1957). The KPI route's 403, 404 (either run), 409 `not_ready`
+        (either run) and 503; 400 for any other parameter, a repeat, a format or lang outside csv|geojson and en|ja, `compare` with GeoJSON, or
+        `order` outside SCREEN_KPIS, with GeoJSON or with `compare`."""
         organisation, name = request.scope.get("organisation"), request.scope.get("audience_name")
         if not isinstance(organisation, str) or not organisation:
             return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
@@ -657,7 +659,7 @@ def add_routes(
             request.query_params.get("format", "csv"),
             request.query_params.get("lang", "en"),
         )
-        other = request.query_params.get("compare")
+        other, order = request.query_params.get("compare"), request.query_params.get("order")
 
         def read(rid: str) -> tuple[dict[str, Any], list[dict[str, Any]], Any] | None:
             """(the status row, every KPI row, the spec once succeeded) of a run, or None for the one 404."""
@@ -706,7 +708,13 @@ def add_routes(
             built = register["built"] if isinstance(register, dict) else store.built_on(run, view)
             if not built:
                 raise RuntimeError("no build date: the file cannot carry its data date")
-            wanted = scenario_export.COMPARE_COPY_KEYS if second else scenario_export.COPY_KEYS
+            wanted = (
+                scenario_export.COMPARE_COPY_KEYS
+                if second
+                else scenario_export.SCREEN_COPY_KEYS
+                if order
+                else scenario_export.COPY_KEYS
+            )
             copy = {
                 k.partition(".")[2]: texts[lang]
                 for k, texts in store.copy_rows(run, wanted, view).items()
@@ -719,6 +727,18 @@ def add_routes(
                     copy, sides[0], sides[1], built=built, register=listed, assumed=assumed
                 )
                 what = f"scenario comparison export csv: organisation {organisation}, specs {digest} and {sides[1]['digest']}"
+            elif order:
+                body, count = scenario_export.render_screening(
+                    copy,
+                    spec or {},
+                    built=built,
+                    digest=digest,
+                    kpi_rows=rows,
+                    register=listed,
+                    order=order,
+                    assumed=assumed,
+                )
+                what = f"scenario screening export csv by {order}: organisation {organisation}, spec {digest}"
             else:
                 body, count = scenario_export.render(
                     fmt,
@@ -747,7 +767,13 @@ def add_routes(
             built,
             digest,
             fmt,
-            *(("whatif_compare", sides[1]["digest"]) if second else ()),
+            *(
+                ("whatif_compare", sides[1]["digest"])
+                if second
+                else (f"whatif_screening_{scenario_export.SCREEN_NAME[order]}",)
+                if order
+                else ()
+            ),
         )
         return Response(
             content=body,

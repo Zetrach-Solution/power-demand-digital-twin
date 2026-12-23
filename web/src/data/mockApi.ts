@@ -92,20 +92,24 @@ export function mockHandlers(audience: Audience, base = "http://127.0.0.1:18960"
         .getScenarioHourly(String(params.runId), key(params.key))
         .then((h) => HttpResponse.json(h satisfies S["ScenarioRunHourly"]), refusal),
     ),
-    // The result as a file, under the name the route gives it (409 not_ready until the run succeeds); with compare, two runs side by side (#1767).
+    // The result as a file, under the name the route gives it (409 not_ready until the run succeeds); with compare, two runs side by side (#1767);
+    // with order, the multi-site screening (#1957).
     http.get(url("/v1/scenarios/runs/:runId/export"), async ({ params, request }) => {
       const format = q(request).get("format") === "geojson" ? "geojson" : "csv";
       const lang = q(request).get("lang") === "ja" ? "ja" : "en";
-      return data.getScenarioExport(String(params.runId), format, lang, q(request).get("compare") ?? undefined).then(
-        (f) =>
-          new HttpResponse(f.text, {
-            headers: {
-              "content-type": format === "csv" ? "text/csv; charset=utf-8" : "application/geo+json",
-              "content-disposition": `attachment; filename="${f.filename}"`,
-            },
-          }),
-        refusal,
-      );
+      const order = (q(request).get("order") ?? undefined) as S["ScenarioScreenKpi"] | undefined;
+      return data
+        .getScenarioExport(String(params.runId), format, lang, q(request).get("compare") ?? undefined, order)
+        .then(
+          (f) =>
+            new HttpResponse(f.text, {
+              headers: {
+                "content-type": format === "csv" ? "text/csv; charset=utf-8" : "application/geo+json",
+                "content-disposition": `attachment; filename="${f.filename}"`,
+              },
+            }),
+          refusal,
+        );
     }),
     // Every served station's hours as a file, under the name the route gives it (409 not_ready until the run succeeds).
     http.get(url("/v1/scenarios/runs/:runId/hourly/export"), async ({ params, request }) =>

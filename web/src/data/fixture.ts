@@ -1061,7 +1061,9 @@ export function createFixtureData(
     // A stand-in for the data side's result file: the title row with the data date, the column row, then each station's compare rows; the name as the route gives it.
     // With `compare` (#1767): the two runs side by side as the route's comparison file, the title and each run's spec row, then compareRuns' and
     // compareRunParts' rows per station (the stand-in leaves out the connection rows); 409 on different base cases, 400 for GeoJSON.
-    getScenarioExport: async (id, format, lang, compare) => {
+    // With `order` (#1957): the multi-site screening, one row per station in screenedOf's order, the columns of scenario_export.SCREEN_COLUMNS;
+    // 400 with GeoJSON or with `compare`.
+    getScenarioExport: async (id, format, lang, compare, order) => {
       const r = runOf(id);
       const other = compare === undefined ? undefined : runOf(compare);
       for (const x of [r, other])
@@ -1080,6 +1082,54 @@ export function createFixtureData(
         add_storage: "What-if, kind, storage",
         add_pv: "What-if, kind, pv",
       };
+      if (order !== undefined) {
+        if (format !== "csv" || other) throw new ApiError(400, { code: "bad-request", message: "bad request" });
+        const found = screenedOf(rows, units, order);
+        const counted = found.filter((s) => s.counted).length;
+        const reason: Record<string, string> = {
+          "series-shared": "memberReason.noOwnSeries",
+          "no-covariates": "memberReason.noOwnSeries",
+          "negative-demand": "memberReason.negativeDemand",
+        };
+        const lines = found.map((s, i) => {
+          const u = units[at(s.station_id)];
+          const note = s.reason !== null && reason[s.reason] ? copy[reason[s.reason]!]! : null;
+          const values = SCREEN_KPIS.flatMap((k) => [s.kpis[k].base, s.kpis[k].scenario, s.kpis[k].change]);
+          return [
+            s.counted ? i + 1 : null,
+            s.station_id,
+            u?.name ?? null,
+            u?.area ?? null,
+            String(s.counted),
+            note,
+            ...values,
+          ];
+        });
+        const columns = SCREEN_KPIS.flatMap((k) => [`${k}_without_project`, `${k}_with_project`, `${k}_change`]);
+        const head = ["position", "station_key", "station_name", "area", "counted", "note", ...columns].join(",");
+        const scope = copy["What-if, sites, scope"]!.replace("{counted}", String(counted)).replace(
+          "{n}",
+          String(found.length),
+        );
+        const short: Record<ScenarioScreenKpi, string> = {
+          overload_hours: "overload_h",
+          overload_energy_kwh: "overload_kwh",
+          reverse_flow_hours: "reverse_h",
+          curtailed_energy_kwh: "curtailed_kwh",
+        };
+        return {
+          filename: `pddt_whatif_screening_${short[order]}_${station}_${day}_${r.run.spec_hash.slice(0, 8)}.csv`,
+          text:
+            [
+              `# ${title}`,
+              `# ${copy["What-if, file, order"]!.replace("{kpi}", copy[`What-if, kpi, ${order}`]!)}`,
+              `# ${scope}`,
+              `# ${copy["What-if, sites, caveat"]!}`,
+              head,
+              ...lines.map((l) => l.map(cell).join(",")),
+            ].join(eol) + eol,
+        };
+      }
       if (other) {
         if (format !== "csv") throw new ApiError(400, { code: "bad-request", message: "bad request" });
         if (!sameBaseCase(r.spec.base_case ?? null, other.spec.base_case ?? null))

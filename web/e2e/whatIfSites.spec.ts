@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Locator } from "@playwright/test";
 import { expect, test, type Page } from "./base";
 import { JAPANESE_NAME, createFixtureData } from "../src/data/fixture";
@@ -88,6 +89,32 @@ for (const lang of ["en", "ja"] as const) {
 
     await page.getByTestId("whatif-screened-order").selectOption("reverse_flow_hours");
     await expect.poll(() => rowKeys(page)).toEqual(await served([first, second, third], "reverse_flow_hours"));
+
+    // The file (#1957): the table's rows in the table's order for the order chosen, its header naming that order; the button keeps focus.
+    const save = page.getByTestId("whatif-screened-download");
+    await expect(save).toHaveText(rows["What-if, sites, download"]!);
+    const [download] = await Promise.all([page.waitForEvent("download"), save.click()]);
+    expect(download.suggestedFilename()).toMatch(
+      /^pddt_whatif_screening_reverse_h_[A-Za-z0-9_-]+_\d{4}-\d{2}-\d{2}_[0-9a-f]{8}\.csv$/,
+    );
+    const lines = readFileSync((await download.path())!, "utf-8")
+      .replace(String.fromCharCode(0xfeff), "")
+      .split("\r\n")
+      .filter(Boolean);
+    const kpi = rows["What-if, kpi, reverse_flow_hours"]!;
+    expect(lines).toContain(`# ${rows["What-if, file, order"]!.replace("{kpi}", kpi)}`);
+    const body = lines.filter((l) => !l.startsWith("# "));
+    expect(body[0]!.split(",").slice(0, 6)).toEqual([
+      "position",
+      "station_key",
+      "station_name",
+      "area",
+      "counted",
+      "note",
+    ]);
+    expect(body.slice(1).map((l) => JSON.parse(l.split(",")[1]!) as string)).toEqual(await rowKeys(page));
+    await expect(save).toBeFocused();
+    await expect(page.getByTestId("whatif-download-failed")).toHaveCount(0);
 
     const open2 = page
       .locator(`[data-testid="whatif-screened-row"][data-key="${second}"]`)

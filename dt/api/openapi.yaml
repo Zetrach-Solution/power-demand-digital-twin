@@ -884,7 +884,7 @@ paths:
       summary: A succeeded scenario run's result as one CSV or GeoJSON file.
       description: |
         The result of the KPI route as a file a member takes away (#1467), a sub-resource of the Async Request-Reply result. The organisation, the 403, the one
-        404, the 409 `not_ready` and the 503 are the KPI route's; any parameter but `format` and `lang`, or a repeat, is the one fixed 400. CSV is long
+        404, the 409 `not_ready` and the 503 are the KPI route's; any parameter but `format`, `lang`, `compare` and `order`, or a repeat, is the one fixed 400. CSV is long
         format, one row per station and KPI: `station_key`, `station_name`, `area`, `kpi`, `kpi_label`, `without_project`, `with_project`, `change`, the
         stations in the register's order and the KPIs in the What-if tab's order, paired as the tab pairs them; a KPI with no base has an empty
         `without_project` and `change`, never zero. A combined project's part rows, then each added load's connection rows (its firm size and, when
@@ -897,17 +897,25 @@ paths:
         Every file made is recorded by the disclosure audit (organisation, spec hash, row count, SHA-256); 503 without a kept audit location or when the build
         lacks the file's copy rows. Declared grain station_summary.
 
-        With `compare`, another run of the organisation, the file is a scenario comparison (#1767): the two runs side by side as one CSV, never a
-        ranking. Columns `station_key`, `station_name`, `area`, `kpi`, `kpi_label`, `without_project` (the first run's), `first_run`, `second_run` and
+        With `compare`, another run of the organisation, the file is a scenario comparison (#1767): the two runs side by side as one CSV, no column
+        marking a run. Columns `station_key`, `station_name`, `area`, `kpi`, `kpi_label`, `without_project` (the first run's), `first_run`, `second_run` and
         `difference` (the second less the first), every station either run names in the register's order, then the part and connection rows paired by
         position; a value a run lacks is empty, never zero. The header names each run's spec hash and project lines, then the shared base case's
         assumptions once. Either run unknown or another
         organisation's is the one 404, either not succeeded the 409 `not_ready`, runs on different base cases the 409 `different_base_case`, and
         `compare` with `format=geojson` the fixed 400. The name is `pddt_whatif_compare_<station>_<data date>_<hash A, 8>_<hash B, 8>.csv`; the audit
         names both spec hashes.
+
+        With `order`, one of the four constraint KPIs, the file is the multi-site screening (#1957): the stations route's rows in its order, as one CSV,
+        one row per station. Columns `position` (1, 2, ... over the counted substations, empty for one not counted), `station_key`, `station_name`,
+        `area`, `counted`, `note` (the grid's member sentence for a substation not counted, never a flag code), then `<kpi>_without_project`,
+        `<kpi>_with_project` and `<kpi>_change` for each constraint KPI; a null is empty, never zero. The header is the result file's with the order,
+        the scope line and the thermal-only caveat before the closing rows. `order` with `format=geojson` or with `compare` is the fixed 400. The name
+        is `pddt_whatif_screening_<order>_<station>_<data date>_<spec hash, 8>.csv`; the audit names the order.
       parameters:
         - {$ref: "#/components/parameters/ScenarioRunId"}
         - {name: format, in: query, required: false, schema: {type: string, enum: [csv, geojson], default: csv}}
+        - {name: order, in: query, required: false, schema: {$ref: "#/components/schemas/ScenarioScreenKpi"}}
         - {name: lang, in: query, required: false, schema: {type: string, enum: [en, ja], default: en}}
         - name: compare
           in: query
