@@ -6,7 +6,9 @@ pipelines.persist_stage2_fy2024 imports no module of dt.engine.estimate); `root_
 
 The unit job runs this on every pull request that changes pyproject.toml, governance/policies/layering.yaml or a module of a package
 import-linter reads, dt/, packages/scenario-engine/src/pddt_scenarios/ or pipelines/ (governance/contract_scope.py, `tests_scope`, selects it
-by the name `lint-imports` and by the policy's path below). The tool's own report is import-linter's failure message; its logic is its own to test.
+by the name `lint-imports` for a module of any package in `[tool.importlinter].root_packages`, and by the policy's path below;
+tests/unit/test_contract_scope.py pins that a change to pipelines/ alone selects it). The tool's own report is import-linter's failure message;
+its logic is its own to test.
 """
 
 import pathlib
