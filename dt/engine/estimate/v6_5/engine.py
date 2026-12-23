@@ -9,7 +9,7 @@ and persist (persist_stage2_fy2024.py) import it from here, so the definition ca
 The model:
   PV_n(t)   = pvcap_n x g_u(t),  g_u = (potential output - curtailment) x visible share / sum(pvcap)
               potential output from lab_data.pv_regional_gen, curtailment from
-              public_data.pv_curtailment_fy2024 (see pv_profile)
+              public_data.pv_curtailment (see pv_profile)
   R_gross   = R_net + PV_obs(t)        the known PV moved to the left-hand side, so that
                                        PV does not make net flow non-stationary
   f_u(t)    = three-sector NNLS (households, manufacturing, tertiary) on R_gross, over the
@@ -256,7 +256,7 @@ def pv_profile(U, idx=IDX):
         f"""SELECT to_char(p.ts,'YYYY-MM-DD HH24:00'),
                        greatest(p.pv_potential_mw - coalesce(c.pv_curtail_mw,0), 0)
                 FROM lab_data.pv_regional_gen p
-                LEFT JOIN public_data.pv_curtailment_fy2024 c ON c.utility=p.utility AND c.ts=p.ts
+                LEFT JOIN public_data.pv_curtailment c ON c.utility=p.utility AND c.ts=p.ts
                 WHERE p.utility='{U}' AND p.ts>='2024-04-01' AND p.ts<'2025-04-01'""",
         ["ts", "mw"],
         ["mw"],
@@ -264,7 +264,7 @@ def pv_profile(U, idx=IDX):
     if g["ts"].duplicated().any():  # IWA-101: one row per hour, or stop
         raise RuntimeError(
             f"[input] {U}: more than one regional PV row in an hour "
-            "(pv_regional_gen or pv_curtailment_fy2024 has a duplicate)"
+            "(pv_regional_gen or pv_curtailment has a duplicate)"
         )
     s = g.set_index(pd.to_datetime(g["ts"]))["mw"].reindex(idx).fillna(0.0)
     return s * VIS.get(U, 1.0)

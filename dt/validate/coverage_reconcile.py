@@ -143,7 +143,7 @@ for u, prefs in PREF.items():
     zero_fit_pv = q1(
         """SELECT coalesce(round(avg(greatest(p.pv_potential_mw - coalesce(c.pv_curtail_mw,0),0))),0)
         FROM lab_data.pv_regional_gen p
-        LEFT JOIN public_data.pv_curtailment_fy2024 c ON c.utility=p.utility AND c.ts=p.ts
+        LEFT JOIN public_data.pv_curtailment c ON c.utility=p.utility AND c.ts=p.ts
         WHERE p.utility=%s AND p.ts>=%s AND p.ts<%s""",
         [u, Y0, Y1],
     )

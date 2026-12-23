@@ -500,7 +500,7 @@ _ESTIMATE_INPUTS = (
     "public_data.census_mesh_1km",
     "public_data.econ_census_mesh_1km",
     "public_data.flow_estimation_input",
-    "public_data.pv_curtailment_fy2024",
+    "public_data.pv_curtailment",
 )
 # What the scripts the DAGs run read and write in the warehouse, by the script (or module) as the task runs it; each DAG declares them through lineage().
 SCRIPTS = {
@@ -539,7 +539,7 @@ SCRIPTS = {
             "public_data.area_demand_by_voltage",
             "public_data.meti_demand_stats",
             "public_data.occto_supply_demand",
-            "public_data.pv_curtailment_fy2024",
+            "public_data.pv_curtailment",
         ),
         writes=("canonical.correction_log", "estimates.estimation_run"),
     ),

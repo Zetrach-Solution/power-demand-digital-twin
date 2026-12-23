@@ -135,7 +135,7 @@ def test_params_come_from_config_and_carry_no_typed_numbers(persist):
     # v6_5) are not numbers someone typed.
     typed = re.compile(r"(?<![\w.])\.?\d+(?:\.\d+)?%?")
     assert all(typed.search(s) for s in ("LF 0.406", "LF .406", "13.7% phantom", "cap > 150"))
-    assert not typed.search("public_data.pv_curtailment_fy2024, model v6_5")
+    assert not typed.search("estimates.estimated_demand_fy2024, model v6_5")
     for k in ("level", "shape", "pv", "inputs_not_read"):
         assert not typed.search(p[k]), f"{k} carries a typed number: {p[k]!r}"
     assert "lab_data.pv_regional_gen" in p["pv"] and "pv1" not in p["pv"]

@@ -30,8 +30,12 @@ RECORD_ID = "7715257019992313899"          # the warehouse of record on ESI
 TABLES = ["canonical.haihen_roster", "public_data.econ_census_mesh_1km"]
 VIEWS = {
     "canonical.v_pv_regional_gen": {"from": f"{ESTIMATES_SCHEMA}.pv_regional_gen", "columns": ["utility", "ts", "pv_potential_mw", "fy"]},
-    "canonical.v_pv_curtailment": {"from": "public_data.pv_curtailment_fy2024", "columns": ["utility", "ts", "pv_curtail_mw"]},
+    "canonical.v_pv_curtailment": {"from": "public_data.pv_curtailment", "columns": ["utility", "ts", "pv_curtail_mw"]},
 }
+# migrate_202612231700 renamed the curtailment table after this file was applied: the file names the table as it was, dbt/grants.yml as it is.
+(_RENAMED,) = re.findall(r"^ALTER TABLE (public_data\.\w+) RENAME TO pv_curtailment;", (REPO / "db" / "migrate_202612231700_pv_curtailment_year.sql").read_text(encoding="utf-8"), re.M)
+OLD_CURTAILMENT = _RENAMED.split(".")[1]
+AT_APPLY = {view: {**spec, "from": _RENAMED if spec["from"] == "public_data.pv_curtailment" else spec["from"]} for view, spec in VIEWS.items()}
 
 
 def _code(sql):
@@ -70,7 +74,7 @@ def test_the_first_statement_refuses_any_server_but_the_warehouse_of_record_and_
     for message in ("these roles do not exist", "is not an inheriting member of pgdt_transform", "pgdt_transform lacks USAGE on canonical or public_data",
                     "these relations do not exist yet", "already exists; this migration never replaces a view"):
         assert code.index(message) < first_change, message
-    for view, spec in VIEWS.items():
+    for view, spec in AT_APPLY.items():
         assert f"ARRAY[{', '.join(repr(c) for c in spec['columns'])}]" in code[:first_change], view
         assert code.index(f"PERFORM 1 FROM {spec['from']} LIMIT 1;") < first_change
     for table in TABLES:
@@ -103,7 +107,7 @@ def test_it_strips_the_grants_canonicals_default_privileges_hand_the_new_views()
 def test_each_view_is_every_row_of_its_table_with_the_declared_columns_alone():
     code = _code(SQL)
     created = re.findall(r"CREATE VIEW (\S+) WITH [(]security_barrier = true[)] AS\s+SELECT ([^;]*?)\s+FROM ([^\s;]+);", code)
-    assert created == [(v, ", ".join(spec["columns"]), spec["from"]) for v, spec in VIEWS.items()]
+    assert created == [(v, ", ".join(spec["columns"]), spec["from"]) for v, spec in AT_APPLY.items()]
     assert len(re.findall(r"CREATE VIEW", code)) == 2
     for stmt in re.findall(r"CREATE VIEW[^;]*;", code):
         assert not re.search(r"JOIN|UNION|LIMIT|GROUP|WHERE|SELECT \*", stmt, re.I)
@@ -118,7 +122,7 @@ def test_the_curtailment_view_never_carries_the_actual_output():
 
 def test_the_tables_behind_the_views_are_never_granted_and_the_migration_asserts_it():
     granted = set(GRANTS["select"]).union(*GRANTS["select_by_migration"].values())
-    for spec in VIEWS.values():
+    for spec in [*VIEWS.values(), *AT_APPLY.values()]:
         assert not re.search(rf"GRANT[^;]*{re.escape(spec['from'])}\b", _before_assertions())
         assert spec["from"] not in granted
     code = _code(SQL)
@@ -127,7 +131,7 @@ def test_the_tables_behind_the_views_are_never_granted_and_the_migration_asserts
 
 def test_the_migration_asserts_the_views_columns_text_barrier_rows_and_grants():
     code = _code(SQL)
-    for view, spec in VIEWS.items():
+    for view, spec in AT_APPLY.items():
         assert f"IS DISTINCT FROM '{','.join(spec['columns'])}'" in code
         assert f"(SELECT count(*) FROM {view}) <> (SELECT count(*) FROM {spec['from']})" in code
     assert "security_barrier=true" in code and "the views are granted more than SELECT to pgdt_transform" in code
@@ -166,18 +170,18 @@ def _view_regexes():
 @pytest.mark.parametrize("which, deparsed", [
     (0, f"SELECT utility, ts, pv_potential_mw, fy FROM {ESTIMATES_SCHEMA}.pv_regional_gen;"),
     (0, f"SELECT pv_regional_gen.utility, pv_regional_gen.ts, pv_regional_gen.pv_potential_mw, pv_regional_gen.fy FROM {ESTIMATES_SCHEMA}.pv_regional_gen;"),
-    (1, "SELECT utility, ts, pv_curtail_mw FROM public_data.pv_curtailment_fy2024;"),
-    (1, "SELECT pv_curtailment_fy2024.utility, pv_curtailment_fy2024.ts, pv_curtailment_fy2024.pv_curtail_mw FROM public_data.pv_curtailment_fy2024;"),
+    (1, f"SELECT utility, ts, pv_curtail_mw FROM public_data.{OLD_CURTAILMENT};"),
+    (1, f"SELECT {OLD_CURTAILMENT}.utility, {OLD_CURTAILMENT}.ts, {OLD_CURTAILMENT}.pv_curtail_mw FROM public_data.{OLD_CURTAILMENT};"),
 ])
 def test_the_text_assertion_accepts_the_view_as_it_is_deparsed(which, deparsed):
     assert _view_regexes()[which].search(deparsed)
 
 
 @pytest.mark.parametrize("which, widened", [
-    (1, "SELECT utility, ts, pv_curtail_mw, pv_actual_mw FROM public_data.pv_curtailment_fy2024;"),
-    (1, "SELECT utility, ts, pv_actual_mw FROM public_data.pv_curtailment_fy2024;"),
-    (1, "SELECT utility, ts, pv_curtail_mw FROM public_data.pv_curtailment_fy2024 WHERE (true);"),
-    (1, "SELECT utility, ts, pv_curtail_mw FROM public.pv_curtailment_fy2024;"),
+    (1, f"SELECT utility, ts, pv_curtail_mw, pv_actual_mw FROM public_data.{OLD_CURTAILMENT};"),
+    (1, f"SELECT utility, ts, pv_actual_mw FROM public_data.{OLD_CURTAILMENT};"),
+    (1, f"SELECT utility, ts, pv_curtail_mw FROM public_data.{OLD_CURTAILMENT} WHERE (true);"),
+    (1, f"SELECT utility, ts, pv_curtail_mw FROM public.{OLD_CURTAILMENT};"),
     (0, f"SELECT utility, ts, pv_potential_mw, fy FROM {ESTIMATES_SCHEMA}.pv_regional_gen JOIN validation.station_key_map ON true;"),
     (0, f"SELECT utility, ts, pv_potential_mw FROM {ESTIMATES_SCHEMA}.pv_regional_gen;"),
 ])
