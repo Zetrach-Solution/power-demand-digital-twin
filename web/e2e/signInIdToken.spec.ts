@@ -50,8 +50,7 @@ async function signInWith(page: Page, claims: Claims) {
 const storedUsers = (page: Page) =>
   page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("oidc.user:")));
 
-const desktopOnly = (project: string) =>
-  test.skip(project !== "desktop", "the sign-in is the same on every layout");
+const desktopOnly = (project: string) => test.skip(project !== "desktop", "the sign-in is the same on every layout");
 
 test("(a) an ID token from the provider, for this client, in date and with the nonce sent: signed in", async ({
   page,

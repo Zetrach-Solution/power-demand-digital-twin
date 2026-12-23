@@ -25,7 +25,7 @@ import type {
 import { button } from "@/lib/controlStyles";
 import { cn } from "@/lib/utils";
 import { downloadFile } from "@/lib/export";
-import { nf } from "@/lib/time";
+import { hourParts, nf } from "@/lib/time";
 import { withMW } from "@/lib/units";
 import { useGrid } from "@/state/store";
 import { scenarioRunOf, withRun } from "@/state/url";
@@ -42,6 +42,7 @@ import {
   NEW_PART,
   ORDER_ROW,
   PARTS_MAX,
+  PROFILE_FILE,
   SHARE,
   alreadyRun,
   beyondCapacity,
@@ -64,6 +65,7 @@ import {
   outOfRange,
   partOf,
   partRows,
+  profileBlocked,
   projectOf,
   projectsAt,
   refreshedLine,
@@ -89,6 +91,16 @@ import {
   type PartRow,
   type Profile,
 } from "./whatIf";
+import {
+  SHAPE_BOUNDS,
+  fileBytesMax,
+  fiscalYearHours,
+  parseLoadProfile,
+  profileRefusal,
+  tooLarge,
+  type ProfileProblem,
+  type ProfileRule,
+} from "./customProfile";
 import { ScenarioHourly } from "./ScenarioHourly";
 import { CompareReport, type ComparedRunHead } from "./CompareReport";
 import { ScenarioReport } from "./ScenarioReport";
@@ -102,6 +114,19 @@ const FIELD_ROW: Record<Field, string> = {
   duration_h: "What-if, duration",
   round_trip_efficiency: "What-if, efficiency, field",
   non_firm_share: "What-if, connection, share",
+};
+
+/** Each problem of a custom profile's file as its copy row names it (#1930); a refusal with no row is "What-if, profile, file, refused, whole". */
+const PROBLEM_ROW: Record<ProfileRule, string> = {
+  number: "What-if, profile, file, number",
+  columns: "What-if, profile, file, columns",
+  below: "What-if, profile, file, below",
+  above: "What-if, profile, file, above",
+  count: "What-if, profile, file, count",
+  zero: "What-if, profile, file, zero",
+  size: "What-if, profile, file, size",
+  more: "What-if, profile, file, more",
+  refused: "What-if, profile, file, refused",
 };
 
 /** The two runs the address names for a comparison, in the order ticked; none when it does not name two. */
@@ -255,21 +280,24 @@ export function WhatIfTab() {
   const blocked = blockers(parts);
   const combined = parts.length > 1;
   // The control a blocker points at: its field's input, or for a problem of the order the part's kind or dispatch select.
-  const inputId = (b: Blocker) => `${id}-${b.position}-${"field" in b ? b.field : orderControl(b.rule)}`;
+  const inputId = (b: Blocker) =>
+    `${id}-${b.position}-${"field" in b ? b.field : "file" in b ? b.file : orderControl(b.rule)}`;
   // Why Run cannot run: each blocking field's row, after its part's row in a combined project, then each problem of the order after its part's row, each
   // list joined as the page's language joins a list.
   const list = new Intl.ListFormat(lang === "ja" ? "ja-JP" : "en-GB", { type: "conjunction" });
   const partRow = (position: number) => t("What-if, part", { n: nf(position + 1, lang, 0) });
   const fieldsBlocked = blocked.flatMap((b) => ("field" in b ? [b] : []));
   const orderBlocked = blocked.flatMap((b) => ("rule" in b ? [b] : []));
+  const filesBlocked = blocked.flatMap((b) => ("file" in b ? [b] : []));
+  const named = (position: number, row: string) => (combined ? `${partRow(position)} ${t(row)}` : t(row));
   const reason = [
     fieldsBlocked.length > 0 &&
       t("What-if, submit, blocked", {
-        fields: list.format(
-          fieldsBlocked.map(({ position, field }) =>
-            combined ? `${partRow(position)} ${t(FIELD_ROW[field])}` : t(FIELD_ROW[field]),
-          ),
-        ),
+        fields: list.format(fieldsBlocked.map(({ position, field }) => named(position, FIELD_ROW[field]))),
+      }),
+    filesBlocked.length > 0 &&
+      t("What-if, submit, profile", {
+        fields: list.format(filesBlocked.map(({ position }) => named(position, "What-if, profile, file"))),
       }),
     orderBlocked.length > 0 &&
       t("What-if, submit, order", {
@@ -287,7 +315,14 @@ export function WhatIfTab() {
   const shown = shownParts(submitted, run.data, focus);
   const loads = kpis.data ? loadConnectionsOf(kpis.data, focus, shown) : [];
   const refreshed = refreshedLine(run.data, built.data?.builtAt, t, lang);
-  const setPart = (i: number, p: Partial<Part>) => setParts(parts.map((q, j) => (j === i ? { ...q, ...p } : q)));
+  // A file is read after an await: the change goes to the parts as they are then.
+  const setPart = (i: number, p: Partial<Part>) => setParts((now) => now.map((q, j) => (j === i ? { ...q, ...p } : q)));
+  // The submit's refused hours of each custom profile, as rows of its file (#1930); the generic refusal stays for anything else.
+  const shapeRefused = profileRefusal(
+    submit.error,
+    parts.map((p) => (p.kind === "add_load" && p.profile === "custom" ? { header: p.upload?.header ?? false } : null)),
+  );
+  const generic = refused != null && !(refused === submit.error && shapeRefused && !shapeRefused.rest);
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -320,8 +355,14 @@ export function WhatIfTab() {
             reasonId={`${id}-reason`}
             combined={combined}
             tried={tried}
+            year={base.data?.weather_year}
+            refusedRows={shapeRefused?.parts.get(i) ?? []}
             lang={lang}
-            onChange={(q) => setPart(i, q)}
+            onChange={(q) => {
+              // A new file is a new profile: the refusal of the one before is no longer its.
+              if ("upload" in q) submit.reset();
+              setPart(i, q);
+            }}
             onRemove={() => {
               partFocus.current = focusAfterParts("remove", i, parts.length);
               setParts(parts.filter((_, j) => j !== i));
@@ -361,7 +402,7 @@ export function WhatIfTab() {
         )}
       </form>
       <div aria-live="polite" className="space-y-1">
-        {refused != null && (
+        {generic && (
           <p role="alert" data-testid="whatif-refused">
             {t(refusalRow(refused))}
           </p>
@@ -465,6 +506,8 @@ function PartFields({
   reasonId,
   combined,
   tried,
+  year,
+  refusedRows,
   lang,
   onChange,
   onRemove,
@@ -479,6 +522,10 @@ function PartFields({
   reasonId: string;
   combined: boolean;
   tried: boolean;
+  /** The served base case's weather year: its fiscal year's hours are the rows a custom profile needs. */
+  year: number | undefined;
+  /** The API's refusal of this part's custom profile, as rows of its file (`profileRefusal`). */
+  refusedRows: ProfileProblem[];
   lang: Lang;
   onChange: (p: Partial<Part>) => void;
   onRemove: () => void;
@@ -525,9 +572,9 @@ function PartFields({
           >
             <option value="flat">{t("What-if, profile, flat")}</option>
             <option value="demand">{t("What-if, profile, demand")}</option>
-            {/* Only a part that carries its own hourly values, a re-opened run's: the form has no upload. */}
-            {part.shape_kw && <option value="custom">{t("What-if, profile, custom")}</option>}
+            <option value="custom">{t("What-if, profile, custom")}</option>
           </select>
+          {profile === "custom" && year !== undefined && profileFile(year)}
           <label className="block" htmlFor={`${id}-connection`}>
             {t("What-if, connection")}
           </label>
@@ -575,6 +622,97 @@ function PartFields({
       )}
     </fieldset>
   );
+
+  /**
+   * The custom profile's file (#1930): a CSV read in the browser against the fiscal year's hours, then one line naming the file read, or its problems under
+   * the input with the API's refused rows, an alert the input is described by. A re-opened run's profile is kept, and says how many hours it carries.
+   */
+  function profileFile(fy: number) {
+    const hours = fiscalYearHours(fy);
+    const fileId = `${id}-${PROFILE_FILE}`;
+    const { upload, shape_kw } = part;
+    const problems = [...(upload?.problems ?? []), ...refusedRows];
+    const read = async (file: File | undefined) => {
+      if (!file) return;
+      const reading = { name: file.name, header: false, rows: 0, peakHour: null };
+      const big = tooLarge(file.size);
+      if (big) return onChange({ shape_kw: undefined, upload: { ...reading, problems: big } });
+      const got = parseLoadProfile(await file.text(), hours);
+      onChange(
+        "shape_kw" in got
+          ? {
+              shape_kw: got.shape_kw,
+              upload: {
+                ...reading,
+                header: got.header,
+                rows: got.shape_kw.length,
+                problems: [],
+                peakHour: got.peakHour,
+              },
+            }
+          : { shape_kw: undefined, upload: { ...reading, header: got.header, problems: got.problems } },
+      );
+    };
+    const n = (v: number) => nf(v, lang, 0);
+    const words = (p: ProfileProblem) =>
+      t(p.rule === "refused" && p.row === null ? "What-if, profile, file, refused, whole" : PROBLEM_ROW[p.rule], {
+        row: n(p.row ?? 0),
+        n: n(p.count ?? 0),
+        hours: n(hours),
+        min: n(SHAPE_BOUNDS.minimum),
+        max: n(SHAPE_BOUNDS.maximum),
+        bytes: n(fileBytesMax()),
+      });
+    const status =
+      upload && upload.peakHour !== null
+        ? t("What-if, profile, file, read", {
+            name: upload.name,
+            rows: n(upload.rows),
+            at: t("What-if, limiting, at", hourParts(upload.peakHour, lang)),
+          })
+        : !upload && shape_kw
+          ? t("What-if, profile, file, carried", { hours: n(shape_kw.length) })
+          : null;
+    const described = [`${fileId}-hint`, status && `${fileId}-status`, problems.length > 0 && `${fileId}-problems`]
+      .filter(Boolean)
+      .join(" ");
+    return (
+      <div>
+        <label className="block" htmlFor={fileId}>
+          {t("What-if, profile, file")}
+        </label>
+        <input
+          id={fileId}
+          type="file"
+          accept=".csv,text/csv"
+          className="block w-full text-xs"
+          onChange={(e) => void read(e.currentTarget.files?.[0])}
+          aria-invalid={problems.length > 0 || (tried && profileBlocked(part))}
+          aria-describedby={described}
+          data-testid="whatif-profile-file"
+        />
+        <p id={`${fileId}-hint`} className="mt-0.5 text-xs text-mute" data-testid="whatif-profile-hint">
+          {t("What-if, profile, file, hint", { hours: n(hours), year: String(fy) })}
+        </p>
+        {status && (
+          <p id={`${fileId}-status`} className="mt-0.5 text-xs" data-testid="whatif-profile-status">
+            {status}
+          </p>
+        )}
+        {problems.length > 0 && (
+          <div id={`${fileId}-problems`} role="alert" data-testid="whatif-profile-problems">
+            <ul className="mt-0.5 list-disc ps-4 text-xs">
+              {problems.map((p, k) => (
+                <li key={k} data-rule={p.rule}>
+                  {words(p)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   function numberField(f: Field, hint?: string) {
     const b = boundOf(kind, f);
