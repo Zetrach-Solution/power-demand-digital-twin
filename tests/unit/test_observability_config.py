@@ -3,7 +3,7 @@ svc_host_services that run it and its diagnosis surface on the data platform acc
 and user_host_services that the production and staging APIs send to, both with the one otelcol-agent.yaml. Read as files: no listener beyond the loopback, a Unix socket or the agent's port on its own Docker
 network, the socket's folder opened by an ACL to the named accounts alone, the retention flags, exactly the six attributes of decision 0058 point 4, a severity, an owner and a route for every alert
 (decision 0077), Grafana behind its login with read-only dashboards and no alerting of its own, and the units written disabled with a
-memory limit. What the rules do is tested by promtool (conf/observability/rules.test.yaml); here, that it names every rule. `promtool check
+memory limit. What the rules do is tested by promtool (conf/observability/rules.test.yaml and rules.burn-rate.test.yaml); here, that they name every rule. `promtool check
 config`, `promtool check rules` and `promtool test rules` run where promtool is on PATH, `amtool check-config` where amtool is,
 `otelcol-contrib validate` where otelcol-contrib is, and each is skipped elsewhere, but promtool and amtool in CI (the variable CI set), where a
 missing tool fails: the unit jobs put both on PATH (.github/actions/setup-prometheus-tools), so a green run proves the rules were tested.
@@ -67,7 +67,8 @@ def test_the_folder_holds_the_configuration_the_templates_and_the_dashboards_and
         "alertmanager.yml", "blackbox.targets.template.yml", "blackbox.yml", "dashboards/esi-host.json", "dashboards/members-api.json",
         "github-issue-title.tmpl", "grafana.ini",
         "grafana/dashboards/pgdt.yaml", "grafana/datasources/metrics-store.yaml", "healthchecks.scrape.template.yml", "otelcol-agent.yaml",
-        "otelcol-gateway.yaml", "prometheus.yml", "rules.test.yaml", "rules.yaml", "statsd-mapping.yml", "web-config.template.yml"]
+        "otelcol-gateway.yaml", "prometheus.yml", "rules.burn-rate.test.yaml", "rules.test.yaml", "rules.yaml", "statsd-mapping.yml",
+        "web-config.template.yml"]
     template = yaml.safe_load((OBS / "web-config.template.yml").read_text(encoding="utf-8"))
     assert list(template) == ["basic_auth_users"] and list(template["basic_auth_users"]) == ["pgdt"]
     assert template["basic_auth_users"]["pgdt"].startswith("$2y$10$REPLACE")                       # a placeholder, never a real hash
@@ -306,10 +307,13 @@ def test_every_alert_names_its_own_section_of_the_alert_runbook():
         assert re.findall(r"(?m)^### (.+)$", section) == PARTS, name
 
 
+PROMTOOL_TESTS = {name: yaml.safe_load((OBS / name).read_text(encoding="utf-8")) for name in ("rules.test.yaml", "rules.burn-rate.test.yaml")}
+TEST_GROUPS = [g for tests in PROMTOOL_TESTS.values() for g in tests["tests"]]
+
+
 def test_every_promtool_case_carries_the_runbook_url_of_the_alert_it_tests():
     """promtool compares exp_annotations exactly, so each firing case holds the rule's annotations; checked here where promtool is absent."""
-    tests = yaml.safe_load((OBS / "rules.test.yaml").read_text(encoding="utf-8"))
-    cases = [(t["alertname"], a) for g in tests["tests"] for t in g.get("alert_rule_test", []) for a in t["exp_alerts"]]
+    cases = [(t["alertname"], a) for g in TEST_GROUPS for t in g.get("alert_rule_test", []) for a in t["exp_alerts"]]
     assert cases
     for name, case in cases:
         assert set(case["exp_annotations"]) == {"summary", "runbook_url"}, name
@@ -460,11 +464,18 @@ def test_the_allowlist_keeps_exactly_the_six_attributes_on_the_pipeline_that_rec
 
 
 def test_promtools_unit_tests_name_every_alert_and_every_recorded_series():
-    """rules.test.yaml is promtool's (`promtool test rules`); a rule it never names is a rule nothing tests."""
-    tests = yaml.safe_load((OBS / "rules.test.yaml").read_text(encoding="utf-8"))
-    assert tests["rule_files"] == ["rules.yaml"]
-    named = {t["alertname"] for g in tests["tests"] for t in g.get("alert_rule_test", [])}
-    exprs = " ".join(t["expr"] for g in tests["tests"] for t in g.get("promql_expr_test", []))
+    """rules.test.yaml and rules.burn-rate.test.yaml are promtool's (`promtool test rules`); a rule neither names is a rule nothing tests.
+    The burn-rate file evaluates every 5 minutes (#1923: its cases span up to 30 hours, and every minute overran the run's timeout in CI);
+    none of its alerts has a `for`, and every eval_time is on that step."""
+    assert {name: tests["rule_files"] for name, tests in PROMTOOL_TESTS.items()} == dict.fromkeys(PROMTOOL_TESTS, ["rules.yaml"])
+    assert [tests["evaluation_interval"] for tests in PROMTOOL_TESTS.values()] == ["1m", "5m"]
+    burn = PROMTOOL_TESTS["rules.burn-rate.test.yaml"]["tests"]
+    for t in (t for g in burn for t in g.get("alert_rule_test", [])):
+        assert "for" not in ALERTS[t["alertname"]], t["alertname"]
+        value, unit = re.fullmatch(r"(\d+)([mh])", t["eval_time"]).groups()
+        assert int(value) * SECONDS[unit] % 300 == 0, t
+    named = {t["alertname"] for g in TEST_GROUPS for t in g.get("alert_rule_test", [])}
+    exprs = " ".join(t["expr"] for g in TEST_GROUPS for t in g.get("promql_expr_test", []))
     assert named == set(ALERTS)
     for rule in (r for g in RULES["groups"] for r in g["rules"] if "record" in r):
         assert re.search(rf"(?<![\w:]){re.escape(rule['record'])}(?![\w:])", exprs), rule["record"]
@@ -760,6 +771,7 @@ def test_ci_installs_the_metrics_stores_own_prometheus_and_caches_both_tools_by_
     ["check", "config", "--syntax-only", "prometheus.yml"],
     ["check", "rules", "rules.yaml"],
     ["test", "rules", "rules.test.yaml"],                                                          # the alerts' firing cases and near misses
+    ["test", "rules", "rules.burn-rate.test.yaml"],                                                # the burn-rate rows', each run its own timeout
 ])
 def test_promtool_accepts_the_configuration_and_the_rules_and_their_unit_tests_pass(args):
     r = subprocess.run([_required("promtool"), *args], capture_output=True, text=True, cwd=OBS, timeout=60)
