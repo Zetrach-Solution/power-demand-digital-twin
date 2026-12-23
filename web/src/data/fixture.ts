@@ -141,6 +141,14 @@ export const CLAIM_ID = "headroom-indicative";
 export const FIXTURE_RUN_ID = "stage2_pvaware_fy2024_fixture";
 /** A unit the build could neither outline nor place: its feature has null geometry and nothing is drawn. */
 export const NOT_DRAWN = "AREA_B/S16";
+/**
+ * Two neighbours of one municipality whose free-text names run past one line and differ only in their last word, as register names can: a page that cuts a name with an ellipsis
+ * shows them as the same text. Every other unit keeps its short name.
+ */
+export const LONG_NAMES: Record<string, string> = {
+  "AREA_B/S10": "Substation Higashi-Kawaguchi Riverside Industrial Park North",
+  "AREA_B/S11": "Substation Higashi-Kawaguchi Riverside Industrial Park South",
+};
 
 /** The fixture's own knowledge of which estimate layer an area is on. It decides which kinds exist; since decision 0038 the tier is served to every audience. */
 const LAYER_OF_AREA: Layer[] = ["z1", "z1s", "z2"];
@@ -158,7 +166,7 @@ function makeUnits(): Unit[] {
       const key = `${area}/S${String(i + 1).padStart(2, "0")}`;
       units.push({
         key,
-        name: `Substation ${"ABC"[a]}-${String(i + 1).padStart(2, "0")}`,
+        name: LONG_NAMES[key] ?? `Substation ${"ABC"[a]}-${String(i + 1).padStart(2, "0")}`,
         area,
         municipality: `Town ${"ABC"[a]}${row + 1}`,
         municipalityCode: `${20 + a}10${row}`,

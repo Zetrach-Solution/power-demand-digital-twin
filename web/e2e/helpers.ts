@@ -33,6 +33,32 @@ export const openNational = async (page: Page, url = "/map?lang=en") => {
   await mapArrives(page);
 };
 
+/**
+ * The text the page cuts (WCAG 2.2 SC 1.4.10): every drawn leaf whose text overflows a box that hides it or ends it with an ellipsis, as its first 60 characters. Screen-reader-only
+ * text and the status bar's one line (which offers "Show all" when it shortens) are cut on purpose and are left out. `within` narrows the walk to one part of the page.
+ */
+export async function clipped(page: Page, within = "body"): Promise<string[]> {
+  return page.evaluate((within) => {
+    const out: string[] = [];
+    document.querySelectorAll<HTMLElement>(`${within} *`).forEach((el) => {
+      if (!el.offsetParent || el.children.length > 0) return;
+      // The status bar is one line that shortens its statement by an ellipsis on purpose, and offers "Show all" when it does.
+      if (
+        el.closest('[data-testid="status-bar"]') &&
+        document.querySelector('[data-testid="status-show-all"]')?.checkVisibility()
+      )
+        return;
+      const text = (el.textContent ?? "").trim();
+      if (!text) return;
+      const cs = getComputedStyle(el);
+      if (cs.position === "absolute" && el.clientWidth <= 1) return; // screen-reader-only text is clipped on purpose
+      if (el.scrollWidth > el.clientWidth + 1 && (cs.overflow !== "visible" || cs.textOverflow === "ellipsis"))
+        out.push(text.slice(0, 60));
+    });
+    return out;
+  }, within);
+}
+
 /** On a phone one region shows at a time, switched by the segmented control; this switches to one. Elsewhere every region is already visible. */
 export const show = async (page: Page, region: "map" | "function" | "time" | "display") => {
   // Display's panel of the net-flow map's tools lies over the map's top left, or over the phone's sheet: it is the function region while it is open, and anything else is reached by

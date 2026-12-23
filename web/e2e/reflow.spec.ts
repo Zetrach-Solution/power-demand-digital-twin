@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "./base";
-import { show } from "./helpers";
+import { expect, test } from "./base";
+import { clipped, show } from "./helpers";
 
 // Reflow at a tablet width (768) and at 200 percent browser zoom on a 1440 desktop (a 720 x 450 CSS viewport): nothing is clipped, the page needs no horizontal
 // scroll (the map pans inside itself), and every main control can be reached (scrolled into view and inside the viewport).
@@ -12,28 +12,6 @@ const CONTROLS: Record<string, string[]> = {
   "/map": ["lang-switch", "map-search-input", "cursor-slider", "area-all", "series-net", "layer-service-areas"],
   "/map?layer=headroom": ["lang-switch", "map-search-input", "cursor-slider", "area-all", "export"],
 };
-
-async function clipped(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const out: string[] = [];
-    document.querySelectorAll<HTMLElement>("body *").forEach((el) => {
-      if (!el.offsetParent || el.children.length > 0) return;
-      // The status bar is one line that shortens its statement by an ellipsis on purpose, and offers "Show all" when it does.
-      if (
-        el.closest('[data-testid="status-bar"]') &&
-        document.querySelector('[data-testid="status-show-all"]')?.checkVisibility()
-      )
-        return;
-      const text = (el.textContent ?? "").trim();
-      if (!text) return;
-      const cs = getComputedStyle(el);
-      if (cs.position === "absolute" && el.clientWidth <= 1) return; // screen-reader-only text is clipped on purpose
-      if (el.scrollWidth > el.clientWidth + 1 && (cs.overflow !== "visible" || cs.textOverflow === "ellipsis"))
-        out.push(text.slice(0, 60));
-    });
-    return out;
-  });
-}
 
 for (const size of SIZES)
   for (const lang of ["en", "ja"] as const)
