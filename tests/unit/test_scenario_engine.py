@@ -19,10 +19,11 @@ from pddt_scenarios.d3_added_storage import AddStorage
 from pddt_scenarios.engine import (
     EFFICIENCY_PERCENT,
     LOAD_CURTAILED,
+    ONE_AT_A_TIME,
     STORAGE_BACKED,
     SWEEP_KPIS,
     SWEEP_PERCENT,
-    efficiency_sweep,
+    one_at_a_time,
     run,
     sweep,
 )
@@ -512,40 +513,44 @@ def test_a_spec_with_a_type_without_a_size_field_or_with_no_part_has_no_curve(
     assert sweep(base, _spec(AddLoad(station_id="S1", size_kw=60))) == {}
 
 
+def _efficiency_rows(base: BaseCase, spec: ScenarioSpec) -> dict[str, float]:
+    return {k: v for k, v in one_at_a_time(base, spec).items() if k.startswith("efficiency.")}
+
+
 def test_the_efficiency_sensitivity_names_its_points_and_skips_the_one_entered():
     base = _station()
     pv, store = (
         AddPV(station_id="S1", size_kw=150),
         AddStorage(station_id="S1", power_kw=30, duration_h=2, round_trip_efficiency=0.9),
     )
-    rows = efficiency_sweep(base, _spec(pv, store))
+    rows = _efficiency_rows(base, _spec(pv, store))
     kpis = [k for k in SWEEP_KPIS if k != LOAD_CURTAILED]
     assert set(rows) == {f"efficiency.{p}.{k}" for p in (80, 85, 95, 100) for k in kpis}
     at_80 = run(base, _spec(pv, store.model_copy(update={"round_trip_efficiency": 0.8}))).kpis
     assert {k: rows[f"efficiency.80.{k}"] for k in kpis} == {k: at_80[k] for k in kpis}
     # Two stores entered at different efficiencies: no point is either's alone, so every point runs.
     other = store.model_copy(update={"round_trip_efficiency": 0.8})
-    assert {k.split(".")[1] for k in efficiency_sweep(base, _spec(pv, store, other))} == {
+    assert {k.split(".")[1] for k in _efficiency_rows(base, _spec(pv, store, other))} == {
         str(p) for p in EFFICIENCY_PERCENT
     }
 
 
 def test_a_spec_without_storage_has_no_efficiency_sensitivity():
     base = _station()
-    assert efficiency_sweep(base, _spec()) == {}
-    assert efficiency_sweep(base, _spec(AddPV(station_id="S1", size_kw=150))) == {}
+    assert _efficiency_rows(base, _spec()) == {}
+    assert _efficiency_rows(base, _spec(AddPV(station_id="S1", size_kw=150))) == {}
 
 
 def test_the_100_point_is_a_run_entered_at_1():
     base = _station()
     store = AddStorage(station_id="S1", power_kw=30, duration_h=2, round_trip_efficiency=0.85)
     lossless = run(base, _spec(store.model_copy(update={"round_trip_efficiency": 1.0}))).kpis
-    rows = efficiency_sweep(base, _spec(store))
+    rows = _efficiency_rows(base, _spec(store))
     assert {k: rows[f"efficiency.100.{k}"] for k in SWEEP_KPIS if k in lossless} == {
         k: lossless[k] for k in SWEEP_KPIS if k in lossless
     }
     # Entered at the default, lossless: the 100 point is the run's own and is skipped.
-    assert "efficiency.100.overload_hours" not in efficiency_sweep(
+    assert "efficiency.100.overload_hours" not in _efficiency_rows(
         base, _spec(store.model_copy(update={"round_trip_efficiency": 1.0}))
     )
 
@@ -555,11 +560,96 @@ def test_a_lower_efficiency_never_lowers_a_peak_shaving_stores_overload_energy(
     base: BaseCase, load: float, power: float, duration: float
 ):
     store = AddStorage(station_id="S1", power_kw=power, duration_h=duration, dispatch="peak_shave")
-    rows = efficiency_sweep(base, _spec(AddLoad(station_id="S1", size_kw=load), store))
+    rows = _efficiency_rows(base, _spec(AddLoad(station_id="S1", size_kw=load), store))
     energy = [rows[f"efficiency.{p}.overload_energy_kwh"] for p in EFFICIENCY_PERCENT[:-1]]
     energy.append(
         run(base, _spec(AddLoad(station_id="S1", size_kw=load), store)).kpis["overload_energy_kwh"]
     )
+    assert all(lower >= higher - 1e-6 for lower, higher in zip(energy, energy[1:], strict=False))
+
+
+def _rows(rows: dict[str, float], prefix: str) -> dict[str, float]:
+    return {k.removeprefix(prefix): v for k, v in rows.items() if k.startswith(prefix)}
+
+
+def _kept(spec: ScenarioSpec) -> dict[str, float]:
+    kpis = run(_station(), spec).kpis
+    return {k: kpis[k] for k in SWEEP_KPIS if k in kpis}
+
+
+def test_the_duration_sensitivity_is_a_run_at_half_and_one_and_a_half_times_each_stores_own():
+    load = AddLoad(station_id="S1", size_kw=60)
+    a = AddStorage(station_id="S1", power_kw=30, duration_h=2, dispatch="peak_shave")
+    b = AddStorage(station_id="S1", power_kw=10, duration_h=4)
+    rows = one_at_a_time(_station(), _spec(load, a, b))
+    for percent in (50, 150):
+        moved = [s.model_copy(update={"duration_h": s.duration_h * percent / 100}) for s in (a, b)]
+        assert _rows(rows, f"duration.{percent}.") == _kept(_spec(load, *moved))
+
+
+def test_the_profile_sensitivity_runs_every_added_load_with_the_other_profile():
+    flat = AddLoad(station_id="S1", size_kw=60)
+    shaped = AddLoad(station_id="S1", size_kw=20, profile="demand")
+    rows = one_at_a_time(_station(), _spec(flat, shaped))
+    other = [
+        flat.model_copy(update={"profile": "demand"}),
+        shaped.model_copy(update={"profile": "flat"}),
+    ]
+    assert _rows(rows, "profile.other.") == _kept(_spec(*other))
+
+
+def test_the_non_firm_sensitivity_skips_the_share_entered_and_leaves_firm_loads_as_entered():
+    firm = AddLoad(station_id="S1", size_kw=30)
+    flexible = AddLoad(station_id="S1", size_kw=40, connection="flexible", non_firm_share=0.5)
+    rows = one_at_a_time(_station(), _spec(firm, flexible))
+    assert {k.split(".")[1] for k in rows if k.startswith("non_firm.")} == {"100"}
+    at_1 = flexible.model_copy(update={"non_firm_share": 1.0})
+    assert _rows(rows, "non_firm.100.") == _kept(_spec(firm, at_1))
+
+
+def test_an_input_without_a_part_gives_no_rows():
+    assert {i.prefix for i in ONE_AT_A_TIME} == {"efficiency", "duration", "profile", "non_firm"}
+    assert one_at_a_time(_station(), _spec()) == {}
+    assert one_at_a_time(_station(), _spec(AddPV(station_id="S1", size_kw=150))) == {}
+    firm = one_at_a_time(_station(), _spec(AddLoad(station_id="S1", size_kw=30)))
+    assert {k.split(".")[0] for k in firm} == {"profile"}
+
+
+def test_a_point_its_model_refuses_or_a_shape_that_cannot_be_built_is_left_out():
+    # 150 percent of 20 hours is past D3's 24-hour bound: left out, never clipped to 24.
+    store = AddStorage(station_id="S1", power_kw=30, duration_h=20)
+    rows = one_at_a_time(_station(), _spec(store))
+    assert {k.split(".")[1] for k in rows if k.startswith("duration.")} == {"50"}
+    # Demand never above zero: a flat load has no demand profile to take, so the profile point is left out.
+    hours = np.zeros(DAYS * 24)
+    dark = BaseCase("S1", hours - 10.0, hours - 10.0, hours, 100)
+    assert one_at_a_time(dark, _spec(AddLoad(station_id="S1", size_kw=10))) == {}
+
+
+@given(base_cases(), _size, _size, st.floats(min_value=0.05, max_value=1))
+def test_a_higher_non_firm_share_never_raises_the_overload_energy(
+    base: BaseCase, firm: float, flexible: float, share: float
+):
+    spec = _spec(
+        AddLoad(station_id=base.station_id, size_kw=firm),
+        AddLoad(
+            station_id=base.station_id,
+            size_kw=flexible,
+            connection="flexible",
+            non_firm_share=share,
+        ),
+    )
+    rows = one_at_a_time(base, spec)
+    entered = run(base, spec).kpis["overload_energy_kwh"]
+    by_share = sorted(
+        [(share, entered)]
+        + [
+            (p / 100, rows[f"non_firm.{p}.overload_energy_kwh"])
+            for p in (50, 100)
+            if f"non_firm.{p}.overload_energy_kwh" in rows
+        ]
+    )
+    energy = [e for _, e in by_share]
     assert all(lower >= higher - 1e-6 for lower, higher in zip(energy, energy[1:], strict=False))
 
 
