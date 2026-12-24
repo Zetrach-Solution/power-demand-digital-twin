@@ -170,8 +170,6 @@ vars:
       public_data:
         future_pop_mesh_1km: data_engineer
         grid_capacity_norm: data_engineer
-        isj_chomoku: estimation
-        isj_city: estimation
         kyuden_grid_capacity: data_engineer
         msm_site: platform
         msm_surface_repday: data_engineer
