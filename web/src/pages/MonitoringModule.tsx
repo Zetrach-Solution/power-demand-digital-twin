@@ -254,7 +254,11 @@ function StatusView({ lang, qs, bundleState }: { lang: Lang; qs: string; bundleS
                       <span className="block font-semibold">{name(r.area)}</span>
                       <span className="block text-xs">{state(r)}</span>
                     </span>
-                    <span className="shrink-0 text-right text-xs tabular-nums">
+                    {/* No header row on a phone: the column's own row names the figure, above it, so the n is never bare (spec-monitoring.md §3). */}
+                    <span className="max-w-[45%] shrink-0 text-right text-xs tabular-nums">
+                      <span className="block text-mute" data-testid={`monitoring-whole-label-${r.area}`}>
+                        {t("Monitoring, grid, whole-station")}
+                      </span>
                       <Count c={r.whole} lang={lang} id={`monitoring-whole-${r.area}`} />
                     </span>
                   </button>
