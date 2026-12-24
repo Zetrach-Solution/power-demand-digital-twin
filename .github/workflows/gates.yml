@@ -158,6 +158,16 @@ jobs:
       - name: types
         run: npm run typecheck
 
+      # The image builds from what conf/gateway/Dockerfile.web copies, not from this checkout: on 2026-12-24 its tsc read tests/fixtures/ and `build images` was red on
+      # main for 12 h while this job passed (#2069). tsc's own list of the build's inputs must lie in those folders (node_modules and the TypeScript lib aside). It runs
+      # here after `npm ci`: seconds, no new job.
+      - name: the image build reads only files its Dockerfile copies
+        run: |
+          set -euo pipefail
+          files="$(npx tsc -p tsconfig.build.json --listFilesOnly)"
+          outside="$(grep -v '/node_modules/' <<<"$files" | grep -Ev "^${GITHUB_WORKSPACE}/(web|docs/product/copy|dt|db/pub)/" || true)"
+          [ -z "$outside" ] || { p='::error::outside the web image build context: '; printf '%s\n' "$p${outside//$'\n'/$'\n'$p}"; exit 1; }
+
       - name: lint
         run: npm run lint
 
