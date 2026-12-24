@@ -277,21 +277,24 @@ def test_an_area_screening_at_2500_stations_of_one_area_runs_in_one_run_area_wit
     assert n == AREA_STATIONS and took < RUN_AREA_LIMIT_S
 
 
-ARBITRAGE_AREA_LIMIT_S = 30 * 60  # #2073's stop rule: half the DAG's limit, so a slower host still fits
+ARBITRAGE_AREA_LIMIT_S = 30 * 60  # #2073's stop rule at AREA_STATIONS: half the DAG's limit, so a slower host still fits
+# A tenth of an area (#2077): run_area's one append of AREA_STATIONS stations' hourly rows peaks near 15 GB, so a second such test beside the one above,
+# on another xdist worker, outgrew the 16 GB runner and stalled the unit job. Each station runs alone (`station_spec`), so the wall time scales by station.
+ARBITRAGE_STATIONS = AREA_STATIONS // 10
 
 
-def test_a_battery_siting_screening_at_2500_stations_shares_one_curve_and_runs_in_one_run_area_within_its_limit(
+def test_a_battery_siting_screening_shares_one_curve_and_runs_in_one_run_area_at_a_rate_within_its_limit(
     catalog: SqlCatalog, client: MlflowClient
 ):
-    """Battery siting (#2073): one arbitrage store at every counted substation of one area, the run's one price curve sent once at spec level,
-    is one run_area on the synthetic source; every station trades the same curve, so a station's KPIs are those of its store carrying the curve.
-    The wall time is printed (pytest -s), the measure the pull request states against the DAG's 60-minute run_area limit."""
+    """Battery siting (#2073): one arbitrage store at every station of one area, the run's one price curve sent once at spec level, is one
+    run_area on the synthetic source; every station trades the same curve, so a station's KPIs are those of its store carrying the curve.
+    The wall time and its rate at AREA_STATIONS are printed (pytest -s), the measure the pull request states against the DAG's 60-minute run_area limit."""
     import time
 
     day = [10.0] * 11 + [2.0, 1.0, 2.0] + [10.0] * 4 + [30.0, 40.0, 30.0] + [10.0] * 3
     price = (day * (HOURS // 24))[:HOURS]
     store = {"type": "add_storage", "power_kw": 50, "duration_h": 2, "round_trip_efficiency": 0.9, "dispatch": "arbitrage"}
-    mods = [{**store, "station_id": f"kanto-{i}"} for i in range(AREA_STATIONS)]
+    mods = [{**store, "station_id": f"kanto-{i}"} for i in range(ARBITRAGE_STATIONS)]
     spec = ScenarioSpec.model_validate(
         {"base_case": {"model_name": "m", "weather_year": 2024}, "modifications": mods, "price_yen_per_kwh": price}
     )
@@ -302,8 +305,9 @@ def test_a_battery_siting_screening_at_2500_stations_shares_one_curve_and_runs_i
     started = time.perf_counter()
     n = job.run_area(run_id, "kanto", store=runs, catalog=catalog, source=source, client=client)
     took = time.perf_counter() - started
-    print(f"run_area at {n} arbitrage stations of one area on one price curve: {took:.1f} s on the synthetic source")
-    assert n == AREA_STATIONS and took < ARBITRAGE_AREA_LIMIT_S
+    at_area = took * AREA_STATIONS / n
+    print(f"run_area at {n} arbitrage stations of one area on one price curve: {took:.1f} s on the synthetic source, {at_area:.1f} s at {AREA_STATIONS}")
+    assert n == ARBITRAGE_STATIONS and at_area < ARBITRAGE_AREA_LIMIT_S
     resolved = ResolvedBaseCase.from_run(tracking.find_run(run_id, client))
     one = ScenarioSpec.model_validate(
         {"base_case": {"model_name": "m", "weather_year": 2024}, "modifications": [{**mods[7], "price_yen_per_kwh": price}]}
