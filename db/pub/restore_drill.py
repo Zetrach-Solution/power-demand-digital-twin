@@ -15,14 +15,15 @@ rootless daemon). The publication database:
   2. check the dump's sha256 against manifest.json;
   3. start a container from the image the manifest names (pgdt_pub_drill: labelled pgdt.throwaway=true, no network, no published port, only its own anonymous data
      volume), create the roles from roles.sql, pg_restore the dump;
-  4. compare the sha256 the restored database records for pub_001 to pub_011 (at or below Flyway's baseline: Flyway does not checksum them) with manifest.json and
-     the files here (`apply_pub.recorded_form`); a version above it, from Flyway's history, by presence only (`flyway validate` checks its checksum), and Flyway applies next any the archive lacks (migrate.py --target pub);
+  4. compare Flyway's history in the restored copy with the running pgdt_pub's (apply_pub.history, read-only there): the copy's must be the start of the
+     running one's, rows applied since the archive are a note; manifest.json's `migrations` is never read, so an archive of any age is drillable, and
+     `flyway validate` (the rehearsal's) checks the checksums against the files;
   5. count the rows of every table in the backup's schemas (archive_pub.SCHEMAS), here and in the running pgdt_pub (read-only). A table missing here, or more rows here than there, fails;
      fewer rows here is information only: the live database may have been loaded since the archive was taken.
   With --rehearse-handover (#832; by hand, never by the timer), and only when the copy came back whole, pgdt_pub's Flyway handover is then rehearsed on
-  the copy as the warehouse's is (steps 6 to 10 below), with db/flyway/handover_pub.sql run as the administrative role, db/flyway/pub.toml and the files
+  the copy as the warehouse's is (steps 6 to 9 below), with db/flyway/handover_pub.sql run as the administrative role, db/flyway/pub.toml and the files
   above its baseline, the same release flags, and the same checks (on a copy already handed over, the release's Flyway step alone: handover_pub.sql
-  is not re-applied); the ledger's versions are pub_NNN. The copy is a fresh server of the archive's image,
+  is not re-applied); its versions print as pub_NNN. The copy is a fresh server of the archive's image,
   listening on its own loopback, so it has no pg_hba.conf step.
 Keycloak's database (--keycloak STACK, a stack whose store is PostgreSQL; the identity's compose file names the database, its user and its image):
   1. open only keycloak.dump and manifest.json of the newest <STACK>-<stamp>.7z with the key (the JSON files of the export, which hold names and e-mail addresses,
@@ -59,9 +60,8 @@ then the release's Flyway step, whose migrate must apply exactly the files above
   9. run the official Flyway image, pinned by digest (FLYWAY_IMAGE), in the copy's own network namespace (--network container:pgdt_wh_drill: no network, no
      port) against 127.0.0.1, with db/flyway/warehouse.toml and the files above its baseline: info, baseline (the toml's), then the release's own
      sequence with its own flags (db/flyway/migrate.py's release_flags): validate, migrate (every file above it) and info; then a second migrate that
-     must apply nothing; the password reaches Flyway by environment name;
- 10. pgdt_pub's alone: check that its metadata.schema_migrations is a view that lists the rows it listed before and the versions Flyway applied.
-     The warehouse's versions are Flyway's own history, which step 9's migrate is held to (#1762).
+     must apply nothing; the password reaches Flyway by environment name. The versions are Flyway's own history, which the migrate is held to
+     (#1762 for the warehouse, #2011 for pgdt_pub).
 With --upgrade-to 18 --upgrade-image TAG --new-image TAG (#786; by hand, never by the timer), the copy lives on the labelled named volume pgdt_wh_drill_data,
 mounted at the 16 PGDATA as the record's data volume is, and only when it came back whole is the major upgrade of the production cut rehearsed on it.
 With --build, the three images it runs are built first, --no-cache, before anything is restored (db/build_image.py's rehearsal_commands): the 18
@@ -231,22 +231,18 @@ def compare(restored, live):
     return failures, notes
 
 
-def compare_migrations(done, manifest_migrations, repo):
-    """(failures, notes): {version: sha256} the restored database records (`apply_pub.applied`), manifest.json's `version|sha256` lines, and {version: f} for the repository's files, f(recorded sha256) being "disk", "LF", "CRLF" or None
-    (`apply_pub.recorded_form`): a hash equal in either line-end form is a note, any other is a failure. A version Flyway applied (sha256 "") counts by presence: its checksum is `flyway validate`'s."""
-    listed = {str(m) for m in manifest_migrations or []}
-    legacy = bool(listed) and not any(m.endswith("|") for m in listed)   # written before Flyway's versions entered the manifest (#922)
-    recorded = {f"{v}|{h}" for v, h in done.items() if h or not legacy}
-    failures = ["manifest.json lists no migrations"] if not listed else [] if recorded == listed else [
-        f"the restored database records {sorted(recorded - listed)} that manifest.json does not list, and lacks {sorted(listed - recorded)}"]
-    forms = {v: repo[v](h) for v, h in sorted(done.items()) if v in repo and h}
-    failures += [f"{v}: recorded with a different hash than the file in this repository" for v, form in forms.items() if form is None]
-    notes = [f"{v}: recorded with {form} line ends, the file here has the other; the content is the same" for v, form in forms.items() if form not in (None, "disk")]
-    notes += [f"{v}: in this repository, not in the archive: a recovery applies it next" for v in sorted(repo) if v not in done]
-    notes += [f"{v}: recorded in the archive, with no file in this checkout" for v in sorted(done) if v not in repo]
-    flyway = [v for v, h in sorted(done.items()) if not h]
-    notes += [f"{', '.join(flyway)}: in Flyway's history, whose checksums `flyway validate` checks, not this drill" + ("; this manifest predates their listing" if legacy else "")] if flyway else []
-    return failures, notes
+def compare_migrations(restored, live):
+    """(failures, notes) from Flyway's history (`apply_pub.history`, "version|type|checksum") of the restored copy and of the running database. The copy's
+    must be the start of the running one's: a row it holds that the running database does not hold there fails; rows applied since the archive are a note.
+    A copy with no history predates the handover, which --rehearse-handover rehearses: a note."""
+    if not restored:
+        return [], ["the restored copy holds no Flyway history: it predates the handover (--rehearse-handover rehearses it)"]
+    differ = next((i for i, row in enumerate(restored) if i >= len(live) or live[i] != row), None)
+    if differ is not None:
+        return [f"row {differ + 1} of the restored copy's Flyway history is {restored[differ]}, the running database's is "
+                f"{live[differ] if differ < len(live) else 'absent'}"], []
+    newer = [row.split("|")[0] for row in live[len(restored):]]
+    return [], [f"applied in the running database since the archive: {', '.join(newer)}"] if newer else []
 
 
 # ---- the Keycloak drill (--keycloak STACK) ----------------------------------------------------------------------------------------------------
@@ -831,8 +827,6 @@ WH_PORT = 5432                                   # the copy's server port, the w
 # Whether the copy already holds Flyway's history: a copy of a record handed over before its backup was taken (the warehouse's, 2026-12-10).
 HAS_HISTORY_SQL = "SELECT 'history|' || (to_regclass('metadata.flyway_schema_history') IS NOT NULL)::text;"
 HISTORY_SQL = "SELECT type || '|' || coalesce(version, '') FROM metadata.flyway_schema_history WHERE success ORDER BY installed_rank;"
-LEDGER_SQL = "SELECT 'version|' || version FROM metadata.schema_migrations ORDER BY 1;"
-LEDGER_KIND_SQL = "SELECT 'kind|' || relkind::text FROM pg_class WHERE oid = 'metadata.schema_migrations'::regclass;"
 # The statements below name db/flyway/migrate.py's MIGRATOR_ROLE as written, pgdt_migrator, so that none is built by string formatting (ruff's
 # S608); a test holds the name equal to MIGRATOR_ROLE.
 # What pgdt_migrator owns per schema after the handover (it owned nothing before: the handover creates it): relations, functions and schemas.
@@ -859,7 +853,7 @@ def flyway_pinned():
 
 def rehearsal(target):
     """What a target's handover rehearsal runs on (db/flyway/migrate.py's TARGETS): the drill copy, the handover file, the superuser and database of
-    the copy's sessions, how the ledger writes a version, and whether pg_hba.conf takes production's admit step. The warehouse's copy carries the
+    the copy's sessions, how a version prints, and whether pg_hba.conf takes production's admit step. The warehouse's copy carries the
     record's pg_hba.conf, which rejects pgdt_migrator over TCP; the publication database's copy is a fresh server of the archive's image, whose
     own pg_hba.conf admits a TCP login, so it takes none."""
     if target == "warehouse":
@@ -933,15 +927,11 @@ def history(target="warehouse"):
     return [(k, int(v)) for k, v in rows]
 
 
-def ledger(target="warehouse"):
-    return {line.split("|", 1)[1] for line in copy_sql(target, LEDGER_SQL).splitlines() if line.startswith("version|")}
-
-
 def rehearse_handover(step, target="warehouse"):
-    """Rehearse the target's Flyway handover on its drill copy (the docstring's steps 6 to 10; #552 for the warehouse, #832 for pgdt_pub). On a copy
+    """Rehearse the target's Flyway handover on its drill copy (the docstring's steps 6 to 9; #552 for the warehouse, #832 for pgdt_pub). On a copy
     that already holds Flyway's history (handed over before its backup was taken) no baseline is run: the warehouse's file is applied twice, the second
     moving nothing (#1608), then the release's Flyway step on the files above the baseline the history lacks. Every failure stops the drill naming its
-    step; the caller removes the copy. The versions Flyway applied in this run, as the ledger writes them."""
+    step; the caller removes the copy. The versions Flyway applied in this run, as the target prints them."""
     r = rehearsal(target)
     copy, handover, version = r["container"], r["handover"], r["version"].format
     handed_over = wh_pairs(copy_sql(target, HAS_HISTORY_SQL)).get("history") == "true"
@@ -962,7 +952,6 @@ def rehearse_handover(step, target="warehouse"):
         start, expected = [], above
         print(f"rehearsal of the Flyway handover on {copy}: baseline {version(base)}, then {', '.join(version(v) for v in expected) or 'nothing'}; "
               f"Flyway {FLYWAY_IMAGE}", flush=True)
-    before = ledger(target) if target == "pub" else set()   # step 10 is pgdt_pub's alone (#1762)
     for n in ("first", "second")[: 1 + handed_over] if target == "warehouse" or not handed_over else ():   # #1608: the second apply moves nothing
         owned = wh_pairs(copy_sql(target, OWNED_SQL)) if handed_over else {}         # before the handover, pgdt_migrator does not exist
         wh_write(handover.read_text(encoding="utf-8"), f"the handover ({handover.name})", target=target)
@@ -1013,12 +1002,7 @@ def rehearse_handover(step, target="warehouse"):
         flyway("migrate", "migrate run a second time")
         if history(target) != first:
             sys.exit("Flyway migrate run a second time applied something")
-        t = step("Flyway migrate a second time: nothing applied", t)
-    if target == "pub":
-        kind, missing = wh_pairs(copy_sql(target, LEDGER_KIND_SQL)).get("kind"), sorted((before | {version(v) for v in expected}) - ledger(target))
-        if kind != "v" or missing:
-            sys.exit(f"metadata.schema_migrations after the rehearsal: relkind {kind!r} (a view is 'v'), missing {missing}")
-        step(f"metadata.schema_migrations is a view: {len(before)} rows of before plus {len(expected)} of Flyway", t)
+        step("Flyway migrate a second time: nothing applied", t)
     return [version(v) for v in expected]
 
 
@@ -1063,10 +1047,9 @@ def pub_drill(a, step):
         if r.returncode != 0:
             sys.exit("pg_restore failed: " + r.stderr.decode("utf-8", "replace")[-800:])
         t = step("roles created and dump restored", t)
-        done = apply_pub.applied(DRILL)                                # pub_001 to pub_011 with their sha256; above the baseline, Flyway's versions with ""
-        repo = {apply_pub.version_of(f): functools.partial(apply_pub.recorded_form, path=f) for f in apply_pub.files()}
-        mfailures, mnotes = compare_migrations(done, manifest.get("migrations"), repo)
-        t = step(f"read {len(done)} recorded migrations, {sum(not h for h in done.values())} of them Flyway's, from the restored database", t)
+        done = apply_pub.history(DRILL)
+        mfailures, mnotes = compare_migrations(done, apply_pub.history(live_name, read_only=True))
+        t = step(f"read {len(done)} rows of Flyway's history from the restored database and compared them with {live_name}'s", t)
         live = {tb: count(live_name, tb) for tb in tables(live_name)}
         restored = {tb: count(DRILL, tb) for tb in tables(DRILL)}
         t = step(f"counted {len(restored)} restored tables against {len(live)} in {live_name}", t)

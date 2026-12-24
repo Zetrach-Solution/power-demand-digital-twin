@@ -1,9 +1,8 @@
-"""The pgdt_pub library: the container, the administrative role, psql, the COPY text helpers and the seal check the loaders under db/pub/ share, and the one reader of the migration ledger.
+"""The pgdt_pub library: the container, the administrative role, psql, the COPY text helpers and the seal check the loaders under db/pub/ share, and the one reader of Flyway's history.
 
 Flyway applies, lists and validates the publication database's migrations (db/pub/migrate_pub_*.sql) as pgdt_migrator: db/flyway/migrate.py --target pub
-migrate|info|validate (decision 0064); nothing here applies, lists or validates one. Flyway checksums only the files above its baseline (pub_011). applied()
-reads what a database records for the backup's manifest (archive_pub.py), the restore drill, the restore check and the snapshot (make_snapshot.py); the
-drill compares the sha256 recorded for pub_001 to pub_011 with the files through recorded_form().
+migrate|info|validate (decision 0064); nothing here applies, lists or validates one. Its history, metadata.flyway_schema_history, is the one record of the
+versions applied (#2011); history() reads it for the backup's manifest (archive_pub.py), the restore drill, the restore check and the snapshot (make_snapshot.py).
 
 It never touches the development database: it refuses the warehouse container by either of its names (dt/db/retired_names.py). The container is
 DT_PUB_CONTAINER (default pgdt_pub); the administrative role is DT_PUB_ADMIN_USER (default: the container's own superuser).
@@ -37,23 +36,6 @@ def version_of(path):
 
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def line_end_hashes(data):
-    """{"LF": sha256, "CRLF": sha256} of the same content with LF and with CRLF line ends. One file read in a Windows checkout (core.autocrlf) and in an LF one
-    has the same content and these two hashes; the migrations up to Flyway's baseline were recorded with the hash of the bytes on disk, so a database built
-    from either can be read from the other."""
-    lf = data.replace(b"\r\n", b"\n")
-    return {"LF": hashlib.sha256(lf).hexdigest(), "CRLF": hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest()}
-
-
-def recorded_form(recorded, path):
-    """How the recorded sha256 matches the file: "disk" (the bytes as they are), "LF" or "CRLF" (the same content with those line ends), None (it does not match:
-    the content differs). The rule of the restore drill (db/pub/restore_drill.py)."""
-    data = path.read_bytes()
-    if hashlib.sha256(data).hexdigest() == recorded:
-        return "disk"
-    return next((form for form, h in line_end_hashes(data).items() if h == recorded), None)
 
 
 def container():
@@ -124,15 +106,18 @@ def format_real(value, double=False):
     return np.format_float_positional((np.float64 if double else np.float32)(value), unique=True, trim="-")
 
 
-def applied(name, read_only=None):
-    """{version: sha256} of every migration the ledger records: pub_001 to pub_011 with their sha256, and on a database handed over to Flyway its successful
-    versions above the baseline with "" (migrate_pub_012's view shows them with sha256 null: their checksum is Flyway's, which `flyway validate` checks)."""
-    if psql(name, "SELECT to_regclass('metadata.schema_migrations') IS NOT NULL", read_only=read_only).strip() != "t":
-        return {}
-    rows = psql(name, "SELECT version || '|' || coalesce(sha256, '') FROM metadata.schema_migrations", read_only=read_only).splitlines()
-    return dict(r.split("|") for r in rows if r)
+HISTORY_SQL = ("SELECT coalesce(version, '') || '|' || type || '|' || coalesce(checksum::text, '') FROM metadata.flyway_schema_history "
+               "WHERE success ORDER BY installed_rank")
+
+
+def history(name, read_only=None):
+    """["version|type|checksum"] of Flyway's successful rows, in installed_rank order, its BASELINE row (no checksum) first; [] on a database without the
+    history. The record of the migrations applied (decision 0064)."""
+    if psql(name, "SELECT to_regclass('metadata.flyway_schema_history') IS NOT NULL", read_only=read_only).strip() != "t":
+        return []
+    return [r for r in psql(name, HISTORY_SQL, read_only=read_only).splitlines() if r]
 
 
 def schemas(name, read_only=None):
-    """The names of the schemas the database holds (pg_namespace), for a tool that asks which of its schemas the source has, as `applied` reads the ledger."""
+    """The names of the schemas the database holds (pg_namespace), for a tool that asks which of its schemas the source has."""
     return set(psql(name, "SELECT nspname FROM pg_namespace", read_only=read_only).split())

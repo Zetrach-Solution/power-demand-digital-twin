@@ -51,7 +51,7 @@ EXCLUDED_DATA = {
     "tenancy.tenant": "who the tenants are: not content",
     "scenario.scenario_run": "the scenario runs members submitted through the API: operational data, not content", "scenario.scenario_result_kpi": "their served KPIs: the same", "scenario.scenario_result_hourly": "their served hours: the same",
 }
-REFERENCE_TABLES = ("metadata.schema_migrations", "metadata.table_catalog", "metadata.metric_catalogue")          # no run_id column; small; copied whole
+REFERENCE_TABLES = ("metadata.flyway_schema_history", "metadata.schema_migrations_before_flyway", "metadata.table_catalog", "metadata.metric_catalogue")   # no run_id column; small; copied whole
 RESTORE_SCRIPT = HERE / "pub-restore.sh"
 VERSION = 1
 
@@ -170,7 +170,7 @@ def source_facts(name):
         "server_version": read(name, "SHOW server_version").strip(),
         "image": subprocess.run(["docker", "inspect", name, "--format", "{{.Config.Image}} {{.Image}}"], capture_output=True, timeout=60).stdout.decode().strip(),
         "extensions": [x for x in read(name, "SELECT extname || ' ' || extversion FROM pg_extension ORDER BY 1").splitlines() if x],
-        "applied_migrations": [f"{v} {h}".strip() for v, h in sorted(apply_pub.applied(name, read_only=True).items())],     # Flyway's versions without a sha256
+        "applied_migrations": apply_pub.history(name, read_only=True),                     # Flyway's history, version|type|checksum
     }
 
 

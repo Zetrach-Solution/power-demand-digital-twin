@@ -175,7 +175,7 @@ def _run(args, steps):
             run(["docker", "exec", THROWAWAY, "pg_restore", "-U", apply_pub.ADMIN, "-d", DATABASE, "--exit-on-error", "/tmp/pub.dump"])
             print("3. roles created and dump restored")
             steps.append(("restored", "pass", "roles created and dump restored", None))
-            if apply_pub.applied(THROWAWAY) != apply_pub.applied(source):
+            if apply_pub.history(THROWAWAY) != apply_pub.history(source):
                 sys.exit("the restored copy records other migrations than the source")
             grants = ("SELECT grantee || '|' || table_schema || '.' || table_name || '|' || privilege_type FROM information_schema.role_table_grants "
                       "WHERE grantee LIKE 'pub%' ORDER BY 1")
