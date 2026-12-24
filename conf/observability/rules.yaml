@@ -334,7 +334,7 @@ groups:
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(100800), labels: {dag_id: pgdt_load_econ_census}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_egc}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_fit_area}}
-      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(100800), labels: {dag_id: pgdt_load_fit_facilities}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(108000), labels: {dag_id: pgdt_load_fit_facilities}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(118800), labels: {dag_id: pgdt_load_flow}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_holidays}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_jepx}}
