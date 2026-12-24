@@ -8,7 +8,8 @@ A consumer that builds what people look at selects an area's estimate by champio
     runs.promote("TEPCO", "<run id>", reason="...", decision_ref="IWA-nn")
 
 dbt reads the same pointer as the model `champion_run` (dbt/models/), over the view `canonical.v_champion_run` (migrate_202612231600): a dbt test or
-model that needs an area's current run joins that model (#1715).
+model that needs an area's current run joins that model (#1715). The publication build reads the view too: `db/pub/build_values.sql` and
+`db/pub/station_roster_input.sql` join it as `pgdt_ops_ro` through `pgdt_read` (migrate_202612250000, #2101), so a promotion reaches the next build.
 
 The registration this module wrote with every run (`lab_data.run_registration`, `lab_data.run_input`) retired with decision 0082 point 2
 (#1241): every estimate run is an MLflow run (`dt/registry/tracking.py`), and its row of `lab_data.estimation_run` carries the MLflow run

@@ -158,11 +158,12 @@ def test_the_roster_is_unfit_when_the_count_the_tier_file_the_areas_or_the_names
     assert "layers other than" in " ".join(roster.problems([fact("A/1", layer=None)], {"A/1": entry()}, ["A"], 1))
 
 
-def test_the_facts_query_is_read_only_names_the_register_basis_and_the_published_runs_and_reads_no_tier_or_voltage():
+def test_the_facts_query_is_read_only_names_the_register_basis_and_the_champion_runs_and_reads_no_tier_or_voltage():
     sql = (REPO / "db" / "pub" / "station_roster_input.sql").read_text(encoding="utf-8")
     code = "\n".join(line.split("--")[0] for line in sql.splitlines())
     assert code.lstrip().startswith("BEGIN READ ONLY;") and code.rstrip().endswith("ROLLBACK;")
-    assert "is_published" in code and "stage2_pvaware_fy2024_%" in code and "kind = 'master'" in code and "node_type = 'haihen'" in code
+    assert "SELECT run_id FROM canonical.v_champion_run" in code and "kind = 'master'" in code and "node_type = 'haihen'" in code
+    assert "is_published" not in code and "stage2_pvaware_fy2024_" not in code   # the run is the area's champion, never a literal prefix (#2101)
     assert "voltage_kv" not in code and "valid_tier" not in code and "canonical.demand" not in code
     assert 'ORDER BY sm.utility, sm.station_id, e.station_id COLLATE "C"' in code        # the register station keeps the smallest estimate key: no dependence on row order
     assert not any(word in code.upper() for word in ("INSERT ", "UPDATE ", "DELETE ", "DROP ", "ALTER ", "CREATE ", "GRANT "))

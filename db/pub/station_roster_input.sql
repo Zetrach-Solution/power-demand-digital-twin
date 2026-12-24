@@ -9,15 +9,16 @@
 --   name        the register's name (station_name, else the station id: the tier file's rule).
 --   opcap_mva   the register's operating capacity, read as MW; null when it is missing or not positive.
 --   layer       the estimate's source layer of the station: z1, z1s or z2 (lab_data.estimated_demand_fy2024.src, max over the station's rows, the rule of gen_key_numbers.py).
---   neg_gross   true when total demand (demand_gross_mw) is below zero in any FY2024 hour of the published stage 2 runs: the third condition of the Validator's
+--   neg_gross   true when total demand (demand_gross_mw) is below zero in any FY2024 hour of the champion runs: the third condition of the Validator's
 --               eligibility filter (eligibility_filter_2026-10-22.md). Derived here from the estimate, because no per-station flag is stored.
 -- Basis: est -> validation.station_key_map (kind = 'master') -> lab_data.substation_master (node_type = 'haihen'), exactly as the 5,968 count is made. The estimate is
 -- keyed on the engine id (norm2); a register station that shares an engine id with another (a norm2 collision) gets that engine id's layer and flag, which is how the
 -- tier file treats it as well. Where the bridge is one-to-many (one register station, several estimate keys) the register station keeps the smallest estimate key in
--- byte order, the same rule as station_primary_kv_input.sql, so the layer and the negative-demand flag it takes never depend on row order. Published runs only: lab_data.estimation_run.is_published, run_id like stage2_pvaware_fy2024_%.
+-- byte order, the same rule as station_primary_kv_input.sql, so the layer and the negative-demand flag it takes never depend on row order. Each area's champion run only:
+-- the one champion pointer (canonical.v_champion_run, migrate_202612250000; #2101), never a run-name rule.
 --   series_fallback  true when the station has no series of its own because the engine gave it the covariate-less fallback (the Validator's ruling of 2026-10-23,
 --               headroom_ruling_2026-10-22.md addendum section 3): layer z2, AND no row in canonical.mesh_substation_allocation for the register station (utility and the
---               register station id, the join build_values.sql uses for the radius), AND a PV estimate of zero in every hour of the published runs. The tier file does not
+--               register station id, the join build_values.sql uses for the radius), AND a PV estimate of zero in every hour of the champion runs. The tier file does not
 --               change. The loader prints how many there are per area (46 expected: TEPCO 31, KANSAI 10, OKINAWA 3, CHUGOKU 1, KYUSHU 1).
 --   radius_km   the equivalent territory radius, sqrt(n / pi), n = the inhabited 1 km meshes (public_data.census_mesh_1km, population > 0) allocated to the station
 --               (canonical.mesh_substation_allocation, 8-digit mesh codes); a station with no inhabited mesh has n = 0 and radius 0 and is kept. Public geometry only:
@@ -28,7 +29,7 @@
 BEGIN READ ONLY;
 SET LOCAL statement_timeout = '30min';
 WITH runs AS (
-  SELECT run_id FROM lab_data.estimation_run WHERE run_id LIKE 'stage2_pvaware_fy2024_%' AND is_published
+  SELECT run_id FROM canonical.v_champion_run
 ),
 est AS (
   SELECT e.utility, e.station_id, max(e.src) AS src, bool_or(e.demand_gross_mw < 0) AS neg_gross, bool_and(coalesce(e.pv_mw, 0) = 0) AS pv_zero

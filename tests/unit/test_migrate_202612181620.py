@@ -30,6 +30,10 @@ RECORD_ID = "7715257019992313899"          # the warehouse of record on ESI
 EXTRACTS = [REPO / "db" / "pub" / "build_values.sql", *sorted((REPO / "db" / "pub").glob("*_input.sql"))]
 # migrate_202612242300 (#2082) declares the relation of the extract added after this file was applied, in a view of its own: never edit an applied migration
 LATER = (REPO / "db" / "migrate_202612242300_jepx_spot_read.sql").read_text(encoding="utf-8")
+# migrate_202612250000 (#2101) declares canonical.v_champion_run, which two extracts read since they select their runs by champion
+CHAMPION = (REPO / "db" / "migrate_202612250000_champion_extract_read.sql").read_text(encoding="utf-8")
+# the applied rows whose relation no extract reads any more, each with the change that retired the read
+RETIRED = {f"{S}.estimation_run": "#2101: station_roster_input selects its runs from canonical.v_champion_run, not by a run-name rule"}
 
 
 def _code(sql):
@@ -46,9 +50,9 @@ def _extract_reads():
 
 
 def _declared():
-    """The first value of each row of the declared views m202612181620_extract_read and m202612242300_extract_read: their union."""
+    """The first value of each row of the declared views m202612181620_extract_read, m202612242300_extract_read and m202612250000_extract_read: their union."""
     rows = []
-    for sql, view in ((SQL, "m202612181620_extract_read"), (LATER, "m202612242300_extract_read")):
+    for sql, view in ((SQL, "m202612181620_extract_read"), (LATER, "m202612242300_extract_read"), (CHAMPION, "m202612250000_extract_read")):
         code = _code(sql)
         start = code.index(f"CREATE TEMP VIEW {view} ")
         rows += re.findall(r"[(]'([a-z_0-9.]+)'", code[start: code.index(";", start)])
@@ -95,10 +99,11 @@ def test_the_declared_relations_are_what_the_five_extracts_read():
     #2082 added area_price_input.sql, five extracts again, whose relation migrate_202612242300 declares."""
     reads = _extract_reads()
     assert len(EXTRACTS) == 5 and all(p.exists() for p in EXTRACTS)
-    assert sorted(_declared()) == sorted(reads) == sorted(role_probes.EXTRACT_READS)
+    assert set(RETIRED) <= set(_declared()) and not set(RETIRED) & set(reads)
+    assert sorted(r for r in _declared() if r not in RETIRED) == sorted(reads) == sorted(role_probes.EXTRACT_READS)
     assert not [r for r in reads if r.startswith("proprietary.")]
     # each row names its extracts: "all five" or the list, in the files' order
-    code = _code(SQL) + _code(LATER)
+    code = _code(SQL) + _code(LATER) + _code(CHAMPION)
     five = ["build_values", "service_area_input", "station_long_feeder_input", "station_primary_kv_input", "station_roster_input"]
     for rel, names in reads.items():
         named = re.search(rf"[(]'{re.escape(rel)}', '([^']*)'[)]", code).group(1)

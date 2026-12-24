@@ -22,7 +22,7 @@ def test_the_roster_input_holds_the_fallback_predicate_exactly():
     sql = flat("station_roster_input.sql")
     assert FALLBACK in sql
     assert PV_ZERO in sql                                                       # null PV counts as zero, and every hour must be zero
-    assert "lab_data.estimation_run WHERE run_id LIKE 'stage2_pvaware_fy2024_%' AND is_published" in sql                         # published runs only
+    assert "WITH runs AS ( SELECT run_id FROM canonical.v_champion_run )" in sql                                                # each area's champion run (#2101)
     assert "ORDER BY sm.utility, sm.station_id, e.station_id COLLATE \"C\"" in sql                                                # the smallest estimate key in byte order decides
     assert "bool_or(e.demand_gross_mw < 0) AS neg_gross" in sql
     assert sql.count("NOT EXISTS") == 1 and "e.src = 'z2'" in sql
@@ -64,3 +64,33 @@ def test_the_area_price_export_writes_the_area_rows_of_every_held_year_with_the_
     assert "json_build_object('area', s.area, 'date', s.delivery_date, 'slot', s.slot, 'price', s.price_yen_per_kwh)::text" in sql
     assert "FROM public_data.jepx_spot s WHERE s.area <> 'system' ORDER BY" in sql
     assert "price_yen_per_kwh::" not in sql and "fiscal" not in sql.lower() and "delivery_date >" not in sql
+
+
+# The run prefixes a run-name rule spells; the champion pointer replaces every such rule (#1101, #2101). A migration is frozen and keeps its own.
+LITERAL_RUN = re.compile(r"stage2_pvaware_fy2024_|v5r_reconciled_fy2024_")
+
+
+def _literal_run_rules(text):
+    """The lines of an extract's SQL, comments stripped, that name a run by a literal prefix."""
+    return [line for line in (re.sub(r"--.*$", "", l) for l in text.splitlines()) if LITERAL_RUN.search(line)]
+
+
+def test_no_extract_names_a_run_by_a_literal_prefix():
+    files = sorted(p for p in PUB.glob("*.sql") if not p.name.startswith("migrate_"))
+    assert {p.name for p in files} >= set(EXTRACTS)
+    assert {p.name: _literal_run_rules(p.read_text(encoding="utf-8")) for p in files} == {p.name: [] for p in files}
+
+
+def test_the_ratchet_finds_a_literal_prefix_in_a_fixture_extract():
+    fixture = "-- a header may name stage2_pvaware_fy2024_tepco\nSELECT 1 FROM lab_data.estimated_demand_fy2024 e WHERE e.run_id = 'stage2_pvaware_fy2024_' || lower(e.utility);\n"
+    assert len(_literal_run_rules(fixture)) == 1
+    assert _literal_run_rules("SELECT run_id FROM lab_data.estimation_run WHERE run_id LIKE 'v5r_reconciled_fy2024_%';")
+    assert not _literal_run_rules(fixture.splitlines()[0])
+
+
+def test_both_run_readers_select_the_champion_and_name_it_in_their_header():
+    """build_values.sql's capacity readings and station_roster_input.sql's layer, negative demand and fallback read each area's champion run (#2101)."""
+    assert "FROM lab_data.estimated_demand_fy2024 e JOIN canonical.v_champion_run c ON c.utility = e.utility AND c.run_id = e.run_id WHERE e.demand_net_mw IS NOT NULL" in flat("build_values.sql")
+    for name in ("build_values.sql", "station_roster_input.sql"):
+        text = (PUB / name).read_text(encoding="utf-8")
+        assert "canonical.v_champion_run, migrate_202612250000" in " ".join(text[: text.index("BEGIN READ ONLY;")].replace("--", " ").split()), name
