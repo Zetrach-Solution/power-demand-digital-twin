@@ -119,7 +119,7 @@ utilities:
 utility_list_source: "Flow records (the substation list)"
 # The date each utility's list file carries (#329), as the file itself states it, read from the files held in data/<area>/ on 20 November 2026 by opening them
 # (nothing was imported or run). `year` is what the catalogue shows. `evidence` names where it was read and `link` the page the file came from, as the register's
-# builder recorded it (canonical.source_catalog; not fetched again): neither is served.
+# builder recorded it (dbt_prod.source_catalog, the seed source_catalog; not fetched again): neither is served.
 # The rule for this field: a date the file states (printed in it), never a load date (substation_master.updated_at, official_haihen_roster.fetched) and
 # never one inferred from a file name or a copy date; an area whose file states no date stays `not recorded`, with its reason in `evidence`.
 utility_list_years:

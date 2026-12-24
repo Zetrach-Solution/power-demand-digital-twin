@@ -333,7 +333,7 @@ def main():
         return choose_code(u, codes, held_codes)
 
     # P1b: the source ids the src_* columns hold (T1, K1, ...) are described in dbt/seeds/source_catalog.csv, the one home of those rows.
-    # dbt builds it into dbt_prod.source_catalog, and canonical.source_catalog becomes a view over it (migrate_071); this build writes neither.
+    # dbt loads it into dbt_prod.source_catalog, the one name it is read by; this build writes neither.
 
     def v1_src(ev):
         if "潮流実績" in ev:  # cjk-ok: data
