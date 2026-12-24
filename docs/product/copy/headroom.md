@@ -716,7 +716,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
   shows the first rows in the API's order and "What-if, sites, show all" (`{n}`); the map rings the rows shown.
 - **The firm-size layer and the GeoJSON file** ([#2034](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2034)): where the firm-size order is offered
   and the run has more than one station, a toggle button "What-if, sites, colour by firm size" colours the headroom map by the first part's
-  firm size at every substation of the run, not only the rows shown (`workbench-controls.md`, "Legend, firm size, add_load"); pressed again,
+  firm size at every substation of the run, not only the rows shown (`workbench-controls.md`, "Legend, firm size, demand"); pressed again,
   or once the run is left, the map is the headroom map again. Beside "What-if, sites, download", "What-if, sites, download, geojson" fetches
   the same rows in the same order as GeoJSON for a GIS; its accessible name is "What-if, sites, download, geojson, name", which begins with the
   button's own words (WCAG 2.5.3). No row says fits, suitable, best, recommended, candidate or passes.
