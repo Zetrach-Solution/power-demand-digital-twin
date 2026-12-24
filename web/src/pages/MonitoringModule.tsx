@@ -6,12 +6,13 @@ import { useBundle, useKeyNumbers } from "@/data/hooks";
 import type { Lang } from "@/data/types";
 import { langFromSearch } from "@/i18n";
 import { bandSide, coverageRows, STATE_ROW, type CountCell, type CoverageRow } from "@/lib/monitoring";
+import { queryState, type QueryState } from "@/lib/queryState";
 import { longDate, nf } from "@/lib/time";
 import { trustFigures, trustRows } from "@/lib/trustFigures";
 import { useModal } from "@/lib/useModal";
 import { useBand } from "@/shell/band";
 import { RouteTabs } from "@/shell/RouteTabs";
-import { at, AreaCardBody, useAccuracyPanel, ValidationPage } from "@/pages/ValidationPage";
+import { at, AreaCardBody, BundleUnsettled, unsettled, useAccuracyPanel, ValidationPage } from "@/pages/ValidationPage";
 
 /** The views of Monitoring that are drawn, in the spec's order. Data freshness joins when the platform serves its sources and checks (it is not in the DOM until then). */
 const VIEWS = [
@@ -30,13 +31,14 @@ export default function MonitoringModule() {
   const { pathname, search } = useLocation();
   const lang = langFromSearch(search);
   const panel = useAccuracyPanel();
-  // The panel is read from the key numbers and the bundle: until both have answered, a link to a view that depends on it waits rather than being sent to Status.
-  const bundlePending = useBundle().isPending;
+  // The panel is read from the key numbers and the bundle. While the bundle is loading or has failed, every view keeps its route and its tab (a link to Validation is never sent to
+  // Status) and says which; only a settled bundle decides whether Validation is drawn (#2080).
+  const bundleState = queryState(useBundle());
   const keyPending = useKeyNumbers().isPending;
-  const settled = !bundlePending && !keyPending;
+  const settled = !unsettled(bundleState) && !keyPending;
   const qs = new URLSearchParams({ lang }).toString();
   // The Validation view is drawn where the build publishes the accuracy panel (no figures, no view).
-  const views = VIEWS.filter((v) => v.id !== "validation" || panel !== undefined);
+  const views = VIEWS.filter((v) => v.id !== "validation" || panel !== undefined || unsettled(bundleState));
   const path = pathname.replace(/\/$/, "");
   const view: ViewId | undefined = views.find((v) => v.path === path)?.id;
   if (!view && !settled && VIEWS.some((v) => v.path === path)) return null;
@@ -61,8 +63,8 @@ export default function MonitoringModule() {
         aria-labelledby={`monitoring-tab-${view}`}
         className="flex flex-1 flex-col"
       >
-        {view === "status" && <StatusView lang={lang} qs={qs} />}
-        {view === "validation" && <ValidationPage lang={lang} />}
+        {view === "status" && <StatusView lang={lang} qs={qs} bundleState={bundleState} />}
+        {view === "validation" && <ValidationPage lang={lang} bundleState={bundleState} />}
         {view === "how-to-read" && <HowToRead lang={lang} />}
       </div>
     </div>
@@ -170,7 +172,7 @@ const StateMark = () => (
  * The Status view: numbers and state words only, no sentence (spec-monitoring.md, "The Status view"). The as-of strip, the validation coverage grid in the fixed area order, and the
  * link to How to read. The two pipeline-health tiles are not drawn until the platform serves the freshness sources and the publication-integrity count.
  */
-function StatusView({ lang, qs }: { lang: Lang; qs: string }) {
+function StatusView({ lang, qs, bundleState }: { lang: Lang; qs: string; bundleState: QueryState }) {
   const { t } = useTranslation("workbench");
   const { t: tc } = useTranslation("workbench-controls");
   const bundle = useBundle().data;
@@ -222,7 +224,11 @@ function StatusView({ lang, qs }: { lang: Lang; qs: string }) {
   );
   return (
     <>
-      <div className="mx-auto w-full max-w-[1040px] space-y-5 p-4 md:p-6" data-testid="monitoring-status">
+      <div
+        className="mx-auto w-full max-w-[1040px] space-y-5 p-4 md:p-6"
+        aria-busy={bundleState === "pending" || undefined}
+        data-testid="monitoring-status"
+      >
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-mute" data-testid="monitoring-asof">
           {asOf && (
             <span data-testid="monitoring-asof-built">{tc("Finding, as of", { date: longDate(asOf, lang) })}</span>
@@ -231,6 +237,7 @@ function StatusView({ lang, qs }: { lang: Lang; qs: string }) {
             {t("Top bar, period")}: {tc("Period, FY2024")}
           </span>
         </div>
+        {unsettled(bundleState) && <BundleUnsettled state={bundleState} />}
         {rows.length > 0 &&
           (phone ? (
             <ul className="divide-y divide-line rounded-card border border-line" data-testid="monitoring-grid">

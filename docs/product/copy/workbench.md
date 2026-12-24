@@ -807,6 +807,9 @@ the band words) are the Validator's to rule.
   3. "Monitoring, how to read, pipeline", then "Monitoring, how to read, current" and the checks tile's tooltip
      ("Monitoring, tile, checks, tooltip").
   No figure is typed in it, and the status words are not drawn in it: it is text, so it carries no status mark.
+- **A failed read is said, never drawn as nothing** ([#2080](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2080)): where the comparisons could not be read, Status and
+  Validation show "Monitoring, could not read" as an alert in place of the grid or the cards; while they are still
+  being read, the same place shows the grid's shape. How to read is text only and shows neither.
 
 | Key | EN |
 |---|---|
@@ -854,6 +857,7 @@ the band words) are the Validator's to rule.
 | Monitoring, band, outside | Outside the tolerance band |
 | Monitoring, band, outside, note | The area statistic never enters the estimate. No hourly or daily accuracy is stated. |
 | Monitoring, read more | How to read this page |
+| Monitoring, could not read | The comparisons with measurements could not be read. Reload the page to try again. |
 | Monitoring, how to read, grid | Reading the comparison grid |
 | Monitoring, how to read, pipeline | Data freshness and checks |
 | Monitoring, how to read, current | A source is current when it was last fetched within its expected update interval. That is a fact about our own fetch: what the utility has published since is shown in its own column of the freshness table, and never changes the status. |
@@ -905,6 +909,7 @@ JA UI copy:
 | Monitoring, band, outside | 許容帯の外側 |
 | Monitoring, band, outside, note | この統計は推計には使っていません。時間別・日別の精度は示していません。 |
 | Monitoring, read more | このページの読み方 |
+| Monitoring, could not read | 測定値との比較を読み込めませんでした。ページを再読み込みしてください。 |
 | Monitoring, how to read, grid | 照合の表の見方 |
 | Monitoring, how to read, pipeline | データの鮮度と検査 |
 | Monitoring, how to read, current | 想定の更新間隔のうちに最後に取得したデータ源を「最新」としています。これは当プロジェクト側の取得についての事実です。電力会社がその後に公開したものは、鮮度の表の別の列に示し、状況には影響しません。 |

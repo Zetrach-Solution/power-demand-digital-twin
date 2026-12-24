@@ -13,8 +13,10 @@ import {
   type Cell,
   type Monthly,
 } from "@/lib/accuracyPanel";
+import type { QueryState } from "@/lib/queryState";
 import { nf } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { Skeleton } from "@/components/Skeleton";
 
 export const at = (root: unknown, path: string[]): number | undefined => {
   let v = root;
@@ -214,17 +216,50 @@ export function AreaCardBody({ a, lang, sheet = false }: { a: AreaRow; lang: Lan
   );
 }
 
+/** True while the bundle has not answered or has failed: the view keeps its place and says which, never drawn as "nothing to show" (#2080). */
+export const unsettled = (s: QueryState): s is "pending" | "error" => s === "pending" || s === "error";
+
+/** Where Monitoring's data goes while the bundle is unsettled: the shape of a few rows while it loads, an alert once it has failed (WCAG 2.2 SC 4.1.3). */
+export function BundleUnsettled({ state }: { state: "pending" | "error" }) {
+  const { t } = useTranslation("workbench");
+  const { t: ts } = useTranslation("shell");
+  if (state === "error")
+    return (
+      <p role="alert" className="text-sm leading-relaxed" data-testid="monitoring-could-not-load">
+        {t("Monitoring, could not read")}
+      </p>
+    );
+  return (
+    <div className="space-y-2" data-testid="monitoring-loading">
+      <span className="sr-only">{ts("Shell, loading")}</span>
+      {Array.from({ length: 5 }, (_, i) => (
+        <Skeleton key={i} className="h-9 w-full" />
+      ))}
+    </div>
+  );
+}
+
 /**
  * The Validation view of Monitoring (docs/design/spec-accuracy-panel.md, spec-monitoring.md): a short header, then one card per area in one fixed order (north to south, whatever the
- * data). From 1280 the cards stand in two columns in reading order; on a phone each is a 44 px row that opens in place, one at a time.
+ * data). From 1280 the cards stand in two columns in reading order; on a phone each is a 44 px row that opens in place, one at a time. While the bundle is unsettled it is busy or says it failed.
  */
-export function ValidationPage({ lang }: { lang: Lang }) {
+export function ValidationPage({ lang, bundleState }: { lang: Lang; bundleState: QueryState }) {
   const { t, i18n } = useTranslation("workbench");
   const kn = useKeyNumbers().data;
   const bundle = useBundle().data;
   const panel = useAccuracyPanel();
   const [open, setOpen] = useState<string | null>(null);
   const has = (k: string) => i18n.exists(k, { ns: "workbench" });
+  if (unsettled(bundleState))
+    return (
+      <article
+        className="mx-auto w-full max-w-[1040px] space-y-6 p-4 md:p-6"
+        aria-busy={bundleState === "pending" || undefined}
+        data-testid="validation-page"
+      >
+        <BundleUnsettled state={bundleState} />
+      </article>
+    );
   if (!panel || !has("Accuracy, heading")) return null;
   const names = bundle?.areaNames ?? {};
   const count = (v: number) => nf(v, lang, 0);
