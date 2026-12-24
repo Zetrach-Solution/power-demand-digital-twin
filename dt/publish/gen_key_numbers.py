@@ -482,7 +482,9 @@ def main(argv=None):
             ap.error("--promote names its year; --fiscal-year is not taken with it")
         data, _, left_out, _ = figures(args.promote, False, args.pub_run, args.without_pub)
         kept = promote(args.promote, data, DOCS)
-        print(f"[OK] FY{args.promote} is key_numbers.json; FY{current} moved to {kept.relative_to(DOCS).as_posix()}")
+        print(
+            f"[OK] FY{args.promote} is key_numbers.json; FY{current} moved to {kept.relative_to(DOCS).as_posix()}"
+        )
         return
     if args.fiscal_year == "current":
         year = current
