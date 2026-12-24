@@ -22,6 +22,8 @@ import type { Lang } from "@/data/types";
 import { areaUnits, centreExtent, centresView, fitPoints, inNationalBox, NATIONAL_EXTENT, placement } from "@/lib/geo";
 import { useFitPlan } from "@/lib/useFitPlan";
 import { withMW } from "@/lib/units";
+import { nf } from "@/lib/time";
+import { firmLayer } from "../whatif/whatIf";
 import { useMapLayout } from "@/lib/useMapLayout";
 import { useStepSentence } from "@/lib/usePlace";
 import { useRunMapCommands } from "@/state/mapCommand";
@@ -41,7 +43,7 @@ export function HeadroomMapRegion() {
   const geometry = useServiceAreas(bundle.data?.serviceAreasHref);
   const direction = useDirection();
   const kn = useKeyNumbers().data;
-  const { areas, stations, shown, screening, focus, select, showLongFeeder } = useGrid();
+  const { areas, stations, shown, screening, screeningLayer, focus, select, showLongFeeder } = useGrid();
   const map = useHeadroomMap(direction);
   // Only the loads that have not arrived are asked again.
   const slowStart = useSlowStartPrompt(!bundle.data || !map.data || !geometry.data, () => {
@@ -56,23 +58,33 @@ export function HeadroomMapRegion() {
   const showPending = useRef((arrival.state as { show?: boolean } | null)?.show === true);
   const units = useMemo(() => bundle.data?.units ?? [], [bundle.data]);
 
+  // While the what-if run's "Colour the map by firm size" is pressed (#2034), its firm-size layer is the fill, in place of the headroom; the one fill path.
+  const firm = useMemo(
+    () =>
+      screeningLayer
+        ? firmLayer(
+            units,
+            Object.entries(screeningLayer.values).map(([station_id, firm_size_kw]) => ({
+              station_id,
+              counted: screeningLayer.counted[station_id] === true,
+              firm_size_kw,
+            })),
+          )
+        : null,
+    [screeningLayer, units],
+  );
   const values = useMemo(() => {
-    const v = map.data?.values;
+    const v = firm ? firm.values : map.data?.values;
     if (!v) return undefined;
     if (areas.length === 0) return v;
     // A unit outside the area filter is drawn as an unfiltered neutral, not as a value.
     return Float32Array.from(v, (x, i) => (areas.includes(units[i]?.area ?? "") ? x : Number.NaN));
-  }, [map.data, areas, units]);
-  const noValue = useMemo(
-    () =>
-      map.data
-        ? Array.from(
-            map.data.values,
-            (v, i) => Number.isNaN(v) && (areas.length === 0 || areas.includes(units[i]?.area ?? "")),
-          )
-        : undefined,
-    [map.data, areas, units],
-  );
+  }, [map.data, firm, areas, units]);
+  const noValue = useMemo(() => {
+    const inArea = (i: number) => areas.length === 0 || areas.includes(units[i]?.area ?? "");
+    if (firm) return firm.noValue.map((v, i) => v && inArea(i));
+    return map.data ? Array.from(map.data.values, (v, i) => Number.isNaN(v) && inArea(i)) : undefined;
+  }, [map.data, firm, areas, units]);
 
   const counts = useHeadroomCounts();
   const sizeMarks = useSizeMarks();
@@ -185,6 +197,20 @@ export function HeadroomMapRegion() {
   const sentence = useStepSentence();
   const describe = (i: number | null) => {
     const u = i === null ? undefined : units[i];
+    // The firm-size layer says the station and its firm size, its no-value row where hatched, the station alone outside the run.
+    if (firm && u && i !== null) {
+      const kw = firm.values[i];
+      const said =
+        kw !== undefined && Number.isFinite(kw)
+          ? t("Map, step, firm size", {
+              ns: "workbench-controls",
+              value: `${nf(kw, lang, 0)} ${t("What-if, unit, power")}`,
+            })
+          : firm.noValue[i]
+            ? t("Legend mark, firm size, no value", { ns: "workbench-controls" })
+            : "";
+      return [sentence(u), said].filter(Boolean).join(" ");
+    }
     const v = i === null ? undefined : map.data?.values[i];
     const value =
       v !== undefined && Number.isFinite(v) ? withMW(v, lang) : t("Legend, no value", { ns: "workbench-controls" });
@@ -199,9 +225,13 @@ export function HeadroomMapRegion() {
     nPoints > 0 && i18n.exists("Map note, no service area", { ns: "grid-web" })
       ? tg("Map note, no service area", { n_points: nPoints, count: nPoints })
       : null;
-  const noValueText = wc("Legend mark, no value")
-    ? t("Legend mark, no value", { ns: "workbench-controls" })
-    : t("Legend, no value", { ns: "workbench-controls" });
+  // The firm-size layer's no-value row, short and long, is its own: not counted, or no firm size (#2034).
+  const firmNoValue = t("Legend mark, firm size, no value", { ns: "workbench-controls" });
+  const noValueText = firm
+    ? firmNoValue
+    : wc("Legend mark, no value")
+      ? t("Legend mark, no value", { ns: "workbench-controls" })
+      : t("Legend, no value", { ns: "workbench-controls" });
   const rows: Record<HeadroomMark, Omit<LegendMark, "id">> = {
     "from-list": {
       inView: shown.length > 0,
@@ -230,7 +260,11 @@ export function HeadroomMapRegion() {
     "no-value": {
       inView: noValue?.some(Boolean) ?? false,
       // The open key's short row; the count and the sentence are behind "All symbols".
-      short: <span data-testid="legend-no-value-short">{t("Legend, no value", { ns: "workbench-controls" })}</span>,
+      short: (
+        <span data-testid="legend-no-value-short">
+          {firm ? firmNoValue : t("Legend, no value", { ns: "workbench-controls" })}
+        </span>
+      ),
       sample: (
         <span
           className="inline-block h-3 w-5 rounded-xs border border-line"
@@ -243,8 +277,8 @@ export function HeadroomMapRegion() {
       text: (
         <>
           <span data-testid="legend-no-value">{noValueText}</span>
-          {direction === "reverse" && <NoValueCount counts={counts} lang={lang} />}
-          {direction === "load" && <NoValueDemand counts={counts} lang={lang} />}
+          {!firm && direction === "reverse" && <NoValueCount counts={counts} lang={lang} />}
+          {!firm && direction === "load" && <NoValueDemand counts={counts} lang={lang} />}
         </>
       ),
     },
@@ -280,10 +314,18 @@ export function HeadroomMapRegion() {
     .map((id) => ({ id, ...rows[id] }));
 
   // The key's title carries the statistic and the year: the page has no sentence bar over the map to say it.
-  const keyTitle = reachedShare(kn) === undefined ? "" : t("Legend, headroom statistic", { share: reachedShare(kn) });
+  // With the firm-size layer, the part's firm size in this run in kW, its ramp from 0 to the run's largest counted firm size (computed, never typed).
+  const keyTitle = firm
+    ? t(`Legend, firm size, ${screeningLayer?.part === "add_pv" ? "pv" : "demand"}`, { ns: "workbench-controls" })
+    : reachedShare(kn) === undefined
+      ? ""
+      : t("Legend, headroom statistic", { share: reachedShare(kn) });
 
   if (!bundle.data || !map.data || !geometry.data) return <MapSkeleton slow={slowStart} />;
   const scale = map.data.scale;
+  // All zeros give a cap of 0: drawn over a scale of 1, so nothing divides by zero and every value is the ramp's foot.
+  const cap = firm ? (firm.cap > 0 ? firm.cap : 1) : scale;
+  const top = firm ? `${nf(firm.cap, lang, 0)} ${t("What-if, unit, power")}` : withMW(scale, lang);
   return (
     <div
       className="flex h-full w-full flex-col"
@@ -292,6 +334,9 @@ export function HeadroomMapRegion() {
       data-selected={focus ?? ""}
       data-shown={shown.length}
       data-screened={screening.length}
+      // What the fill draws and its ramp's top (#2034): "data-fill", as a member page carries no "data-layer" (headroom.spec.ts, the estimate layer).
+      data-fill={firm ? "firm-size" : "headroom"}
+      data-fill-cap={firm ? String(firm.cap) : String(scale)}
       data-focus-value={focusValue !== undefined && Number.isFinite(focusValue) ? String(focusValue) : ""}
     >
       <div
@@ -306,7 +351,7 @@ export function HeadroomMapRegion() {
           bundle={bundle.data}
           serviceAreas={geometry.data}
           values={values}
-          cap={scale}
+          cap={cap}
           palette="sequential"
           noValue={noValue}
           notch={notch}
@@ -339,7 +384,7 @@ export function HeadroomMapRegion() {
           <RampBar className="mt-1 h-2 w-40 rounded-full border border-line" />
           <div className="flex w-40 justify-between tabular-nums text-mute" data-testid="legend-ends">
             <span>0</span>
-            <span>{withMW(scale, lang)}</span>
+            <span>{top}</span>
           </div>
         </MapLegend>
       </div>

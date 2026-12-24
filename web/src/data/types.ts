@@ -292,7 +292,7 @@ export interface GridData {
   /**
    * A succeeded run's result as one file the data side makes (GET /v1/scenarios/runs/{run_id}/export). The page saves it as it is. With `compare`, another
    * succeeded run on the same base case, the file is the two side by side, CSV only (#1767); 409 `different_base_case` otherwise. With `order` (and no
-   * `compare`), the multi-site screening, CSV only, one row per station in the stations route's order (#1957). A refusal throws an `ApiError`.
+   * `compare`), the multi-site screening, CSV or GeoJSON (#2034), one row or feature per station in the stations route's order (#1957). A refusal throws an `ApiError`.
    */
   getScenarioExport(
     runId: string,

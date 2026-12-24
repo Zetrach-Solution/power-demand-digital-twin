@@ -494,6 +494,13 @@ The new rows are:
 - **the outline ring of substations screened** ([#1989](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1989)): "Legend mark, screened, short" and its
   sentence "Legend mark, screened", shown only while a multi-site run's "What-if, sites, table" (`headroom.md`) is
   open. Counted and uncounted substations are ringed alike; the ring names no order and no result;
+- **the firm-size layer of a screening** ([#2034](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2034)): while `headroom.md`'s "What-if, sites, colour
+  by firm size" is pressed, the headroom map is coloured by the first part's firm size in this run, every counted substation of the run on its
+  own ramp from 0 to the run's largest firm size. The key's title is "Legend, firm size, demand" or "Legend, firm size, pv", by the first
+  part's kind; its ends read 0 and the largest firm size in `headroom.md`'s "What-if, unit, power". A substation of the run not counted, or with
+  no firm size, is hatched, and the key's no-value row, short and long, is "Legend mark, firm size, no value". The arrow-key step says the
+  substation, then "Map, step, firm size" (`{value}`, the firm size in kW). The colour is a screening figure, never a verdict or a pick;
+  no row says fits, suitable, best, recommended, candidate or passes;
 - the method link, which is drawn only once the Method tab has content. It reads "How to read this map" and leads to the
   Method page (redesign brief S1, 2026-11-09);
 - **the compact key's own rows** (redesign brief S1, 2026-11-09). The key holds at most six lines at 1366 px, so its
@@ -530,6 +537,10 @@ Monitoring reads it.
 | Legend mark, from the list | Substations chosen in the substation list and shown on the map with "Show on map" |
 | Legend mark, screened, short | Screened in this run |
 | Legend mark, screened | Substations the open what-if run screens the project at, as listed under "Substations screened" |
+| Legend, firm size, demand | Firm size of the added load in this run (kW) |
+| Legend, firm size, pv | Firm size of the added PV in this run (kW) |
+| Legend mark, firm size, no value | Not counted, or no firm size |
+| Map, step, firm size | Firm size: {value} |
 | Legend, method link | How to read this map |
 | Legend, ramp title, headroom | Headroom in at least {share}% of hours (MW) |
 | Legend, no value, generation side | No reverse-flow headroom value: {excluded} of {total} substations |
@@ -546,6 +557,10 @@ JA UI copy:
 | Legend mark, from the list | 配変一覧で選び、「地図に表示」で地図に示した配変 |
 | Legend mark, screened, short | この試算の配変 |
 | Legend mark, screened | 開いている試算で事業を試算した配変(「試算した配変」の表と同じ配変) |
+| Legend, firm size, demand | この試算での需要の追加のファーム容量(kW) |
+| Legend, firm size, pv | この試算での太陽光発電の追加のファーム容量(kW) |
+| Legend mark, firm size, no value | 集計対象外、またはファーム容量なし |
+| Map, step, firm size | ファーム容量:{value} |
 | Legend, method link | この地図の読み方 |
 | Legend, ramp title, headroom | 時間の{share}%以上で確保される余地(MW) |
 | Legend, no value, generation side | 逆潮流の余地の値なし:{total}か所中{excluded}か所 |

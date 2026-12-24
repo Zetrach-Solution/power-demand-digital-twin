@@ -336,6 +336,31 @@ export const rowsShown = <T>(rows: readonly T[], whole: boolean): readonly T[] =
   whole ? rows : rows.slice(0, STATIONS_MAX);
 
 /**
+ * The headroom map's firm-size layer of a screening (#2034), indexed like `units`: a counted row's `firm_size_kw` is its value; an uncounted row, or a
+ * counted one with no firm size, is `noValue` (hatched, never coloured); a unit outside the run is NaN and not `noValue` (neutral, as the area filter draws
+ * it). `cap` is the largest counted value, 0 when every one is 0 or there is none. Nothing is ordered.
+ */
+export const firmLayer = (
+  units: readonly Pick<Unit, "key">[],
+  rows: readonly { station_id: string; counted: boolean; firm_size_kw: number | null }[],
+) => {
+  const byKey = new Map(rows.map((r) => [r.station_id, r]));
+  const values = new Float32Array(units.length).fill(Number.NaN);
+  const noValue = units.map(() => false);
+  let cap = 0;
+  units.forEach((u, i) => {
+    const r = byKey.get(u.key);
+    if (!r) return;
+    if (!r.counted || r.firm_size_kw === null) noValue[i] = true;
+    else {
+      values[i] = r.firm_size_kw;
+      cap = Math.max(cap, r.firm_size_kw);
+    }
+  });
+  return { values, noValue, cap };
+};
+
+/**
  * True when the part sends a custom profile (#1930) or a storage operating schedule (#1968) it has no hours for: no file and none carried, or a file with
  * problems.
  */

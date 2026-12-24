@@ -496,6 +496,12 @@ function scheduleOf(m: Modification & { type: "add_storage" }) {
   return { kw, soc, clipped };
 }
 
+/**
+ * An added load's firm size at each unit's year (#2034): the unit's own load headroom in its lowest hour (`headroomOf`), in kW within the size bound, set
+ * once the years are made. A year without load headroom has none here, and its firm size is 0.
+ */
+const LOAD_FIRM_KW = new WeakMap<Year, number>();
+
 /** One modification's KPIs with the names its modification type documents (D1 to D3), on synthetic values from the fixture's own series. */
 function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
   const row = (kpi: string, value: number) => ({ station_id: m.station_id, kpi, value });
@@ -522,10 +528,11 @@ function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
     const cut = curtailed.reduce((s, v) => s + v, 0) * 1000;
     const added = m.size_kw * HOURS;
     // A flexible load is curtailed where it would pass the stand-in margin, up to its non-firm share, so at the default share it adds no overload. That
-    // margin is the year's own highest net flow, so no load fits under it: the firm size is 0, and any load needs a non-firm share of 1.
+    // margin is the year's own highest net flow, so any load needs a non-firm share of 1. The firm size is the unit's own load headroom at its lowest
+    // hour (`LOAD_FIRM_KW`, #2034), so an area's firm sizes span a range; 0 where the unit has no load headroom.
     return [
       row("added_energy_kwh", added),
-      row("firm_size_kw", 0),
+      row("firm_size_kw", LOAD_FIRM_KW.get(y) ?? 0),
       row("non_firm_share_needed", m.size_kw > 0 ? 1 : 0),
       row("overload_energy_kwh", residual.reduce((s, v) => s + v, 0) * 1000),
       row("overload_energy_kwh_base", 0),
@@ -837,6 +844,10 @@ export function createFixtureData(
   const units = makeUnits();
   // A unit with negative total demand gets an extreme series, so any leak of it into a ranking or an aggregate would show.
   const years = units.map((u, i) => seriesOf(i, u.hasSeries && !u.reverseHeadroomEligible, build.seed));
+  years.forEach((y, i) => {
+    const lowest = headroomOf(units[i]!, y.net, "load")?.lowest.value;
+    if (lowest !== undefined) LOAD_FIRM_KW.set(y, Math.min(Math.round(lowest * 1000), SIZE_KW_MAX));
+  });
   const total = new Float64Array(HOURS);
   units.forEach((u, i) => {
     if (!u.rankingEligible) return;
@@ -1132,8 +1143,8 @@ export function createFixtureData(
     // A stand-in for the data side's result file: the title row with the data date, the column row, then each station's compare rows; the name as the route gives it.
     // With `compare` (#1767): the two runs side by side as the route's comparison file, the title and each run's spec row, then compareRuns' and
     // compareRunParts' rows per station (the stand-in leaves out the connection rows); 409 on different base cases, 400 for GeoJSON.
-    // With `order` (#1957): the multi-site screening, one row per station in screenedOf's order, the columns of scenario_export.SCREEN_COLUMNS;
-    // 400 with GeoJSON or with `compare`.
+    // With `order` (#1957): the multi-site screening, one row per station in screenedOf's order, the columns of scenario_export.SCREEN_COLUMNS, as CSV
+    // or GeoJSON (#2034); 400 with `compare`.
     getScenarioExport: async (id, format, lang, compare, order) => {
       const r = runOf(id);
       const other = compare === undefined ? undefined : runOf(compare);
@@ -1154,7 +1165,7 @@ export function createFixtureData(
         add_pv: "What-if, kind, pv",
       };
       if (order !== undefined) {
-        if (format !== "csv" || other) throw new ApiError(400, { code: "bad-request", message: "bad request" });
+        if (other) throw new ApiError(400, { code: "bad-request", message: "bad request" });
         const found = screenedOf(rows, units, order);
         const counted = found.filter((s) => s.counted).length;
         const reason: Record<string, string> = {
@@ -1171,23 +1182,22 @@ export function createFixtureData(
             s.station_id,
             u?.name ?? null,
             u?.area ?? null,
-            String(s.counted),
+            s.counted,
             note,
             ...values,
             s.firm_size_kw,
           ];
         });
-        const columns = SCREEN_KPIS.flatMap((k) => [`${k}_without_project`, `${k}_with_project`, `${k}_change`]);
-        const head = [
+        const columns = [
           "position",
           "station_key",
           "station_name",
           "area",
           "counted",
           "note",
-          ...columns,
+          ...SCREEN_KPIS.flatMap((k) => [`${k}_without_project`, `${k}_with_project`, `${k}_change`]),
           "firm_size_kw",
-        ].join(",");
+        ];
         const firm = order === "firm_size_kw";
         const scope = copy[firm ? "What-if, sites, scope, firm" : "What-if, sites, scope"]!.replace(
           "{counted}",
@@ -1203,16 +1213,40 @@ export function createFixtureData(
         const ordered = firm
           ? copy["What-if, file, order, firm"]!
           : copy["What-if, file, order"]!.replace("{kpi}", copy[`What-if, kpi, ${order}`]!);
+        const name = `pddt_whatif_screening_${short[order]}_${station}_${day}_${r.run.spec_hash.slice(0, 8)}.${format}`;
+        // As GeoJSON (#2034): one Feature per row in the same order, the CSV's columns as properties, a null kept as null.
+        if (format === "geojson")
+          return {
+            filename: name,
+            text: JSON.stringify({
+              type: "FeatureCollection",
+              pgdt: {
+                builtOn: day,
+                columns,
+                title,
+                order: ordered,
+                scope,
+                "sites caveat": copy["What-if, sites, caveat"],
+              },
+              features: found.map((s, i) => ({
+                type: "Feature",
+                geometry: units[at(s.station_id)]?.centre
+                  ? { type: "Point", coordinates: units[at(s.station_id)]!.centre }
+                  : null,
+                properties: Object.fromEntries(columns.map((c, j) => [c, lines[i]![j]])),
+              })),
+            }),
+          };
         return {
-          filename: `pddt_whatif_screening_${short[order]}_${station}_${day}_${r.run.spec_hash.slice(0, 8)}.csv`,
+          filename: name,
           text:
             [
               `# ${title}`,
               `# ${ordered}`,
               `# ${scope}`,
               `# ${copy["What-if, sites, caveat"]!}`,
-              head,
-              ...lines.map((l) => l.map(cell).join(",")),
+              columns.join(","),
+              ...lines.map((l) => l.map((v) => cell(typeof v === "boolean" ? String(v) : v)).join(",")),
             ].join(eol) + eol,
         };
       }

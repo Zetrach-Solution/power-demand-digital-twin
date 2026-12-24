@@ -39,6 +39,7 @@ import {
   STATIONS_MAX,
   areaScreened,
   areaStations,
+  firmLayer,
   rowsShown,
   CUSTOM_PROFILES_MAX,
   SWEEP_PERCENT,
@@ -995,6 +996,51 @@ describe("area screening (#2022)", () => {
     expect(rowsShown(rows, false)).toEqual(rows.slice(0, STATIONS_MAX));
     expect(rowsShown(rows, true)).toEqual(rows);
     expect(rowsShown(rows.slice(0, 3), false)).toEqual(rows.slice(0, 3));
+  });
+});
+
+describe("the firm-size layer (#2034)", () => {
+  const units = ["A/1", "A/2", "A/3", "A/4", "B/1"].map((key) => ({ key }));
+  const row = (station_id: string, counted: boolean, firm_size_kw: number | null) => ({
+    station_id,
+    counted,
+    firm_size_kw,
+  });
+  it("colours a counted row, hatches one not counted or with no firm size, and leaves a unit outside the run neutral", () => {
+    const { values, noValue, cap } = firmLayer(units, [
+      row("B/1", true, 70), // the rows in the API's order, not the units'
+      row("A/1", true, 50),
+      row("A/2", false, 900), // not counted: hatched, its figure never coloured nor the cap
+      row("A/3", true, null), // no firm size: hatched
+    ]);
+    expect(Array.from(values.slice(0, 2))).toEqual([50, Number.NaN]);
+    expect(values[4]).toBe(70);
+    expect(Number.isNaN(values[2]!) && Number.isNaN(values[3]!)).toBe(true);
+    expect(noValue).toEqual([false, true, true, false, false]); // A/4 is outside the run: neutral, not hatched
+    expect(cap).toBe(70);
+  });
+  it("gives a cap of 0 for a run of zeros, or with nothing counted", () => {
+    const zeros = firmLayer(units, [row("A/1", true, 0), row("A/3", true, 0)]);
+    expect(zeros.cap).toBe(0);
+    expect([zeros.values[0], zeros.values[2]]).toEqual([0, 0]);
+    expect(zeros.noValue.some(Boolean)).toBe(false);
+    expect(firmLayer(units, [row("A/1", false, 10)]).cap).toBe(0);
+  });
+  it("comes from the fixture's area screening with firm sizes that span a range", async () => {
+    const data = createFixtureData("member");
+    const base = await data.getScenarioBaseCase();
+    const { units: all } = await data.getBundle();
+    const focus = all.find((u) => u.rankingEligible)!.key;
+    const spec = specOf(base, areaStations(all, focus), [part("add_load")]);
+    const { run_id } = await data.submitScenario(spec);
+    for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
+    const { stations } = await data.getScenarioStations(run_id, "firm_size_kw");
+    const { values, cap } = firmLayer(all, stations);
+    const counted = stations.filter((s) => s.counted && s.firm_size_kw !== null).map((s) => s.firm_size_kw!);
+    expect(new Set(counted).size).toBeGreaterThan(1);
+    expect(cap).toBe(Math.max(...counted));
+    expect(cap).toBeGreaterThan(0);
+    expect(Array.from(values).filter(Number.isFinite)).toHaveLength(counted.length);
   });
 });
 

@@ -2197,7 +2197,7 @@
    },
    "/v1/scenarios/runs/{run_id}/export": {
     "get": {
-     "description": "A succeeded run's base, scenario and change per station as one CSV or GeoJSON file (dt/api/scenario_export.py), recorded with\ndt.disclosure.release once it exists. With `compare`, another succeeded run of the organisation on the same base case: the two side by side\nas one CSV (`scenario_export.render_compare`, #1767), 409 `different_base_case` on another base case. With `order`, the multi-site screening\nas one CSV in the stations route's order (`scenario_export.render_screening`, #1957). The KPI route's 403, 404 (either run), 409 `not_ready`\n(either run) and 503; 400 for any other parameter, a repeat, a format or lang outside csv|geojson and en|ja, `compare` with GeoJSON, or\n`order` outside SCREEN_ORDERS, with GeoJSON or with `compare`.",
+     "description": "A succeeded run's base, scenario and change per station as one CSV or GeoJSON file (dt/api/scenario_export.py), recorded with\ndt.disclosure.release once it exists. With `compare`, another succeeded run of the organisation on the same base case: the two side by side\nas one CSV (`scenario_export.render_compare`, #1767), 409 `different_base_case` on another base case. With `order`, the multi-site screening\nas one CSV or GeoJSON in the stations route's order (`scenario_export.render_screening`, #1957, #2034). The KPI route's 403, 404 (either\nrun), 409 `not_ready` (either run) and 503; 400 for any other parameter, a repeat, a format or lang outside csv|geojson and en|ja, `compare`\nwith GeoJSON, or `order` outside SCREEN_ORDERS or with `compare`.",
      "operationId": "scenario_run_export_v1_scenarios_runs__run_id__export_get",
      "parameters": [
       {

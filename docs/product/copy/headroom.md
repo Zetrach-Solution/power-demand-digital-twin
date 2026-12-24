@@ -714,6 +714,13 @@ first. The rows live here, not in a file of their own, because the tab is part o
   column is the part's firm-size row and the file's header "What-if, file, order, firm". A run at every counted
   substation of one area begins the scope line with "What-if, sites, scope, area" (`{area}`). Past the form's bound of rows the table
   shows the first rows in the API's order and "What-if, sites, show all" (`{n}`); the map rings the rows shown.
+- **The firm-size layer and the GeoJSON file** ([#2034](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2034)): where the firm-size order is offered
+  and the run has more than one station, a toggle button "What-if, sites, colour by firm size" colours the headroom map by the first part's
+  firm size at every substation of the run, not only the rows shown (`workbench-controls.md`, "Legend, firm size, demand"); pressed again,
+  or once the run is left, the map is the headroom map again. Beside "What-if, sites, download", "What-if, sites, download, geojson" fetches
+  the same rows in the same order as GeoJSON for a GIS, the CSV's columns as each feature's properties and its header rows (the order, the
+  scope line and the caveat included) as the file's `pgdt` member; its accessible name is "What-if, sites, download, geojson, name", which
+  begins with the button's own words (WCAG 2.5.3). No row says fits, suitable, best, recommended, candidate or passes.
 
 | Key | EN |
 |---|---|
@@ -983,6 +990,9 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, sites, scope, firm | {counted} of the {n} substations screened are counted substations. They come first, the largest firm size of the first part first. |
 | What-if, sites, scope, area | Screened at every counted substation in {area}. |
 | What-if, sites, show all | Show all {n} |
+| What-if, sites, colour by firm size | Colour the map by firm size |
+| What-if, sites, download, geojson | Download GeoJSON |
+| What-if, sites, download, geojson, name | Download GeoJSON: the substations screened, for a GIS |
 | What-if, file, order, firm | Substations in the order of the table: the counted substations first, by the first part's firm size, the largest first. |
 | What-if, rename | Rename |
 | What-if, rename, field | Scenario name (up to {max} characters) |
@@ -1277,6 +1287,9 @@ JA UI copy:
 | What-if, sites, scope, firm | 試算した{n}か所のうち{counted}か所が集計対象の配変で、1つ目の要素のファーム容量が大きいものから先に並べています。 |
 | What-if, sites, scope, area | {area}の集計対象のすべての配変で試算しました。 |
 | What-if, sites, show all | {n}か所すべてを表示 |
+| What-if, sites, colour by firm size | 地図をファーム容量で色分け |
+| What-if, sites, download, geojson | GeoJSONをダウンロード |
+| What-if, sites, download, geojson, name | GeoJSONをダウンロード:GISで使う、試算した配変の一覧 |
 | What-if, file, order, firm | 画面の表と同じ順です。集計対象の配変を先に、1つ目の要素のファーム容量が大きいものから並べています。 |
 | What-if, rename | 名前を変更 |
 | What-if, rename, field | 試算名({max}文字まで) |
