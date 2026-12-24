@@ -5,7 +5,8 @@ import type { ScenarioKpiRow, ScenarioRunListed, ScenarioSpec } from "@/data/typ
 
 /**
  * The KPIs the compare view shows, in this order. Those with a `_base` row are drawn base, scenario and change; the others are the scenario's value alone. A
- * schedule store's clipped energy (#1968, pddt_scenarios.d3_added_storage in its `schedule` mode) comes last: only a run with one has it, never a zero.
+ * schedule store's clipped energy (#1968, pddt_scenarios.d3_added_storage in its `schedule` mode) follows the storage KPIs, and an arbitrage store's revenue
+ * rows (#2048, its `arbitrage` mode: yen, then the hours the margin cut its plan) come last: only a run with one has them, never a zero.
  */
 export const KPIS = [
   "reverse_flow_hours",
@@ -16,6 +17,10 @@ export const KPIS = [
   "charged_energy_kwh",
   "discharged_energy_kwh",
   "schedule_clipped_energy_kwh",
+  "arbitrage_revenue_yen",
+  "arbitrage_revenue_unconstrained_yen",
+  "arbitrage_revenue_lost_to_margin_yen",
+  "arbitrage_hours_limited",
 ] as const;
 
 /**

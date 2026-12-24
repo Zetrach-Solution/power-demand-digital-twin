@@ -1567,8 +1567,9 @@ export interface components {
                  * @description Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it,
                  *     `dispatch` its mode, `reverse_flow` (charge from export, discharge into load), `peak_shave` (discharge above the operating margin,
                  *     recharge from the grid below it), `capture` (charge from the curtailed PV listed before it, discharge under the reverse margin) or
-                 *     `schedule` (the developer's own hourly plan, `schedule_kw`). The default mode and an absent schedule are left out of the canonical JSON,
-                 *     so a spec without them keeps its hash.
+                 *     `schedule` (the developer's own hourly plan, `schedule_kw`) or `arbitrage` (charge in each day's cheapest hours of the developer's
+                 *     price curve, `price_yen_per_kwh`, discharge in its dearest, within the operating margin). The default mode, an absent schedule and an
+                 *     absent price curve are left out of the canonical JSON, so a spec without them keeps its hash.
                  */
                 AddStorage: {
                     /**
@@ -1599,17 +1600,23 @@ export interface components {
                     round_trip_efficiency: number;
                     /**
                      * Dispatch
-                     * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it; capture charges only from the curtailed output of the add_pv listed before it and discharges in hours with room under the reverse margin; schedule follows schedule_kw, the developer's own hourly plan, within the state of charge.
+                     * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it; capture charges only from the curtailed output of the add_pv listed before it and discharges in hours with room under the reverse margin; schedule follows schedule_kw, the developer's own hourly plan, within the state of charge; arbitrage charges in each day's cheapest hours of price_yen_per_kwh and discharges in its dearest, within the state of charge and the operating margin.
                      * @default reverse_flow
                      * @enum {string}
                      */
-                    dispatch: "reverse_flow" | "peak_shave" | "capture" | "schedule";
+                    dispatch: "reverse_flow" | "peak_shave" | "capture" | "schedule" | "arbitrage";
                     /**
                      * Schedule Kw
                      * @description With the schedule dispatch only, and required with it: the storage operating schedule, the store's own flow from the grid in each hour of the weather year's fiscal year from its first hour, charge positive and discharge negative, in any unit; normalised to its largest magnitude, so power_kw stays the size.
                      * @default null
                      */
                     schedule_kw: number[] | null;
+                    /**
+                     * Price Yen Per Kwh
+                     * @description With the arbitrage dispatch only, and required with it: the price curve, the developer's own price in yen per kWh in each hour of the weather year's fiscal year from its first hour; a negative price is allowed.
+                     * @default null
+                     */
+                    price_yen_per_kwh: number[] | null;
                 };
                 /**
                  * BaseCaseRef
@@ -2145,8 +2152,9 @@ export interface components {
          * @description Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it,
          *     `dispatch` its mode, `reverse_flow` (charge from export, discharge into load), `peak_shave` (discharge above the operating margin,
          *     recharge from the grid below it), `capture` (charge from the curtailed PV listed before it, discharge under the reverse margin) or
-         *     `schedule` (the developer's own hourly plan, `schedule_kw`). The default mode and an absent schedule are left out of the canonical JSON,
-         *     so a spec without them keeps its hash.
+         *     `schedule` (the developer's own hourly plan, `schedule_kw`) or `arbitrage` (charge in each day's cheapest hours of the developer's
+         *     price curve, `price_yen_per_kwh`, discharge in its dearest, within the operating margin). The default mode, an absent schedule and an
+         *     absent price curve are left out of the canonical JSON, so a spec without them keeps its hash.
          */
         AddStorage: {
             /**
@@ -2177,17 +2185,23 @@ export interface components {
             round_trip_efficiency: number;
             /**
              * Dispatch
-             * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it; capture charges only from the curtailed output of the add_pv listed before it and discharges in hours with room under the reverse margin; schedule follows schedule_kw, the developer's own hourly plan, within the state of charge.
+             * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it; capture charges only from the curtailed output of the add_pv listed before it and discharges in hours with room under the reverse margin; schedule follows schedule_kw, the developer's own hourly plan, within the state of charge; arbitrage charges in each day's cheapest hours of price_yen_per_kwh and discharges in its dearest, within the state of charge and the operating margin.
              * @default reverse_flow
              * @enum {string}
              */
-            dispatch: "reverse_flow" | "peak_shave" | "capture" | "schedule";
+            dispatch: "reverse_flow" | "peak_shave" | "capture" | "schedule" | "arbitrage";
             /**
              * Schedule Kw
              * @description With the schedule dispatch only, and required with it: the storage operating schedule, the store's own flow from the grid in each hour of the weather year's fiscal year from its first hour, charge positive and discharge negative, in any unit; normalised to its largest magnitude, so power_kw stays the size.
              * @default null
              */
             schedule_kw: number[] | null;
+            /**
+             * Price Yen Per Kwh
+             * @description With the arbitrage dispatch only, and required with it: the price curve, the developer's own price in yen per kWh in each hour of the weather year's fiscal year from its first hour; a negative price is allowed.
+             * @default null
+             */
+            price_yen_per_kwh: number[] | null;
         };
     };
     responses: {
