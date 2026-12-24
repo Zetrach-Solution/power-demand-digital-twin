@@ -11,7 +11,6 @@ Neither changes what the server reads: the names are lower case, so quoted and b
 database: the checkers run against recording stand-ins.
 """
 
-import ast
 import pathlib
 import sys
 
@@ -24,7 +23,6 @@ import check_role_grants as c  # noqa: E402
 import golden  # noqa: E402
 import role_probes as rp  # noqa: E402
 
-from dt.db import sql  # noqa: E402
 from dt.db.client import ESTIMATES_SCHEMA as E  # noqa: E402  named once: the naming registry retires it
 
 EST, PLAT, ENGINE = rp.EST, rp.PLAT, rp.ENGINE
@@ -36,79 +34,6 @@ def quoted(role):
 
 def array(items, cast):
     return "'{" + ",".join(items) + "}'::" + cast
-
-
-# ── governance/check_contracts.py: the Kyushu spill rule, composed into three reads (identical text) ─────────────────────────────────
-CC = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
-TREE = ast.parse(CC)
-
-OLD_KY_SPILL = ("utility = 'KYUSHU' AND source_file IN ('jisseki_local00_line_2024_09.csv', "
-                "'jisseki_local00_tr_2024_09.csv') AND ts >= '2024-01-01 00:00:00+09' AND ts < '2024-03-01 00:00:00+09'")
-OLD_KY = f"CASE WHEN {OLD_KY_SPILL} THEN 2024 ELSE fiscal_year END"
-
-
-def old_input_read(member, hold):
-    parts = ["""WITH g AS MATERIALIZED (
-                  SELECT utility, fiscal_year, equipment_id FROM public_data.flow_estimation_input GROUP BY 1, 2, 3)
-                SELECT 'year'::text, utility, fiscal_year::text FROM g GROUP BY 2, 3"""]
-    if member:
-        parts += ["SELECT 'member', count(*)::text, NULL FROM g JOIN validation.flow_truth_membership m USING (utility, fiscal_year, equipment_id)",
-                  f"""SELECT 'leak', count(*)::text, NULL FROM g JOIN validation.flow_truth_membership m USING (utility, fiscal_year, equipment_id)
-                       WHERE EXISTS (SELECT 1 FROM public_data.flow_measured k WHERE k.utility = g.utility AND k.equipment_id = g.equipment_id
-                                                     AND {OLD_KY} = g.fiscal_year)"""]
-    if hold:
-        parts += ["SELECT 'hold', count(*)::text, NULL FROM g JOIN public_data.flow_input_hold h USING (utility, fiscal_year, equipment_id)"]
-    return "\n            UNION ALL ".join(parts)
-
-
-OLD_LOADED = f"""WITH RECURSIVE p AS (
-                    (SELECT utility, fiscal_year FROM public_data.flow_measured ORDER BY 1, 2 LIMIT 1)
-                    UNION ALL
-                    SELECT n.utility, n.fiscal_year FROM p CROSS JOIN LATERAL (
-                      SELECT f.utility, f.fiscal_year FROM public_data.flow_measured f
-                       WHERE (f.utility, f.fiscal_year) > (p.utility, p.fiscal_year) ORDER BY 1, 2 LIMIT 1) n)
-                  SELECT p.utility, p.fiscal_year FROM p CROSS JOIN LATERAL (
-                    SELECT 1 FROM public_data.flow_measured f WHERE f.utility = p.utility AND f.fiscal_year = p.fiscal_year
-                       AND ({OLD_KY_SPILL}) IS NOT TRUE LIMIT 1) o
-                  UNION
-                  SELECT 'KYUSHU', 2024 WHERE EXISTS (SELECT 1 FROM public_data.flow_measured WHERE {OLD_KY_SPILL})"""
-
-OLD_C33_FLAG = f"""
-          WITH f AS (SELECT utility, {OLD_KY} AS fy, equipment_id FROM public_data.flow_measured
-                      WHERE is_lt_truth GROUP BY 1, 2, 3)
-          SELECT (SELECT count(*) FROM f WHERE NOT EXISTS (SELECT 1 FROM validation.flow_truth_membership m
-                    WHERE m.utility = f.utility AND m.fiscal_year = f.fy AND m.equipment_id = f.equipment_id)),
-                 (SELECT count(*) FROM validation.flow_truth_membership m WHERE NOT EXISTS
-                    (SELECT 1 FROM f WHERE m.utility = f.utility AND m.fiscal_year = f.fy AND m.equipment_id = f.equipment_id))"""
-
-
-def _contracts_ns():
-    """The runner's fragments and _input_read, executed alone (the module runs its contracts on import)."""
-    ns = {"_sql": sql}
-    for node in TREE.body:
-        names = {t.id for t in getattr(node, "targets", []) if isinstance(t, ast.Name)} | {getattr(node, "name", "")}
-        if names & {"_KY_SPILL", "_KY", "_input_read"}:
-            exec(compile(ast.Module([node], []), "check_contracts.py", "exec"), ns)
-    return ns
-
-
-def _rendered(expr, ns):
-    return eval(compile(ast.Expression(expr), "check_contracts.py", "eval"), ns).as_string()
-
-
-def test_contracts_input_read_is_the_same_text():
-    """Every target is past 028 and 041 (#1761), so the read always holds the member, leak and hold parts: the old builder's text with both tables present."""
-    assert _contracts_ns()["_input_read"]() == old_input_read(True, True)
-
-
-def test_contracts_loaded_years_and_c33_flag_read_are_the_same_text():
-    ns = _contracts_ns()
-    loaded = next(n.value for n in ast.walk(TREE) if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "_loaded" for t in n.targets))
-    # changed on purpose (#1761): both reads left an `if` on a migration (`if _m041:`, `if _m028:`), so each of their lines is four spaces shallower
-    assert _rendered(loaded, ns) == OLD_LOADED.replace("\n    ", "\n")
-    c33 = [n.args[0] for n in ast.walk(TREE) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "q" and n.args
-           and isinstance(n.args[0], ast.Call) and getattr(n.args[0].func, "attr", "") == "format" and "WITH f AS" in ast.unparse(n.args[0])]
-    assert len(c33) == 1 and _rendered(c33[0], ns) == OLD_C33_FLAG.replace("\n    ", "\n")
 
 
 # ── governance/check_flow_sources.py: the source id, utility and year (identical text) ──────────────────────────────────────────────

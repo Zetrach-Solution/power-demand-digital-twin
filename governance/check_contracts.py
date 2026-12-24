@@ -30,7 +30,6 @@ sys.path.insert(0, str(_pl.Path(__file__).resolve().parent.parent))
 from dt.db import (
     client as _dbc,  # the role a session reads as: pgdt_platform, not the superuser (decision 0023)
 )
-from dt.db import sql as _sql
 
 # A cp932 console cannot encode the dashes and marks this prints, and the first
 # check() died with UnicodeEncodeError unless PYTHONUTF8=1 was set (IWA-66).
@@ -38,7 +37,7 @@ sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)     # a run that i
 # The contracts fast tier (governance/contract_scope.py): `--changed-from BASE` lists what the working tree changes against BASE and cuts the database contracts that change
 # cannot affect, counting each as passed-by-skip so the contract count (C27) does not move. Anything it cannot read, and any change outside the safe places, runs every
 # contract. The cut source is run in place of this file, so the lock below is taken once, by that run. No flag, no cut: the nightly run and a release check pass none.
-# Contracts that check the database's state (contract_scope.STATE_CONTRACTS) are not run for a pull request in CI: a code change does not change the database. They run in full
+# Contracts that check the database's state (contract_scope.STATE_CONTRACTS; none since C1, C33 and C34 became pgdt_verify's dbt tests, #1482) are not run for a pull request in CI: a code change does not change the database. They run in full
 # whenever the database is written (verify.py, the slots) and in the daily 05:00 run of pgdt_verify. `--skip-state` asks for the
 # same by hand, and a push run in Actions that gives the flag has the cut applied to what its merge brought (contract_scope.change_base). The gate and verify.py set
 # PGDT_CONTRACTS_FULL=1, which wins over an inherited GITHUB_EVENT_NAME (contract_scope.state_off).
@@ -106,67 +105,6 @@ def check(name, ok, detail=""):
 
 print("=== System contracts ===")
 
-# C1 The estimation input view holds what it is defined to hold: no device of the registered evaluation set and no undeclared or held year.
-#   This is the production model's own input definition (its model card names the training inputs), not a platform-wide rule (decision 0069).
-# ★Decision 0020 (migrate_028): the answer key is designated by the ledger (validation.flow_truth_membership) instead of a flag, so
-#   the estimation input is checked **against the ledger** (in the view the flag is a constant, so it can no longer catch a leak).
-#   Every target is past Flyway's baseline at 072 (db/flyway/warehouse.toml), so 028, 029 and 041 are applied: Flyway's history records it, the runner does not ask.
-# The years of the measured flows, and which of them someone has decided (migrate_041; the Validator's ruling of 2026-10-24, section 4).
-# A year with no row in validation.flow_truth_year is closed, not open. Read once, in C1 (a pull request in CI does not run C1 or C33, so the read is not in the header); C1 and C33 each judge their part
-# (governance/flow_year.py, which a unit test puts planted years in front of).
-import flow_year as _fy
-
-# The year a measured row belongs to, as the views give it: Kyushu's January-February rows of the FY2024 files sit in the FY2023 partition (DATA_CONTRACT §7).
-_KY_SPILL = _sql.SQL("utility = 'KYUSHU' AND source_file IN ('jisseki_local00_line_2024_09.csv', "
-                     "'jisseki_local00_tr_2024_09.csv') AND ts >= '2024-01-01 00:00:00+09' AND ts < '2024-03-01 00:00:00+09'")
-_KY = _sql.SQL("CASE WHEN {_KY_SPILL} THEN 2024 ELSE fiscal_year END").format(_KY_SPILL=_KY_SPILL)
-
-# The estimation input, read once for C1, C33 and C34 (each judges its part below). It is the view itself, never a copy of its rules: the view's fiscal_year is a CASE
-# (the Kyushu spill above), so no filter on it can prune a partition, and every read of the view scans every row of flow_measured, every area and year. So it is read
-# once, into one hash aggregate (no count(DISTINCT), which sorts per group): one group per area, year and device, from which come the device keys (C1, C33, C34) and
-# the years (C1). C2's FY2024 fill rate, which also counted the hours, is dbt's test dbt/tests/contracts/c02_*.sql (#492).
-def _input_read():
-    # C1: members in the input; C33: members in the input that are measured devices (k: a measured row, with the year the views give it); C34: held devices in the input
-    return _sql.SQL("""WITH g AS MATERIALIZED (
-                  SELECT utility, fiscal_year, equipment_id FROM public_data.flow_estimation_input GROUP BY 1, 2, 3)
-                SELECT 'year'::text, utility, fiscal_year::text FROM g GROUP BY 2, 3
-            UNION ALL SELECT 'member', count(*)::text, NULL FROM g JOIN validation.flow_truth_membership m USING (utility, fiscal_year, equipment_id)
-            UNION ALL SELECT 'leak', count(*)::text, NULL FROM g JOIN validation.flow_truth_membership m USING (utility, fiscal_year, equipment_id)
-                       WHERE EXISTS (SELECT 1 FROM public_data.flow_measured k WHERE k.utility = g.utility AND k.equipment_id = g.equipment_id
-                                                     AND {_KY} = g.fiscal_year)
-            UNION ALL SELECT 'hold', count(*)::text, NULL FROM g JOIN public_data.flow_input_hold h USING (utility, fiscal_year, equipment_id)""").format(_KY=_KY).as_string()
-
-
-_input = q(_input_read())
-_input_n = {t: int(a) for t, a, _b in _input if t in ("member", "leak", "hold")}
-_ty = lambda rows: [(r[0], int(r[1])) for r in rows]
-# the years flow_measured holds, as the views give them, without reading its rows: the (utility, fiscal_year) pairs by a skip scan of the primary key, each kept when
-# one of its rows keeps its own year (for every area but Kyushu, the first row does), and Kyushu 2024 when a spill row exists. The same set as DISTINCT over every row.
-# The probe is a LATERAL ... LIMIT 1, not EXISTS: the planner turns an EXISTS into a semi-join over every row, which is the scan this avoids.
-_loaded = _sql.SQL("""WITH RECURSIVE p AS (
-                (SELECT utility, fiscal_year FROM public_data.flow_measured ORDER BY 1, 2 LIMIT 1)
-                UNION ALL
-                SELECT n.utility, n.fiscal_year FROM p CROSS JOIN LATERAL (
-                  SELECT f.utility, f.fiscal_year FROM public_data.flow_measured f
-                   WHERE (f.utility, f.fiscal_year) > (p.utility, p.fiscal_year) ORDER BY 1, 2 LIMIT 1) n)
-              SELECT p.utility, p.fiscal_year FROM p CROSS JOIN LATERAL (
-                SELECT 1 FROM public_data.flow_measured f WHERE f.utility = p.utility AND f.fiscal_year = p.fiscal_year
-                   AND ({_KY_SPILL}) IS NOT TRUE LIMIT 1) o
-              UNION
-              SELECT 'KYUSHU', 2024 WHERE EXISTS (SELECT 1 FROM public_data.flow_measured WHERE {_KY_SPILL})""").format(_KY_SPILL=_KY_SPILL)
-_year_problems = _fy.judge(
-    loaded=set(_ty(q(_loaded))),
-    declared={(r[0], int(r[1])): (r[2], r[3]) for r in q("SELECT utility, fiscal_year, rule, kind FROM validation.flow_truth_year")},
-    member_count={(r[0], int(r[1])): int(r[2]) for r in q(
-        "SELECT utility, fiscal_year, count(*) FROM validation.flow_truth_membership GROUP BY 1, 2")},
-    input_years=set(_ty([r[1:] for r in _input if r[0] == "year"])),
-    rule_kind={(r[0], r[1]): r[2] for r in q("SELECT utility, rule, kind FROM validation.flow_truth_rule")})
-
-_c1_members = str(_input_n["member"])
-_c1_years = _fy.bad(_year_problems, _fy.C1_NAMES)
-check("C1 the estimation input holds no evaluation-set device and no undeclared or held year", _c1_members == "0" and not _c1_years,
-      f"{_c1_members} answer-key equipment in the input (checked against the ledger); years: " + _fy.describe(_year_problems, _fy.C1_NAMES))
-
 # C14 ★The station-count ladder loses no station to an empty name key (DATA_CONTRACT §2). The ladder's order and decision layer = T1+T2+T3 are
 #   dbt's test dbt/tests/contracts/c14_*.sql (#492); the empty keys stay here, judged in Python (governance/empty_keys.py).
 # ★2026-09-12 (IWA-105): the ladder's first rung leaked without a word. norm2 turns a
@@ -191,63 +129,6 @@ check("C14 station-count ladder: no station dropped for an empty name key", not 
       f"empty keys {len(_ek_found)} of {_ek_nreg} register + {_ek_nros} roster rows, ledger "
       f"{len(_ek_ledger)}" + (f"; {len(_ek_probs)} problem(s): " + "; ".join(_ek_probs[:3])
                                                 if _ek_probs else ", all on the ledger"))
-
-# C33 The ledger of answer-key equipment agrees with the flag (both ways), with the derivation rules (both ways) and with the block on the
-#   estimation input
-_flag_col = q("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public_data' "
-              "AND table_name = 'flow_measured' AND column_name = 'is_lt_truth'")[0][0] == "1"
-_lost = _gained = "n/a (the flag column has been dropped)"
-if _flag_col:
-    _lost, _gained = q(_sql.SQL("""
-      WITH f AS (SELECT utility, {_KY} AS fy, equipment_id FROM public_data.flow_measured
-                  WHERE is_lt_truth GROUP BY 1, 2, 3)
-      SELECT (SELECT count(*) FROM f WHERE NOT EXISTS (SELECT 1 FROM validation.flow_truth_membership m
-                WHERE m.utility = f.utility AND m.fiscal_year = f.fy AND m.equipment_id = f.equipment_id)),
-             (SELECT count(*) FROM validation.flow_truth_membership m WHERE NOT EXISTS
-                (SELECT 1 FROM f WHERE m.utility = f.utility AND m.fiscal_year = f.fy AND m.equipment_id = f.equipment_id))""").format(_KY=_KY))[0]
-_d_lost, _d_gained = q("""
-  WITH d AS (SELECT DISTINCT equipment_id FROM public_data.flow_measured
-              WHERE utility = 'TEPCO' AND fiscal_year = 2023 AND scope IN ('KT', 'LL6')),
-       m AS (SELECT equipment_id FROM validation.flow_truth_membership
-              WHERE utility = 'TEPCO' AND fiscal_year = 2023)
-  SELECT (SELECT count(*) FROM d WHERE equipment_id NOT IN (SELECT equipment_id FROM m)),
-         (SELECT count(*) FROM m WHERE equipment_id NOT IN (SELECT equipment_id FROM d))""")[0]
-# members that are measured devices (the year the views give) and are visible in the estimation input: from C1's one read of the input (_input_read, 'leak')
-_leak = str(_input_n["leak"])
-_orph = q("""SELECT count(*) FROM validation.flow_truth_membership m
-              WHERE NOT EXISTS (SELECT 1 FROM validation.flow_truth_rule r WHERE r.utility = m.utility AND r.rule = m.rule
-                                   AND r.rule_version = m.rule_version)""")[0][0]
-_ok33 = (str(_lost) in ("0",) or not _flag_col) and (str(_gained) in ("0",) or not _flag_col) \
-        and _d_lost == "0" and _d_gained == "0" and _leak == "0" and _orph == "0" \
-        and not _fy.bad(_year_problems, _fy.C33_NAMES)
-check("C33 the truth membership agrees with the flag and with TEPCO FY2023's rule, in both directions, and none of it reaches the estimation input",
-      _ok33,
-      f"flagged but not members {_lost}; members not flagged {_gained}; TEPCO FY2023 rule: missing {_d_lost}, extra {_d_gained}; "
-      f"members visible in the estimation input {_leak}; members without a rule {_orph}; "
-      f"years: {_fy.describe(_year_problems, _fy.C33_NAMES)}" if not _ok33
-      else f"flag={'agrees' if _flag_col else 'dropped'}; TEPCO FY2023 rule agrees; no member reaches the input; every member has its rule; years: "
-           + _fy.describe(_year_problems, _fy.C33_NAMES))
-
-import hold_rows as _hr  # governance/hold_rows.py: what a row that holds something back must carry
-
-# C34 ★Held equipment (kept out of the estimation input until it is classified, migrate_029) is not in the answer key and does not reach the input
-_C34 = "C34 devices held out of the estimation input are not answer-key members and do not reach the input"
-_h_member = q("""SELECT count(*) FROM public_data.flow_input_hold h JOIN validation.flow_truth_membership m
-                  USING (utility, fiscal_year, equipment_id)""")[0][0]
-_h_reach = str(_input_n["hold"])          # held devices in the estimation input: from C1's one read of the input (_input_read, 'hold')
-_h_n = q(_hr.COUNT)[0][0]
-# a reason, a decider and an explicit year on every hold, a declared year, and a rule that says why for a held year (governance/hold_rows.py)
-_h_noreason, _h_badyear = q(_hr.BLANK)[0][0], q(_hr.BAD_YEAR)[0][0]
-_h_undecl, _h_nowhy, _h_norule = q(_hr.UNDECLARED)[0][0], q(_hr.HELD_WITHOUT_WHY)[0][0], q(_hr.HELD_RULE_MISSING)[0][0]
-_h_ok, _h_detail = _hr.verdict(_h_n, _h_noreason, _h_badyear, _h_undecl, _h_nowhy, _h_norule)
-# a hold that matches no measured row passes every other test silently (the checker that shrank
-# instead of failing); the hold must name something that exists
-_h_dangling = q("""SELECT count(*) FROM public_data.flow_input_hold h
-                    WHERE NOT EXISTS (SELECT 1 FROM public_data.flow_measured f
-                                       WHERE f.utility = h.utility AND f.fiscal_year = h.fiscal_year
-                                         AND f.equipment_id = h.equipment_id)""")[0][0]
-check(_C34, _h_member == "0" and _h_reach == "0" and _h_dangling == "0" and _h_ok,
-      f"members among them {_h_member}; reaching the input {_h_reach}; matching no measured row {_h_dangling}; {_h_detail}")
 
 # C42 Every 1 km mesh goes to a station of its own utility area connected to it through the land grid, or is recorded as unallocated (Zetrach-Solution/power-grid-dt-history#1240, 2026-11-10)
 #   The builders gave each mesh to its nearest register station nationally, so the Daito islands (Okinawa's area, no register station) sat on Kyushu's Kikai,
