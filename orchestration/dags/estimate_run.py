@@ -1,9 +1,11 @@
 """estimate_run: the one generic batch inference DAG (decision 0081 point 3). It runs a registered model version's image by digest, area by
 area, as one tracked shadow run whose output only MLflow holds (decision 0080 point 2, decision 0082 point 2, the glossary's "shadow run").
 
-It runs after each champion estimate: its schedule is the asset `estimates.estimated_demand`, the outlet of pgdt_pipeline's `estimate`
-task (Airflow's data-aware scheduling), so the challenger shadows the champion on the champion's trigger and inputs with the Params'
-defaults; a skipped estimate emits no event. A run may also be triggered by hand with five Params: `model` (a key of MODELS), `alias` (`challenger` by default, or `champion`), `areas` (the areas to
+It runs on whichever comes first (AssetOrTimeSchedule): the asset `estimates.estimated_demand`, the outlet of pgdt_pipeline's
+`estimate` task (Airflow's data-aware scheduling), so the challenger shadows the champion on the champion's trigger (a skipped estimate
+emits no event); or the clock CADENCE, 21:00 Tokyo time, after the loaders' 15:00 clock and the dbt builds they start, so a newly
+registered `@challenger` or new inputs are shadowed within a day. Either runs with the Params' defaults, and plan's `"due": false` ends
+it green when there is nothing new to shadow (step 2). A run may also be triggered by hand with five Params: `model` (a key of MODELS), `alias` (`challenger` by default, or `champion`), `areas` (the areas to
 score, all ten by default), `kpi_run` (the evaluation run whose KPIs the run records; empty: the version's newest) and `fiscal_year` (the
 year to score; null: the newest in which every rows-required input covers every requested area, which plan resolves once and passes to every area).
 
@@ -13,31 +15,34 @@ year to score; null: the newest in which every rows-required input covers every 
    (`DT_DB_ROLE` and `PGDT_ENGINE_DSN_FILE` on its own command line; it refuses when that host setting is unset): resolves `<model>@<alias>` once, exports the inputs
    to the scratch folder `<state>/estimate_run/current/inputs`, opens the MLflow run tagged `estimate_outputs=pending` and prints a JSON
    object, its last line of output, which Airflow keeps: `run_id`, `model_uri`, `model_version`, `image_digest`, `areas`, `fiscal_year`.
-   Its asset inlets are
+   A run the clock or the asset started (a run id not `manual__...`) of `@challenger` scores the evaluation set's year, and prints
+   `"due": false` with a `reason` and no run when there is nothing new to shadow (estimate_job's docstring). Its asset inlets are
    the contracted engine input models it exports (pgdt_loaders.engine_inputs, from dbt's YAML), so the MLflow run's `openlineage_run_id`
    leads in Marquez to those inputs and to the clone's commit.
-2. **areas**: a TaskFlow task that only parses that JSON into one set of DockerOperator arguments per area: the image, the model's
+2. **due**: a TaskFlow short circuit (`@task.short_circuit`) that only parses plan's JSON: `"due": false` skips every task after it
+   (`ignore_downstream_trigger_rules`, so fail and close_skipped too) and the DAG run is a success; a line without `due` goes on.
+3. **areas**: a TaskFlow task that only parses that JSON into one set of DockerOperator arguments per area: the image, the model's
    repository (MODELS, never read from MLflow) at the digest plan read, refused unless it is `sha256:<64 hex>`; and the arguments of the
    image's entry point (`substation-load score --inputs /data/inputs`, packages/substation-load/Dockerfile), with plan's year as
    `--fiscal-year`. It imports nothing of the repository.
-3. **score_area**, mapped over those arguments (Airflow's dynamic task mapping, `expand_kwargs`): the provider's DockerOperator runs the
+4. **score_area**, mapped over those arguments (Airflow's dynamic task mapping, `expand_kwargs`): the provider's DockerOperator runs the
    image, one area at a time (`max_active_tis_per_dagrun=1`: the package's own rule, batch.py), and writes `hourly_<AREA>.parquet` and
    `derived_<AREA>.json` to the scratch folder's `out/`. `@task.docker`, the same provider's TaskFlow form, would replace the entry point
    with a Python callable, which this image does not take.
-4. **check_outputs** (#1389): dbt's tests of the run's output, `dbt build --select tag:estimate_outputs package:elementary` on the estimate
+5. **check_outputs** (#1389): dbt's tests of the run's output, `dbt build --select tag:estimate_outputs package:elementary` on the estimate
    target (dbt/profiles.yml), a DuckDB file of the state folder that reads the areas' `hourly_<AREA>.parquet` in `out/` where they are: the
    physical invariants of every hour, a PV shape that is the same for every station of an area, and each area's annual totals against the runs
    before it (elementary, severity warn). dbt writes its results to `<state>/estimate_run/dbt` (`--target-path`), and
    `dt.publish.freshness_rows --report-warnings` reads them (#2019): each warned test is a gauge, which PgdtDbtTestWarned turns into one
    ticket for the DAG, and the task stays green. A failing test of severity error fails the task, so the run is tagged failed and never
    complete, and the DAG run fails, which the DAG-failure alert turns into an incident issue. It runs before record, because record empties the folder.
-5. **record** (trigger rule all_success, Airflow's default): `estimate_job:record_main` checks every area's files and logs them to the MLflow
+6. **record** (trigger rule all_success, Airflow's default): `estimate_job:record_main` checks every area's files and logs them to the MLflow
    run under `hourly/`, tagged `estimate_outputs=complete`. It runs only after check_outputs succeeded: a skipped area skips check_outputs and
    so record, and the run is never tagged complete untested. No outlets: nothing consumes a shadow run.
-6. **fail** (trigger rule one_failed, downstream of plan, score_area, check_outputs and record) and **close_skipped** (trigger rule
+7. **fail** (trigger rule one_failed, downstream of plan, score_area, check_outputs and record) and **close_skipped** (trigger rule
    all_skipped, downstream of record: an area was skipped, so nothing was tested or recorded): `estimate_job:fail_main` tags the run
    `failed` and ends it, then the task fails. These two are leaves, so every run that is not recorded fails the DAG run.
-7. **score** (after record, a leaf, not upstream of fail: fail would tag a complete shadow run failed): `dt.validate.challenger:shadow_main
+8. **score** (after record, a leaf, not upstream of fail: fail would tag a complete shadow run failed): `dt.validate.challenger:shadow_main
    --estimate-run <run>` scores the shadow run against the champion (the newest characterization baseline run while `@champion` is
    unset) in one gate run and tags the shadow run `gate_verdict`, `promotion_gate_run_id` and `shadow_scored`. It exits 0 on either
    verdict, a failed gate being a result; 99, skipped, for `alias=champion`; 2 when refused, which fails the task and the DAG run, whose
@@ -64,7 +69,7 @@ import sys
 import pendulum
 from airflow.providers.docker.operators.docker import DockerOperator
 from airflow.providers.standard.operators.bash import BashOperator
-from airflow.sdk import DAG, Asset, Param, task
+from airflow.sdk import DAG, Asset, AssetOrTimeSchedule, CronTriggerTimetable, Param, task
 from docker.types import Mount  # noqa: TID251 (DockerOperator's mount type; no database is reached)
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -91,6 +96,7 @@ DAG_ID = "estimate_run"
 JOB = "dt.registry.estimate_job"
 MINUTES = {
     "plan": 60,
+    "due": 2,
     "areas": 2,
     "score_area": 90,
     "check_outputs": 30,
@@ -101,6 +107,8 @@ MINUTES = {
 # The champion's estimate, pgdt_pipeline's `estimate` task's outlet: a skipped estimate (exit 99) emits no event. Never
 # estimates.estimation_run, which publish_capture writes every day.
 CHAMPION_ESTIMATE = "estimates.estimated_demand"
+# The daily clock, after the loaders' 15:00 (pgdt_loaders.CLOCK) and the dbt builds those loads start.
+CADENCE = "0 21 * * *"
 SHADOW = "dt.validate.challenger:shadow_main"
 # The output tests (dbt/models/estimate_outputs/) and elementary's own models, which hold the history its anomaly test reads.
 CHECK_OUTPUTS = "build --select tag:estimate_outputs package:elementary"
@@ -203,7 +211,11 @@ def closing(task_id, trigger_rule):
 with DAG(
     dag_id=DAG_ID,
     description="Run a registered model version's image by digest, area by area, as one shadow run whose output only MLflow holds",
-    schedule=pgdt_loaders.assets(Asset, CHAMPION_ESTIMATE),  # the champion's trigger (0080.2)
+    # the champion's trigger or the daily clock, whichever comes first (0080.2)
+    schedule=AssetOrTimeSchedule(
+        timetable=CronTriggerTimetable(CADENCE, timezone=pgdt_loaders.TOKYO),
+        assets=pgdt_loaders.assets(Asset, CHAMPION_ESTIMATE),
+    ),
     start_date=pendulum.datetime(2026, 12, 21, tz="Asia/Tokyo"),
     catchup=False,
     max_active_runs=1,  # the scratch folder is the DAG's alone
@@ -258,6 +270,16 @@ with DAG(
         inlets=pgdt_loaders.assets(Asset, *pgdt_loaders.engine_inputs()),
     )
 
+    @task.short_circuit(
+        task_id="due",
+        ignore_downstream_trigger_rules=True,  # fail and close_skipped are skipped too: nothing to do is a green run
+        execution_timeout=datetime.timedelta(minutes=MINUTES["due"]),
+    )
+    def due(planned):
+        """False when plan printed `"due": false`. Parses JSON, nothing else."""
+        p = json.loads(planned)
+        return p.get("due", True)
+
     @task(task_id="areas", execution_timeout=datetime.timedelta(minutes=MINUTES["areas"]))
     def areas(planned, model):
         """plan's last line of output, a JSON object, as one set of DockerOperator arguments per area. Parses JSON, nothing else."""
@@ -305,7 +327,8 @@ with DAG(
         do_xcom_push=False,
         max_active_tis_per_dagrun=1,
         execution_timeout=datetime.timedelta(minutes=MINUTES["score_area"]),
-    ).expand_kwargs(areas(plan.output, "{{ params.model }}"))
+    ).expand_kwargs(planned := areas(plan.output, "{{ params.model }}"))
+    due(plan.output) >> planned
 
     # each warned test a gauge, PgdtDbtTestWarned's ticket; a fail or error still fails the task (#2019)
     report_warnings = call(

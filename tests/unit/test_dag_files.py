@@ -115,7 +115,7 @@ class _Op:
         _Op.made.append(self)
 
     def __rshift__(self, other):
-        other.upstream.append(self.task_id)
+        (other.op if isinstance(other, _Out) else other).upstream.append(self.task_id)
         return other
 
     def __rrshift__(self, others):                          # [a, b] >> self
@@ -170,6 +170,7 @@ def _taskflow(**decorator_kw):
 
 
 _taskflow.branch = _taskflow                                 # airflow.sdk.task.branch(...): a TaskFlow task whose result names the path to follow
+_taskflow.short_circuit = _taskflow                          # airflow.sdk.task.short_circuit(...): a falsy result skips what follows
 
 
 class _Param:
