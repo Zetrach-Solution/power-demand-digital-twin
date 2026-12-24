@@ -56,7 +56,9 @@ for (const lang of ["en", "ja"] as const)
       await expect(page.getByTestId("whatif-status")).toHaveAttribute("data-status", "succeeded", { timeout: 30_000 });
     });
 
-    test("PV plus storage is PV at the reverse-flow headroom, then a 4-hour capture store at its size", async ({ page }) => {
+    test("PV plus storage is PV at the reverse-flow headroom, then a 4-hour capture store at its size", async ({
+      page,
+    }) => {
       const key = await unitWithBoth();
       const kw = String(await kwAt(key, "reverse"));
       await openTab(page, key, lang);

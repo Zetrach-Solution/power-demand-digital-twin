@@ -178,7 +178,13 @@ export function typed(part: Part, f: Field, el: { value: string; validity: { bad
 export const flagsKept = (part: Part, kind: Kind): Part["unreadable"] =>
   Object.fromEntries(Object.entries(part.unreadable).filter(([f]) => (FIELDS[kind] as readonly string[]).includes(f)));
 
-/** A listed run's modification back as the form's part, so a re-opened run shows the parts it ran. */
+/** A size as the field's text: empty where the modification carries none, as a template's does at a side with no headroom value (#2005). */
+const sizeText = (kw: number | undefined) => (kw === undefined ? "" : String(kw));
+
+/**
+ * A listed run's modification back as the form's part, so a re-opened run shows the parts it ran; a template's too (#2005), which may carry no size and no
+ * efficiency: the size is left empty and the efficiency keeps the new part's.
+ */
 export function partOf(m: Modification): Part {
   if (m.type === "add_storage")
     return {
@@ -186,9 +192,11 @@ export function partOf(m: Modification): Part {
       kind: m.type,
       values: {
         ...NEW_PART.values,
-        power_kw: String(m.power_kw),
+        power_kw: sizeText(m.power_kw),
         duration_h: String(m.duration_h),
-        round_trip_efficiency: percentText(m.round_trip_efficiency),
+        ...((m.round_trip_efficiency as number | undefined) === undefined
+          ? {}
+          : { round_trip_efficiency: percentText(m.round_trip_efficiency) }),
       },
       // A run listed by the API carries no dispatch when it is the default.
       dispatch: (m.dispatch as Dispatch | undefined) ?? NEW_PART.dispatch,
@@ -198,7 +206,7 @@ export function partOf(m: Modification): Part {
     kind: m.type,
     values: {
       ...NEW_PART.values,
-      size_kw: String(m.size_kw),
+      size_kw: sizeText(m.size_kw),
       // A run listed by the API carries no share when it is the default, 1.
       ...(m.type === "add_load" && m.non_firm_share !== undefined ? { [SHARE]: percentText(m.non_firm_share) } : {}),
     },
