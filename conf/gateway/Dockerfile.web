@@ -33,6 +33,9 @@ COPY db/pub/ db/pub/
 # dt/paths.py (imported by the loader) reads the list of host settings from this one file; it is the only file of conf/ the build needs.
 COPY conf/deploy/host.env.template conf/deploy/host.env.template
 COPY docs/product/copy/ docs/product/copy/
+# The build's `tsc --noEmit` checks every file of web/src, its tests too, and the What-if tests import the scenario vectors they share with the API's tests.
+# They stay in this stage: the final stage takes web/dist only. tests/unit/test_image_digests.py holds every import out of web/ to a COPY here.
+COPY tests/fixtures/scenario_*.json tests/fixtures/
 COPY web/package.json web/package-lock.json web/
 RUN cd web && npm ci
 COPY web/ web/

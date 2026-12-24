@@ -3,6 +3,7 @@ the GHCR publish record the promotion reads, and the host records of the retired
 
 No docker, no git, no network: the image store, the builds and the checkout are injected.
 """
+import fnmatch
 import hashlib
 import importlib.util
 import json
@@ -544,7 +545,36 @@ def test_published_from_the_command_line_writes_the_record_and_the_summary_with_
 
 DATA_LOCATION = re.compile(r"(^|/)(data|output|artifacts)(/|$)|^db/dumps|\.(parquet|dump|sql\.gz)$")
 WEB_COPIES = {"requirements_lock.txt", "dt/", "db/pub/", "conf/deploy/host.env.template", "docs/product/copy/", "web/package.json",
-              "web/package-lock.json", "web/", "conf/gateway/Caddyfile"}
+              "web/package-lock.json", "web/", "conf/gateway/Caddyfile", "tests/fixtures/scenario_*.json"}
+WEB_IMPORT = re.compile(r"""^\s*(?:import|export)\b[^"']*?\bfrom\s+["'](\.[^"']+)["']""", re.M)
+
+
+def web_copies():
+    """The sources the web image's Dockerfile copies from the build context (a COPY --from takes a stage or a named context, not the repository)."""
+    copies = set()
+    for ln in (ROOT / "conf/gateway/Dockerfile.web").read_text(encoding="utf-8").splitlines():
+        parts = ln.split()
+        if parts[:1] == ["COPY"] and not any(p.startswith("--from") for p in parts):
+            copies.update(p for p in parts[1:-1] if not p.startswith("--"))
+    return copies
+
+
+def test_every_file_the_web_build_imports_from_outside_web_is_copied_into_its_build_stage():
+    """The image's `tsc --noEmit` checks every file tsconfig.json includes, tests too: an import out of web/ the Dockerfile does not copy fails
+    the build on main only (#1970: the What-if tests' scenario vectors), so every such import is held to a COPY source here."""
+    web = ROOT / "web"
+    outside = set()
+    for top in json.loads((web / "tsconfig.json").read_text(encoding="utf-8"))["include"]:
+        files = [web / top] if (web / top).is_file() else [p for p in (web / top).rglob("*") if p.suffix in {".ts", ".tsx", ".mts", ".js", ".mjs"}]
+        for f in files:
+            for spec in WEB_IMPORT.findall(f.read_text(encoding="utf-8")):
+                target = (f.parent / spec).resolve()
+                if not target.is_relative_to(web):
+                    outside.add(target.relative_to(ROOT).as_posix())
+    assert "tests/fixtures/scenario_order_cases.json" in outside                                              # the scan sees the imports it guards
+    copies = web_copies()
+    uncopied = sorted(p for p in outside if not any(p == c or (c.endswith("/") and p.startswith(c)) or fnmatch.fnmatchcase(p, c) for c in copies))
+    assert uncopied == [], "conf/gateway/Dockerfile.web copies none of these into its build stage"
 
 
 def test_a_public_image_carries_code_and_metadata_never_a_data_asset():
@@ -558,12 +588,7 @@ def test_a_public_image_carries_code_and_metadata_never_a_data_asset():
     assert sorted(r[1:].rstrip("/") for r in rules if r.startswith("!")) == ["pyproject.toml", "src", "uv.lock"]   # the engine: its code and lock only
     web_ignore = {ln.strip() for ln in (ROOT / "conf/gateway/Dockerfile.web.dockerignore").read_text(encoding="utf-8").splitlines()}
     assert {"data", "output", "artifacts"} <= web_ignore
-    copies = set()
-    for ln in (ROOT / "conf/gateway/Dockerfile.web").read_text(encoding="utf-8").splitlines():
-        parts = ln.split()
-        if parts[:1] == ["COPY"] and not any(p.startswith("--from") for p in parts):
-            copies.update(p for p in parts[1:-1] if not p.startswith("--"))
-    assert copies == WEB_COPIES                                                                                 # a new source is reviewed here
+    assert web_copies() == WEB_COPIES                                                                           # a new source is reviewed here
 
 
 # ---- supply chain: provenance, SBOM, scan and the threshold -------------------------------------------------------------------------------------------------------------------
