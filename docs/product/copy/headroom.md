@@ -652,7 +652,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
   yen", then "What-if, kpi, arbitrage_hours_limited" in "What-if, unit, hours", are the store's rows in the result,
   the comparison, the A4 report and the result file, drawn only when the run has them, never as a zero. The
   assumptions and the file's header name the dispatch and "What-if, price, own". A screening rule on the member's own
-  prices: never an optimisation, a market model or a revenue forecast.
+  prices, or the area price by default (#2102, below): never an optimisation, a market model or a revenue forecast.
 - **Scenario assumptions** ([#1643](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1643)): under
   a succeeded run, "What-if, assumptions" lists what the run was screened with, one row per input as "What-if,
   assumptions, item" and "What-if, assumptions, value". Each part is "What-if, part" with the export header's "What-if,
@@ -743,6 +743,14 @@ first. The rows live here, not in a file of their own, because the tab is part o
   are "What-if, kpi, arbitrage_revenue_yen" and "What-if, kpi, arbitrage_revenue_lost_to_margin_yen" in "What-if, unit,
   yen", and the file's header "What-if, file, order, revenue". The layer toggle reads "What-if, sites, colour by revenue"
   (`workbench-controls.md`, "Legend, revenue"). A screening rule on the member's own prices: never a revenue forecast or a pick.
+- **The area price by default** ([#2102](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2102), glossary
+  "price curve", "area price", "no market price area"): an arbitrage store needs no file. With none chosen, the price control
+  shows "What-if, price, default", and the file's header and the assumptions say "What-if, price, market" once, with the
+  glossary's JEPX source line. Each result names the curve it was priced on, under "What-if, price, used": "What-if, price,
+  used, market" (`{area}`, the bundle's area name of the station's utility; `{year}`, the run's fiscal year), "What-if, price,
+  used, uploaded" or "What-if, price, used, none", in the assumptions, the stations table and the station card. A no market
+  price area's card adds "What-if, price, no market area"; its revenue is empty, never zero, it follows every substation with
+  one, and the revenue layer hatches it.
 - **The firm-size layer and the GeoJSON file** ([#2034](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2034)): where the firm-size order is offered
   and the run has more than one station, a toggle button "What-if, sites, colour by firm size" colours the headroom map by the first part's
   firm size at every substation of the run, not only the rows shown (`workbench-controls.md`, "Legend, firm size, demand"); pressed again,
@@ -795,8 +803,15 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, price, file, read | {name}: {rows} rows read. The price furthest from zero is at {at}. |
 | What-if, price, file, carried | This run's own price curve, {hours} hours, is kept. Choose a file to replace it. |
 | What-if, price, file, zero | Every price is zero, so no hour is cheaper to charge in than another. |
-| What-if, price, own | Price curve: the member's own, not a market price this service provides |
-| What-if, price, shared | Price curve: one price curve, the member's own, for every substation; not a market price this service provides |
+| What-if, price, own | Price curve: the member's own |
+| What-if, price, shared | Price curve: one price curve, the member's own, for every substation |
+| What-if, price, default | No file chosen: the store trades the JEPX day-ahead area price of its substation's area for the run's fiscal year. A file you choose replaces it. |
+| What-if, price, market | Price curve: the JEPX day-ahead area price of each substation's area for the run's fiscal year, each hour the mean of its two half-hour slots. Source: Japan Electric Power Exchange (JEPX) |
+| What-if, price, used | Price curve used |
+| What-if, price, used, market | JEPX {area} FY{year} |
+| What-if, price, used, uploaded | Uploaded |
+| What-if, price, used, none | No market price area |
+| What-if, price, no market area | No market price area: JEPX publishes no price for this substation's area (Okinawa), so its store was not run and has no revenue. Upload a price curve to screen it. |
 | What-if, connection | Connection |
 | What-if, connection, firm | Firm: never curtailed |
 | What-if, connection, flexible | Flexible (non-firm): curtailed last in, first out where it would take the flow above the operating margin |
@@ -1116,8 +1131,15 @@ JA UI copy:
 | What-if, price, file, read | {name}:{rows}行を読み込みました。価格の絶対値が最も大きい時間は{at}です。 |
 | What-if, price, file, carried | この試算で使った{hours}時間分の価格カーブをそのまま使います。ファイルを選ぶと置き換わります。 |
 | What-if, price, file, zero | どの価格もゼロのため、ほかより安く充電できる時間がありません。 |
-| What-if, price, own | 価格カーブ:利用者自身が用意したもので、このサービスが提供する市場価格ではありません |
-| What-if, price, shared | 価格カーブ:利用者自身が用意した1本を、すべての配変に共通して使います。このサービスが提供する市場価格ではありません |
+| What-if, price, own | 価格カーブ:利用者自身が用意したもの |
+| What-if, price, shared | 価格カーブ:利用者自身が用意した1本を、すべての配変に共通して使います |
+| What-if, price, default | ファイル未選択:蓄電池は、配変のエリアの試算年度のJEPXスポット市場エリアプライスで売買します。ファイルを選ぶと、そちらに置き換わります。 |
+| What-if, price, market | 価格カーブ:各配変のエリアの、試算年度のJEPXスポット市場エリアプライス(1時間ごとに、30分コマ2つの平均)。出典:日本卸電力取引所(JEPX) |
+| What-if, price, used | 使った価格カーブ |
+| What-if, price, used, market | JEPX {area} FY{year} |
+| What-if, price, used, uploaded | 利用者のファイル |
+| What-if, price, used, none | 市場価格のないエリア |
+| What-if, price, no market area | 市場価格のないエリアです。JEPXはこの配変のエリア(沖縄)の価格を公表していないため、蓄電池の試算は行わず、収益もありません。価格カーブのファイルを選ぶと試算できます。 |
 | What-if, connection | 接続の種類 |
 | What-if, connection, firm | ファーム型:抑制しない |
 | What-if, connection, flexible | ノンファーム型接続:運用マージンを超える分を、後から接続したものから順に抑制する |
