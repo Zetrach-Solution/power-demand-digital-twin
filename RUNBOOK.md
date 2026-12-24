@@ -122,12 +122,13 @@ After any write to the register (`lab_data.substation_master`), trigger `pgdt_db
 `dbt_prod.substation_mesh`, the one name the station mesh codes are read by, and no scheduled run does. No reader outside dbt
 uses it today.
 
-After a load of an input of the residential PV allocation (the feed-in-tariff municipal sheet `public_data.fit_b_city`, the census
-mesh tables, the administrative boundaries or the national grid), trigger `pgdt_dbt` by hand too: its manual run refreshes
+After a load of an input of the residential PV allocation (the census mesh tables, the administrative boundaries or the national grid),
+trigger `pgdt_dbt` by hand too; a load of ANRE's Table B into `public_data.fit_area_pv` (`pgdt_load_fit_area`) starts its own run,
+which selects the city totals and what reads them (`source:public_data.fit_area_pv+`). The manual run refreshes
 `dbt_prod.mesh_city_map`, `dbt_prod.fit_pv_city_solar` and `dbt_prod.pv_mesh_1km`, which `canonical.mesh_city_map` and
 `public_data.pv_mesh_1km` are views over (the city totals are read under their one name, `dbt_prod.fit_pv_city_solar`), and no scheduled run does.
 These inputs are reloaded in place, never dropped: the city totals read the one feed-in-tariff month pinned as `fit_data_month` in `dbt/dbt_project.yml`
-(the dbt test `fit_b_city_has_the_pinned_month` fails if a reload loses it); moving to a newer month is a change of that line plus a release note. The same
+(the dbt test `fit_area_pv_has_the_pinned_month` fails if a reload loses that month's Table B snapshot); moving to a newer month is a change of that line plus a release note. The same
 manual run refreshes `dbt_prod.substation_pv`, which `canonical.substation_pv`, the engine's PV input, is a view over (migrate_070),
 so after any change of the mesh PV or of the register allocation the engine reads the new PV per substation once that run has ended;
 it also loads the seed `dbt/seeds/source_catalog.csv` into `dbt_prod.source_catalog`, which `canonical.source_catalog` is a view over once
@@ -140,15 +141,13 @@ substation crosswalk or the register allocation. The internal grid page and cont
 relations. Trigger it when no estimate is running: a refresh of `dbt_prod.substation_pv` holds it while it runs, and an engine read waits.
 
 **The PV allocation's inputs are reloaded in place, never dropped.** The three models are materialized views, so the database
-records that they depend on `public_data.fit_b_city`, `public_data.admin_boundaries`, the two census mesh tables,
+records that they depend on `public_data.fit_area_pv`, `public_data.admin_boundaries`, the two census mesh tables,
 `staging.fit_city_xwalk` and `canonical.mesh_grid`. A load that drops and recreates one of them (`DROP TABLE`, pandas
 `if_exists="replace"`, `ogr2ogr -overwrite`) fails, or with CASCADE silently drops the models and the views the readers use.
-Load into the existing table: `TRUNCATE` or `DELETE` and `INSERT` in one transaction, an upsert, or ogr2ogr's `-append`. The census
-and grid loaders in this repository upsert; the loaders of `fit_b_city` and `admin_boundaries` are not here, so read one before it
-runs. **A new feed-in-tariff month moves the served PV.**
-`fit_pv_city_solar` takes the latest `data_month` of `public_data.fit_b_city`, so the next manual `pgdt_dbt` run after a load
-of a new month, whatever it was triggered for, moves `public_data.pv_mesh_1km` (the lens and the map) and `canonical.substation_pv`.
-Load a new month only when that change is meant, and record it in the issue of the load.
+Load into the existing table: `TRUNCATE` or `DELETE` and `INSERT` in one transaction, an upsert, or ogr2ogr's `-append`. The census,
+grid and feed-in-tariff area loaders in this repository do; the loader of `admin_boundaries` is not here, so read it before it runs.
+A new feed-in-tariff quarter moves nothing: the city totals read only the pinned `fit_data_month`, and moving them to a newer
+month, which moves `public_data.pv_mesh_1km` (the lens and the map) and `canonical.substation_pv`, is the change of that line.
 
 Step 2 is the one that gets skipped. The decision layer and validation read `canonical`,
 not `lab_data`, so skipping it leaves them showing one thing and the tables another.

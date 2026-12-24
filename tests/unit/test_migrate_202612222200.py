@@ -186,9 +186,12 @@ def test_the_reconciliation_compares_fy2024_with_the_seed_per_utility_and_band_a
 
 
 def test_no_model_but_the_new_one_reads_the_table_and_the_size_bands_alone_of_the_engine_inputs_read_the_model():
-    """#1641: the cutover moved the PV size-band engine input, and no other, from the seed to the model."""
-    readers = [p.relative_to(DBT).as_posix() for p in (DBT / "models").rglob("*.sql") if "'fit_area_pv'" in p.read_text(encoding="utf-8")]
-    assert readers == ["models/fit_pv_installed_capacity.sql"]
+    """#1641: the cutover moved the PV size-band engine input, and no other, from the seed to the model.
+
+    #2093 re-pointed the residential PV city totals (fit_pv_city_solar) at Table B of the same table.
+    """
+    readers = sorted(p.relative_to(DBT).as_posix() for p in (DBT / "models").rglob("*.sql") if "'fit_area_pv'" in p.read_text(encoding="utf-8"))
+    assert readers == ["models/fit_pv_city_solar.sql", "models/fit_pv_installed_capacity.sql"]
     consumers = [p.stem for p in (DBT / "models" / "engine_inputs").rglob("*.sql") if "ref('fit_pv_installed_capacity')" in p.read_text(encoding="utf-8")]
     assert consumers == ["substation_load_pv_registry_size_bands"]
     for p in (DBT / "models" / "engine_inputs").rglob("*.sql"):

@@ -164,8 +164,8 @@ views are off on dev). Readers see no view between the drop and the rebuild, and
 reader view missing until the next build.
 
 `tests/unit/test_dbt_project.py` ties the SQL of `input_coverage` to migrate_054's text and pins a digest of the SQL of
-`station_features`, of `substation_mesh`, and of `mesh_city_map`, `fit_pv_city_solar`, `pv_mesh_1km` and the labels they
-use (`macros/fit_labels.sql`), of the four models of the grid roll-up, of `crosswalk_utility_area` and `pv_cell_weight`,
+`station_features`, of `substation_mesh`, and of `mesh_city_map`, `fit_pv_city_solar`, `pv_mesh_1km` and the label
+`pv_mesh_1km` writes (`macros/fit_labels.sql`), of the four models of the grid roll-up, of `crosswalk_utility_area` and `pv_cell_weight`,
 and of `substation_pv`, so such a change cannot go unseen: the pull request that moves a digest says the full refresh
 that ships it.
 

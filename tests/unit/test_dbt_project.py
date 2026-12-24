@@ -2579,16 +2579,17 @@ def test_the_pv_mesh_models_are_materialized_views_dbt_never_replaces_with_one_w
 
 
 def test_a_change_of_the_pv_mesh_sql_is_seen_because_a_build_does_not_apply_it():
-    """As for station_features: an edit of the three models or of the labels they use never reaches dbt_prod by a build, so the views of migrate_066 would go
-    on showing the old rows. The SQL, comments and spacing aside, is pinned here: a change ships with dbt run --full-refresh -s <model>+, which rebuilds
-    the model and the reader view dbt builds over it (#1245); then these digests move with it."""
+    """As for station_features: an edit of the three models or of the label pv_mesh_1km writes never reaches dbt_prod by a build, so the views of migrate_066
+    would go on showing the old rows. The SQL, comments and spacing aside, is pinned here: a change ships with dbt run --full-refresh -s <model>+, which
+    rebuilds the model and the reader view dbt builds over it (#1245); then these digests move with it. fit_pv_city_solar reads Table B from
+    public_data.fit_area_pv (#2093), so the labels macro holds the method text alone."""
     import hashlib
-    pins = {"models/mesh_city_map.sql": "7b2064b79d71a395", "models/fit_pv_city_solar.sql": "465bcf558402e711", "models/pv_mesh_1km.sql": "16a0c15c0113ac7d"}
+    pins = {"models/mesh_city_map.sql": "7b2064b79d71a395", "models/fit_pv_city_solar.sql": "2270a00817513b34", "models/pv_mesh_1km.sql": "16a0c15c0113ac7d"}
     for path, digest in pins.items():
         body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text(path))).strip()
         assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == digest, path
     labels = re.sub(r"\s+", " ", re.sub(r"\{#.*?#\}", "", _text("macros/fit_labels.sql"), flags=re.S)).strip()
-    assert hashlib.sha256(labels.encode("utf-8")).hexdigest()[:16] == "c4294cd8f597f862"
+    assert hashlib.sha256(labels.encode("utf-8")).hexdigest()[:16] == "1646f8678b0a293e"
 
 
 def test_the_input_coverage_model_is_the_defining_query_of_migrate_054():
