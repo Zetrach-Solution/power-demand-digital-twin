@@ -460,3 +460,11 @@ groups:
         annotations:
           summary: "the release watcher could not read {{ $labels.inventory }}'s page or folder for {{ $labels.utility }}: it answered {{ $labels.status }}; its address is the source's release rule in the dbt sources, and a read that finds a year ends this, never a rule changed only to silence it"
           runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtpublisherpageunread"
+      # #2019: a dbt test of severity warn that warned, one gauge per DAG and test each run (freshness_rows.py --report-warnings; ttl 26h). One
+      # issue per DAG, listing its tests; the task stays green, and a fail or error still fails it.
+      - alert: PgdtDbtTestWarned
+        expr: max by (dag_id, test) (pgdt_dbt_test_warned) == 1
+        labels: {severity: ticket, team: data-platform, service: "{{ $labels.dag_id }}"}
+        annotations:
+          summary: "the dbt test {{ $labels.test }} of the Airflow DAG {{ $labels.dag_id }} warned; a run whose output passes it ends this, never a threshold edit"
+          runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtdbttestwarned"

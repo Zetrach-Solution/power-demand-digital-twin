@@ -261,3 +261,57 @@ def test_the_sender_sends_a_gauge_of_one_to_airflows_own_statsd_settings(monkeyp
     monkeypatch.delenv("AIRFLOW__METRICS__STATSD_PORT")
     with pytest.raises(fr.ReportError):
         fr.statsd_sender()
+
+
+# ---- --report-warnings (#2019): dbt's run_results.json, a warned test a gauge, a blocking one a red task ------------------------------------------------
+ANOMALY = "test.pgdt.estimate_run_area_totals_within_past_runs.1a2b3c4d5e"
+
+
+def _run_results(tmp_path, *statuses, generated=NOW):
+    """A run_results.json of dbt's shape: the anomaly test with the first status, then one not_null test per further status."""
+    ids = [ANOMALY] + [f"test.pgdt.not_null_estimate_run_area_totals_run_id.{i:010d}" for i in range(1, len(statuses))]
+    doc = {"metadata": {"dbt_version": "1.12.8", "generated_at": generated.isoformat().replace("+00:00", "Z")},
+           "results": [{"unique_id": u, "status": s, "message": f"Got {s}"} for u, s in zip(ids, statuses, strict=True)]}
+    path = tmp_path / "run_results.json"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    return path
+
+
+def test_a_warned_test_sends_its_gauge_and_the_task_stays_green(tmp_path):
+    sent = []
+    assert fr.report_warnings(_run_results(tmp_path, "warn", "pass"), "estimate_run", sent.append, now=NOW) == 0
+    assert sent == ["pgdt.dbt_test_warned.estimate_run.estimate_run_area_totals_within_past_runs"]
+    sent.clear()
+    assert fr.report_warnings(_run_results(tmp_path, "pass", "success"), "estimate_run", sent.append, now=NOW) == 0 and sent == []
+
+
+@pytest.mark.parametrize("blocking", ["fail", "error", "runtime error"])
+def test_a_blocking_result_beside_a_warn_sends_the_warn_and_fails_the_task(tmp_path, capsys, blocking):
+    sent = []
+    assert fr.report_warnings(_run_results(tmp_path, "warn", blocking), "estimate_run", sent.append, now=NOW) == 1
+    assert sent == ["pgdt.dbt_test_warned.estimate_run.estimate_run_area_totals_within_past_runs"]
+    assert f": {blocking}: " in capsys.readouterr().err
+
+
+def test_a_missing_stale_or_torn_run_results_fails_the_task_and_sends_nothing(tmp_path):
+    sent = []
+    assert fr.report_warnings(tmp_path / "absent.json", "estimate_run", sent.append, now=NOW) == 1
+    stale = _run_results(tmp_path, "warn", generated=NOW - datetime.timedelta(hours=2))      # an earlier run's file
+    assert fr.report_warnings(stale, "estimate_run", sent.append, now=NOW) == 1
+    (tmp_path / "torn.json").write_text("{\"metadata\":", encoding="utf-8")
+    assert fr.report_warnings(tmp_path / "torn.json", "estimate_run", sent.append, now=NOW) == 1
+    assert sent == []
+
+
+def test_a_label_that_is_not_label_raises_and_fails_the_task(tmp_path):
+    for dag_id, uid in (("estimate.run", ANOMALY), ("estimate_run", "test"), ("estimate_run", "test.pgdt.a:b.1")):
+        with pytest.raises(fr.ReportError):
+            fr.warned_gauge(dag_id, uid)
+    sent = []
+    assert fr.report_warnings(_run_results(tmp_path, "warn"), "estimate|run", sent.append, now=NOW) == 1 and sent == []
+
+
+def test_the_flag_needs_its_dag(capsys):
+    with pytest.raises(SystemExit):
+        fr.main(["--report-warnings", "run_results.json"])
+    assert "--dag" in capsys.readouterr().err

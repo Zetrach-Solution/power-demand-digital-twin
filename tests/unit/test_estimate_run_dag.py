@@ -154,12 +154,23 @@ def test_check_outputs_builds_the_output_tests_on_the_estimate_target_with_no_pa
     t = tasks["check_outputs"]
     assert isinstance(t, _Bash) and _gaps(t, pins) == ()
     cmd = t.kw["bash_command"]
-    assert cmd.endswith('/dbt/.venv/bin/dbt" build --select tag:estimate_outputs package:elementary --target estimate')
+    assert ('/dbt/.venv/bin/dbt" build --select tag:estimate_outputs package:elementary --target-path "/srv/pgdt_state/estimate_run/dbt" '
+            '--target estimate; rc=$?;') in cmd
     assert '/dbt/.venv/bin/dbt" deps && ' in cmd and "--target prod" not in cmd
     assert pins.DBT_PASSWORD_FILE not in cmd and "dt.db.lock" not in cmd and "PWF=" not in cmd
     env = t.kw["env"]
     assert env["PGDT_STATE_DIR"] == "/srv/pgdt_state" and env["DBT_ENV_SECRET_PASSWORD"] == "" and env["DBT_PROFILES_DIR"].endswith("/dbt")
     assert t.kw["pool"] == pins.POOL and t.kw["execution_timeout"] > datetime.timedelta(0)
+
+
+def test_check_outputs_reports_its_own_warned_tests_and_still_fails_on_a_blocking_one(monkeypatch):
+    """#2019: after dbt reports its results (exit 0 or 1), the reporter reads this task's run_results.json, under its own target path, and its
+    exit is the task's: a warn is a gauge and a green task, a fail or error a red one (freshness_rows.report_warnings)."""
+    tasks, pins = _load(monkeypatch)
+    cmd = tasks["check_outputs"].kw["bash_command"]
+    then = pins.call("dt.publish.freshness_rows:main",
+                     '--report-warnings "/srv/pgdt_state/estimate_run/dbt/run_results.json" --dag estimate_run')
+    assert cmd.endswith(f"{then}; }}") and 'if [ "$rc" -ge 2 ]; then echo "dbt itself failed' in cmd
 
 
 def test_the_dbt_task_refuses_a_target_a_dag_may_not_run(monkeypatch):
@@ -317,7 +328,7 @@ def test_no_task_reaches_the_publication_database_or_a_dbt_target(monkeypatch):
     for name, t in tasks.items():
         if name == "check_outputs":
             cmd = t.kw["bash_command"]
-            assert re.findall(r"--target\b\s*\S*", cmd) == ["--target estimate"] and not re.search(r"PGDT_PUB_DSN|pgdt_pub|DBT_ENV_SECRET", cmd)
+            assert re.findall(r"--target\s+\w+", cmd) == ["--target estimate"] and not re.search(r"PGDT_PUB_DSN|pgdt_pub|DBT_ENV_SECRET", cmd)
             assert all(v == "" for k, v in t.kw["env"].items() if k.startswith("DBT_ENV_SECRET"))
             assert not re.search(r"PGDT_PUB_DSN|pgdt_pub", json.dumps(t.kw["env"]))
             continue

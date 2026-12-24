@@ -938,3 +938,21 @@ tests:
       - eval_time: 40m
         alertname: PgdtLineageNotReceived
         exp_alerts: []
+
+  # #2019 PgdtDbtTestWarned. estimate_run's anomaly test warned (a gauge the exporter keeps until 30m): it fires at once, with no `for`, one
+  # issue for the DAG; the near miss is the series absent (a run whose output passed, or the ttl past): quiet by 40m.
+  - interval: 1m
+    input_series:
+      - series: 'pgdt_dbt_test_warned{job="airflow", instance="127.0.0.1:19102", dag_id="estimate_run", test="estimate_run_area_totals_within_past_runs"}'
+        values: '1+0x30'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PgdtDbtTestWarned
+        exp_alerts:
+          - exp_labels: {dag_id: estimate_run, test: estimate_run_area_totals_within_past_runs, severity: ticket, team: data-platform, service: estimate_run}
+            exp_annotations:
+              summary: "the dbt test estimate_run_area_totals_within_past_runs of the Airflow DAG estimate_run warned; a run whose output passes it ends this, never a threshold edit"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtdbttestwarned"
+      - eval_time: 40m
+        alertname: PgdtDbtTestWarned
+        exp_alerts: []

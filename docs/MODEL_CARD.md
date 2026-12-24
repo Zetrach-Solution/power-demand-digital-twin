@@ -381,10 +381,11 @@ recorded. The task `check_outputs` runs dbt's tests in `dbt/models/estimate_outp
 groups. The physical invariants (`not_null`, `dbt_utils.accepted_range`,
 `dbt_utils.expression_is_true` and `estimate_run_hourly_has_every_hour_of_every_station`) cover
 every hour. `pv_shape_is_station_specific_<area>` checks that each area's stations do not all
-carry one PV shape, the defect of 2026-12-16. `elementary.all_columns_anomalies` on
-`estimate_run_area_totals` compares each area's annual totals and reverse-flow hours with past runs
-and only warns. A failing test of severity error fails the run, and the DAG-failure alert opens
-an incident issue.
+carry one PV shape, the defect of 2026-12-16. `estimate_run_area_totals_within_past_runs`
+(`elementary.all_columns_anomalies` on `estimate_run_area_totals`) compares each area's annual
+totals and reverse-flow hours with past runs. It warns, and a warning opens a ticket: the alert
+`PgdtDbtTestWarned`, while the run is still recorded. A failing test of severity error fails the
+run, and the DAG-failure alert opens an incident issue.
 
 ## Ethical and governance considerations
 

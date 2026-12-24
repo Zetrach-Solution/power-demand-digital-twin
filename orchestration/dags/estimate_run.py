@@ -27,8 +27,10 @@ year to score; null: the newest in which every rows-required input covers every 
 4. **check_outputs** (#1389): dbt's tests of the run's output, `dbt build --select tag:estimate_outputs package:elementary` on the estimate
    target (dbt/profiles.yml), a DuckDB file of the state folder that reads the areas' `hourly_<AREA>.parquet` in `out/` where they are: the
    physical invariants of every hour, a PV shape that is the same for every station of an area, and each area's annual totals against the runs
-   before it (elementary, severity warn). A failing test of severity error fails the task, so the run is tagged failed and never complete, and
-   the DAG run fails, which the DAG-failure alert turns into an incident issue. It runs before record, because record empties the folder.
+   before it (elementary, severity warn). dbt writes its results to `<state>/estimate_run/dbt` (`--target-path`), and
+   `dt.publish.freshness_rows --report-warnings` reads them (#2019): each warned test is a gauge, which PgdtDbtTestWarned turns into one
+   ticket for the DAG, and the task stays green. A failing test of severity error fails the task, so the run is tagged failed and never
+   complete, and the DAG run fails, which the DAG-failure alert turns into an incident issue. It runs before record, because record empties the folder.
 5. **record** (trigger rule all_success, Airflow's default): `estimate_job:record_main` checks every area's files and logs them to the MLflow
    run under `hourly/`, tagged `estimate_outputs=complete`. It runs only after check_outputs succeeded: a skipped area skips check_outputs and
    so record, and the run is never tagged complete untested. No outlets: nothing consumes a shadow run.
@@ -102,6 +104,8 @@ CHAMPION_ESTIMATE = "estimates.estimated_demand"
 SHADOW = "dt.validate.challenger:shadow_main"
 # The output tests (dbt/models/estimate_outputs/) and elementary's own models, which hold the history its anomaly test reads.
 CHECK_OUTPUTS = "build --select tag:estimate_outputs package:elementary"
+# Its own dbt target path, so its reporter reads this task's run_results.json and no other dbt task's.
+CHECK_OUTPUTS_DIR = f"{STATE_DIR}/estimate_run/dbt"
 # The registered models this DAG runs, each with its image's repository: the image is this repository at the version's digest.
 MODELS = {"substation-load": "ghcr.io/zetrach-solution/pgdt-substation-load"}
 # substation_load.config.AREAS (a test holds them equal): Airflow's own Python has no engine package.
@@ -303,9 +307,18 @@ with DAG(
         execution_timeout=datetime.timedelta(minutes=MINUTES["score_area"]),
     ).expand_kwargs(areas(plan.output, "{{ params.model }}"))
 
+    # each warned test a gauge, PgdtDbtTestWarned's ticket; a fail or error still fails the task (#2019)
+    report_warnings = call(
+        "dt.publish.freshness_rows:main",
+        f'--report-warnings "{CHECK_OUTPUTS_DIR}/run_results.json" --dag {DAG_ID}',
+    )
     check_outputs = BashOperator(
         **dbt_task(
-            "check_outputs", CHECK_OUTPUTS, MINUTES["check_outputs"], target=DBT_ESTIMATE_TARGET
+            "check_outputs",
+            f'{CHECK_OUTPUTS} --target-path "{CHECK_OUTPUTS_DIR}"',
+            MINUTES["check_outputs"],
+            target=DBT_ESTIMATE_TARGET,
+            then=report_warnings,
         )
     )
     # all_success, Airflow's default: record runs only after check_outputs succeeded, never after a skip (#1389)

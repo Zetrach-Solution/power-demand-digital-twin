@@ -226,7 +226,7 @@ SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticke
             "PgdtAirflowDagImportErrors": "ticket", "PgdtAirflowDagsOutOfSync": "ticket", "PgdtAirflowDagDrift": "ticket",
             "PgdtLineageNotReceived": "ticket", "PgdtMetricsStoreReloadFailed": "ticket", "PgdtAlertRouterReloadFailed": "ticket",
             "PgdtRuleEvaluationFailing": "page", "PgdtRuleEvaluationsMissed": "ticket",
-            "PgdtSourceStale": "ticket", "PgdtPublisherPageUnread": "ticket"}
+            "PgdtSourceStale": "ticket", "PgdtPublisherPageUnread": "ticket", "PgdtDbtTestWarned": "ticket"}
 # The team of a Healthchecks check's alert: grid for a check of the production account (its name ends -prd), data-platform for the rest.
 TEAM_BY_CHECK = '{{ if match "-prd$" $labels.name }}grid{{ else }}data-platform{{ end }}'
 
@@ -264,6 +264,9 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
     # #1885: a publisher page the release watcher cannot read is an incident about its source, one issue per source, apart from the DAG's run
     assert ALERTS["PgdtPublisherPageUnread"]["labels"] == {"severity": "ticket", "team": "data-platform", "service": "{{ $labels.inventory }}"}
     assert ALERTS["PgdtPublisherPageUnread"]["expr"] == "max by (inventory, utility, status) (pgdt_release_unread) == 1"
+    # #2019: a dbt test that warned is a ticket about its DAG, one issue per DAG listing its tests
+    assert ALERTS["PgdtDbtTestWarned"]["labels"] == {"severity": "ticket", "team": "data-platform", "service": "{{ $labels.dag_id }}"}
+    assert ALERTS["PgdtDbtTestWarned"]["expr"] == "max by (dag_id, test) (pgdt_dbt_test_warned) == 1"
     # #1892: a DAG Airflow's API lists otherwise than git declares (missing, extra or paused) is an incident about that DAG, one issue per DAG
     assert ALERTS["PgdtAirflowDagDrift"]["labels"] == {"severity": "ticket", "team": "data-platform", "service": "{{ $labels.dag_id }}"}
     assert ALERTS["PgdtAirflowDagDrift"]["expr"] == 'max by (dag_id, state) (pgdt_airflow_dag_drift{state!="no_lineage"}) == 1'
@@ -585,7 +588,10 @@ def test_the_airflow_exporter_publishes_only_its_two_loopback_ports_behind_the_s
     # #1892: one DAG that differs from git, by state and dag_id, above the drop rule, dropped a day after its last send
     assert rules[6] == {"match": "pgdt.airflow_dag_drift.*.*", "name": "pgdt_airflow_dag_drift", "ttl": "26h",
                         "labels": {"state": "$1", "dag_id": "$2"}}
-    assert rules[-1] == {"match": ".", "match_type": "regex", "action": "drop", "name": "dropped"} and len(rules) == 8
+    # #2019: one dbt test that warned, by DAG and test, above the drop rule, dropped a day after its last send
+    assert rules[7] == {"match": "pgdt.dbt_test_warned.*.*", "name": "pgdt_dbt_test_warned", "ttl": "26h",
+                        "labels": {"dag_id": "$1", "test": "$2"}}
+    assert rules[-1] == {"match": ".", "match_type": "regex", "action": "drop", "name": "dropped"} and len(rules) == 9
     env = (REPO / "orchestration" / "wsl" / "airflow_env.sh").read_text(encoding="utf-8")
     for name, value in (("STATSD_ON", "True"), ("STATSD_HOST", "127.0.0.1"), ("STATSD_PORT", "19125"), ("STATSD_PREFIX", "airflow")):
         assert f'export AIRFLOW__METRICS__{name}="${{AIRFLOW__METRICS__{name}:-{value}}}"' in env, name
@@ -794,4 +800,12 @@ def test_promtool_accepts_the_configuration_and_the_rules_and_their_unit_tests_p
 
 def test_amtool_accepts_the_routers_configuration():
     r = subprocess.run([_required("amtool"), "check-config", "alertmanager.yml"], capture_output=True, text=True, cwd=OBS, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_amtool_routes_a_warned_test_to_the_issue_receiver():
+    """#2019: a dbt test's warning is a ticket, an issue of the github-issues receiver."""
+    r = subprocess.run([_required("amtool"), "config", "routes", "test", "--config.file=alertmanager.yml", "--verify.receivers=github-issues",
+                        "severity=ticket", "alertname=PgdtDbtTestWarned", "service=estimate_run"],
+                       capture_output=True, text=True, cwd=OBS, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr

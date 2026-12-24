@@ -634,3 +634,31 @@ pattern does not match. For a held folder, see whether its files were fetched an
 When the publisher moved the page or changed its wording, correct the source's `release` rule in the dbt sources to the new page and
 pattern, through a pull request. A read that finds a year ends the alert: the next morning sends no gauge, and the series expires a day
 after the last one. Never change a rule only to silence the alert.
+
+## PgdtDbtTestWarned
+
+### Meaning
+
+A dbt test of severity `warn` warned in a DAG's dbt task. Today that is `estimate_run`'s task `check_outputs` and its anomaly test
+`estimate_run_area_totals_within_past_runs`: an area's annual demand, PV, net flow, station count or reverse-flow hours in this shadow
+run moved outside the band elementary computes from past runs. After dbt, the task runs `dt/publish/freshness_rows.py
+--report-warnings`, which sends one gauge per warned test (`pgdt.dbt_test_warned.<dag_id>.<test>`). A test of severity `error` that
+fails still fails the task, and the DAG-failure alert reports that instead.
+
+### Impact
+
+A `ticket` of `data-platform`, one issue per DAG, its body listing each test that warned. The run is still recorded and scored, so a
+lost area or a PV scale gone wrong in a challenger's output reaches MLflow unless someone acts on the ticket.
+
+### Diagnosis
+
+The log of `check_outputs` names each gauge it sent (`warned: pgdt.dbt_test_warned....`) and dbt's own warning lines. Elementary's
+results for the run (`elementary_test_results` and the anomaly metrics) are in the estimate target's DuckDB file,
+`$PGDT_STATE_DIR/estimate_run/observability.duckdb` (`dbt/profiles.yml`, target `estimate`). Compare the area and column it names with
+the runs before it in MLflow.
+
+### Mitigation
+
+Find why the output moved: a missing area input, a changed model version or a scale gone wrong, and fix it through a pull request or
+a new registered version. A run whose output passes the test ends the alert: it sends no gauge, and the series expires a day after the
+last one. Never edit the test's threshold or severity to silence it.
