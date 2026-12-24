@@ -389,7 +389,9 @@ def arbitrage_plan(frame: BaseCase, spec: AddStorage) -> Series:
     Raises ValueError when the store carries no price curve (`engine.run` gives it the spec's) or one that has not one value for each of
     the frame's hours."""
     if spec.price_yen_per_kwh is None:
-        raise ValueError(f"station {frame.station_id!r}: the arbitrage store carries no price curve")
+        raise ValueError(
+            f"station {frame.station_id!r}: the arbitrage store carries no price curve"
+        )
     price = np.asarray(spec.price_yen_per_kwh, dtype=np.float64)
     if price.shape != frame.net_flow_kw.shape or price.size % 24:
         raise ValueError(

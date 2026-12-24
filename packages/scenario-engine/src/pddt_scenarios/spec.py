@@ -244,7 +244,8 @@ class ScenarioSpec(BaseModel):
             for name in what
             if (s := getattr(m, name, None)) is not None
         ]
-        if self.price_yen_per_kwh is not None:  # the run's one curve counts once, however many stores take it
+        # The run's one curve counts once, however many stores take it.
+        if self.price_yen_per_kwh is not None:
             custom.append((None, "price_yen_per_kwh", self.price_yen_per_kwh))
         if len(custom) > CUSTOM_PROFILES_MAX:
             raise ValueError(
@@ -264,7 +265,9 @@ class ScenarioSpec(BaseModel):
     def _one_price_curve_for_each_arbitrage_store(self) -> Self:
         # An arbitrage store trades its own price curve or the run's, never both; the run's curve is only for arbitrage stores.
         arbitrage = [
-            (i, m) for i, m in enumerate(self.modifications) if getattr(m, "dispatch", None) == "arbitrage"
+            (i, m)
+            for i, m in enumerate(self.modifications)
+            if getattr(m, "dispatch", None) == "arbitrage"
         ]
         shared = self.price_yen_per_kwh is not None
         if shared and not arbitrage:

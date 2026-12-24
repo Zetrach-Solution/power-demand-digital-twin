@@ -570,9 +570,10 @@ def add_routes(
     )  # per-station KPIs and the counted flag, no hourly value: the KPI route's grain
     def scenario_run_stations(request: Request, run_id: str, order: str | None = None) -> Any:
         """A multi-site screening (#1940): the stations of one succeeded run of the caller's organisation, counted stations first by the scenario value
-        of `order` (one of SCREEN_ORDERS, default overload_hours) ascending, or by the first part's firm size descending (`firm_size_kw`, #2022), ties
-        by key, then the stations not counted by key (`scenario_export.screened`): run_id, spec_hash, order and stations, each station_id, counted,
-        reason, the four KPIs' base, scenario and change and firm_size_kw. The KPI route's 403, 404, 409 `not_ready` and 503; 400 for any other
+        of `order` (one of SCREEN_ORDERS, default overload_hours) ascending, or by the first part's firm size (`firm_size_kw`, #2022) or the first
+        arbitrage store's revenue (`arbitrage_revenue_yen`, #2073) descending, ties by key, then the stations not counted by key
+        (`scenario_export.screened`): run_id, spec_hash, order and stations, each station_id, counted, reason, the four KPIs' base, scenario and
+        change, firm_size_kw, arbitrage_revenue_yen and arbitrage_revenue_lost_to_margin_yen. The KPI route's 403, 404, 409 `not_ready` and 503; 400 for any other
         parameter, a repeat or an order outside SCREEN_ORDERS."""
         organisation = request.scope.get("organisation")
         if not isinstance(organisation, str) or not organisation:
