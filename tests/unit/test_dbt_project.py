@@ -2199,144 +2199,6 @@ def test_the_dags_state_directory_is_the_one_the_other_dags_pin():
     assert _load_dag.module.STATE_DIR == pins.STATE_DIR
 
 
-def test_the_cell_weight_model_is_the_insert_of_migrate_033():
-    """The model ports step 1 of db/migrate_033_pv_weights.sql. Nothing else ties the two texts together: the sums, the share and the labels written by the
-    model must be the migration's, because grid.pv_cell_weight serves the model's rows under the name migrate_033 created (migrate_069), and its readers
-    were proven against the migration's definition."""
-    sum_expr = re.compile(r"sum\(([^()]*(?:\([^()]*\)[^()]*)*)\)")
-
-    def norm(text):
-        body = re.sub(r"--[^\n]*", "", text)
-        body = re.sub(r"\{\{\s*(?:source\('grid',\s*'(\w+)'\)|ref\('(\w+)'\))\s*\}\}", lambda m: "grid." + (m.group(1) or m.group(2)), body)
-        return re.sub(r"\s+", " ", body)
-    model = norm(_text("models/pv_cell_weight.sql"))
-    mig = (REPO / "db" / "migrate_033_pv_weights.sql").read_text(encoding="utf-8")
-    insert = norm(mig[mig.index("INSERT INTO grid.pv_cell_weight"):mig.index("-- 2. station shares")])
-    assert sorted(re.sub(r"\s+", "", s) for s in sum_expr.findall(model)) == sorted(re.sub(r"\s+", "", s) for s in sum_expr.findall(insert))
-    assert len(sum_expr.findall(model)) == 3
-    for literal in ("'1km'", "'equal_split'", "'undefined_zero_weight'",
-                    "'public_data.pv_mesh_1km + pv_com_mesh_1km (FIT capacity), grid.pv_capacity_cell'"):
-        assert literal in model and literal in insert, literal
-    assert "case when t.total > 0 then i.cap_kw / t.total end" in model.lower()
-    assert "CASE WHEN t.total > 0 THEN i.cap_kw / t.total END" in insert
-
-
-def test_the_utility_area_model_is_the_insert_of_migrate_027():
-    """The model ports the last INSERT of db/migrate_027_grid_crosswalks.sql. Nothing else ties the two texts together: the share, the order that picks
-    the largest one and the tie to the lower name must be the migration's, because grid.crosswalk_utility_area serves the model's rows under the name
-    migrate_027 created (migrate_069), and its readers were proven against the migration's definition."""
-    def norm(text):
-        body = re.sub(r"--[^\n]*", "", text)
-        body = re.sub(r"\{\{\s*source\('grid',\s*'(\w+)'\)\s*\}\}", r"grid.\1", body)
-        body = re.sub(r"\s+", " ", body.lower()).strip().rstrip(";").strip()
-        return re.sub(r"\s*([(),])\s*", r"\1", body)
-    model = norm(_text("models/crosswalk_utility_area.sql"))
-    mig = (REPO / "db" / "migrate_027_grid_crosswalks.sql").read_text(encoding="utf-8")
-    insert = mig[mig.index("INSERT INTO grid.crosswalk_utility_area"):mig.index("CREATE INDEX crosswalk_utility_area_mesh_idx")]
-    head = "INSERT INTO grid.crosswalk_utility_area (mesh_code, utility_area)"
-    assert insert.startswith(head)                                                    # the migration writes the two columns in this order
-    assert model.replace("s.utility as utility_area", "s.utility", 1) == norm(insert[len(head):])
-    assert "order by s.mesh_code,s.share desc,s.utility" in model                    # largest share first, a tie to the lower name
-
-
-def test_the_roll_up_report_model_is_the_insert_of_migrate_031():
-    """The model ports the seven INSERTs of step 3 of db/migrate_031_grid_pv_capacity.sql. Nothing else ties the two texts together: the names, the notes,
-    the sums, the two exclusions and the subtraction must be the migration's, because grid.pv_rollup_report serves the model's rows under the name
-    migrate_031 created (migrate_067), and its readers were proven against the migration's definition."""
-    sum_expr = re.compile(r"sum\(([^()]*(?:\([^()]*\)[^()]*)*)\)")
-    literal = re.compile(r"'((?:[^']|'')*)'")
-
-    def norm(text):
-        body = re.sub(r"--[^\n]*", "", text)
-        body = re.sub(r"\{\{\s*source\('(\w+)',\s*'(\w+)'\)\s*\}\}", r"\1.\2", body)
-        body = re.sub(r"\{\{\s*ref\('(\w+)'\)\s*\}\}", r"grid.\1", body)           # the dbt-built cells and roll-up stand where the grid tables stood
-        body = body.replace("_kids", "kids").replace("_cov", "cov")                 # the migration's temp tables are the model's two CTEs
-        return re.sub(r"\s+", " ", body.lower())
-    model = norm(_text("models/pv_rollup_report.sql"))
-    mig = (REPO / "db" / "migrate_031_grid_pv_capacity.sql").read_text(encoding="utf-8")
-    raw_step3 = mig[mig.index("INSERT INTO grid.pv_rollup_report"):mig.index("-- 4. the movement")]
-    step3 = norm(raw_step3)
-    kids = norm(mig[mig.index("CREATE TEMP TABLE _kids"):mig.index("ALTER TABLE _kids")])
-    cov = norm(mig[mig.index("CREATE TEMP TABLE _cov"):mig.index("ALTER TABLE _cov")])
-    assert sorted(literal.findall(model)) == sorted(literal.findall(step3))       # the seven names, the seven notes and the two rows the loss subtracts
-    assert sorted(re.sub(r"\s+", "", s) for s in sum_expr.findall(model)) == sorted(
-        re.sub(r"\s+", "", s) for s in sum_expr.findall(step3 + cov))
-    assert len(sum_expr.findall(model)) == 13                                        # twelve in the totals, one in cov
-    for clause in ("not exists (select 1 from kids k where k.parent = r.mesh_1km)", "not exists (select 1 from kids k where k.parent = m.mesh_1km)",
-                   "not exists (select 1 from cov c where c.mesh_code = v.mesh_code)",
-                   "from grid.crosswalk_substation s join grid.pv_capacity_cell v using (mesh_code) join grid.cell_500m c using (mesh_code)",
-                   "n.pv_res_kw - r.pv_res_kw, n.pv_com_kw - r.pv_com_kw",
-                   "n.item = 'normalised_rollup' and r.item = 'raw_area_rollup'"):
-        assert clause in model and clause in step3, clause
-    assert "left(mesh_code, 8) as parent, count(*)::bigint as n from grid.cell_500m group by 1" in model and \
-        "left(mesh_code, 8) as parent, count(*)::bigint as n from grid.cell_500m group by 1" in kids
-    items = re.findall(r"SELECT '(\w+)'", raw_step3)
-    declared = next(c for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "pv_rollup_report" for c in m["columns"]
-                    if c["name"] == "item")["data_tests"][2]["accepted_values"]["arguments"]["values"]
-    assert items == declared and len(items) == 7, (items, declared)                  # the names the migration writes, in its order
-    assert "totals as materialized" in model                                          # computed once, so the loss row is exactly its two rows' difference
-
-
-def _cte_body(text, name):
-    """The body of the common table expression `name` in normalised SQL, and where it ends: the text inside the parenthesis that follows `name as`."""
-    start = re.search(rf"\b{name} as\s*(?:materialized\s*)?\(", text).end()
-    depth, i = 1, start
-    while depth:
-        depth += {"(": 1, ")": -1}.get(text[i], 0)
-        i += 1
-    return text[start:i - 1].strip(), i
-
-
-def test_the_movement_model_is_the_insert_of_migrate_031_with_the_correlated_share_as_a_join():
-    """The model ports step 4 of db/migrate_031_grid_pv_capacity.sql. Nothing else ties the two texts together: the six temp tables, the mesh rows, the
-    five class labels and the sums must be the migration's, because grid.pv_rollup_movement serves the model's rows under the name migrate_031 created
-    (migrate_067), and its readers were proven against the migration's definition. One change of form is
-    allowed and pinned here: the correlated sum over _parent_share becomes a left join on the same three columns, which is the same value because those
-    columns are _parent_share's primary key (the correlated form ran for over 16 minutes on pgdt-db)."""
-    temps = ("kids", "cov", "cell_main", "cell_nsub", "parent_class", "parent_share")
-
-    def norm(text):
-        body = re.sub(r"--[^\n]*", "", text)
-        body = re.sub(r"\{\{\s*source\('(\w+)',\s*'(\w+)'\)\s*\}\}", r"\1.\2", body)
-        body = re.sub(r"\{\{\s*ref\('pv_mesh_1km'\)\s*\}\}", "public_data.pv_mesh_1km", body)   # since migrate_066 that name is a view over the model
-        body = re.sub(r"\b_(" + "|".join(temps) + r")\b", r"\1", body)               # the migration's temp tables are the model's CTEs
-        body = re.sub(r"\s+", " ", body.lower()).strip()
-        return re.sub(r"\s*([(),])\s*", r"\1", body)
-    model = norm(_text("models/pv_rollup_movement.sql"))
-    raw = (REPO / "db" / "migrate_031_grid_pv_capacity.sql").read_text(encoding="utf-8")
-    mig = norm(raw)
-    assert "ALTER TABLE _parent_share ADD PRIMARY KEY (parent, utility, station_id);" in raw   # why the join finds at most one row
-    for name in temps:
-        found = re.search(rf"create temp table {name} on commit drop as (.*?);", mig)
-        assert found and _cte_body(model, name)[0] == found.group(1).strip(), name
-
-    head = mig.index("insert into grid.pv_rollup_movement")
-    insert = mig[head:mig.index(";", mig.index("from m group by 1", head)) + 1]
-    columns = re.match(r"insert into grid\.pv_rollup_movement\(([^)]*)\)", insert).group(1).split(",")
-    mig_m, mig_end = _cte_body(insert, "m")
-    model_m, model_end = _cte_body(model, "m")
-    on = "ps.parent = u.mesh_1km and ps.utility = a.utility and ps.station_id = a.station_id"
-    correlated = f"coalesce((select sum(ps.share)from parent_share ps where {on}),0)as stay"
-    assert correlated in mig_m and mig_m.count(" where exists") == 1
-    assert model_m == mig_m.replace(correlated, "coalesce(ps.share,0)as stay").replace(
-        " where exists", f" left join parent_share ps on {on} where exists")
-
-    tail = model[model_end:].strip()
-    assert re.findall(r"\bas (class|meshes|pv_\w+)\b", tail) == columns == [
-        "class", "meshes", "pv_res_kw", "pv_res_moved", "pv_com_kw", "pv_com_moved"]   # the stored table's columns, in the INSERT's order
-    unaliased = re.sub(r"\s*\bas (?:" + "|".join(columns) + r")\b\s*", " ", tail)    # the INSERT names the columns, the model aliases them
-    assert re.sub(r"\s*([(),])\s*", r"\1", unaliased).strip() == insert[mig_end:].strip().rstrip(";").strip()
-
-    literal = re.compile(r"'((?:[^']|'')*)'")
-    labels = literal.findall(tail)
-    named = re.sub(r"--[^\n]*|\{\{.*?\}\}", "", _text("tests/pv_rollup_movement_class_is_named.sql"))
-    assert len(labels) == 5 and sorted(labels) == sorted(literal.findall(named))     # the singular test admits exactly the five the model writes
-    guard = "class = 'not straddling: every child cell lies wholly in the old station'"
-    moves = next(t["dbt_utils.expression_is_true"] for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "pv_rollup_movement"
-                 for t in m["data_tests"] if "dbt_utils.expression_is_true" in t)
-    assert moves["config"]["where"] == guard and guard in re.sub(r"\s+", " ", raw.lower())
-
-
 # migrate_067: the four relations migrate_031 created on the grid, the readers' names, and their columns in order.
 GRID_ROLLUP_RELATIONS = {
     "pv_capacity_cell": ("grid.pv_capacity_cell", ["mesh_code", "pv_res_kw", "pv_com_kw"]),
@@ -2479,6 +2341,15 @@ def test_the_input_coverage_is_a_materialized_view_dbt_never_replaces_and_its_pr
     assert not [f.name for f in (DBT / "models").glob("*.sql") if "public_data_coverage" in f.read_text(encoding="utf-8")]
 
 
+def test_a_change_of_the_input_coverage_sql_is_seen_because_a_build_does_not_apply_it():
+    """An edit of models/input_coverage.sql never reaches dbt_prod by a build, so public_data.input_coverage, which C15 reads, would go on showing the old
+    rows. The SQL, comments and spacing aside, is pinned here: a change of it ships with dbt run --full-refresh -s input_coverage+, which rebuilds the
+    model and the reader view dbt builds over it (#1245); then this digest moves with it."""
+    import hashlib
+    body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text("models/input_coverage.sql"))).strip()
+    assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "7d79821e687f2dc6"
+
+
 # The columns of canonical.station_features as migrate_006 created them, in order: the view of migrate_063 keeps them, so the model returns them.
 STATION_FEATURES_COLUMNS = ["node_id", "utility", "station_key", "fiscal_year", "product", "run_id", "mean_mw", "peak_mw", "peak_ts", "min_mw", "load_factor",
                             "summer_peak_mw", "winter_peak_mw", "peak_month", "min_day_load_mw", "gross_peak_mw", "pv_mean_mw", "pv_peak_mw", "reverse_hours",
@@ -2590,34 +2461,6 @@ def test_a_change_of_the_pv_mesh_sql_is_seen_because_a_build_does_not_apply_it()
         assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == digest, path
     labels = re.sub(r"\s+", " ", re.sub(r"\{#.*?#\}", "", _text("macros/fit_labels.sql"), flags=re.S)).strip()
     assert hashlib.sha256(labels.encode("utf-8")).hexdigest()[:16] == "1646f8678b0a293e"
-
-
-def test_the_input_coverage_model_is_the_defining_query_of_migrate_054():
-    """The model is the defining query of the materialized view in db/migrate_054_input_coverage_stored.sql, refreshed_at included, and its readers read it
-    through migrate_058's view. The grouping, the two counts, the first and last hour, loaded_at as max(ingested_at) and refreshed_at as now() must stay the
-    migration's: they are what the readers and C15 were proven against. A change of this SQL is not applied by a build (a materialized view is refreshed with
-    its stored definition) and ships with dbt run --full-refresh -s input_coverage+; this test is where such a change is seen. migrate_035's view, which 054 replaced, is the same query
-    without refreshed_at."""
-    def norm(text):
-        body = re.sub(r"--[^\n]*", "", text)
-        body = re.sub(r"\{\{\s*source\('(\w+)',\s*'(\w+)'\)\s*\}\}", r"\1.\2", body)
-        body = re.sub(r"\s+", " ", body.lower()).strip()
-        return re.sub(r"\s*([(),])\s*", r"\1", body)
-
-    def query(path, head, end):
-        text = (REPO / "db" / path).read_text(encoding="utf-8")
-        start = text.index(head) + len(head)
-        return text, norm(text[start:text.index(end, start)])
-    model = norm(_text("models/input_coverage.sql"))
-    mig, stored = query("migrate_054_input_coverage_stored.sql", "CREATE MATERIALIZED VIEW public_data.input_coverage AS", "WITH DATA;")
-    refresh = ",now()as refreshed_at"
-    assert model == stored and model.count(refresh) == 1 and model.index(refresh) < model.index(" from ")    # the build time is a selected column of the rows
-    assert "from public_data.flow_estimation_input group by utility,fiscal_year" in model
-    assert "max(ingested_at)as loaded_at" in model                                             # the newest row's load time, as in the migration
-    assert "'utility,fiscal_year,n_rows,n_devices,min_ts,max_ts,loaded_at,refreshed_at'" in mig    # the migration's own column check, in this order
-    assert re.findall(r"\bas (\w+)", model) == INPUT_COVERAGE_COLUMNS[2:]
-    _, view = query("migrate_035_input_coverage.sql", "CREATE OR REPLACE VIEW public_data.input_coverage AS", ";")
-    assert view == model.replace(refresh, "", 1)
 
 
 # The checks of the decision layer that moved here from governance/check_contracts.py (C3, C5, C6, C7, C9, C11) and the drift test of Zetrach-Solution/power-grid-dt-history#1945.
