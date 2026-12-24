@@ -237,8 +237,11 @@ export interface DatasetFile {
 }
 
 /** A scenario spec as the write route takes it: the base case, its modifications (AddPV, AddLoad, AddStorage) and its parameters. */
-// The generator turns the schema's inline `$defs` into a property; no spec carries it.
-type GeneratedSpec = Omit<components["schemas"]["ScenarioSpec"], "$defs">;
+// The generator turns the schema's inline `$defs` into a property; no spec carries it. The run's one price curve (#2118) is optional as the API's
+// canonical form leaves it out when absent: only an area screening with arbitrage sends it.
+type GeneratedSpec = Omit<components["schemas"]["ScenarioSpec"], "$defs" | "price_yen_per_kwh"> & {
+  price_yen_per_kwh?: number[] | null;
+};
 // The generator marks every field with a default required. An added load's non-firm share (#1793) is optional here, as the API's canonical form leaves
 // its default, 1, unwritten: a body without it is the one sent before it existed. So is a custom profile's shape (#1910), left out with every other profile,
 // and a store's storage operating schedule (#1968) and price curve (#2048), each left out with every other dispatch.

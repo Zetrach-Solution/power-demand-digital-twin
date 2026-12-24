@@ -707,11 +707,26 @@ function screenedOf(rows: ScenarioKpiRow[], units: Unit[], order: ScenarioScreen
       }),
     ) as ScenarioRunStations["stations"][number]["kpis"];
     const firm_size_kw = firstFirmSize(rows, key);
-    return { station_id: key, counted, reason: counted ? null : (u?.flagReason ?? null), kpis, firm_size_kw };
+    // The stand-in serves no arbitrage revenue (#2073): null, as for a run without an arbitrage store.
+    const revenue = { arbitrage_revenue_yen: null, arbitrage_revenue_lost_to_margin_yen: null };
+    return {
+      station_id: key,
+      counted,
+      reason: counted ? null : (u?.flagReason ?? null),
+      kpis,
+      firm_size_kw,
+      ...revenue,
+    };
   });
   const place = (s: (typeof stations)[number]) => {
-    const firm = order === "firm_size_kw";
-    const v = s.counted ? (firm ? s.firm_size_kw : s.kpis[order].scenario) : null;
+    const firm = order === "firm_size_kw" || order === "arbitrage_revenue_yen";
+    const v = s.counted
+      ? order === "firm_size_kw"
+        ? s.firm_size_kw
+        : order === "arbitrage_revenue_yen"
+          ? s.arbitrage_revenue_yen
+          : s.kpis[order].scenario
+      : null;
     return [s.counted ? 0 : 1, v === null ? 1 : 0, firm ? -(v ?? 0) : (v ?? 0)] as const;
   };
   return stations.sort((a, b) => {
@@ -1031,7 +1046,12 @@ export function createFixtureData(
   const answerOf = (r: Kept): ScenarioRun => ({
     ...r.run,
     // As submitted: the API's answer leaves an added load's default share unwritten too, which the generated type marks required (ScenarioSpec).
-    modifications: (r.spec.modifications ?? []) as ScenarioRun["modifications"],
+    // A run with one price curve (#2118) lists its stores as sent, without it.
+    modifications: (r.spec.price_yen_per_kwh
+      ? (r.spec.modifications ?? []).map((m) =>
+          m.type === "add_storage" && m.dispatch === "arbitrage" ? { ...m, price_yen_per_kwh: undefined } : m,
+        )
+      : (r.spec.modifications ?? [])) as ScenarioRun["modifications"],
     base_case: r.spec.base_case ?? null,
     display_name: r.name ?? null,
     base_case_current: r.build === undefined ? null : r.build === BUILDS.current.id,
@@ -1081,8 +1101,15 @@ export function createFixtureData(
       // The API refuses an order of parts its spec refuses (spec.py), and so does the fixture.
       if (orderProblems(spec.modifications ?? []).length > 0)
         throw new ApiError(422, { code: "invalid", message: "the order of the modifications is refused" });
+      // The run's one price curve (#2118) is traded by every arbitrage store that carries none of its own, as engine.run gives it them.
+      const shared = spec.price_yen_per_kwh;
+      const traded = (spec.modifications ?? []).map((m) =>
+        shared && m.type === "add_storage" && m.dispatch === "arbitrage" && !m.price_yen_per_kwh
+          ? { ...m, price_yen_per_kwh: shared }
+          : m,
+      );
       // A refused custom profile (#1911): the API's problem, one pointer per refused hour, `""` for a length not the weather year's, at most 20.
-      const shapes = shapeErrors(spec.modifications ?? [], spec.base_case?.weather_year ?? baseCase.weather_year);
+      const shapes = shapeErrors(traded, spec.base_case?.weather_year ?? baseCase.weather_year);
       if (shapes.length > 0)
         throw new ApiError(422, {
           code: "invalid",
@@ -1106,7 +1133,7 @@ export function createFixtureData(
       const at = new Date(Date.UTC(2026, 11, 21, 0, runs.size)).toISOString();
       runs.set(run_id, {
         run: { run_id, status: "queued", spec_hash, created_at: at, updated_at: at },
-        spec,
+        spec: shared ? { ...spec, modifications: traded } : spec,
         polls: 0,
         build: BUILDS.current.id, // the engine records it at plan; the fixture at once
       });
@@ -1287,6 +1314,7 @@ export function createFixtureData(
           reverse_flow_hours: "reverse_h",
           curtailed_energy_kwh: "curtailed_kwh",
           firm_size_kw: "firm_kw",
+          arbitrage_revenue_yen: "revenue_yen",
         };
         const ordered = firm
           ? copy["What-if, file, order, firm"]!
