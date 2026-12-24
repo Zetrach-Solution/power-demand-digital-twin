@@ -312,3 +312,66 @@ retention_schedule:
     basis: "Decision 0054 (the encrypted backup archives); decision 0055 (a deletion the rule selects needs no per-run approval)"
     enforced_by: null
     follow_up: "(e) the Lead rules whether a copy may hold a row past its period until the copy expires, and whether a restore re-runs dt/publish/retention.py before it serves"
+
+# The log inventory (#2097, ASVS 5.0 V16.1.1 and V16.2.3), for docs/security/log_inventory.md: one entry per log sink of the member stack. A value
+# written as a mapping is read, never typed: `events: {from: <path>:<NAME>}` the keys of that module-level constant; `read_by: {grants: <table>}`
+# the roles of db/pub/grants.yml that select it; `retention: {schedule: <record>}` the period of that retention_schedule row. `present_while` names a
+# switch of the realm (eventsEnabled, adminEventsEnabled) or the Caddyfile's `log` directive: the entry is listed only while it is on, and a switch
+# that is on without an entry fails tests/unit/test_catalogue_facts.py, as does a sink the code writes that no `written_by` names.
+log_inventory:
+  - layer: gateway
+    sink: "Caddy's runtime log on stderr"
+    written_by: conf/gateway/Caddyfile
+    events: "runtime log only; no access log (no `log` directive)"
+    format: "Caddy's default log lines (JSON when stderr is not a terminal)"
+    stored_in: "the gateway container's stderr, kept by the container runtime"
+    used_for: "operating the gateway: start, certificates, upstream errors"
+    read_by: "not recorded in git"
+    retention: "not configured in git"
+  - layer: API
+    sink: "JSON lines on stderr (the one logging handler; uvicorn's loggers reach it)"
+    written_by: dt/api/logjson.py
+    events: "the API's and uvicorn's log records at PGDT_LOG_LEVEL and above, with the request's request_id inside a request"
+    format: "one JSON object per line (ts, level, logger, msg, request_id, exc), passwords masked"
+    stored_in: "the API container's stderr, kept by the container runtime"
+    used_for: "operating the API: errors and connect retries, joined to the access log by request_id"
+    read_by: "not recorded in git"
+    retention: "not configured in git"
+  - layer: API
+    sink: metadata.access_log
+    written_by: dt/api/store.py
+    events: {from: "dt/api/app.py:REFUSALS"}
+    format: "one row per request (dt/api/store.py INSERT_LOG); a refused request's row carries one of these refusal words"
+    stored_in: "pgdt_pub, the table metadata.access_log"
+    used_for: "security monitoring and the Operator's reports"
+    read_by: {grants: metadata.access_log}
+    retention: {schedule: metadata.access_log}
+  - layer: API
+    sink: "the audit file at PGDT_AUDIT_PATH"
+    written_by: dt/disclosure/__init__.py
+    events: {from: "dt/disclosure/__init__.py:WRITE_DECISIONS"}
+    format: "one JSON object per line: release() records each disclosure decision, record_write() each write request with one of these decisions"
+    stored_in: "the file PGDT_AUDIT_PATH names, appended to"
+    used_for: "the audit trail of exports and of scenario writes, refused ones included"
+    read_by: "not recorded in git"
+    retention: {schedule: "one line per export"}
+  - layer: identity provider
+    sink: "Keycloak's login events"
+    written_by: conf/gateway/realm-pgdt.json
+    present_while: eventsEnabled
+    events: "the realm's user events: logins, failed logins, logouts and the like"
+    format: "Keycloak's EventRepresentation"
+    stored_in: "Keycloak's database"
+    used_for: "detecting attacks on accounts"
+    read_by: "not recorded in git"
+    retention: {schedule: "login events"}
+  - layer: identity provider
+    sink: "Keycloak's admin events"
+    written_by: conf/gateway/realm-pgdt.json
+    present_while: adminEventsEnabled
+    events: "the realm's admin events: each create, update and delete through the admin API"
+    format: "Keycloak's AdminEventRepresentation"
+    stored_in: "Keycloak's database"
+    used_for: "the audit trail of account and realm administration"
+    read_by: "not recorded in git"
+    retention: {schedule: "admin events"}
