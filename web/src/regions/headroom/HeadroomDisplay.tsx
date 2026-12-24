@@ -1,5 +1,5 @@
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CurveChart } from "@/components/CurveChart";
 import { PlaceName } from "@/components/PlaceName";
@@ -194,6 +194,7 @@ export function HeadroomDisplayRegion() {
   const index = bundle.data?.units.findIndex((u) => u.key === focus) ?? -1;
   // The station's own record says it where there is one; a unit with no value has none, so the map's per-unit flag speaks for it. Its absence is not a clearance.
   const longFeeder = hr.data?.longFeederLikely ?? (index >= 0 ? map.data?.longFeederLikely?.[index] : null) ?? false;
+  const noteId = useId();
   // The jump's row says "added generation", so it is offered only from the load side, where that is where it goes. The copy has no row for a jump to load.
   const other = direction === "load" && bundle.data?.headroomKinds.includes("reverse") ? "reverse" : undefined;
   if (!unit) {
@@ -241,16 +242,19 @@ export function HeadroomDisplayRegion() {
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           {longFeeder && (
-            <p className="mt-1" data-testid="long-feeder">
+            // The caveat changes how the figure is read, so it is visible text under the chip (never a tooltip) and the chip's description, read once.
+            <div className="mt-1" data-testid="long-feeder">
               <span
                 className="inline-block rounded-full border border-dashed border-ink px-2 py-0.5 text-xs"
-                title={t("Flag, long feeder")}
+                aria-describedby={noteId}
                 data-testid="long-feeder-chip"
               >
                 {t("Flag, long feeder, chip")}
-                <span className="sr-only"> {t("Flag, long feeder")}</span>
               </span>
-            </p>
+              <p id={noteId} data-testid="long-feeder-note" className="mt-1 text-xs text-mute">
+                {t("Flag, long feeder")}
+              </p>
+            </div>
           )}
           {outline === "point" && i18n.exists("Station, no service area", { ns: "workbench-controls" }) && (
             <p className="text-xs" data-testid="no-outline">

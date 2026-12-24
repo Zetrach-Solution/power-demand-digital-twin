@@ -524,7 +524,8 @@ test("a long feeder is flagged on the card in the PM's row, the legend explains 
   await page.goto("/map?layer=headroom&st=AREA_A%2FS05&lang=en");
   await show(page, "display");
   await expect(page.getByTestId("long-feeder-chip")).toContainText("Long feeder likely");
-  await expect(page.getByTestId("long-feeder-chip")).toHaveAttribute("title", /a long feeder is likely/);
+  await expect(page.getByTestId("long-feeder-note")).toBeVisible();
+  await expect(page.getByTestId("long-feeder-note")).toContainText(/a long feeder is likely/);
   // The map's corner notch is an opt-in layer: with it off the legend has no row for it; the toggle brings the row and its note.
   await show(page, "map");
   await openKey(page);
