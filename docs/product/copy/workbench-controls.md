@@ -500,7 +500,11 @@ The new rows are:
   part's kind; its ends read 0 and the largest firm size in `headroom.md`'s "What-if, unit, power". A substation of the run not counted, or with
   no firm size, is hatched, and the key's no-value row, short and long, is "Legend mark, firm size, no value". The arrow-key step says the
   substation, then "Map, step, firm size" (`{value}`, the firm size in kW). The colour is a screening figure, never a verdict or a pick;
-  no row says fits, suitable, best, recommended, candidate or passes;
+  no row says fits, suitable, best, recommended, candidate or passes. The same layer follows the run's order
+  ([#2073](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2073)): ordered by the first store's trading revenue,
+  "What-if, sites, colour by revenue" colours it by that revenue, from 0 to the run's largest, under the title "Legend, revenue"; a
+  substation not counted, or with no revenue or a revenue below zero, is hatched, its row "Legend mark, revenue, no value"; the step says
+  "Map, step, revenue" (`{value}`, in yen). Never a revenue forecast;
 - the method link, which is drawn only once the Method tab has content. It reads "How to read this map" and leads to the
   Method page (redesign brief S1, 2026-11-09);
 - **the compact key's own rows** (redesign brief S1, 2026-11-09). The key holds at most six lines at 1366 px, so its
@@ -541,6 +545,9 @@ Monitoring reads it.
 | Legend, firm size, pv | Firm size of the added PV in this run (kW) |
 | Legend mark, firm size, no value | Not counted, or no firm size |
 | Map, step, firm size | Firm size: {value} |
+| Legend, revenue | Trading revenue of the first store in this run, on your own price curve (yen) |
+| Legend mark, revenue, no value | Not counted, or no trading revenue above zero |
+| Map, step, revenue | Trading revenue: {value} |
 | Legend, method link | How to read this map |
 | Legend, ramp title, headroom | Headroom in at least {share}% of hours (MW) |
 | Legend, no value, generation side | No reverse-flow headroom value: {excluded} of {total} substations |
@@ -561,6 +568,9 @@ JA UI copy:
 | Legend, firm size, pv | この試算での太陽光発電の追加のファーム容量(kW) |
 | Legend mark, firm size, no value | 集計対象外、またはファーム容量なし |
 | Map, step, firm size | ファーム容量:{value} |
+| Legend, revenue | この試算での1つ目の蓄電池の売買収益(利用者自身の価格カーブによる、円) |
+| Legend mark, revenue, no value | 集計対象外、または売買収益がゼロ以下 |
+| Map, step, revenue | 売買収益:{value} |
 | Legend, method link | この地図の読み方 |
 | Legend, ramp title, headroom | 時間の{share}%以上で確保される余地(MW) |
 | Legend, no value, generation side | 逆潮流の余地の値なし:{total}か所中{excluded}か所 |
