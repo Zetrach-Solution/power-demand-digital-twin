@@ -631,6 +631,18 @@ first. The rows live here, not in a file of their own, because the tab is part o
   energy" is the store's row in the result, the comparison, the A4 report and the result file, drawn only when the
   run has it, never as a zero; the assumptions and the file's header name the dispatch. A screening input: never a
   dispatch optimisation or a market model.
+- **Arbitrage dispatch** ([#2048](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2048), glossary):
+  a storage part's "What-if, dispatch" select offers "What-if, dispatch, arbitrage"; with it the part shows a file
+  input labelled "What-if, price, file", with "What-if, price, file, hint" under it. The file is read as the storage
+  operating schedule's is, a value below zero allowed, within the API's own bounds of a price; a file whose every
+  value is zero reads "What-if, price, file, zero". A file read shows "What-if, price, file, read"; a re-opened run's
+  curve, "What-if, price, file, carried". Like a peak-shaving store, it is listed after every added PV ("What-if,
+  order, pv after store"). Under a succeeded run, "What-if, kpi, arbitrage_revenue_yen", "What-if, kpi,
+  arbitrage_revenue_unconstrained_yen" and "What-if, kpi, arbitrage_revenue_lost_to_margin_yen" in "What-if, unit,
+  yen", then "What-if, kpi, arbitrage_hours_limited" in "What-if, unit, hours", are the store's rows in the result,
+  the comparison, the A4 report and the result file, drawn only when the run has them, never as a zero. The
+  assumptions and the file's header name the dispatch and "What-if, price, own". A screening rule on the member's own
+  prices: never an optimisation, a market model or a revenue forecast.
 - **Scenario assumptions** ([#1643](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1643)): under
   a succeeded run, "What-if, assumptions" lists what the run was screened with, one row per input as "What-if,
   assumptions, item" and "What-if, assumptions, value". Each part is "What-if, part" with the export header's "What-if,
@@ -760,6 +772,13 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, schedule, file, read | {name}: {rows} rows read. The largest charge or discharge is at {at}. |
 | What-if, schedule, file, carried | This run's own schedule, {hours} hours, is kept. Choose a file to replace it. |
 | What-if, schedule, file, zero | Every value is zero, so there is no charge or discharge to run at the power. |
+| What-if, dispatch, arbitrage | Trades on your own price curve: charges in each day's cheapest hours, discharges in its dearest |
+| What-if, price, file | Hourly price curve (CSV file, yen per kWh) |
+| What-if, price, file, hint | {hours} rows, one per hour from 1 April {year} 00:00, in yen per kWh; a price may be below zero |
+| What-if, price, file, read | {name}: {rows} rows read. The price furthest from zero is at {at}. |
+| What-if, price, file, carried | This run's own price curve, {hours} hours, is kept. Choose a file to replace it. |
+| What-if, price, file, zero | Every price is zero, so no hour is cheaper to charge in than another. |
+| What-if, price, own | Price curve: the member's own, not a market price this service provides |
 | What-if, connection | Connection |
 | What-if, connection, firm | Firm: never curtailed |
 | What-if, connection, flexible | Flexible (non-firm): curtailed last in, first out where it would take the flow above the operating margin |
@@ -778,7 +797,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, submit, blocked | To run, enter a value in range for: {fields}. |
 | What-if, submit, order | To run, change the order of the parts: {problems}. |
 | What-if, submit, profile | To run, choose a file with no problem listed under it for: {fields}. |
-| What-if, order, pv after store | an added PV comes after a store that runs in peak shaving or captures curtailed PV, so list the added PV above the store |
+| What-if, order, pv after store | an added PV comes after a store that runs in peak shaving, captures curtailed PV or trades on a price curve, so list the added PV above the store |
 | What-if, order, capture without pv | a store set to capture curtailed PV has no added PV above it, so list an added PV above it or choose another way for it to run |
 | What-if, order, second capture | a second store is set to capture curtailed PV, and only one can, so choose another way for this one to run |
 | What-if, status, queued | Waiting to start |
@@ -805,8 +824,13 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, kpi, captured_energy_kwh | Curtailed PV energy captured |
 | What-if, kpi, captured_share | Share of curtailed PV energy captured |
 | What-if, kpi, schedule_clipped_energy_kwh | Scheduled energy the battery could not follow |
+| What-if, kpi, arbitrage_revenue_yen | Trading revenue within the operating margin |
+| What-if, kpi, arbitrage_revenue_unconstrained_yen | Trading revenue the same rule earns with no operating margin |
+| What-if, kpi, arbitrage_revenue_lost_to_margin_yen | Trading revenue the operating margin takes away |
+| What-if, kpi, arbitrage_hours_limited | Hours the operating margin cut the trading plan |
 | What-if, unit, hours | h |
 | What-if, unit, energy | kWh |
+| What-if, unit, yen | yen |
 | What-if, headroom, added generation | Indicative headroom, added generation |
 | What-if, headroom, added demand | Indicative headroom, added load |
 | What-if, headroom, none | No value on this side |
@@ -1057,6 +1081,13 @@ JA UI copy:
 | What-if, schedule, file, read | {name}:{rows}行を読み込みました。充電か放電が最も大きい時間は{at}です。 |
 | What-if, schedule, file, carried | この試算で使った{hours}時間分の充放電計画をそのまま使います。ファイルを選ぶと置き換わります。 |
 | What-if, schedule, file, zero | どの値もゼロのため、出力に合わせて運転する充電も放電もありません。 |
+| What-if, dispatch, arbitrage | 自社の価格カーブで裁定運用する:毎日、最も安い時間に充電し、最も高い時間に放電する |
+| What-if, price, file | 1時間ごとの価格カーブ(CSVファイル、円/kWh) |
+| What-if, price, file, hint | {year}年4月1日0時から1時間に1行ずつ、{hours}行。単位は円/kWhで、ゼロより小さい価格も書けます |
+| What-if, price, file, read | {name}:{rows}行を読み込みました。価格の絶対値が最も大きい時間は{at}です。 |
+| What-if, price, file, carried | この試算で使った{hours}時間分の価格カーブをそのまま使います。ファイルを選ぶと置き換わります。 |
+| What-if, price, file, zero | どの価格もゼロのため、ほかより安く充電できる時間がありません。 |
+| What-if, price, own | 価格カーブ:利用者自身が用意したもので、このサービスが提供する市場価格ではありません |
 | What-if, connection | 接続の種類 |
 | What-if, connection, firm | ファーム型:抑制しない |
 | What-if, connection, flexible | ノンファーム型接続:運用マージンを超える分を、後から接続したものから順に抑制する |
@@ -1075,7 +1106,7 @@ JA UI copy:
 | What-if, submit, blocked | {fields}に範囲内の値を入力すると試算できます。 |
 | What-if, submit, order | 要素の順を変えると試算できます:{problems}。 |
 | What-if, submit, profile | {fields}に、下に問題が1つも示されないファイルを選ぶと試算できます。 |
-| What-if, order, pv after store | ピークカット運転または抑制される太陽光発電で充電する蓄電池の後に太陽光発電の追加が並んでいるため、太陽光発電の追加を蓄電池の上に並べてください |
+| What-if, order, pv after store | ピークカット運転、抑制される太陽光発電での充電、または価格カーブでの裁定運用をする蓄電池の後に太陽光発電の追加が並んでいるため、太陽光発電の追加を蓄電池の上に並べてください |
 | What-if, order, capture without pv | 抑制される太陽光発電で充電する蓄電池の上に太陽光発電の追加がないため、太陽光発電の追加をその上に並べるか、別の運転方法を選んでください |
 | What-if, order, second capture | 抑制される太陽光発電で充電する蓄電池は1つだけのため、この蓄電池には別の運転方法を選んでください |
 | What-if, status, queued | 開始待ち |
@@ -1102,8 +1133,13 @@ JA UI copy:
 | What-if, kpi, captured_energy_kwh | 蓄電池が回収した抑制電力量 |
 | What-if, kpi, captured_share | 抑制電力量のうち蓄電池が回収した割合 |
 | What-if, kpi, schedule_clipped_energy_kwh | 計画のうち蓄電量の制約で充放電できなかった電力量 |
+| What-if, kpi, arbitrage_revenue_yen | 運用マージンの範囲で得られる売買収益 |
+| What-if, kpi, arbitrage_revenue_unconstrained_yen | 運用マージンがないとした場合に同じ運用で得られる売買収益 |
+| What-if, kpi, arbitrage_revenue_lost_to_margin_yen | 運用マージンのために得られなくなる売買収益 |
+| What-if, kpi, arbitrage_hours_limited | 運用マージンのために売買計画が抑えられた時間数 |
 | What-if, unit, hours | 時間 |
 | What-if, unit, energy | kWh |
+| What-if, unit, yen | 円 |
 | What-if, headroom, added generation | 接続余地の目安(発電の追加) |
 | What-if, headroom, added demand | 接続余地の目安(需要の追加) |
 | What-if, headroom, none | この側の値なし |
