@@ -19,6 +19,9 @@ const row = (i: number, counted = true, reason: string | null = null): Row => ({
   firm_size_kw: 100 * i,
   arbitrage_revenue_yen: null,
   arbitrage_revenue_lost_to_margin_yen: null,
+  price_curve: null,
+  price_area: null,
+  fiscal_year: null,
   kpis: {
     overload_hours: value(i),
     overload_energy_kwh: value(i),
