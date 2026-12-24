@@ -98,7 +98,7 @@ def file_year(path):
     return found[0]
 
 
-def path_for(year, docs=DOCS):
+def path_for(year, docs):
     """Where year Y's figures live: docs/key_numbers.json for the current year, docs/key_numbers/fy<Y>.json for any other."""
     return (
         docs / "key_numbers.json"
@@ -107,7 +107,7 @@ def path_for(year, docs=DOCS):
     )
 
 
-def promote(year, data, docs=DOCS):
+def promote(year, data, docs):
     """The project lead's promotion: the current file moves to docs/key_numbers/fy<old>.json and `data` (year Y, generated from the database) becomes docs/key_numbers.json.
     Y's history file, if any, goes: the current year is never kept twice. Returns the path the old year went to."""
     current = docs / "key_numbers.json"
@@ -446,19 +446,17 @@ def main(argv=None):
     current = file_year(OUT) if OUT.exists() else None
 
     if args.check:
-        if (
-            args.fiscal_year is None
-        ):  # every file against its own year: docs/key_numbers.json first, then the history
-            targets = [(OUT, current)] + [
-                (p, file_year(p)) for p in sorted((DOCS / "key_numbers").glob("fy*.json"))
-            ]
+        # without a year, every file against its own year: docs/key_numbers.json first, then the history
+        if args.fiscal_year is None:
+            history = sorted((DOCS / "key_numbers").glob("fy*.json"))
+            targets = [(OUT, current)] + [(p, file_year(p)) for p in history]
         else:
             year = current if args.fiscal_year == "current" else int(args.fiscal_year)
-            targets = [(path_for(year), year)]
+            targets = [(path_for(year, DOCS), year)]
         drift, not_compared = [], {}
         for path, year in targets:
             if not path.exists():
-                print(f"FAIL: {path.relative_to(ROOT).as_posix()} is missing; generate it first")
+                print(f"FAIL: {path.relative_to(DOCS).as_posix()} is missing; generate it first")
                 sys.exit(1)
             data, skipped, left_out, pub = figures(year, True, args.pub_run, args.without_pub)
             not_compared.update(skipped)
@@ -483,10 +481,8 @@ def main(argv=None):
         if args.fiscal_year is not None:
             ap.error("--promote names its year; --fiscal-year is not taken with it")
         data, _, left_out, _ = figures(args.promote, False, args.pub_run, args.without_pub)
-        kept = promote(args.promote, data)
-        print(
-            f"[OK] FY{args.promote} is docs/key_numbers.json; FY{current} moved to {kept.relative_to(ROOT).as_posix()}"
-        )
+        kept = promote(args.promote, data, DOCS)
+        print(f"[OK] FY{args.promote} is key_numbers.json; FY{current} moved to {kept.relative_to(DOCS).as_posix()}")
         return
     if args.fiscal_year == "current":
         year = current
@@ -500,7 +496,7 @@ def main(argv=None):
             "STOP: docs/key_numbers.json is missing, so there is no current year; name one with --fiscal-year"
         )
     data, _, left_out, _ = figures(year, False, args.pub_run, args.without_pub)
-    out = path_for(year) if current is not None else OUT
+    out = path_for(year, DOCS) if current is not None else OUT
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"[OK] {out} written (FY{year})")
