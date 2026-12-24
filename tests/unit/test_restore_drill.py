@@ -18,7 +18,7 @@ import apply_pub  # noqa: E402
 import restore_drill as d  # noqa: E402
 
 LIVE = "pgdt_pub"
-PENDING = "pub_011"                                   # the archive the faked drill restores was taken before this migration
+NEWER = "209912312359"                                # a version the running database applied after the archive the faked drill restores
 
 
 def test_a_table_missing_or_larger_than_the_running_one_fails_and_a_smaller_one_is_a_note():
@@ -28,90 +28,21 @@ def test_a_table_missing_or_larger_than_the_running_one_fails_and_a_smaller_one_
     assert failures == [] and len(notes) == 1 and "2 more rows" in notes[0]
 
 
-def repo_of(tmp_path, files):
-    """{version: recorded_form bound to a file} for {version: bytes}, as the drill builds it."""
-    out = {}
-    for v, data in files.items():
-        f = tmp_path / f"{v}.sql"
-        f.write_bytes(data)
-        out[v] = lambda recorded, f=f: apply_pub.recorded_form(recorded, f)
-    return out
+HISTORY = ["011|BASELINE|", "202612152201|SQL|11", "202612152230|SQL|-22"]     # Flyway's history as apply_pub.history reads it
 
 
-def sha(b):
-    return hashlib.sha256(b).hexdigest()
+def test_the_restored_history_must_be_the_start_of_the_running_ones_and_later_rows_are_a_note():
+    # #2011: Flyway's history is the one record; the drill compares the copy's with the running database's, never with a manifest
+    assert d.compare_migrations(HISTORY, HISTORY) == ([], [])
+    assert d.compare_migrations(HISTORY[:2], HISTORY) == ([], ["applied in the running database since the archive: 202612152230"])
+    failures, notes = d.compare_migrations(HISTORY, [*HISTORY[:2], "202612152230|SQL|99"])                   # a checksum differs
+    assert failures == ["row 3 of the restored copy's Flyway history is 202612152230|SQL|-22, the running database's is 202612152230|SQL|99"] and notes == []
+    failures, _ = d.compare_migrations(HISTORY, HISTORY[:2])                                                 # the copy holds a row the running one lacks
+    assert failures == ["row 3 of the restored copy's Flyway history is 202612152230|SQL|-22, the running database's is absent"]
 
 
-def test_the_migrations_the_restored_database_records_must_be_the_manifests_and_the_repositorys(tmp_path):
-    a, b = b"select 1;\n", b"select 2;\n"
-    done = {"pub_001": sha(a), "pub_002": sha(b)}
-    listed = [f"{v}|{h}" for v, h in done.items()]
-    assert d.compare_migrations(done, listed, repo_of(tmp_path, {"pub_001": a, "pub_002": b})) == ([], [])
-    failures, _ = d.compare_migrations(done, listed[:1], repo_of(tmp_path, {"pub_001": a, "pub_002": b}))
-    assert failures and "pub_002|" in failures[0]
-    failures, _ = d.compare_migrations(done, listed, repo_of(tmp_path, {"pub_001": a, "pub_002": b"select 3;\n"}))
-    assert any("pub_002" in f and "different hash" in f for f in failures)
-    failures, _ = d.compare_migrations(done, [], {})
-    assert failures == ["manifest.json lists no migrations"]
-
-
-def test_a_hash_recorded_with_the_other_line_ends_is_a_note_and_a_different_content_a_failure(tmp_path):
-    lf = b"select 1;\nselect 2;\n"
-    crlf = lf.replace(b"\n", b"\r\n")
-    # recorded from a CRLF checkout, file here LF
-    done = {"pub_001": sha(crlf)}
-    failures, notes = d.compare_migrations(done, [f"pub_001|{sha(crlf)}"], repo_of(tmp_path, {"pub_001": lf}))
-    assert failures == [] and len(notes) == 1 and "CRLF" in notes[0]
-    # recorded from an LF checkout, file here CRLF
-    done = {"pub_001": sha(lf)}
-    failures, notes = d.compare_migrations(done, [f"pub_001|{sha(lf)}"], repo_of(tmp_path, {"pub_001": crlf}))
-    assert failures == [] and len(notes) == 1 and "LF" in notes[0] and "CRLF" not in notes[0]
-    # the content differs, in either line-end form
-    for data in (lf, crlf):
-        failures, _ = d.compare_migrations(done, [f"pub_001|{sha(lf)}"], repo_of(tmp_path, {"pub_001": data.replace(b"1", b"9")}))
-        assert any("different hash" in f for f in failures)
-
-
-def test_apply_pub_verify_follows_the_same_rule(tmp_path):
-    lf = b"select 1;\n"
-    f = tmp_path / "m.sql"
-    f.write_bytes(lf)
-    assert apply_pub.recorded_form(sha(lf), f) == "disk"
-    assert apply_pub.recorded_form(sha(lf.replace(b"\n", b"\r\n")), f) == "CRLF"
-    assert apply_pub.recorded_form(sha(b"other\n"), f) is None
-    f.write_bytes(lf.replace(b"\n", b"\r\n"))
-    assert apply_pub.recorded_form(sha(lf), f) == "LF"
-
-
-def test_a_migration_written_after_the_archive_is_a_note_not_a_failure(tmp_path):
-    failures, notes = d.compare_migrations({"pub_001": sha(b"a")}, [f"pub_001|{sha(b'a')}"], repo_of(tmp_path, {"pub_001": b"a", "pub_002": b"b"}))
-    assert failures == [] and notes == ["pub_002: in this repository, not in the archive: a recovery applies it next"]
-
-
-FLYWAY_NOTE = "in Flyway's history, whose checksums `flyway validate` checks, not this drill"
-
-
-def test_a_pre_handover_archive_has_no_flyway_versions_and_a_file_above_the_baseline_is_applied_next(tmp_path):
-    files = {"pub_011": b"a", "pub_012": b"b"}
-    failures, notes = d.compare_migrations({"pub_011": sha(b"a")}, [f"pub_011|{sha(b'a')}"], repo_of(tmp_path, files))
-    assert failures == [] and notes == ["pub_012: in this repository, not in the archive: a recovery applies it next"]
-
-
-def test_a_post_handover_archive_holds_pub_012_by_presence_without_a_sha256(tmp_path):
-    # the ledger records Flyway's versions with sha256 "" (apply_pub.applied); pub_012 is in the archive, so it is no pending migration
-    files = {"pub_011": b"a", "pub_012": b"b"}
-    failures, notes = d.compare_migrations({"pub_011": sha(b"a"), "pub_012": ""}, [f"pub_011|{sha(b'a')}", "pub_012|"], repo_of(tmp_path, files))
-    assert failures == [] and notes == [f"pub_012: {FLYWAY_NOTE}"]
-
-
-def test_a_migration_missing_from_the_archive_or_from_this_checkout_is_a_note_after_the_handover(tmp_path):
-    files = {"pub_011": b"a", "pub_012": b"b", "pub_013": b"c"}
-    done = {"pub_011": sha(b"a"), "pub_012": "", "pub_014": ""}
-    failures, notes = d.compare_migrations(done, [f"{v}|{h}" for v, h in done.items()], repo_of(tmp_path, files))
-    assert failures == [] and notes == ["pub_013: in this repository, not in the archive: a recovery applies it next",
-                                        "pub_014: recorded in the archive, with no file in this checkout", f"pub_012, pub_014: {FLYWAY_NOTE}"]
-    failures, _ = d.compare_migrations(done, [f"pub_011|{sha(b'a')}", "pub_012|"], repo_of(tmp_path, files))   # the manifest lacks a Flyway version
-    assert failures and "records ['pub_014|']" in failures[0]
+def test_a_copy_without_flyways_history_predates_the_handover_and_is_a_note():
+    assert d.compare_migrations([], HISTORY) == ([], ["the restored copy holds no Flyway history: it predates the handover (--rehearse-handover rehearses it)"])
 
 
 def test_restore_check_judges_the_newest_run_with_key_numbers_when_none_is_named(monkeypatch):
@@ -179,19 +110,20 @@ class Docker(Daemon):
 
     def __init__(self, archived, live=None, containers=None):
         super().__init__(containers)
-        self.drill = dict(archived)
-        self.live = dict(archived if live is None else live)
+        self.drill = list(archived)
+        self.live = list(archived if live is None else live)
 
     def psql(self, cmd, data):
         container = container_of(cmd)
         sql = cmd[cmd.index("-c") + 1] if "-c" in cmd else (data or b"").decode("utf-8")
         if container != d.DRILL:
             assert container == LIVE and apply_pub.READ_ONLY_OPTIONS in cmd, cmd
-        if "to_regclass('metadata.schema_migrations')" in sql:
-            return ok(b"t\n")
-        if "FROM metadata.schema_migrations" in sql:
-            records = self.drill if container == d.DRILL else self.live
-            return ok("".join(f"{v}|{h}\n" for v, h in sorted(records.items())).encode())
+        records = self.drill if container == d.DRILL else self.live
+        if sql == "SELECT to_regclass('metadata.flyway_schema_history') IS NOT NULL":
+            return ok(b"t\n" if records else b"f\n")
+        if sql == apply_pub.HISTORY_SQL:
+            return ok("".join(f"{row}\n" for row in records).encode())
+        assert "schema_migrations" not in sql, "the drill reads Flyway's history, not a ledger view (#2011)"
         if "FROM pg_tables" in sql:
             return ok(b"pub.station\n")
         if sql.startswith("SELECT count(*) FROM"):
@@ -210,8 +142,9 @@ class Docker(Daemon):
 
 
 def archived():
-    """What an archive taken before migrate_pub_011 records: every migration of this repository but the last, with the hash of its file."""
-    return {apply_pub.version_of(f): apply_pub.sha256(f) for f in apply_pub.files() if apply_pub.version_of(f) != PENDING}
+    """Flyway's history in an archive taken after the handover: the baseline row, then a row for every file of this repository above it."""
+    above = [f.name.split("_")[2] for f in apply_pub.files() if int(f.name.split("_")[2]) > 11]
+    return ["011|BASELINE|", *(f"{v}|SQL|{n}" for n, v in enumerate(above))]
 
 
 def test_a_session_in_the_running_database_is_read_only_and_one_in_the_drill_is_not(monkeypatch):
@@ -231,11 +164,12 @@ def test_a_session_in_the_running_database_is_read_only_and_one_in_the_drill_is_
 
 # ---- the whole drill, faked end to end ------------------------------------------------------------------------------------------------------
 
-def drill(monkeypatch, tmp_path, docker, *args, listed=None):
+def drill(monkeypatch, tmp_path, docker, *args):
     archive = tmp_path / "pgdt_pub_20261126_024500.7z"
     archive.write_bytes(b"7z")
     dump = b"PGDMP fake dump"
-    manifest = {"image": "postgres:16", "dump_sha256": hashlib.sha256(dump).hexdigest(), "migrations": [f"{v}|{h}" for v, h in sorted((listed or archived()).items())]}
+    # `migrations` as a manifest written before #2011 lists them: the drill never reads it, so an archive of any age stays drillable
+    manifest = {"image": "postgres:16", "dump_sha256": hashlib.sha256(dump).hexdigest(), "migrations": ["pub_011|" + "a" * 64, "pub_012|"]}
 
     def open_archive(cmd, timeout, what, secret=False, **kw):
         assert kw["feed"] == b"key\nkey\n" and not [c for c in cmd if c.startswith("-p")], "the key on 7-Zip's stdin, never its command line"
@@ -255,7 +189,7 @@ def drill(monkeypatch, tmp_path, docker, *args, listed=None):
 
 
 def test_the_drill_writes_only_its_own_container_reads_the_running_one_read_only_and_removes_its_own(monkeypatch, tmp_path, capsys):
-    docker = Docker(archived())
+    docker = Docker(archived(), live=[*archived(), f"{NEWER}|SQL|1"])
     assert drill(monkeypatch, tmp_path, docker) == 0
     out = capsys.readouterr().out
     assert set(docker.docker_targets()) == {d.DRILL, LIVE}
@@ -265,8 +199,9 @@ def test_the_drill_writes_only_its_own_container_reads_the_running_one_read_only
         if cmd[0] == "docker" and "psql" in cmd and container_of(cmd) == LIVE:
             assert apply_pub.READ_ONLY_OPTIONS in cmd and "-1" not in cmd and "-q" not in cmd
     assert docker.calls[-1][0] == ["docker", "rm", "-f", "-v", d.DRILL]
-    assert "   note: pub_011: in this repository, not in the archive: a recovery applies it next" in out
+    assert f"   note: applied in the running database since the archive: {NEWER}" in out
     assert "--apply" not in out and docker.drill == archived()                        # #553: a pending migration is a note, never applied here
+    assert f"read {len(archived())} rows of Flyway's history from the restored database and compared them with {LIVE}'s" in out
     assert re.search(r"restore drill clean: 5 rows in 1 tables", out)
 
 
@@ -854,7 +789,7 @@ class HandoverDocker(WhDocker):
         if sql == d.HISTORY_SQL:
             assert self.history, "the history table does not exist before the baseline"
             return ok("".join(f"{k}|{v:03d}\n" for k, v in self.history).encode())
-        if sql in (d.LEDGER_SQL, d.LEDGER_KIND_SQL):
+        if "schema_migrations" in sql:
             pytest.fail("the warehouse's rehearsal reads no ledger view: Flyway's history holds its versions (#1762)")
         if sql == d.OWNED_SQL:
             return ok("".join(f"{s}|{n}\n" for s, n in sorted(self.owned.items())).encode())
@@ -1173,28 +1108,26 @@ NEW_PUB = [int(d.flyway_migrate.TARGETS["pub"]["pattern"].match(f.name).group(1)
 
 
 class PubHandoverDocker(Docker):
-    """Docker, and the pub rehearsal's writing sessions in the copy, Flyway's history table, the ledger and the Flyway containers. `records` is what
-    the restored copy's ledger records (the archive's migrations by default)."""
+    """Docker, and the pub rehearsal's writing sessions in the copy, Flyway's history table and the Flyway containers. `records` is the Flyway
+    history the restored copy holds before the rehearsal (none by default: a copy that predates the handover)."""
 
-    def __init__(self, records=None, applies=None, kind="v"):
-        super().__init__(archived() if records is None else records, live=archived())
-        self.applies, self.kind = NEW_PUB if applies is None else applies, kind
-        self.history, self.ledger, self.order, self.flyway_env = [], {f"pub_{v:03d}" for v in range(1, PUB_BASE + 1)}, [], []
+    def __init__(self, records=None, applies=None):
+        super().__init__([] if records is None else records, live=archived())
+        self.applies = NEW_PUB if applies is None else applies
+        self.history, self.order, self.flyway_env = [], [], []
 
     def psql(self, cmd, data):
         sql = (data or b"").decode("utf-8")
         if container_of(cmd) == d.DRILL and "-1" in cmd:                                  # the rehearsal's writing sessions, in the copy only
             self.order.append("handover" if sql == d.HANDOVER_PUB.read_text(encoding="utf-8") else "password" if "PASSWORD" in sql else sql)
             return ok()
-        if sql in (d.HAS_HISTORY_SQL, d.HISTORY_SQL, d.LEDGER_SQL, d.LEDGER_KIND_SQL, d.OWNED_SQL):
+        if sql in (d.HAS_HISTORY_SQL, d.HISTORY_SQL, d.OWNED_SQL):
             assert container_of(cmd) == d.DRILL and "pgdt_pub" in cmd, cmd
             if sql == d.HAS_HISTORY_SQL:
                 return ok(f"history|{'true' if self.history else 'false'}\n".encode())
             if sql == d.HISTORY_SQL:
                 return ok("".join(f"{k}|{v:03d}\n" for k, v in self.history).encode())
-            if sql == d.LEDGER_SQL:
-                return ok("".join(f"version|{v}\n" for v in sorted(self.ledger)).encode())
-            return ok(f"kind|{self.kind}\n".encode() if sql == d.LEDGER_KIND_SQL else b"")
+            return ok()
         return super().psql(cmd, data)
 
     def __call__(self, cmd, input=None, env=None, **kw):
@@ -1210,7 +1143,6 @@ class PubHandoverDocker(Docker):
                 return ok(stderr=b"ERROR: Validate failed: Migrations have failed validation\nDetected resolved migration not applied to database\n", code=1)
             elif command == "migrate" and not [k for k, _ in self.history if k == "SQL"]:
                 self.history += [("SQL", v) for v in self.applies]
-                self.ledger |= {f"pub_{v:03d}" for v in self.applies}
             return ok(b"Flyway Community Edition " + d.FLYWAY_VERSION.encode() + b"\n")
         return super().__call__(cmd, input, env, **kw)
 
@@ -1260,33 +1192,27 @@ def test_the_pub_rehearsal_fails_where_the_release_would_and_removes_the_copy(mo
     assert "migrate" not in docker.order and docker.containers == {}
 
 
-@pytest.mark.parametrize("kw, expected", [(dict(applies=[]), "FAIL: Flyway migrate: applied []"),
-                                          (dict(kind="r"), "FAIL: metadata.schema_migrations after the rehearsal: relkind 'r'")])
-def test_a_pub_rehearsal_that_goes_wrong_fails_naming_its_step(monkeypatch, tmp_path, capsys, kw, expected):
-    docker = PubHandoverDocker(**kw)
+def test_a_pub_rehearsal_that_goes_wrong_fails_naming_its_step(monkeypatch, tmp_path, capsys):
+    docker = PubHandoverDocker(applies=[])
     assert pub_handover_drill(monkeypatch, tmp_path, docker) == 1
-    assert expected in capsys.readouterr().out and docker.containers == {}
+    out = capsys.readouterr().out
+    assert "FAIL: Flyway migrate: applied []" in out and docker.containers == {}
+    assert "schema_migrations" not in out, "pgdt_pub's step 10 is gone: the migrate proves the versions (#2011)"
 
 
 @pytest.mark.parametrize("handed_over", [False, True])
-def test_step_4_counts_the_versions_flyway_applied_by_presence_on_a_post_handover_archive(monkeypatch, tmp_path, capsys, handed_over):
-    # #876: Flyway's rows carry no sha256, so `version || '|' || sha256` made every file above the baseline look pending on a post-handover archive
-    above = [f"pub_{v:03d}" for v in NEW_PUB]
-    ledger = {apply_pub.version_of(f): apply_pub.sha256(f) for f in apply_pub.files() if int(apply_pub.version_of(f)[4:]) <= PUB_BASE}
-    ledger |= dict.fromkeys(above, "") if handed_over else {}                        # the view's Flyway rows, sha256 null, read as ""
-    docker = Docker(ledger)
-    assert drill(monkeypatch, tmp_path, docker, listed=ledger) == 0
+def test_step_4_compares_the_copys_flyway_history_with_the_running_ones(monkeypatch, tmp_path, capsys, handed_over):
+    docker = Docker(archived() if handed_over else [], live=archived())
+    assert drill(monkeypatch, tmp_path, docker) == 0
     out = capsys.readouterr().out
-    expected = [f"   note: {', '.join(above)}: {FLYWAY_NOTE}"] if handed_over else \
-        [f"   note: {v}: in this repository, not in the archive: a recovery applies it next" for v in above]
-    assert [line for line in out.splitlines() if line.startswith("   note: pub_")] == expected
-    assert f"read {len(ledger)} recorded migrations, {len(above) if handed_over else 0} of them Flyway's" in out
+    notes = [line for line in out.splitlines() if line.startswith("   note: ")]
+    assert notes == ([] if handed_over else ["   note: the restored copy holds no Flyway history: it predates the handover (--rehearse-handover rehearses it)"])
     assert "FAIL" not in out and out.splitlines()[-1].startswith("restore drill clean")
 
 
 def test_a_pub_copy_that_is_not_whole_is_not_rehearsed(monkeypatch, tmp_path, capsys):
     records = archived()
-    records.pop(min(records))                                                         # the copy lacks a migration manifest.json lists
+    records.pop(1)                                                                    # the copy lacks a row of the running database's history
     docker = PubHandoverDocker(records=records)
     assert pub_handover_drill(monkeypatch, tmp_path, docker) == 1
     assert "handover rehearsal: not run, the restore did not come back whole" in capsys.readouterr().out and docker.order == []
@@ -1540,13 +1466,3 @@ def test_the_policies_are_judged_against_the_running_warehouse_not_a_count_of_th
     failures, _ = d.judge_warehouse(dict(same, policy_names="estimation_run.p_a,substation_master.p_c"), live, 0.0, 2000.0, {}, {})
     assert failures == ["the row-security policies on substation_master and estimation_run are not the running warehouse's, by name"]
     assert not hasattr(d, "WH_POLICIES")
-
-def test_a_manifest_written_before_flyways_versions_were_listed_still_passes_with_a_note():
-    # Review of #922: an archive taken after the handover but before this fix lists only the sha256 lines; it must not fail the drill.
-    done = {"pub_011": "a" * 64, "pub_012": ""}
-    repo = {"pub_011": lambda h: "disk", "pub_012": lambda h: "disk"}
-    failures, notes = d.compare_migrations(done, ["pub_011|" + "a" * 64], repo)
-    assert failures == []
-    assert any("pub_012" in n and "predates" in n for n in notes)
-    failures, _ = d.compare_migrations(done, ["pub_011|" + "a" * 64, "pub_013|"], repo)
-    assert failures and "pub_012|" in failures[0]   # a new-style manifest is still compared in full

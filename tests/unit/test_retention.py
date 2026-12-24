@@ -187,7 +187,8 @@ def test_the_migration_is_the_newest_of_both_databases_and_grants_exactly_what_g
     sys.path.insert(0, str(REPO / "db" / "pub"))
     import apply_pub
 
-    assert apply_pub.version_of(MIGRATION) == "pub_202612242100" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
+    # a later migration's pull request bounds this to the versions below its own: pub_202612242111 (#2011) came after it
+    assert apply_pub.version_of(MIGRATION) == "pub_202612242100" == [v for v in (apply_pub.version_of(p) for p in apply_pub.files()) if v < "pub_202612242111"][-1]
     versions = [int(v) for p in REPO.joinpath("db").rglob("migrate_*.sql") for v in re.findall(r"(?<!\d)(2026\d{8})(?!\d)", p.name)]
     assert versions.count(202612242100) == 1 and max(v for v in versions if v < 202612242100) == 202612242000   # migrate_202612242000 (#1965)
     assert FLAT.index("current_database() <> 'pgdt_pub'") < FLAT.index("CREATE ROLE pub_retention LOGIN NOINHERIT;")
@@ -234,9 +235,7 @@ def _docker_ready():
 
 @pytest.mark.skipif(not _docker_ready(), reason="needs Docker and the pgdt-postgis-h3 image (DT_SKIP_CONTAINER_TESTS=1 skips it)")
 def test_on_a_real_pgdt_pub_retention_deletes_the_old_log_rows_and_cannot_touch_a_run():
-    sys.path.insert(0, str(REPO / "db" / "pub"))
-    import apply_pub
-    from test_archive_pub import IMAGE, container_name
+    from test_archive_pub import IMAGE, container_name, migrate_as_production
 
     name = container_name().replace("backup", "retention")
     subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "-e", "POSTGRES_PASSWORD=x" + name[-8:], "-e", "POSTGRES_DB=pgdt_pub", IMAGE],
@@ -247,12 +246,7 @@ def test_on_a_real_pgdt_pub_retention_deletes_the_old_log_rows_and_cannot_touch_
             logs = subprocess.run(["docker", "logs", name], capture_output=True)
             if (logs.stdout + logs.stderr).count(b"ready to accept connections") >= 2:
                 break
-        for f in sorted((REPO / "db" / "pub").glob("migrate_pub_*.sql")):
-            record = (f"\nINSERT INTO metadata.schema_migrations(version, filename, sha256) "
-                      f"VALUES ('{apply_pub.version_of(f)}', '{f.name}', '{apply_pub.sha256(f)}');\n")
-            p = subprocess.run(["docker", "exec", "-i", name, "psql", "-U", "postgres", "-d", "pgdt_pub", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-1"],
-                               input=f.read_bytes() + record.encode("utf-8"), capture_output=True, timeout=300)
-            assert p.returncode == 0, (f.name, p.stderr[-300:])
+        migrate_as_production(name)
         seed = """
           INSERT INTO metadata.access_log (at, audience, method, path, status, subject) VALUES
             (now() - interval '400 days', 'authenticated', 'GET', '/old', 200, 'quiet'),

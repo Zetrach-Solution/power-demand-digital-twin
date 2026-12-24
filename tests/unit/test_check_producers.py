@@ -105,7 +105,7 @@ class FakeHost:
         return fake
 
 
-def _real_restore(tmp_path, monkeypatch, answers, published, argv=(), applied=None):
+def _real_restore(tmp_path, monkeypatch, answers, published, argv=(), history=None):
     """restore_check.main with its own `_run` and `_write`, on a fake host; (exit code or the SystemExit, the rows written, the fake host)."""
     rc = _restore_module()
     host = FakeHost(answers)
@@ -114,7 +114,7 @@ def _real_restore(tmp_path, monkeypatch, answers, published, argv=(), applied=No
     monkeypatch.setattr(rc.subprocess, "run", host.subprocess_run(subprocess.run))
     monkeypatch.setattr(rc.time, "sleep", lambda s: None)
     monkeypatch.setattr(rc.apply_pub, "container", lambda: "pgdt_pub")
-    monkeypatch.setattr(rc.apply_pub, "applied", applied or (lambda name: {"pub_001": "a" * 64}))
+    monkeypatch.setattr(rc.apply_pub, "history", history or (lambda name: ["011|BASELINE|"]))
     monkeypatch.setattr(rc, "published_leaves", lambda path: dict(published))
     out = tmp_path / "r.jsonl"
     try:
@@ -170,7 +170,7 @@ def test_key_numbers_source_compares_the_restored_copy_with_the_source_not_the_f
     monkeypatch.setattr(rc.subprocess, "run", host.subprocess_run(subprocess.run))
     monkeypatch.setattr(rc.time, "sleep", lambda s: None)
     monkeypatch.setattr(rc.apply_pub, "container", lambda: "pgdt_pub")
-    monkeypatch.setattr(rc.apply_pub, "applied", lambda name: {"pub_001": "a" * 64})
+    monkeypatch.setattr(rc.apply_pub, "history", lambda name: ["011|BASELINE|"])
     monkeypatch.setattr(rc, "published_leaves", lambda path: pytest.fail("--key-numbers source never reads docs/key_numbers.json"))
     out = tmp_path / "r.jsonl"
     assert rc.main(["--results-jsonl", str(out), "--key-numbers", "source"]) == 1
@@ -191,8 +191,8 @@ def test_restore_real_run_records_an_empty_key_number_table_as_skipped_or_failed
 
 def test_restore_real_run_records_the_step_that_stopped_it(tmp_path, monkeypatch):
     answers = {"information_schema.role_table_grants": GRANTS}
-    calls = iter([{"pub_001": "a" * 64}, {"pub_001": "b" * 64}])                 # the restored copy records another hash than the source
-    code, rows, _ = _real_restore(tmp_path, monkeypatch, answers, {}, applied=lambda name: next(calls))
+    calls = iter([["011|BASELINE|"], ["011|BASELINE|", "202612152201|SQL|7"]])  # the restored copy's Flyway history is not the source's
+    code, rows, _ = _real_restore(tmp_path, monkeypatch, answers, {}, history=lambda name: next(calls))
     assert isinstance(code, SystemExit)
     assert [r["check_id"] for r in rows] == ["restore.dump", "restore.restored", "restore.stopped"] and rows[-1]["status"] == "fail"
     assert "other migrations" in rows[-1]["detail"]
@@ -351,8 +351,8 @@ def test_the_rows_a_real_restore_run_writes_each_have_one_copy_row(tmp_path, mon
     answers = {"information_schema.role_table_grants": GRANTS, "FROM metadata.build_info": "r7\n", "FROM pub.key_number WHERE run_id": "a|1\nb|2\nc|9\n"}
     _, written, _ = _real_restore(tmp_path, monkeypatch, answers, {"a": 1, "b": 3, "d": 4})
     _, empty, _ = _real_restore(tmp_path, monkeypatch, {"information_schema.role_table_grants": GRANTS}, {"a": 1})
-    calls = iter([{"pub_001": "a" * 64}, {"pub_001": "b" * 64}])
-    _, stopped, _ = _real_restore(tmp_path, monkeypatch, {"information_schema.role_table_grants": GRANTS}, {}, applied=lambda name: next(calls))
+    calls = iter([["011|BASELINE|"], ["011|BASELINE|", "202612152201|SQL|7"]])
+    _, stopped, _ = _real_restore(tmp_path, monkeypatch, {"information_schema.role_table_grants": GRANTS}, {}, history=lambda name: next(calls))
     for row in written + empty[-1:] + stopped[-1:]:
         assert len(_rows_giving(rows, row["check_id"], "detail", row["detail"])) == 1, (row["check_id"], row["detail"])
 
