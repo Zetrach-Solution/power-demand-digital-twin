@@ -99,6 +99,10 @@ def test_the_rollback_restores_the_view_its_owner_grants_and_comment():
     for login in ("pgdt_platform", "pgdt_ci_ro", "postgres"):                            # migrate_078 maps the logins; the owner is pgdt_migrator
         assert not re.search(rf"\b{login}\b", code), login
     assert f"COMMENT ON VIEW {VIEW} IS" in code and "COMMENT ON COLUMN" not in code
+    assert ROLLBACK.isascii()                                                              # the recorded comment is spelled in Unicode escapes
+    escaped = re.search(rf"COMMENT ON VIEW {re.escape(VIEW)} IS\n  E'((?:[^']|'')*)';\n", ROLLBACK)[1]
+    value = re.sub(r"\\u([0-9A-F]{4})", lambda m: chr(int(m[1], 16)), escaped.replace("''", "'")).replace("\\n", "\n")
+    assert hashlib.md5(value.encode("utf-8")).hexdigest() == "cea018af37df17b3ec8a025051b88286"
     assert "INSERT INTO metadata" not in code                                              # the census found no catalogue row
     assert f"DELETE FROM metadata.flyway_schema_history WHERE version = '{VERSION}';" in code
     assert "Revert the pull request of #2010 first" in ROLLBACK

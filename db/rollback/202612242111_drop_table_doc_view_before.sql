@@ -6,7 +6,8 @@
 -- census read, less the logins migrate_078 maps onto a layer role (pgdt_platform's SELECT is pgdt_ingest's, pgdt_ci_ro's is pgdt_read's): SELECT to
 -- student_ro, SELECT, INSERT, UPDATE and DELETE to researcher_rw and pi_admin (db/init/03_roles.sql), and SELECT to the undeclared role mcp_claude
 -- where it still exists; writes the view's comment as the census read it (the census found no column comment); and deletes Flyway's history row for
--- 202612242111. The comment is restored verbatim as recorded data, in the language it was written in. The census found no row of
+-- 202612242111. The comment is recorded data, restored verbatim in the language it was written in; it is spelled as an E'' literal with Unicode
+-- escapes (md5 of the value cea018af37df17b3ec8a025051b88286), so this file stays English-only. The census found no row of
 -- metadata.table_catalog or metadata.column_catalog, so none is inserted.
 --
 -- Order. Revert the pull request of #2010 first: it brings back the C43 baseline line metadata: table_doc, without which C43 is red on a server that
@@ -48,13 +49,5 @@ BEGIN
   END IF;
 END $$;
 COMMENT ON VIEW metadata.table_doc IS
-  '全テーブル・全列の説明を一覧するデータ辞書ビュー。
-COMMENT ON TABLE/COLUMN の内容を直接表示するため、ETL が更新すれば自動反映される。
-
-使い方:
-  SELECT * FROM metadata.table_doc WHERE table_name = ''テーブル名'';
-  SELECT DISTINCT table_schema, table_name, table_description FROM metadata.table_doc;
-
-詳細な出所・ライセンス情報:
-  SELECT * FROM metadata.source_catalog WHERE source_id LIKE ''meti_%'';';
+  E'\u5168\u30C6\u30FC\u30D6\u30EB\u30FB\u5168\u5217\u306E\u8AAC\u660E\u3092\u4E00\u89A7\u3059\u308B\u30C7\u30FC\u30BF\u8F9E\u66F8\u30D3\u30E5\u30FC\u3002\nCOMMENT ON TABLE/COLUMN \u306E\u5185\u5BB9\u3092\u76F4\u63A5\u8868\u793A\u3059\u308B\u305F\u3081\u3001ETL \u304C\u66F4\u65B0\u3059\u308C\u3070\u81EA\u52D5\u53CD\u6620\u3055\u308C\u308B\u3002\n\n\u4F7F\u3044\u65B9:\n  SELECT * FROM metadata.table_doc WHERE table_name = ''\u30C6\u30FC\u30D6\u30EB\u540D'';\n  SELECT DISTINCT table_schema, table_name, table_description FROM metadata.table_doc;\n\n\u8A73\u7D30\u306A\u51FA\u6240\u30FB\u30E9\u30A4\u30BB\u30F3\u30B9\u60C5\u5831:\n  SELECT * FROM metadata.source_catalog WHERE source_id LIKE ''meti_%'';';
 DELETE FROM metadata.flyway_schema_history WHERE version = '202612242111';
