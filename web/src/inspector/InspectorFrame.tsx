@@ -14,20 +14,7 @@ import { cn } from "@/lib/utils";
 import { INSPECTOR_TABS, NO_ORGANISATION_TABS, useGrid, type InspectorTab } from "@/state/store";
 import { getSignedIn, subscribeSignedIn } from "@/auth/session";
 import { WhatIfTab } from "@/regions/whatif/WhatIfTab";
-
-const NAME_ID = "inspector-name";
-
-/**
- * Moves the focus to the inspector's station name once React has drawn the new station (WCAG 2.2 SC 2.4.3). For a pick from one of the inspector's own lists, whose button leaves
- * the page in the same render; never for a pick on the map, whose keys keep the focus there. A phone's sheet at its peek is closed, so the focus is not moved into it.
- */
-export function focusInspectorName() {
-  requestAnimationFrame(() => {
-    const name = document.getElementById(NAME_ID);
-    if (!name || name.closest('[data-snap="peek"]')) return;
-    name.focus();
-  });
-}
+import { INSPECTOR_NAME_ID } from "@/inspector/inspectorName";
 
 /**
  * The inspector's one frame at every scope (docs/design/spec-inspector-structure.md): a fixed header (the scope type and its parent, the name, one close button) and under it the body.
@@ -79,7 +66,7 @@ export function InspectorFrame({
             )}
             {/* The name is what tells a member they have the right station: a long one wraps, never cut by an ellipsis. */}
             <h2
-              id={NAME_ID}
+              id={INSPECTOR_NAME_ID}
               tabIndex={-1}
               className="break-words text-lg font-semibold leading-[22px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
               data-testid="inspector-name"
