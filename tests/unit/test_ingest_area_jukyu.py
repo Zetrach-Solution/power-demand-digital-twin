@@ -8,9 +8,11 @@ are written by code point, so this file adds no CJK character.
 
 import datetime
 import hashlib
+import io
 import json
 import pathlib
 import re
+import zipfile
 
 import duckdb
 import pytest
@@ -243,6 +245,16 @@ class Client:
         return self.body(url), {"etag": '"abc"', "last-modified": "Mon, 01 Dec 2026 00:00:00 GMT"}
 
 
+MACHINE_READ = {"FILE_INDEX": dict(jukyu.FILE_INDEX), "MONTH_TEMPLATE": dict(jukyu.MONTH_TEMPLATE)}
+
+
+@pytest.fixture(autouse=True)
+def listings_only(monkeypatch):
+    """No file index and no month template: the tests of the LISTINGS pages; those of #1990 put them back (machine_read)."""
+    monkeypatch.setattr(jukyu, "FILE_INDEX", {})
+    monkeypatch.setattr(jukyu, "MONTH_TEMPLATE", {})
+
+
 def _months(first, last):
     out, (y, m) = [], (int(first[:4]), int(first[4:]))
     while f"{y}{m:02d}" <= last:
@@ -430,6 +442,124 @@ def test_a_templated_month_that_answers_404_is_refused_by_name_and_nothing_is_wr
     assert not list(tmp_path.glob("eria_jukyu_202407_05.*"))
     assert (tmp_path / "eria_jukyu_202408_05.csv").exists()
     assert "eria_jukyu_202407_05.csv" in capsys.readouterr().err
+
+
+# ---- FILE_INDEX (Chubu's file list, one zip a fiscal year) and MONTH_TEMPLATE (Chugoku), #1990 ------------------------------------
+CHUBU_INDEX = MACHINE_READ["FILE_INDEX"]["chubu"][0]
+CHUGOKU = MACHINE_READ["MONTH_TEMPLATE"]["chugoku"][0]
+ZIPS = "https://powergrid.chuden.co.jp/denki_yoho_content_data/"
+
+
+def _zip(fy, names=None):
+    """A fiscal year's zip built in memory from synthetic rows: by default its months that have ended at NOW, flat, of area 04."""
+    names = names or [f"eria_jukyu_{ym}_04.csv" for ym in jukyu.fiscal_months(fy) if ym < "202612"]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for n in (
+            names
+        ):  # a fixed date, so the zip's bytes, and their sha256, are the same on every build
+            zf.writestr(zipfile.ZipInfo(n, (2026, 1, 1, 0, 0, 0)), _month_csv(n))
+    return buf.getvalue()
+
+
+def _machine_body(url, zips=None):
+    if m := re.search(r"eria_jukyu_(\d{4})\.zip$", url):
+        return (zips or {}).get(int(m.group(1))) or _zip(int(m.group(1)))
+    return _month_csv(url)
+
+
+@pytest.fixture
+def machine_read(monkeypatch, untemplated):
+    """FILE_INDEX and MONTH_TEMPLATE as the module declares them, the recorded Chubu file list, and blank LISTINGS pages."""
+    for name, value in MACHINE_READ.items():
+        monkeypatch.setattr(jukyu, name, value)
+    pages = {u: "<html></html>" for u in jukyu.LISTINGS.values()}
+    pages[CHUBU_INDEX] = (PAGES / "chubu_files.json").read_text(encoding="utf-8")
+    return pages
+
+
+def _hold_chugoku_fy2024(folder):
+    for ym in jukyu.fiscal_months(2024):  # held flat, prefixed, as on the host
+        (folder / f"chugoku_eria_jukyu_{ym}_07.csv").write_bytes(_month_csv(f"eria_jukyu_{ym}_07"))
+
+
+def test_chubu_lands_from_its_file_index_and_chugoku_from_its_template_and_a_second_run_requests_nothing(
+    tmp_path, machine_read
+):
+    _hold_chugoku_fy2024(tmp_path)
+    client = Client(machine_read, _machine_body)
+    assert jukyu.main(["--fetch"], folder=tmp_path, client=client, now=NOW) == 0
+    ended = _months("202504", "202611")
+    assert client.files == [f"{ZIPS}eria_jukyu_2025.zip", f"{ZIPS}eria_jukyu_2026.zip"] + [
+        CHUGOKU.format(ym=ym) for ym in ended
+    ]  # each year's zip once; FY2023 and FY2024 never, for either area
+    for code in ("04", "07"):
+        assert sorted(p.name for p in tmp_path.glob(f"eria_jukyu_*_{code}.csv")) == [
+            f"eria_jukyu_{ym}_{code}.csv" for ym in ended
+        ]
+    body = (tmp_path / "eria_jukyu_202505_04.csv").read_bytes()
+    record = json.loads((tmp_path / "eria_jukyu_202505_04.json").read_text(encoding="utf-8"))
+    assert record["url"] == record["archive_url"] == f"{ZIPS}eria_jukyu_2025.zip"
+    assert record["archive_sha256"] == hashlib.sha256(_zip(2025)).hexdigest()
+    assert record["sha256"] == hashlib.sha256(body).hexdigest() and body == _month_csv(
+        "eria_jukyu_202505_"
+    )
+    assert (record["member"], record["page"], record["utility"]) == (
+        "eria_jukyu_202505_04.csv",
+        CHUBU_INDEX,
+        "chubu",
+    )
+    templated = json.loads((tmp_path / "eria_jukyu_202505_07.json").read_text(encoding="utf-8"))
+    assert templated["url"] == CHUGOKU.format(ym="202505") and "member" not in templated
+    assert jukyu.held_years(tmp_path, utility="CHUBU") == [2025]  # the release watcher's trigger
+    assert jukyu.held_years(tmp_path, utility="CHUGOKU") == [2024, 2025]
+    again = Client(machine_read, _machine_body)
+    assert jukyu.main(["--fetch"], folder=tmp_path, client=again, now=NOW) == 0
+    assert again.files == []
+
+
+@pytest.mark.parametrize(
+    "member",
+    ["eria_jukyu_202604_04.csv", "eria_jukyu_202505_07.csv", "csv/eria_jukyu_202506_04.csv"],
+    ids=["another-month", "another-area", "a-path"],
+)
+def test_a_zip_with_a_member_not_of_its_year_and_area_or_with_a_path_writes_nothing_and_is_named(
+    tmp_path, capsys, machine_read, member
+):
+    _hold_chugoku_fy2024(tmp_path)
+    bad = _zip(2025, ["eria_jukyu_202504_04.csv", member])
+    client = Client(machine_read, lambda url: _machine_body(url, {2025: bad}))
+    assert jukyu.main(["--fetch"], folder=tmp_path, client=client, now=NOW) == 1
+    landed = sorted(p.name[11:17] for p in tmp_path.glob("eria_jukyu_*_04.*"))
+    assert landed and min(landed) == "202604"  # FY2026 lands from its own zip; nothing of FY2025
+    err = capsys.readouterr().err
+    assert (
+        f"eria_jukyu_2025.zip: {ZIPS}eria_jukyu_2025.zip: member {member!r}" in err
+        and "nothing written" in err
+    )
+
+
+@pytest.mark.parametrize("gone, code", [("202611", 0), ("202607", 1)], ids=["newest", "older"])
+def test_a_template_month_answering_404_is_not_yet_published_when_newest_and_refused_otherwise(
+    tmp_path, capsys, machine_read, gone, code
+):
+    _hold_chugoku_fy2024(tmp_path)
+    missing = CHUGOKU.format(ym=gone)
+
+    class Gone(Client):
+        def get(self, url):
+            if url == missing:
+                self.files.append(url)
+                raise RuntimeError(f"{url}: HTTP 404")
+            return super().get(url)
+
+    client = Gone(machine_read, _machine_body)
+    assert jukyu.main(["--fetch"], folder=tmp_path, client=client, now=NOW) == code
+    assert missing in client.files and not list(tmp_path.glob(f"eria_jukyu_{gone}_07.*"))
+    assert (tmp_path / "eria_jukyu_202608_07.csv").exists()
+    err = capsys.readouterr().err
+    assert f"eria_jukyu_{gone}_07.csv: {missing}: HTTP 404" in err
+    assert ("not yet published" in err) == (code == 0)
 
 
 def test_fetch_takes_no_year_and_no_area(tmp_path):

@@ -1,0 +1,7 @@
+[
+  {"category": "c1", "year": "2023", "month": "", "order": "1", "filename": "eria_jukyu_2023.zip", "path": "/denki_yoho_content_data/eria_jukyu_2023.zip", "size": "1", "ext": "zip"},
+  {"category": "c1", "year": "2024", "month": "", "order": "2", "filename": "eria_jukyu_2024.zip", "path": "/denki_yoho_content_data/eria_jukyu_2024.zip", "size": "1", "ext": "zip"},
+  {"category": "c1", "year": "2025", "month": "", "order": "3", "filename": "eria_jukyu_2025.zip", "path": "/denki_yoho_content_data/eria_jukyu_2025.zip", "size": "1", "ext": "zip"},
+  {"category": "c1", "year": "2026", "month": "", "order": "4", "filename": "eria_jukyu_2026.zip", "path": "/denki_yoho_content_data/eria_jukyu_2026.zip", "size": "1", "ext": "zip"},
+  {"category": "c2", "year": "2026", "month": "12", "order": "5", "filename": "eria_jukyu_202612_04.csv", "path": "/denki_yoho_content_data/eria_jukyu_202612_04.csv", "size": "1", "ext": "csv"}
+]
