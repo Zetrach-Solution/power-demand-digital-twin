@@ -357,11 +357,11 @@
 
 | Store | Table or record | Field | Class | Retention as configured | Written by |
 |---|---|---|---|---|---|
-| pgdt_pub | metadata.access_log | path | member_text | none configured | dt/api/store.py INSERT_LOG |
-| pgdt_pub | metadata.access_log | subject | pseudonymous_id | none configured | dt/api/store.py INSERT_LOG |
-| pgdt_pub | scenario.scenario_run | spec_json | member_text | none configured | dt/api/store.py SCENARIO_INSERT |
-| pgdt_pub | scenario.scenario_run | subject | pseudonymous_id | none configured | dt/api/store.py SCENARIO_INSERT |
-| pgdt_pub | scenario.scenario_run | display_name | member_text | none configured | dt/api/store.py SCENARIO_RENAME |
+| pgdt_pub | metadata.access_log | path | member_text | 365 days (dt/publish/retention.py) | dt/api/store.py INSERT_LOG |
+| pgdt_pub | metadata.access_log | subject | pseudonymous_id | 365 days (dt/publish/retention.py) | dt/api/store.py INSERT_LOG |
+| pgdt_pub | scenario.scenario_run | spec_json | member_text | 365 days (dt/publish/retention.py) | dt/api/store.py SCENARIO_INSERT |
+| pgdt_pub | scenario.scenario_run | subject | pseudonymous_id | 365 days (dt/publish/retention.py) | dt/api/store.py SCENARIO_INSERT |
+| pgdt_pub | scenario.scenario_run | display_name | member_text | 365 days (dt/publish/retention.py) | dt/api/store.py SCENARIO_RENAME |
 | identity provider (conf/gateway/realm-pgdt.json) | user profile | username | pseudonymous_id | none configured | Keycloak |
 | identity provider (conf/gateway/realm-pgdt.json) | user profile | email | direct_identifier | none configured | Keycloak |
 | identity provider (conf/gateway/realm-pgdt.json) | user profile | firstName | direct_identifier | none configured | Keycloak |

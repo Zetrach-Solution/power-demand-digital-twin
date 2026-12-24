@@ -29,6 +29,9 @@ It ends with the doc block `personal_data_inventory` (#1780): one line per decla
 than `none`, with the SQL constants of dt/api/store.py that insert or update it and its table's `retention` (#1802), then the members' identity
 provider: the user-profile attributes and the event settings of its realm file (the register's `identity_provider`), and --check refuses an
 attribute the register does not classify or one the realm lacks.
+
+docs/security/retention_schedule.md has one marked block (#1974): the retention schedule, one row per store that holds a member's data, from
+the tables' `retention` meta and the register's `retention_schedule`, with the realm's two periods read from the realm.
 """
 import argparse
 import ast
@@ -450,6 +453,51 @@ def personal_data_doc(reg):
     return lines
 
 
+SCHEDULE = REPO / "docs" / "security" / "retention_schedule.md"
+SCHEDULE_BEGIN = "<!-- retention-schedule:begin: written by dbt/catalogue_facts.py --write; do not edit by hand -->"
+SCHEDULE_END = "<!-- retention-schedule:end -->"
+TRIGGERS = {"age": "the row's age", "last_request": "the member's last request: none in metadata.access_log within the period"}
+
+
+def retention_schedule(reg):
+    """[(store, record, period, trigger, legal basis, enforced by)] (#1974): each declared table whose `retention` meta carries a period, then
+    the register's stores outside dbt (`retention_schedule`), with a realm's period read from the realm beside the ruled one. A table with a
+    period and no known `rule` or no `basis` is refused."""
+    rows = []
+    for rel, r in table_retention().items():
+        if r.get("period_days") is None:
+            continue
+        if r.get("rule") not in TRIGGERS or not str(r.get("basis") or "").strip():
+            raise ValueError(f"{rel}: a retention period needs a rule ({', '.join(TRIGGERS)}) and a basis")
+        rows.append(("pgdt_pub", rel, f"{r['period_days']} days", TRIGGERS[r["rule"]], r["basis"], r["enforced_by"]))
+    realm = identity_provider(reg)
+    for e in reg["retention_schedule"]:
+        period = e["period"] + (f" (the realm: {realm[e['realm']]})" if e.get("realm") else "")
+        enforced = e["enforced_by"] if e["enforced_by"] is not None else f"none yet: {e['follow_up']}"
+        rows.append((e["store"], e["record"], period, e["trigger"], e["basis"], enforced))
+    return rows
+
+
+def schedule_block(reg):
+    """The lines between the retention schedule's markers: the table, then the declared tables that need no row."""
+    lines = ["| Store | Record | Period | Trigger | Legal basis | Enforced by |", "|---|---|---|---|---|---|"]
+    lines += ["| " + " | ".join(_cell(c) for c in row) + " |" for row in retention_schedule(reg)]
+    personal = {rel for rel, _, _ in personal_data()}
+    none = sorted(rel for rel in table_retention() if rel not in personal)
+    if none:
+        lines += ["", "Declared tables with no personal field, so no row: " + ", ".join(none) + "."]
+    return lines
+
+
+def schedule_text(text, reg):
+    """docs/security/retention_schedule.md's `text` with the lines between its markers rewritten; refused when a marker is missing."""
+    lines = text.split("\n")
+    if lines.count(SCHEDULE_BEGIN) != 1 or lines.count(SCHEDULE_END) != 1 or lines.index(SCHEDULE_BEGIN) > lines.index(SCHEDULE_END):
+        raise SystemExit(f"{SCHEDULE.name} needs one {SCHEDULE_BEGIN!r} line, then one {SCHEDULE_END!r} line")
+    i, j = lines.index(SCHEDULE_BEGIN), lines.index(SCHEDULE_END)
+    return "\n".join(lines[: i + 1] + schedule_block(reg) + lines[j:])
+
+
 def docs_text(reg, fresh):
     """dbt/models/catalogue_inputs.md: one doc block per declared table, in the register's order, then the source inventory and the personal-data inventory."""
     out = ["<!-- Written by dbt/catalogue_facts.py from dbt/catalogue_facts.yml, the source inventory's rows and the columns' personal-data classes. "
@@ -529,9 +577,12 @@ def main(argv=None):
     new = apply(text, reg, fresh)
     docs = docs_text(reg, fresh)
     exposures = exposures_texts()
+    schedule_old = SCHEDULE.read_text(encoding="utf-8")
+    schedule = schedule_text(schedule_old, reg)
     if a.write:
         SOURCES.write_text(new, encoding="utf-8", newline="\n")
         DOCS.write_text(docs, encoding="utf-8", newline="\n")
+        SCHEDULE.write_text(schedule, encoding="utf-8", newline="\n")
         for path, _, new_exposures in exposures:
             path.write_text(new_exposures, encoding="utf-8", newline="\n")
         return 0
@@ -541,6 +592,8 @@ def main(argv=None):
             bad.append("dbt/models/sources.yml is not what dbt/catalogue_facts.yml produces")
         if not DOCS.exists() or DOCS.read_text(encoding="utf-8") != docs:
             bad.append("dbt/models/catalogue_inputs.md is not what dbt/catalogue_facts.yml produces")
+        if schedule != schedule_old:
+            bad.append("docs/security/retention_schedule.md is not what the tables' retention and dbt/catalogue_facts.yml produce")
         bad.extend(f"dbt/models/{path.name} is not what the API routes' x-reads and the pages' calls produce"
                    for path, old, new_exposures in exposures if new_exposures != old)
         bad.extend(f"the description of {r} does not end with {doc_call(r)}" for r in reg["tables"] if not description_refers_to_doc(text, r))
