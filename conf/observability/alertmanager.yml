@@ -13,6 +13,10 @@
 # evaluation to a webhook delivery works. It is repeated every 5 minutes, the check's period (infra/terraform/healthchecks), and never
 # resolved: a resolved notification would be a success ping from a store that stopped sending.
 #
+# Four inhibit rules, so one outage opens one issue (#2096; Alertmanager's inhibition, the SRE Workbook's multi-window burn-rate alerts):
+# the dead-man rule below, two that let a fast burn withhold its own slow burn, and one that lets the members' site probe withhold the API's
+# burn alerts. Checked by tests/unit/test_observability_config.py; amtool has no offline test of inhibition.
+#
 # A failing issue receiver silences the dead-man (#1619; meta-monitoring of the alerting pipeline): while PgdtAlertDeliveryFailing fires
 # (rules.yaml, from alertmanager_notifications_failed_total), inhibit_rules withhold every `deadman` alert, so alerting-svc misses its
 # 5-minute ping and Healthchecks e-mails after its 10-minute grace, a channel that does not depend on the receiver. The alert itself takes
@@ -21,6 +25,19 @@
 inhibit_rules:
   - source_matchers: ['alertname="PgdtAlertDeliveryFailing"']
     target_matchers: ['severity="deadman"']
+  # A fast burn pages for the same budget its slow burn would open a ticket for: the page alone is the incident. Equal on the API and its
+  # environment, the labels both alerts carry, so one deployment's fast burn withholds only that deployment's slow burn.
+  - source_matchers: ['alertname="PgdtMembersApiErrorBudgetFastBurn"']
+    target_matchers: ['alertname="PgdtMembersApiErrorBudgetSlowBurn"']
+    equal: [service, deployment_environment_name]
+  - source_matchers: ['alertname="PgdtMembersApiLatencyBudgetFastBurn"']
+    target_matchers: ['alertname="PgdtMembersApiLatencyBudgetSlowBurn"']
+    equal: [service, deployment_environment_name]
+  # The site or API probe down is the cause the API's burn alerts would repeat: the probe's page alone is the incident. The sign-in probe
+  # members-login is left out, since a Keycloak outage does not explain the API's errors. No `equal`: the probe and the API share no label,
+  # and both are production's alone.
+  - source_matchers: ['alertname="PgdtMembersSiteDown"', 'probe=~"members-site|members-api"']
+    target_matchers: ['alertname=~"PgdtMembersApi(Error|Latency)Budget(Fast|Slow)Burn"']
 
 route:
   receiver: github-issues

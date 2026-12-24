@@ -1387,6 +1387,8 @@ Every alert of `conf/observability/rules.yaml` carries three labels: `severity` 
 
 Each alert, its severity and what to do about it: [`docs/runbook/alerts.md`](docs/runbook/alerts.md), one section per alert, which the alert's `runbook_url` annotation links from its issue.
 
+**Inhibition** withholds a dependent alert while its cause fires (`inhibit_rules` in `alertmanager.yml`): a fast burn of the members' API withholds its slow burn, `PgdtMembersSiteDown` for `members-site` or `members-api` withholds all four burn alerts of the API, and `PgdtAlertDeliveryFailing` withholds `PgdtWatchdog`.
+
 **Silencing** is for planned work only, from the router's API or UI through the store's login (`ssh -L 19093:127.0.0.1:19093`), with an end time and a comment that names the issue or the change; never to quiet an alert that is right.
 
 **A new alert** names its `severity`, `team` and `service` in `rules.yaml`, and a `runbook_url` annotation pointing at its own section of `docs/runbook/alerts.md` (Meaning, Impact, Diagnosis, Mitigation), added in the same pull request; `tests/unit/test_observability_config.py` fails on an alert without them, and on a firing case of `rules.test.yaml` whose annotations differ.
