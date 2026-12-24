@@ -17,8 +17,9 @@ The dispatch is a rule-based screening dispatch, not an optimisation, in one of 
   the store does not read the frame's flow, only its own state of charge, which clips the plan;
 - `arbitrage` (`arbitrage`): arbitrage dispatch on the developer's own price curve (`price_yen_per_kwh`, yen per kWh, one per hour), as
   a price taker: each day it plans to charge in the cheapest hours and discharge in the dearest, and the operating margin clips the plan.
-  The curve is the store's own or, when the store carries none, the run's one curve (`ScenarioSpec.price_yen_per_kwh`), which
-  `engine.run` puts on the store before it applies it; so `apply` always reads the store's.
+  The curve is the store's own or, when the store carries none, the run's one curve (`ScenarioSpec.price_yen_per_kwh`), or with neither
+  the JEPX area price of the station's area (`BaseCase.area_price`), which `engine.run` puts on the store before it applies it; so
+  `apply` always reads the store's. A store with no curve at all is not dispatched (`engine.NO_MARKET_PRICE`).
 
 Reverse-flow dispatch. The store is a stack of layers of power: the layer at depth `x` kW, for every `x` from 0 up to `power`, is a store of its own at the same duration and efficiency
 that serves only the part of the flow deeper than `x`. Hour by hour, in order, with `net` and `pv` the frame's net flow and PV in kW:
@@ -56,7 +57,7 @@ pass `+limit_kw`, a discharge where it would pass `-limit_kw`. The revenue is th
 charged, summed over the hours (`arbitrage_revenue_yen`); the same rule with no margin clip gives `arbitrage_revenue_unconstrained_yen`,
 their difference `arbitrage_revenue_lost_to_margin_yen`, and the hours whose plan the margin cut `arbitrage_hours_limited`. A clip moves the
 state of charge, so on a curve whose days differ the difference can, rarely, fall below zero: it is a difference, not a bound. A screening
-rule on a price the developer supplies, not an optimisation, a market model, a revenue forecast or a degradation model.
+rule on a price the developer supplies or the area's day-ahead price, not an optimisation, a market model, a revenue forecast or a degradation model.
 
 A screening delta against the base case, not a connection study, a dispatch optimisation or a degradation model.
 """
@@ -152,7 +153,8 @@ class AddStorage(BaseModel):
         description=(
             "With the arbitrage dispatch only: the store's own price curve, the developer's own price in yen per kWh in each hour of the "
             "weather year's fiscal year from its first hour; a negative price is allowed. Absent, the store takes the spec's "
-            "price_yen_per_kwh, the run's one curve; the spec carries exactly one of the two."
+            "price_yen_per_kwh, the run's one curve, and with neither the JEPX day-ahead area price of its station's area; the spec "
+            "carries at most one of the two."
         ),
     )
 

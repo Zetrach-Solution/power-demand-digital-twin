@@ -3,13 +3,15 @@ examples computed by hand. Its property under composition is in test_engine.py."
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
 from pddt_scenarios import d1_added_pv, d2_added_load
-from pddt_scenarios.base_case import BaseCase, apply_delta
+from pddt_scenarios.base_case import AreaPrice, BaseCase, apply_delta
 from pddt_scenarios.d1_added_pv import AddPV
 from pddt_scenarios.d2_added_load import AddLoad
 from pddt_scenarios.d3_added_storage import (
@@ -525,6 +527,22 @@ def test_an_arbitrage_store_without_a_curve_is_a_model_the_spec_completes_and_ap
     assert "price_yen_per_kwh" not in store.model_dump(mode="json")
     with pytest.raises(ValueError, match="carries no price curve"):
         apply(_far_below(), store)
+    # The frame's area price (#2102) is a curve of the frame's hours: engine.run puts it on the store, and the store's KPIs are those of
+    # the store carrying it. Applied bare, the store still has none, whatever the frame holds.
+    from pddt_scenarios.engine import run
+    from pddt_scenarios.spec import BaseCaseRef, ScenarioSpec
+
+    frame = _far_below()
+    price = tile_day([10.0] * 11 + [2.0, 1.0, 2.0] + [10.0] * 4 + [30.0, 40.0, 30.0] + [10.0] * 3)
+    priced = replace(frame, area_price=AreaPrice("kansai", 2024, price))
+    carried = apply(frame, store.model_copy(update={"price_yen_per_kwh": price.tolist()}))
+    spec = ScenarioSpec(base_case=BaseCaseRef(model_name="m", weather_year=2024), modifications=[store])
+    own = {k.removeprefix("0.add_storage."): v for k, v in run(priced, spec).kpis.items() if k.startswith("0.")}
+    assert own == dict(carried.kpis) and carried.kpis["arbitrage_revenue_yen"] > 0
+    with pytest.raises(ValueError, match="carries no price curve"):
+        apply(priced, store)
+    with pytest.raises(ValueError, match="yen_per_kwh: expected"):
+        AreaPrice("kansai", 2024, price[:-24])
 
 
 def test_a_modification_for_another_station_is_refused():

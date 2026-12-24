@@ -4,6 +4,8 @@ by hand."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from hypothesis import assume, given
@@ -11,7 +13,7 @@ from hypothesis import strategies as st
 from pydantic import BaseModel, ValidationError
 
 from pddt_scenarios import d2_added_load, engine
-from pddt_scenarios.base_case import BaseCase, apply_delta
+from pddt_scenarios.base_case import AreaPrice, BaseCase, apply_delta
 from pddt_scenarios.contract import ModificationType, apply_modification
 from pddt_scenarios.d1_added_pv import AddPV
 from pddt_scenarios.d2_added_load import AddLoad
@@ -818,6 +820,28 @@ def test_a_store_taking_the_runs_curve_gives_the_kpis_of_one_carrying_it():
     for f in (lambda s: run(_station(), s).kpis, lambda s: sweep(_station(), s), lambda s: one_at_a_time(_station(), s)):
         assert f(one) == f(carried)
     assert run(_station(), one).kpis["1.add_storage.arbitrage_revenue_yen"] > 0
+
+
+def test_a_store_taking_the_area_price_gives_the_kpis_of_one_carrying_it_and_with_none_is_not_dispatched():
+    # #2102: with no curve on the store or the spec, the frame's area price is the curve; with no area price, the store's part is empty
+    # and flagged, in run, sweep and one_at_a_time alike, and backs no firm size.
+    price = tile_day([10.0] * 11 + [2.0, 1.0, 2.0] + [10.0] * 4 + [30.0, 40.0, 30.0] + [10.0] * 3)
+    pv = AddPV(station_id="S1", size_kw=150)
+    own = AddStorage(station_id="S1", power_kw=30, duration_h=2, round_trip_efficiency=0.9, dispatch="arbitrage",
+                     price_yen_per_kwh=price.tolist())
+    bare = _spec(pv, own.model_copy(update={"price_yen_per_kwh": None}))
+    priced = replace(_station(), area_price=AreaPrice("tokyo", 2024, price))
+    for f in (lambda b, s: run(b, s).kpis, sweep, one_at_a_time):
+        assert f(priced, bare) == f(_station(), _spec(pv, own))
+    unpriced = run(_station(), bare)
+    assert unpriced.kpis["1.add_storage.arbitrage_no_market_price"] == 1
+    assert [k for k in unpriced.kpis if k.startswith("1.")] == ["1.add_storage.arbitrage_no_market_price"]
+    assert "0.add_pv.storage_backed_firm_size_kw" not in unpriced.kpis
+    alone = run(_station(), _spec(pv))
+    assert _same_series(unpriced, alone)
+    assert sweep(_station(), bare) == sweep(_station(), _spec(pv))
+    rows = one_at_a_time(_station(), bare)  # the store's efficiency and duration move nothing it does
+    assert rows and all(v == alone.kpis[k.split(".", 2)[2]] for k, v in rows.items())
 
 
 def test_the_non_firm_sensitivity_skips_the_share_entered_and_leaves_firm_loads_as_entered():

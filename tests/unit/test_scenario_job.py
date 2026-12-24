@@ -24,7 +24,7 @@ from pydantic import ValidationError  # noqa: E402
 from pyiceberg.catalog.sql import SqlCatalog  # noqa: E402
 
 from pddt_scenarios import job, lake, tracking  # noqa: E402
-from pddt_scenarios.base_case import HOURS, BaseCase, Delta, apply_delta  # noqa: E402
+from pddt_scenarios.base_case import HOURS, AreaPrice, BaseCase, Delta, apply_delta  # noqa: E402
 from pddt_scenarios.engine import ONE_AT_A_TIME, SWEEP_PERCENT, one_at_a_time, run, sweep  # noqa: E402
 from pddt_scenarios.sizing import EFFICIENCY, storage_hint  # noqa: E402
 from pddt_scenarios.spec import SIZE_KW_MAX, ScenarioSpec, canonical_json, spec_hash  # noqa: E402
@@ -80,6 +80,7 @@ class Synthetic:
     def __init__(self, broken: str | None = None) -> None:
         self.broken = broken
         self.versions: list[str] = []  # the model version each base case was asked of
+        self.priced: list[str] = []  # the stations whose area price was asked
 
     def area_of(self, station_id: str) -> str:
         return station_id.split("-")[0]
@@ -95,6 +96,18 @@ class Synthetic:
         demand = rng.uniform(50, 150, HOURS)
         pv = np.clip(rng.normal(30, 20, HOURS), 0, None)
         return BaseCase(station_id, demand - pv, demand, pv, 400)
+
+    def area_price(self, resolved: ResolvedBaseCase, station_id: str) -> AreaPrice | None:
+        """The area's price, one day's shape all year; none for okinawa, which JEPX does not price. Each read is counted."""
+        area = self.area_of(station_id)
+        self.priced.append(station_id)
+        if area == "okinawa":
+            return None
+        return AreaPrice(area, resolved.weather_year, AREA_PRICE)
+
+
+AREA_DAY = [10.0] * 11 + [2.0, 1.0, 2.0] + [10.0] * 4 + [30.0, 40.0, 30.0] + [10.0] * 3
+AREA_PRICE = (AREA_DAY * (HOURS // 24))[:HOURS]
 
 
 @pytest.fixture
@@ -315,6 +328,62 @@ def test_a_battery_siting_screening_shares_one_curve_and_runs_in_one_run_area_at
     kpis = {d.station_id: d.kpis for d in lake.read_result(catalog, spec_hash(spec), run_id)}
     assert kpis["kanto-7"]["0.add_storage.arbitrage_revenue_yen"] == run(source.base_case(resolved, "kanto-7"), one).kpis[
         "0.add_storage.arbitrage_revenue_yen"]
+    assert source.priced == []  # the spec's curve priced every store: no area price was read
+
+
+def test_a_battery_siting_screening_with_no_curve_trades_the_area_price_at_a_rate_within_its_limit(
+    catalog: SqlCatalog, client: MlflowClient
+):
+    """Battery siting on the area price (#2102): no curve on the spec or a store, so each station's store trades its area's JEPX price,
+    asked once per station that needs it, and gives the KPIs of the store carrying that curve. The wall time and its rate at AREA_STATIONS
+    are printed (pytest -s), the measure the pull request states beside #2077's."""
+    import time
+
+    store = {"type": "add_storage", "power_kw": 50, "duration_h": 2, "round_trip_efficiency": 0.9, "dispatch": "arbitrage"}
+    mods = [{**store, "station_id": f"kanto-{i}"} for i in range(ARBITRAGE_STATIONS)]
+    spec = ScenarioSpec.model_validate({"base_case": {"model_name": "m", "weather_year": 2024}, "modifications": mods})
+    assert b"price_yen_per_kwh" not in canonical_json(spec)
+    runs, source = MemoryRuns(), Synthetic()
+    run_id = runs.add(spec)
+    job.plan(run_id, store=runs, catalog=catalog, source=source, client=client)
+    started = time.perf_counter()
+    n = job.run_area(run_id, "kanto", store=runs, catalog=catalog, source=source, client=client)
+    took = time.perf_counter() - started
+    at_area = took * AREA_STATIONS / n
+    print(f"run_area at {n} arbitrage stations of one area on the area price: {took:.1f} s on the synthetic source, {at_area:.1f} s at {AREA_STATIONS}")
+    assert n == ARBITRAGE_STATIONS and at_area < ARBITRAGE_AREA_LIMIT_S
+    assert sorted(source.priced) == sorted(m["station_id"] for m in mods)
+    resolved = ResolvedBaseCase.from_run(tracking.find_run(run_id, client))
+    one = ScenarioSpec.model_validate(
+        {"base_case": {"model_name": "m", "weather_year": 2024}, "modifications": [{**mods[7], "price_yen_per_kwh": AREA_PRICE}]}
+    )
+    kpis = {d.station_id: d.kpis for d in lake.read_result(catalog, spec_hash(spec), run_id)}
+    carried = run(source.base_case(resolved, "kanto-7"), one).kpis
+    assert {k: kpis["kanto-7"][k] for k in carried} == dict(carried)
+
+
+def test_an_okinawa_store_with_no_curve_is_not_dispatched_and_the_run_succeeds(catalog: SqlCatalog, client: MlflowClient):
+    """No market price area (#2102): an arbitrage store at a station JEPX does not price has an empty delta and its one flag, the run
+    succeeds, and a station with no arbitrage store asks for no area price."""
+    store = {"type": "add_storage", "power_kw": 50, "duration_h": 2, "dispatch": "arbitrage"}
+    mods = [
+        {**store, "station_id": "okinawa-1"},
+        {**store, "station_id": "kanto-1"},
+        {"type": "add_load", "station_id": "kanto-2", "size_kw": 40, "profile": "flat"},
+    ]
+    spec = ScenarioSpec.model_validate({"base_case": {"model_name": "m", "weather_year": 2024}, "modifications": mods})
+    runs, source = MemoryRuns(), Synthetic()
+    run_id = runs.add(spec)
+    for a in job.plan(run_id, store=runs, catalog=catalog, source=source, client=client):
+        job.run_area(run_id, a, store=runs, catalog=catalog, source=source, client=client)
+    job.succeed(run_id, store=runs, catalog=catalog, client=client)
+    assert runs.rows[run_id]["status"] == job.SUCCEEDED
+    assert sorted(source.priced) == ["kanto-1", "okinawa-1"]
+    deltas = {d.station_id: d for d in lake.read_result(catalog, spec_hash(spec), run_id)}
+    assert deltas["okinawa-1"].kpis["0.add_storage.arbitrage_no_market_price"] == 1
+    assert deltas["okinawa-1"].is_empty() and "0.add_storage.arbitrage_revenue_yen" not in deltas["okinawa-1"].kpis
+    assert "0.add_storage.arbitrage_no_market_price" not in deltas["kanto-1"].kpis
+    assert "0.add_storage.arbitrage_revenue_yen" in deltas["kanto-1"].kpis
 
 
 def test_the_kpi_snapshot_is_the_one_the_last_hourly_snapshot_names_and_none_without_one(

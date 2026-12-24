@@ -40,9 +40,11 @@ class FakePub:
         builds: dict[str, str] | None = None,
         stations: dict[str, dict[str, Any]] | None = None,
         who: str = job.RUNNER_ROLE,
+        prices: dict[str, list[dict[str, Any]]] | None = None,
     ) -> None:
         self.builds = {"estimate.3": BUILD_RUN} if builds is None else builds
         self.stations = stations or {}
+        self.prices = prices or {}  # pub.area_price's rows of BUILD_RUN by utility, in delivery order
         self.who, self.seen, self.closed = who, [], False
 
     def execute(self, sql: str, params: Any = None) -> Any:
@@ -52,6 +54,9 @@ class FakePub:
         if sql == PubBaseCaseSource.BUILD:
             run_id = self.builds.get(params[0])
             return _Rows([{"run_id": run_id}] if run_id else [])
+        if sql == PubBaseCaseSource.AREA_PRICE:
+            run_id, utility = params
+            return _Rows(self.prices.get(utility, []) if run_id == BUILD_RUN else [])
         assert sql == PubBaseCaseSource.SERIES
         run_id, key = params
         row = self.stations.get(key) if run_id == BUILD_RUN else None
@@ -137,6 +142,36 @@ def test_it_refuses_a_connection_as_any_other_role():
     with pytest.raises(RuntimeError, match="connects as pub_api_ro, not pub_scenario_runner"):
         source(conn).base_case(resolved(), "TEPCO/A1")
     assert conn.closed and conn.seen == []
+
+
+def slots(area: str, n: int = 2 * HOURS) -> list[dict[str, Any]]:
+    """pub.area_price's rows of one utility in delivery order: slot i of the year at price i yen per kWh."""
+    return [{"price_area": area, "price_yen_per_kwh": float(i)} for i in range(n)]
+
+
+def test_the_area_price_pairs_each_hours_two_slots_in_order_and_is_read_once_per_build_and_utility():
+    conn = FakePub(prices={"TEPCO": slots("tokyo"), "KANSAI": slots("kansai")})
+    src = source(conn)
+    price = src.area_price(resolved(), "TEPCO/A1")
+    assert price is not None and price.price_area == "tokyo" and price.fiscal_year == 2024
+    # hour 0 is the slots of 00:00-00:30 and 00:30-01:00, priced 0 and 1 here
+    assert np.array_equal(price.yen_per_kwh, np.arange(HOURS) * 2 + 0.5)
+    for key in ("TEPCO/A2", "TEPCO/A1", "KANSAI/1"):
+        src.area_price(resolved(), key)
+    reads = [p for s, p in conn.seen if s == PubBaseCaseSource.AREA_PRICE]
+    assert reads == [(BUILD_RUN, "TEPCO"), (BUILD_RUN, "KANSAI")]
+    for sql, params in conn.seen:
+        assert "%s" in sql and not any(str(v) in sql for v in params), sql
+
+
+def test_no_area_price_row_gives_none_and_a_short_year_or_two_areas_raise_naming_the_build():
+    two = slots("kyushu")[:-1] + slots("chugoku")[:1]
+    src = source(FakePub(prices={"TEPCO": slots("tokyo", 2 * HOURS - 48), "KYUSHU": two}))
+    assert src.area_price(resolved(), "OKINAWA/1") is None
+    with pytest.raises(ValueError, match=f"build {BUILD_RUN}, utility TEPCO: {2 * HOURS - 48} slots"):
+        src.area_price(resolved(), "TEPCO/A1")
+    with pytest.raises(ValueError, match=f"build {BUILD_RUN}, utility KYUSHU: 2 price areas"):
+        src.area_price(resolved(), "KYUSHU/1")
 
 
 # ---- the headroom's inputs of a published build (tier 1 of scenario_run, decision 0081 point 7) -----------------------------------------------

@@ -46,11 +46,29 @@ def _series(name: str, values: ArrayLike) -> Series:
 
 
 @dataclass(frozen=True, eq=False)
+class AreaPrice:
+    """The JEPX day-ahead price of a station's price area for one fiscal year, in yen per kWh, one value per hour of the base case's
+    year from 1 April 00:00 JST: the curve an arbitrage store with none of its own trades (`engine._priced`)."""
+
+    price_area: str
+    fiscal_year: int
+    yen_per_kwh: Series
+
+    def __post_init__(self) -> None:
+        if not self.price_area:
+            raise ValueError("price_area: must not be empty")
+        object.__setattr__(self, "yen_per_kwh", _series("yen_per_kwh", self.yen_per_kwh))
+
+
+@dataclass(frozen=True, eq=False)
 class BaseCase:
     """One station's base case: `HOURS` hours of net flow, demand and PV in kW, and the operating capacity in kVA.
 
     `pv_curtailed_kw` is the added PV curtailed in each hour by the modifications already applied to this frame (`apply_delta`), zero in a
-    base case: never read from the lake, and not part of `equals`. Only D3's `capture` mode reads it."""
+    base case: never read from the lake, and not part of `equals`. Only D3's `capture` mode reads it.
+
+    `area_price` is the station's area price (`AreaPrice`), attached by the job only where an arbitrage store needs it, and None otherwise
+    or where JEPX prices no area of the station (Okinawa); not part of `equals`."""
 
     station_id: str
     net_flow_kw: Series
@@ -58,6 +76,7 @@ class BaseCase:
     pv_kw: Series
     capacity_kva: float
     pv_curtailed_kw: Series = field(default_factory=lambda: np.zeros(HOURS))
+    area_price: AreaPrice | None = None
 
     def __post_init__(self) -> None:
         if not self.station_id:
@@ -187,4 +206,5 @@ def apply_delta(base_case: BaseCase, delta: Delta) -> BaseCase:
         pv_kw=base_case.pv_kw + delta.pv_kw,
         capacity_kva=base_case.capacity_kva,
         pv_curtailed_kw=base_case.pv_curtailed_kw + delta.pv_curtailed_kw,
+        area_price=base_case.area_price,
     )

@@ -9,7 +9,8 @@ The steps, each a separate process under Airflow:
    resolution (`tracking.scenario_run`), and return the sorted areas of the spec's stations;
 2. `run_area(run_id, area)`, once per area: read the resolution back from the MLflow run (`ResolvedBaseCase.from_run`), so every area
    reads the same model version however the alias moves; for each station of the spec in that area, `engine.run` on its base case with
-   the station's own modifications, its sensitivity curve (`engine.sweep`), its one-at-a-time sensitivity (`engine.one_at_a_time`) and the storage sizing hint of its frame (`sizing.storage_hint`) merged into the delta's KPIs; then one `lake.write_result` of the area's deltas under the row's `run_id`, whose snapshot is logged
+   the station's own modifications (with its area price, `BaseCaseSource.area_price`, attached when an arbitrage store of the station
+   has no curve and the spec carries none), its sensitivity curve (`engine.sweep`), its one-at-a-time sensitivity (`engine.one_at_a_time`) and the storage sizing hint of its frame (`sizing.storage_hint`) merged into the delta's KPIs; then one `lake.write_result` of the area's deltas under the row's `run_id`, whose snapshot is logged
    to the MLflow run (`tracking.log_snapshots`);
 3. `kpi_snapshot(run_id)`: the KPI table's snapshot that the run's last logged hourly snapshot names, which the DAG's `serve` (dbt, target
    lake) reads the KPIs at, while the row is still `running`;
@@ -53,7 +54,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from pydantic import BaseModel, ValidationError
 
 from pddt_scenarios import lake, tracking
-from pddt_scenarios.base_case import BaseCase, Delta, apply_delta
+from pddt_scenarios.base_case import AreaPrice, BaseCase, Delta, apply_delta
 from pddt_scenarios.engine import one_at_a_time, run, sweep
 from pddt_scenarios.sizing import EFFICIENCY, storage_hint
 from pddt_scenarios.spec import ScenarioSpec, spec_hash
@@ -118,6 +119,30 @@ class BaseCaseSource(Protocol):
         ...
 
     def base_case(self, resolved: ResolvedBaseCase, station_id: str) -> BaseCase: ...
+
+    def area_price(self, resolved: ResolvedBaseCase, station_id: str) -> AreaPrice | None:
+        """The JEPX day-ahead price of the station's area in the resolved version's build, hour by hour; None where the build serves none
+        for the area (Okinawa, or a build sealed before area prices)."""
+        ...
+
+
+def needs_area_price(spec: ScenarioSpec) -> bool:
+    """True when an arbitrage store of the (one station's) spec carries no price curve and the spec carries none: it trades the area price."""
+    return spec.price_yen_per_kwh is None and any(
+        getattr(m, "dispatch", None) == "arbitrage"
+        and getattr(m, "price_yen_per_kwh", None) is None
+        for m in spec.modifications
+    )
+
+
+def _priced_base(
+    source: BaseCaseSource, resolved: ResolvedBaseCase, station: str, spec: ScenarioSpec
+) -> BaseCase:
+    """The station's base case, with its area price attached only where `needs_area_price`; every other station reads nothing new."""
+    base_case = source.base_case(resolved, station)
+    if not needs_area_price(spec):
+        return base_case
+    return replace(base_case, area_price=source.area_price(resolved, station))
 
 
 def stations(spec: ScenarioSpec) -> list[str]:
@@ -197,7 +222,9 @@ def run_area(
         resolved = ResolvedBaseCase.from_run(logged)
         with tracking.resume(logged):  # a station that raises ends the MLflow run FAILED as well
             deltas = [
-                _with_curve(source.base_case(resolved, s), station_spec(spec, s)) for s in here
+                _with_curve(_priced_base(source, resolved, s, one), one)
+                for s in here
+                for one in [station_spec(spec, s)]
             ]
             snapshot = lake.write_result(catalog, spec_hash(spec), run_id, deltas)
             tracking.log_snapshots({HOURLY: snapshot})

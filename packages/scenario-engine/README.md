@@ -36,7 +36,10 @@ Airflow DAG `scenario_run` calls its steps and it imports nothing of Airflow.
   `arbitrage_revenue_lost_to_margin_yen` and `arbitrage_hours_limited`). An arbitrage store carries its own curve or takes the run's
   one curve, the spec's `price_yen_per_kwh`, never both: a run of many stations sends the curve once, `engine.run` puts it on each
   arbitrage store that carries none before applying it, and it counts once towards `CUSTOM_PROFILES_MAX`; a spec curve with no
-  arbitrage store is refused, and an absent one is left out of the canonical JSON. It changes the net flow only. A spec lists every `add_pv`
+  arbitrage store is refused, and an absent one is left out of the canonical JSON. With neither curve, the store trades the JEPX
+  day-ahead area price of its station's area for the run's fiscal year (`BaseCase.area_price`, which `job.run_area` attaches from
+  `BaseCaseSource.area_price`, `pub.area_price` in production); where JEPX prices no area (Okinawa) or the build serves none, the store
+  is not dispatched and reports only `arbitrage_no_market_price` = 1. It changes the net flow only. A spec lists every `add_pv`
   before a peak-shaving, capture or arbitrage store, and holds at most one capture store, after an `add_pv`; a schedule store reads no
   flow of the frame and adds no order rule.
 - The storage sizing hint (`pddt_scenarios.sizing`, not a modification type): `storage_hint(frame, efficiency)`, the battery that keeps a
