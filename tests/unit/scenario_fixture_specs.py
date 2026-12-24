@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from dt.core.fiscal_calendar import fiscal_year_hours
 from pddt_scenarios.spec import PUBLISHED_WEATHER_YEAR, ScenarioSpec
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -16,6 +17,15 @@ _SIZES = {
     "add_load": {"size_kw": 1},
     "add_storage": {"power_kw": 1, "duration_h": 1},
 }
+
+
+def with_schedule(part: dict[str, Any]) -> dict[str, Any]:
+    """A schedule store's plan where a fixture's part names the dispatch and no plan (#1968): charge in the first hour of each day and
+    discharge in the second, over the published weather year's hours; nothing for any other part."""
+    if part.get("dispatch") != "schedule" or "schedule_kw" in part:
+        return {}
+    day = [1.0, -1.0] + [0.0] * 22
+    return {"schedule_kw": day * (fiscal_year_hours(PUBLISHED_WEATHER_YEAR) // 24)}
 
 
 def _lists(node: Any) -> Iterator[list[dict[str, Any]]]:
@@ -39,7 +49,7 @@ def fixture_specs() -> list[ScenarioSpec]:
     specs = []
     for path in sorted(FIXTURES.glob("scenario_*_cases.json")):
         for parts in _lists(json.loads(path.read_text(encoding="utf-8"))):
-            mods = [{"station_id": "S1"} | _SIZES.get(p["type"], {}) | p for p in parts]
+            mods = [{"station_id": "S1"} | _SIZES.get(p["type"], {}) | p | with_schedule(p) for p in parts]
             specs.append(
                 ScenarioSpec.model_validate(
                     {

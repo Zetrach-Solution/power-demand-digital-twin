@@ -4,14 +4,17 @@ The size is the power in kW, the most the store charges or discharges in an hour
 `power_kw * duration_h` kWh. The round-trip efficiency counts all of the loss on charge: an hour that charges `c` kW from the grid adds
 `efficiency * c` kWh to the store, and an hour that discharges `d` kW takes `d` kWh from it.
 
-The dispatch is a rule-based screening dispatch, not an optimisation, in one of three modes, the spec's `dispatch`:
+The dispatch is a rule-based screening dispatch, not an optimisation, in one of four modes, the spec's `dispatch`:
 
 - `reverse_flow`, the default (`dispatch`): charge from export, discharge to serve load, as below;
 - `peak_shave` (`peak_shave`): discharge the forward flow above the operating margin and recharge from the grid below it, the rule the
   storage sizing hint (`pddt_scenarios.sizing`) sizes its store by;
 - `capture` (`capture`): curtailment capture, a co-located PV plus battery behind one export-limited connection. The store charges only
   from the added PV the frame already curtails (`BaseCase.pv_curtailed_kw`) and releases it in hours with room under the reverse margin,
-  the rule the PV side of the storage-backed firm size (`sizing.storage_backed_firm_size`) assumes.
+  the rule the PV side of the storage-backed firm size (`sizing.storage_backed_firm_size`) assumes;
+- `schedule` (`schedule`): the developer's storage operating schedule, its own hourly flow from the grid (`schedule_kw`, charge positive),
+  as a merchant battery that charges and discharges on prices declares it. Charging is screened as load and discharging as generation;
+  the store does not read the frame's flow, only its own state of charge, which clips the plan.
 
 Reverse-flow dispatch. The store is a stack of layers of power: the layer at depth `x` kW, for every `x` from 0 up to `power`, is a store of its own at the same duration and efficiency
 that serves only the part of the flow deeper than `x`. Hour by hour, in order, with `net` and `pv` the frame's net flow and PV in kW:
@@ -34,27 +37,36 @@ Layers between two consecutive depths at which the frame's flow lies behave alik
 The store's flow from the grid, charge minus discharge, is added to the net flow; demand and PV are unchanged. The store is never curtailed.
 In `capture` mode the charge comes from the curtailed PV, not the grid, so the flow from the grid is the discharge alone.
 
+Schedule dispatch. The hourly target is `schedule_kw / max(|schedule_kw|) * power_kw`, so `power_kw` stays the size field the sensitivity
+curve scales, and the schedule's own unit does not matter. The state of charge clips the target: a charge adds `efficiency * c` up to the
+capacity, and a discharge takes no more than the store holds. The target energy it refuses is reported (`schedule_clipped_energy_kwh`).
+The store reads no flow of the frame, so where it stands in the spec's order changes only what later parts find; a plan that discharges in
+PV hours can raise reverse flow, and one that charges at the peak can raise overload: that is the operation a utility studies.
+
 A screening delta against the base case, not a connection study, a dispatch optimisation or a degradation model.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Literal
+from typing import Annotated, Literal, Self
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from pddt_scenarios.base_case import BaseCase, Delta, Series, apply_delta, flow_kpis
 from pddt_scenarios.contract import ModificationType
-from pddt_scenarios.limits import SIZE_KW_MAX, STATION_ID_MAX, STATION_ID_PATTERN
+from pddt_scenarios.limits import SHAPE_HOURS_MAX, SIZE_KW_MAX, STATION_ID_MAX, STATION_ID_PATTERN
+
+ScheduleValue = Annotated[float, Field(ge=-SIZE_KW_MAX, le=SIZE_KW_MAX, allow_inf_nan=False)]
 
 
 class AddStorage(BaseModel):
     """Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it,
     `dispatch` its mode, `reverse_flow` (charge from export, discharge into load), `peak_shave` (discharge above the operating margin,
-    recharge from the grid below it) or `capture` (charge from the curtailed PV listed before it, discharge under the reverse margin).
-    The default mode is left out of the canonical JSON, so a spec without it keeps its hash."""
+    recharge from the grid below it), `capture` (charge from the curtailed PV listed before it, discharge under the reverse margin) or
+    `schedule` (the developer's own hourly plan, `schedule_kw`). The default mode and an absent schedule are left out of the canonical JSON,
+    so a spec without them keeps its hash."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -84,15 +96,43 @@ class AddStorage(BaseModel):
         allow_inf_nan=False,
         description="The share of the energy charged that can be discharged; all of the loss is counted on charge.",
     )
-    dispatch: Literal["reverse_flow", "peak_shave", "capture"] = Field(
+    dispatch: Literal["reverse_flow", "peak_shave", "capture", "schedule"] = Field(
         default="reverse_flow",
         exclude_if=lambda mode: mode == "reverse_flow",
         description=(
             "The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above "
             "the operating margin and recharges from the grid below it; capture charges only from the curtailed output of the "
-            "add_pv listed before it and discharges in hours with room under the reverse margin."
+            "add_pv listed before it and discharges in hours with room under the reverse margin; schedule follows schedule_kw, "
+            "the developer's own hourly plan, within the state of charge."
         ),
     )
+    schedule_kw: list[ScheduleValue] | None = Field(
+        default=None,
+        max_length=SHAPE_HOURS_MAX,
+        exclude_if=lambda schedule: schedule is None,
+        description=(
+            "With the schedule dispatch only, and required with it: the storage operating schedule, the store's own flow from the grid "
+            "in each hour of the weather year's fiscal year from its first hour, charge positive and discharge negative, in any unit; "
+            "normalised to its largest magnitude, so power_kw stays the size."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _a_schedule_exactly_with_the_schedule_dispatch(self) -> Self:
+        if self.dispatch != "schedule":
+            if self.schedule_kw is not None:
+                raise ValueError(
+                    f"schedule_kw is the schedule dispatch's: the {self.dispatch} dispatch takes none"
+                )
+        elif self.schedule_kw is None:
+            raise ValueError(
+                "the schedule dispatch needs schedule_kw, the store's flow from the grid in each hour of the year"
+            )
+        elif self.power_kw > 0 and not any(self.schedule_kw):
+            raise ValueError(
+                "schedule_kw is zero in every hour, so there is no plan to charge or discharge by"
+            )
+        return self
 
     @property
     def energy_capacity_kwh(self) -> float:
@@ -231,9 +271,53 @@ def capture(frame: BaseCase, spec: AddStorage) -> tuple[Series, Series, Series]:
     return flow, soc, taken
 
 
+def schedule_target(frame: BaseCase, spec: AddStorage) -> Series:
+    """The schedule's hourly target flow from the grid in kW, charge positive: `schedule_kw / max(|schedule_kw|) * power_kw`, so the
+    schedule's own scale does not matter and `power_kw` stays the size. Zero in every hour for a schedule of zeros.
+
+    Raises ValueError when the schedule has not one value for each of the frame's hours."""
+    plan = np.asarray(spec.schedule_kw, dtype=np.float64)
+    if plan.shape != frame.net_flow_kw.shape:
+        raise ValueError(
+            f"station {frame.station_id!r}: the storage operating schedule has {plan.size} hours, the base case {frame.net_flow_kw.size}"
+        )
+    top = float(np.abs(plan).max(initial=0.0))
+    return plan / top * spec.power_kw if top > 0 else np.zeros_like(plan)
+
+
+def schedule(frame: BaseCase, spec: AddStorage) -> tuple[Series, Series, Series]:
+    """The store's hourly flow from the grid in kW (charge positive, discharge negative), its state of charge in kWh at the end of each
+    hour, and its target flow (`schedule_target`), by the developer's storage operating schedule.
+
+    The frame's flow is not read: only the state of charge clips the target `t`. An hour with `t > 0` charges `min(t, room / efficiency)`
+    and keeps `efficiency` of it (all of the loss counted on charge); an hour with `t < 0` discharges `min(-t, stored)`. The year runs twice
+    from empty, and the second year is kept, as in `peak_shave` and `capture`.
+    """
+    efficiency = spec.round_trip_efficiency
+    capacity = spec.energy_capacity_kwh
+    target = schedule_target(frame, spec)
+    flow = np.zeros_like(target)
+    soc = np.zeros_like(target)
+    stored = 0.0
+    for _ in range(2):
+        for h, t in enumerate(target.tolist()):
+            if t > 0:
+                charge = min(t, (capacity - stored) / efficiency)
+                stored = min(capacity, stored + efficiency * charge)
+                flow[h] = charge
+            elif t < 0:
+                discharge = min(-t, stored)
+                stored = max(0.0, stored - discharge)
+                flow[h] = -discharge
+            else:
+                flow[h] = 0.0
+            soc[h] = stored
+    return flow, soc, target
+
+
 def apply(base_case: BaseCase, spec: AddStorage) -> Delta:
     """The delta of adding `spec.power_kw` kW of storage for `spec.duration_h` hours at the base case's station, dispatched by
-    `spec.dispatch`: `dispatch` for `reverse_flow`, `peak_shave` for `peak_shave`, `capture` for `capture`.
+    `spec.dispatch`: `dispatch` for `reverse_flow`, `peak_shave` for `peak_shave`, `capture` for `capture`, `schedule` for `schedule`.
 
     The delta's series, in kW per hour: net flow changes by the store's flow (plus for charging, minus for discharging), demand and PV are
     unchanged. Its storage operating profile is the dispatch's own: `storage_kw` the store's flow, `storage_soc_kwh` its state of charge.
@@ -248,16 +332,26 @@ def apply(base_case: BaseCase, spec: AddStorage) -> Delta:
     and only in `capture` mode, where `charged_energy_kwh` is 0:
 
     - `captured_energy_kwh`: the curtailed PV the store charges, before the loss, in kWh;
-    - `captured_share`: `captured_energy_kwh` over the frame's curtailed PV summed over the year, from 0 to 1; 0 when nothing is curtailed.
+    - `captured_share`: `captured_energy_kwh` over the frame's curtailed PV summed over the year, from 0 to 1; 0 when nothing is curtailed;
 
-    Raises ValueError when the spec names another station.
+    and only in `schedule` mode:
+
+    - `schedule_clipped_energy_kwh`: the schedule's target energy the state of charge refused, charge and discharge summed, in kWh; 0 for a
+      plan the store can follow.
+
+    Raises ValueError when the spec names another station, or in `schedule` mode when the schedule's length is not the base case's hours.
     """
     if spec.station_id != base_case.station_id:
         raise ValueError(
             f"the modification is for station {spec.station_id!r}, the base case for {base_case.station_id!r}"
         )
     captured: dict[str, float] = {}
-    if spec.dispatch == "capture":
+    if spec.dispatch == "schedule":
+        flow, soc, target = schedule(base_case, spec)
+        # Hour by hour, so the sum of refusals that are each at least zero is never below zero.
+        clipped = float((np.abs(target) - np.abs(flow)).sum())
+        captured = {"schedule_clipped_energy_kwh": clipped}
+    elif spec.dispatch == "capture":
         flow, soc, taken = capture(base_case, spec)
         energy, curtailed = float(taken.sum()), float(base_case.pv_curtailed_kw.sum())
         captured = {

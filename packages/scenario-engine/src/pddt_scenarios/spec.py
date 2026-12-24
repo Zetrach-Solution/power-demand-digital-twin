@@ -216,21 +216,24 @@ class ScenarioSpec(BaseModel):
 
     @model_validator(mode="after")
     def _custom_profiles_span_the_weather_year(self) -> Self:
+        # A custom load profile (D2's shape_kw) and a storage operating schedule (D3's schedule_kw) are both one value per hour of the year.
         hours = _fiscal_year_hours(self.base_case.weather_year)
+        what = {"shape_kw": "custom profile", "schedule_kw": "storage operating schedule"}
         custom = [
-            (i, s)
+            (i, name, s)
             for i, m in enumerate(self.modifications)
-            if (s := getattr(m, "shape_kw", None)) is not None
+            for name in what
+            if (s := getattr(m, name, None)) is not None
         ]
         if len(custom) > CUSTOM_PROFILES_MAX:
             raise ValueError(
-                f"{len(custom)} custom load profiles, over the {CUSTOM_PROFILES_MAX} one spec carries "
+                f"{len(custom)} custom load profiles and storage operating schedules, over the {CUSTOM_PROFILES_MAX} one spec carries "
                 "(pddt_scenarios.limits.CUSTOM_PROFILES_MAX)"
             )
-        for position, shape in custom:
+        for position, name, shape in custom:
             if len(shape) != hours:
                 raise ValueError(
-                    f"modification {position}: the custom profile has {len(shape)} hourly values, and fiscal year "
+                    f"modification {position}: the {what[name]} has {len(shape)} hourly values, and fiscal year "
                     f"{self.base_case.weather_year} has {hours} hours"
                 )
         return self
@@ -240,6 +243,7 @@ class ScenarioSpec(BaseModel):
         # A peak-shaving store recharges from the grid in any hour under the margin, so a PV listed after it could find less export to
         # take and be curtailed more by a larger store; listed before it, the PV's curtailment is set first (`engine`'s composition rule).
         # A capture store charges only from the curtailment of the PVs listed before it: it needs one, and one store takes it all.
+        # A schedule store follows its own plan and reads no flow of the frame, so it adds no order rule.
         stores = {"peak_shave": "peak-shaving", "capture": "capture"}
         first: tuple[int, str] | None = None
         captured: int | None = None

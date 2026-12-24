@@ -737,6 +737,35 @@ def test_a_custom_load_runs_sweeps_and_has_no_profile_row():
     )
 
 
+def test_a_schedule_store_runs_sweeps_and_takes_the_duration_and_efficiency_rows():
+    # The developer's plan (#1968): charge at the PV peak, discharge in the evening. The sweep scales its power, the plan's size, and the
+    # duration and efficiency rows move its state of charge, each a run of the spec with that input moved.
+    plan = tile_day([0.0] * 11 + [1.0, 1.0, 1.0] + [0.0] * 4 + [-1.0, -1.0, -1.0] + [0.0] * 3).tolist()
+    store = AddStorage(station_id="S1", power_kw=30, duration_h=2, round_trip_efficiency=0.9, dispatch="schedule",
+                       schedule_kw=plan)
+    pv = AddPV(station_id="S1", size_kw=150)
+    spec = _spec(store, pv)
+    kpis = run(_station(), spec).kpis
+    assert kpis["0.add_storage.schedule_clipped_energy_kwh"] > 0  # three hours at 30 kW overfill a 60 kWh store
+    curve = sweep(_station(), spec)
+    for percent in SWEEP_PERCENT:
+        scaled = store.model_copy(update={"power_kw": 30 * percent / 100})
+        assert _rows(curve, f"sweep.{percent}.") == _kept(
+            _spec(scaled, pv.model_copy(update={"size_kw": 150 * percent / 100}))
+        )
+    rows = one_at_a_time(_station(), spec)
+    assert {k.split(".")[0] for k in rows} == {"efficiency", "duration"}
+    for percent in (50, 150):
+        moved = store.model_copy(update={"duration_h": 2 * percent / 100})
+        assert _rows(rows, f"duration.{percent}.") == _kept(_spec(moved, pv))
+    for percent in EFFICIENCY_PERCENT:
+        if percent == 90:
+            assert not _rows(rows, f"efficiency.{percent}.")
+            continue
+        moved = store.model_copy(update={"round_trip_efficiency": percent / 100})
+        assert _rows(rows, f"efficiency.{percent}.") == _kept(_spec(moved, pv))
+
+
 def test_the_non_firm_sensitivity_skips_the_share_entered_and_leaves_firm_loads_as_entered():
     firm = AddLoad(station_id="S1", size_kw=30)
     flexible = AddLoad(station_id="S1", size_kw=40, connection="flexible", non_firm_share=0.5)

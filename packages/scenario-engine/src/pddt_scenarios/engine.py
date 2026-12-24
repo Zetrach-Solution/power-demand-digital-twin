@@ -27,6 +27,10 @@ added PV curtailed so far (`BaseCase.pv_curtailed_kw`, summed by `apply_delta`),
 with room under the reverse margin. The curtailment and `curtailed_energy_kwh` stay the export limit's cut; the store reports what it
 recovers of it. `ScenarioSpec` refuses an `add_pv` after a capture store, a capture store with no `add_pv` before it, and a second one.
 
+A store in D3's `schedule` mode follows the developer's storage operating schedule and reads no flow of the frame, so it adds no order
+rule: its charge is load and its discharge generation to every part listed after it. `sweep` scales its power, the plan's size; the
+duration and efficiency rows move its state of charge, and so the energy the plan has clipped.
+
 So a store listed after a part cannot lift that part's own firm size. When a spec holds added storage, each added PV and added load also
 reports its storage-backed firm size (`sizing.storage_backed_firm_size`) on the frame it is given: the largest size of its shape that a
 co-located store of the spec's storage parts' summed power and energy, at their lowest round-trip efficiency, keeps uncurtailed and under

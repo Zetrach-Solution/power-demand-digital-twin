@@ -11,6 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from pddt_scenarios.spec import ScenarioSpec
+from tests.unit.scenario_fixture_specs import with_schedule
 
 CASES = json.loads((Path(__file__).parents[1] / "fixtures" / "scenario_order_cases.json").read_text(encoding="utf-8"))["cases"]
 BASE_CASE = {"model_name": "estimate", "weather_year": 2024}
@@ -29,12 +30,14 @@ REFUSAL = {
 
 
 def _spec(parts: list[dict[str, str]]) -> dict[str, object]:
-    return {"base_case": BASE_CASE, "modifications": [{"station_id": "s1", **SIZES[p["type"]], **p} for p in parts]}
+    return {"base_case": BASE_CASE, "modifications": [{"station_id": "s1", **SIZES[p["type"]], **p} | with_schedule(p) for p in parts]}
 
 
 def test_the_cases_cover_every_rule_and_the_accepted_orders_the_brief_names():
     assert {c["rule"] for c in CASES if not c["accepted"]} == set(REFUSAL)
     assert {"PV, peak shave", "PV, capture", "load, PV, capture", "PV, reverse flow, PV", "a single PV"} <= {c["name"] for c in CASES}
+    # a schedule store adds no rule of its own (#1968): before a PV, and before a capture store that has its PV
+    assert {"schedule, PV", "PV, schedule, capture"} <= {c["name"] for c in CASES if c["accepted"]}
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])

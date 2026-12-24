@@ -8,10 +8,19 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pddt_scenarios import d1_added_pv
+from pddt_scenarios import d1_added_pv, d2_added_load
 from pddt_scenarios.base_case import BaseCase, apply_delta
 from pddt_scenarios.d1_added_pv import AddPV
-from pddt_scenarios.d3_added_storage import AddStorage, apply, capture, dispatch, peak_shave
+from pddt_scenarios.d2_added_load import AddLoad
+from pddt_scenarios.d3_added_storage import (
+    AddStorage,
+    apply,
+    capture,
+    dispatch,
+    peak_shave,
+    schedule,
+)
+from pddt_scenarios.limits import SIZE_KW_MAX
 from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
 
 _power = st.floats(min_value=0, max_value=50_000, allow_nan=False, allow_infinity=False)
@@ -220,6 +229,110 @@ def test_a_full_store_charges_no_more_by_hand():
     flow, soc = dispatch(_station(), AddStorage(station_id="S1", power_kw=30, duration_h=1))
     assert flow[10:17] == pytest.approx([0, 10, 20, 0, 0, -30, 0])
     assert soc[10:17] == pytest.approx([0, 10, 30, 30, 30, 0, 0])
+
+
+def _schedule(plan, power: float = 30, duration: float = 2, efficiency: float = 1.0) -> AddStorage:
+    return AddStorage(
+        station_id="S1",
+        power_kw=power,
+        duration_h=duration,
+        round_trip_efficiency=efficiency,
+        dispatch="schedule",
+        schedule_kw=list(plan),
+    )
+
+
+def test_a_schedule_of_the_reverse_flow_dispatchs_own_flow_reproduces_its_delta():
+    # On the hand-built station the reverse-flow store ends every day empty, so the schedule's second year starts as the dispatch's first.
+    base = _station()
+    rule = AddStorage(station_id="S1", power_kw=30, duration_h=2, round_trip_efficiency=0.8)
+    flow, soc = dispatch(base, rule)
+    assert np.abs(flow).max() == 30
+    own = apply(base, _schedule(flow, efficiency=0.8))
+    by_rule = apply(base, rule)
+    np.testing.assert_allclose(own.net_flow_kw, by_rule.net_flow_kw, rtol=0, atol=1e-9)
+    np.testing.assert_allclose(own.storage_soc_kwh, soc, rtol=0, atol=1e-9)
+    for k, v in by_rule.kpis.items():
+        assert own.kpis[k] == pytest.approx(v)
+    assert own.kpis["schedule_clipped_energy_kwh"] == pytest.approx(0, abs=1e-6)
+    assert "schedule_clipped_energy_kwh" not in by_rule.kpis
+
+
+def _loaded() -> BaseCase:
+    """Demand 80 kW in every hour, no PV, capacity 100 kVA: the margin is 90 kW, so a charge of 30 kW is an overload of 20 kW."""
+    demand = np.full(DAYS * 24, 80.0)
+    return BaseCase("S1", demand.copy(), demand, np.zeros_like(demand), 100)
+
+
+def test_a_charge_is_load_until_the_store_is_full_and_a_plan_that_overfills_it_is_clipped():
+    # Each day charges at full power in hours 0 to 3 and discharges in hours 20 and 21. A 2-hour store fills in hours 0 and 1, so
+    # hours 2 and 3 are refused (60 kWh a day). Until it is full the charge is a flat added load at power_kw in those hours.
+    base = _loaded()
+    day = [1.0] * 4 + [0.0] * 16 + [-1.0] * 2 + [0.0] * 2
+    delta = apply(base, _schedule(tile_day(day)))
+    shape = tile_day([1.0] * 2 + [0.0] * 22)
+    load = d2_added_load.apply(
+        base, AddLoad(station_id="S1", size_kw=30, profile="custom", shape_kw=shape.tolist())
+    )
+    for k in ("overload_hours", "overload_energy_kwh"):
+        assert delta.kpis[k] == pytest.approx(load.kpis[k])
+    assert delta.kpis["overload_hours"] == 2 * DAYS
+    assert delta.kpis["schedule_clipped_energy_kwh"] == pytest.approx(60 * DAYS)
+    assert delta.kpis["charged_energy_kwh"] == pytest.approx(60 * DAYS)
+    # An all-charge plan never discharges: its kept second year starts full, and the whole plan is refused.
+    full = apply(base, _schedule(np.ones(DAYS * 24)))
+    assert full.is_empty() and full.kpis["schedule_clipped_energy_kwh"] == pytest.approx(30 * DAYS * 24)
+
+
+@given(st.floats(min_value=1e-3, max_value=1e3, allow_nan=False, allow_infinity=False))
+def test_scaling_the_schedule_leaves_the_delta_unchanged(scale: float):
+    base = _station()
+    plan = tile_day([0.0] * 10 + [0.5, 1.0, 1.0, 0.5] + [0.0] * 2 + [-1.0, -1.0, -0.5] + [0.0] * 5)
+    one, scaled = apply(base, _schedule(plan)), apply(base, _schedule(plan * scale))
+    np.testing.assert_allclose(scaled.net_flow_kw, one.net_flow_kw, rtol=1e-9, atol=1e-9)
+    for k, v in one.kpis.items():
+        assert scaled.kpis[k] == pytest.approx(v, rel=1e-9, abs=1e-6)
+
+
+@given(base_cases(), _power, _duration, _efficiency)
+def test_a_schedule_store_stays_within_its_limits_and_clips_only_what_its_state_refuses(
+    base: BaseCase, power: float, duration: float, efficiency: float
+):
+    hours = base.net_flow_kw.size
+    plan = np.sin(np.arange(hours) * 2 * np.pi / 24)
+    spec = _schedule(plan, power, duration, efficiency)
+    flow, soc, target = schedule(base, spec)
+    assert np.all(np.abs(flow) <= np.abs(target)) and np.all(flow * target >= 0)
+    assert np.all(soc >= 0) and np.all(soc <= spec.energy_capacity_kwh)
+    kpis = apply(base, spec).kpis
+    assert kpis["schedule_clipped_energy_kwh"] == pytest.approx(
+        np.abs(target).sum() - np.abs(flow).sum(), abs=1e-6 * max(1.0, np.abs(target).sum())
+    )
+    assert kpis["schedule_clipped_energy_kwh"] >= 0
+
+
+def test_a_schedule_of_another_length_than_the_base_case_is_refused():
+    with pytest.raises(ValueError, match="storage operating schedule has 24 hours"):
+        apply(_station(), _schedule([1.0] * 24))
+
+
+@pytest.mark.parametrize(
+    "fields, match",
+    [
+        ({"dispatch": "schedule"}, "needs schedule_kw"),
+        ({"schedule_kw": [1.0, -1.0]}, "reverse_flow dispatch takes none"),
+        ({"dispatch": "peak_shave", "schedule_kw": [1.0, -1.0]}, "takes none"),
+        ({"dispatch": "schedule", "schedule_kw": [0.0, 0.0]}, "zero in every hour"),
+        ({"dispatch": "schedule", "schedule_kw": [1.0, float("nan")]}, "finite"),
+        ({"dispatch": "schedule", "schedule_kw": [1.0, -2 * SIZE_KW_MAX]}, "greater than or equal"),
+        ({"dispatch": "schedule", "schedule_kw": [1.0, 2 * SIZE_KW_MAX]}, "less than or equal"),
+    ],
+)
+def test_a_schedule_is_refused_without_its_mode_and_its_mode_without_it(fields, match):
+    with pytest.raises(ValueError, match=match):
+        AddStorage.model_validate({"station_id": "S1", "power_kw": 1.0, "duration_h": 2.0} | fields)
+    # a store of no power may follow a plan of zeros: it does nothing
+    AddStorage(station_id="S1", power_kw=0, duration_h=2, dispatch="schedule", schedule_kw=[0.0])
 
 
 def test_a_modification_for_another_station_is_refused():
