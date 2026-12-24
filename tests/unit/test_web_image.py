@@ -1,6 +1,5 @@
 """The web image's Dockerfile (Zetrach-Solution/power-grid-dt-history#1649): what must hold for one image to serve every origin and to build without reaching anywhere but the pinned registries.
 Nothing here runs docker: the glyph preparation script runs against a stub of it. The build itself was run and its result is in the pull request that added the file."""
-import fnmatch
 import json
 import os
 import pathlib
@@ -128,16 +127,38 @@ def test_where_the_daemon_already_maps_ownership_to_the_user_the_glyph_container
 
 
 # The build's inputs (#2074). `npm run build` type-checks every file its tsconfig includes and every file those reach, excluded or not; on 2026-12-24 three What-if tests
-# importing tests/fixtures/ broke the image build after every pull request check had passed (#1970). Read statically, by TypeScript's resolution rules (`extends`,
-# `include`, `exclude`, `paths`) and BuildKit's .dockerignore matching: no docker, no node.
+# importing tests/fixtures/ broke the image build after every pull request check had passed (#1970). The unit job installs no web/node_modules, so the compiler's own
+# list (`tsc --listFilesOnly`) is not there to ask: the subset of TypeScript's rules web/ uses (`extends` of a file, `include`, `exclude`, `paths`) and of BuildKit's
+# .dockerignore matching is read statically, and a tsconfig key outside that subset fails the test rather than being skipped. Vite's `?raw`/`?url` imports, which tsc
+# does not list, are followed too.
 COMPILED = (".ts", ".tsx", ".mts", ".cts")                                  # what `include` picks up without allowJs
 RESOLVED = (".ts", ".tsx", ".d.ts", ".mts", ".js", ".mjs", ".json")         # the extensions a specifier without one is tried with, then /index.*
-SPECIFIER = re.compile(r"""\b(?:import|export)\s[^'";]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(?\s*['"]([^'"]+)['"]""")
+SPECIFIER = re.compile(r"""\b(?:import|export)\s[^'";]*?\bfrom\s*['"]([^'"]+)['"]|\b(?:import|require)\s*\(?\s*['"]([^'"]+)['"]""")
+REFERENCE = re.compile(r"""^\s*///\s*<reference\s+path\s*=\s*['"]([^'"]+)['"]""", re.M)
+CODE = re.compile(r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\\n])*`)|//[^\n]*|/\*.*?\*/""", re.S)   # a string kept, a comment dropped; one line each, so a misread stays on it
+UNREAD = ("files", "references")                                            # tsconfig keys that add build inputs the reader below does not follow
+
+
+def specifiers(text):
+    """The module specifiers a file names: triple-slash path references, then import, export … from, import() and require() outside comments."""
+    return REFERENCE.findall(text) + [m.group(1) or m.group(2) for m in SPECIFIER.finditer(CODE.sub(lambda m: m.group(1) or " ", text))]
+
+
+def matches(rel, pat):
+    """True when a glob (`**` any folders, `*` and `?` within one name), or a folder it names, matches the slash-separated path `rel`: TypeScript's include and
+    exclude and BuildKit's .dockerignore read a pattern the same way."""
+    rx = re.escape(pat.strip("/").removeprefix("./")).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
+    parts = rel.split("/")
+    return any(re.fullmatch(rx, "/".join(parts[:i])) for i in range(1, len(parts) + 1))
 
 
 def tsconfig(path):
     """include and exclude (each with the folder it is relative to), the `paths` base and `paths` of a tsconfig, `extends` followed; a key of the child replaces the parent's."""
     cfg = json.loads(path.read_text(encoding="utf-8"))
+    unread = [k for k in UNREAD if k in cfg] + (["compilerOptions.allowJs"] if cfg.get("compilerOptions", {}).get("allowJs") else [])
+    assert not unread, f"{path.name} sets {unread}: the build-input reader does not follow them, so it cannot vouch for the image's build context"
+    if "extends" in cfg:
+        assert isinstance(cfg["extends"], str) and cfg["extends"].startswith("."), f"{path.name} extends {cfg['extends']!r}: only a relative tsconfig file is followed"
     out = tsconfig((path.parent / cfg["extends"]).resolve()) if "extends" in cfg else {"include": (path.parent, ["**/*"]), "base": path.parent}
     out.update({key: (path.parent, cfg[key]) for key in ("include", "exclude") if key in cfg})
     opts = cfg.get("compilerOptions", {})
@@ -174,21 +195,22 @@ def build_inputs(root, entry=None):
     (inc_dir, include), (exc_dir, exclude) = cfg["include"], cfg.get("exclude", (web, []))
 
     def excluded(f):
-        rel = f.relative_to(exc_dir).as_posix() if f.is_relative_to(exc_dir) else ""
-        return "node_modules" in f.parts or any(fnmatch.fnmatchcase(rel, p) or fnmatch.fnmatchcase(rel, p.removeprefix("**/")) or rel.startswith(p.rstrip("/") + "/") for p in exclude)
+        return f.is_relative_to(exc_dir) and any(matches(f.relative_to(exc_dir).as_posix(), p) for p in exclude)
 
     found = set()
-    for pat in include:
-        p = inc_dir / pat
-        found |= {f.resolve() for f in ([p] if p.is_file() else p.rglob("*") if p.is_dir() else inc_dir.glob(pat)) if f.is_file() and f.name.endswith(COMPILED)}
+    for d, dirs, names in os.walk(inc_dir):
+        dirs[:] = [x for x in dirs if x != "node_modules"]                  # what TypeScript leaves out of `include` by default
+        for n in names:
+            rel = (pathlib.Path(d) / n).relative_to(inc_dir).as_posix()
+            if n.endswith(COMPILED) and any(matches(rel, p) for p in include):
+                found.add((pathlib.Path(d) / n).resolve())
     reached = {f: None for f in sorted(found) if not excluded(f)}
     work, missing = list(reached), []
     while work:
         f = work.pop()
         if not f.name.endswith(COMPILED + (".js", ".mjs")):
             continue
-        for m in SPECIFIER.finditer(f.read_text(encoding="utf-8")):
-            spec = m.group(1) or m.group(2)
+        for spec in specifiers(f.read_text(encoding="utf-8")):
             target = None if spec.startswith("virtual:") else resolve(spec, f, cfg)
             if target is None:
                 continue
@@ -201,13 +223,11 @@ def build_inputs(root, entry=None):
 
 
 def ignored(rel, patterns):
-    """True when a .dockerignore pattern (BuildKit's matching: `**` any folders, `*` within one, a matched folder takes its contents, `!` re-includes) leaves `rel` out."""
-    hit, parts = False, rel.split("/")
+    """True when a .dockerignore pattern (`matches`; the last pattern that matches decides, and `!` re-includes) leaves `rel` out."""
+    hit = False
     for pat in (p.strip() for p in patterns):
-        if pat and not pat.startswith("#"):
-            rx = re.escape(pat.lstrip("!").strip("/")).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
-            if any(re.fullmatch(rx, "/".join(parts[:i])) for i in range(1, len(parts) + 1)):
-                hit = not pat.startswith("!")
+        if pat and not pat.startswith("#") and matches(rel, pat.lstrip("!")):
+            hit = not pat.startswith("!")
     return hit
 
 
@@ -267,3 +287,25 @@ def test_the_alias_and_a_raw_query_resolve_and_a_relative_specifier_that_names_n
         build_inputs(root)
     files, missing = build_inputs(root, "tsconfig.build.json")
     assert {"web/src/b.txt", "web/src/c/index.ts"} <= set(files) and missing == ["web/src/c/index.ts imports './gone', which resolves to no file"]
+
+
+def test_a_require_and_a_triple_slash_reference_are_followed_and_an_import_inside_a_comment_is_not(tmp_path):
+    # the targets lie outside `include: ["src"]`, so only following the specifier brings them in; a commented-out import would name a missing file
+    root = _web(tmp_path, {"web/src/a.ts": '/// <reference path="../types/r.d.ts" />\nconst q = require("../lib/q");\n// import x from "./gone1";\n'
+                                          '/* import("./gone2") */\nconst u = "https://x/*"; import "../lib/after";\n',
+                           "web/types/r.d.ts": "", "web/lib/q.ts": "", "web/lib/after.ts": ""})
+    files, missing = build_inputs(root)
+    assert set(files) == {"web/src/a.ts", "web/types/r.d.ts", "web/lib/q.ts", "web/lib/after.ts"} and missing == []
+
+
+def test_a_star_stays_within_one_folder_as_in_typescript_and_a_doubled_star_crosses_folders(tmp_path):
+    root = _web(tmp_path, {"web/src/a.test.ts": "", "web/src/deep/b.test.ts": "",
+                           "web/tsconfig.build.json": '{"extends": "./tsconfig.json", "include": ["src/**/*"], "exclude": ["src/*.test.ts"]}'})
+    assert set(build_inputs(root)[0]) == {"web/src/deep/b.test.ts"}
+
+
+@pytest.mark.parametrize("cfg", ['{"extends": "./tsconfig.json", "files": ["src/a.ts"]}', '{"extends": "./tsconfig.json", "references": [{"path": "./x"}]}',
+                                 '{"extends": "@tsconfig/strictest/tsconfig.json"}', '{"compilerOptions": {"allowJs": true}}'])
+def test_a_tsconfig_key_the_reader_does_not_follow_fails_rather_than_being_skipped(tmp_path, cfg):
+    with pytest.raises(AssertionError, match="does not follow|only a relative"):
+        build_inputs(_web(tmp_path, {"web/tsconfig.build.json": cfg}))
