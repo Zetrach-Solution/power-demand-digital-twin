@@ -420,7 +420,6 @@ repos:
             dt/ingest/ingest_chugoku_syscapa\.py$|
             dt/ingest/ingest_kansai_official_roster\.py$|
             dt/ingest/ingest_official_syscapa\.py$|
-            dt/publish/gen_key_numbers\.py$|
             dt/publish/hourly_export\.py$|
             dt/publish/register_sources\.py$|
             dt/registry/run_record\.py$|
@@ -597,7 +596,6 @@ repos:
             dt/ingest/ingest_tepco_yosochoryu\.py$|
             dt/ingest/jepx_spot\.py$|
             dt/ingest/national_holidays\.py$|
-            dt/publish/gen_key_numbers\.py$|
             dt/registry/run_record\.py$|
             dt/registry/runs\.py$|
             dt/validate/examiner_harmonize\.py$|
