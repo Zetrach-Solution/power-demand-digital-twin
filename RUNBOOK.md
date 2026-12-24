@@ -4294,7 +4294,8 @@ change to the rules, the scrape jobs or the routes needs no hand step: the deplo
 `ExecReload=` (the store, the router, the blackbox and statsd exporters) once the clone is at the release. A reload of a bad file keeps the
 old configuration and opens a ticket (group `pgdt-meta`: `PgdtMetricsStoreReloadFailed`, `PgdtAlertRouterReloadFailed`; the unit's journal
 names the bad line). A rule that fails to evaluate opens an issue (`PgdtRuleEvaluationFailing`, a page), and so does a group that skips
-evaluations (`PgdtRuleEvaluationsMissed`, a ticket); the store's `/rules` page (`lastError`) and the unit's journal name the rule. A changed unit file still takes effect only at the unit's next restart.
+evaluations (`PgdtRuleEvaluationsMissed`, a ticket); the store's `/rules` page (`lastError`) and the unit's journal name the rule. A merged change to a unit file needs no hand step either: the installer try-restarts each active
+service whose unit text it changed, but a `Type=oneshot` one and the deploy runner it runs in (`docs/architecture/deployment.md`).
 
 **The production API's metrics** (slice 3a). The production API sends `http.server.request.duration` every minute to the agent collector
 of `pgdt-prd` (`OTEL_EXPORTER_OTLP_ENDPOINT=http://otelcol:4318`, set in `pgdt-prd-api.service`, with `deployment.environment.name=production`
@@ -4314,9 +4315,8 @@ getfacl "$XDG_RUNTIME_DIR/pgdt-otel"                                   # user:pg
 docker pull otel/opentelemetry-collector-contrib:<OTELCOL_VERSION of install_user_env.sh>@sha256:<the index digest>
 echo "PGDT_OTELCOL_IMAGE=otel/opentelemetry-collector-contrib:<version>@sha256:<digest>" >> ~/.config/pgdt/host.env
 echo "PGDT_OTEL_GATEWAY_DIR=/run/user/$(id -u pgdt-svc)/pgdt-otel" >> ~/.config/pgdt/host.env
-bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role prd     # writes pgdt-prd-otelcol.service and the API unit with its endpoint
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role prd     # writes pgdt-prd-otelcol.service and the API unit with its endpoint; try-restarts the API
 systemctl --user enable --now pgdt-prd-otelcol.service
-systemctl --user restart pgdt-prd-api.service                          # or the next deploy, which restarts it
 ```
 
 **Accept it** when `ss -ltn` shows no new listener on the host, `journalctl --user -u pgdt-prd-otelcol` shows no export error, and
@@ -4344,9 +4344,8 @@ systemctl --user restart pgdt-prd-otelcol.service
 docker pull otel/opentelemetry-collector-contrib:<the version pgdt-prd's PGDT_OTELCOL_IMAGE names>@sha256:<the same digest>
 echo "PGDT_OTELCOL_IMAGE=otel/opentelemetry-collector-contrib:<version>@sha256:<digest>" >> ~/.config/pgdt/host.env
 echo "PGDT_OTEL_GATEWAY_DIR=/run/user/$(id -u pgdt-svc)/pgdt-otel" >> ~/.config/pgdt/host.env
-bash ~/pgdt/repo/orchestration/host/install_user_env.sh                # writes pgdt-stg-otelcol.service and the API unit with its endpoint
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh                # writes pgdt-stg-otelcol.service and the API unit with its endpoint; try-restarts the API
 systemctl --user enable --now pgdt-stg-otelcol.service
-systemctl --user restart pgdt-stg-api.service                          # or the next bundle, which restarts it
 ```
 
 **Accept it** when `ss -ltn` shows no new listener on the host, `journalctl --user -u pgdt-stg-otelcol` shows no export error, within a
@@ -4370,9 +4369,8 @@ the clone at a release that holds this paragraph:
 docker pull quay.io/prometheus/blackbox-exporter:<version>@sha256:<the index digest>
 echo "PGDT_BLACKBOX_IMAGE=quay.io/prometheus/blackbox-exporter:<version>@sha256:<digest>" >> ~/.config/pgdt/host.env
 install -m 600 ~/pgdt/repo/conf/observability/blackbox.targets.template.yml ~/.config/pgdt/prometheus/blackbox.targets.yml   # then the serving site's address and host name
-bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc     # writes pgdt-blackbox.service and the router's unit with the URL folder's mount; reloads the store
+bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc     # writes pgdt-blackbox.service and the router's unit with the URL folder's mount; try-restarts the router for it, reloads the store
 systemctl --user enable --now pgdt-blackbox.service
-systemctl --user restart pgdt-alertmanager.service                      # the new mount; a reload reads only the configuration
 ```
 
 **The sign-in probe** (#1955). After the merge that adds the template's `members-login` group, the operator adds that group, with the

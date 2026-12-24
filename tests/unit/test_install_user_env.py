@@ -1363,31 +1363,78 @@ def test_step_5_reloads_each_active_unit_with_exec_reload_and_a_check_reloads_an
     """#1616: install_units of the role svc, sourced, with the systemctl function of the test above, which also says pgdt-prometheus and
     pgdt-db are active and records each reload. pgdt-prometheus (active, ExecReload=) is reloaded on every run that is not --check, so a
     merged rule runs with no hand step; pgdt-db (active, no ExecReload=) and pgdt-alertmanager (ExecReload=, inactive) are not, and nothing
-    is started for it. --check prints no reload and counts none, so the daily host_drift run stays green."""
+    is started for it. --check prints no reload and counts none, so the daily host_drift run stays green. #1991: the units are written
+    first, so no text changes here and nothing is try-restarted."""
     home = tmp_path / "home"
     assert "ExecReload=" in SVC_UNITS["pgdt-prometheus.service"] and "ExecReload=" in SVC_UNITS["pgdt-alertmanager.service"]
     assert "ExecReload=" not in SVC_UNITS["pgdt-db.service"]
-    stub = ('systemctl() { case "$2" in is-enabled) [ -e "$HOME/enabled-$4" ] ;; is-active) [ -e "$HOME/enabled-$4" ] || [ -e "$HOME/active-$4" ] ;;'
-            ' enable) : > "$HOME/enabled-$4" ;; reload) echo "$3" >> "$HOME/reloads" ;; esac; }\n')
-    env = dict(os.environ, HOME=home.as_posix(), PGDT_PYTHON=pathlib.Path(sys.executable).as_posix())
-
-    def run(mode):
-        script = f'source "{SCRIPT_PATH.as_posix()}"\nmode={mode}\nrole=svc\nstamp=T\n{stub}install_units\necho "pending=$pending"\n'
-        r = subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=env, timeout=600)
-        assert r.returncode == 0, r.stdout + r.stderr
-        return r.stdout
-
-    home.mkdir()
+    run = _step_5_runner(home, tmp_path)
+    run("install")                                                               # the first install: every unit is written
     for unit in ("pgdt-prometheus.service", "pgdt-db.service"):
         (home / f"active-{unit}").write_text("", encoding="utf-8")
     for _ in range(2):                                                           # a deploy after each release: the reload every time
         out = run("install")
-        assert re.findall(r"^\+ systemctl --user reload (\S+)$", out, re.M) == ["pgdt-prometheus.service"]
+        assert re.findall(r"^\+ systemctl --user reload (\S+)$", out, re.M) == ["pgdt-prometheus.service"] and "try-restart" not in out
     assert (home / "reloads").read_text(encoding="utf-8").split() == ["pgdt-prometheus.service"] * 2
     assert not (home / "enabled-pgdt-alertmanager.service").exists() and not (home / "enabled-pgdt-prometheus.service").exists()
     check = run("check")
-    assert "reload" not in "".join(ln for ln in check.splitlines(keepends=True) if ln.startswith("+ ")) and check.endswith("pending=0\n")
+    assert "reload" not in "".join(ln for ln in check.splitlines(keepends=True) if ln.startswith("+ ")) and "\npending=0\n" in check
     assert (home / "reloads").read_text(encoding="utf-8").split() == ["pgdt-prometheus.service"] * 2
+
+
+def _step_5_runner(home, tmp_path):
+    """install_units of the role svc, sourced in a temporary HOME, with a systemctl function: a unit is active when enabled or when
+    $HOME/active-<unit> exists; each reload and try-restart is recorded, and a try-restart fails when $HOME/fail-<unit> exists. The
+    cgroup file names pgdt-svc-runner.service, the unit a deploy runs the installer in."""
+    stub = ('systemctl() { case "$2" in is-enabled) [ -e "$HOME/enabled-$4" ] ;; is-active) [ -e "$HOME/enabled-$4" ] || [ -e "$HOME/active-$4" ] ;;'
+            ' enable) : > "$HOME/enabled-$4" ;; reload) echo "$3" >> "$HOME/reloads" ;;'
+            ' try-restart) echo "$3" >> "$HOME/restarts"; [ ! -e "$HOME/fail-$3" ] ;; esac; }\n')
+    cgroup = tmp_path / "cgroup"
+    cgroup.write_text("0::/user.slice/user-1000.slice/user@1000.service/app.slice/pgdt-svc-runner.service\n", encoding="utf-8")
+    env = dict(os.environ, HOME=home.as_posix(), PGDT_PYTHON=pathlib.Path(sys.executable).as_posix(), PGDT_CGROUP=cgroup.as_posix())
+    home.mkdir(exist_ok=True)
+
+    def run(mode):
+        script = (f'source "{SCRIPT_PATH.as_posix()}"\nmode={mode}\nrole=svc\nstamp=T\n{stub}install_units\necho "pending=$pending"\n'
+                  'printf "summary: %s\\n" "${summary[@]}"\nprintf "failed: %s\\n" "${failed[@]}"\n')
+        r = subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=env, timeout=600)
+        assert r.returncode == 0, r.stdout + r.stderr
+        return r.stdout
+    return run
+
+
+@needs_bash
+def test_step_5_try_restarts_each_active_service_whose_text_changed_but_a_oneshot_and_the_unit_it_runs_in(tmp_path):
+    """#1991: a changed unit text takes effect at the deploy. Of the changed services, the active ones are try-restarted, and one so
+    restarted is not reloaded as well; an unchanged, an inactive and a Type=oneshot one are not, nor pgdt-svc-runner.service, the unit the
+    cgroup file names, which the summary names instead. --check restarts nothing and counts only the files; a failed try-restart is `not done`."""
+    home = tmp_path / "home"
+    folder = home / ".config" / "systemd" / "user"
+    run = _step_5_runner(home, tmp_path)
+    run("install")                                                               # the first install: nothing is active yet
+    assert not (home / "restarts").exists()
+    oneshot = "pgdt-warehouse-backup.service"
+    assert "Type=oneshot" in (REPO / "conf/deploy/systemd/svc" / oneshot).read_text(encoding="utf-8")
+    for unit in ("pgdt-prometheus.service", "pgdt-db.service", "pgdt-alertmanager.service", "pgdt-svc-runner.service", oneshot):
+        (home / f"active-{unit}").write_text("", encoding="utf-8")
+    for unit in ("pgdt-alertmanager.service", "pgdt-svc-runner.service", oneshot, "pgdt-airflow.service"):   # a merged change of their text
+        (folder / unit).write_text("[Unit]\nDescription=the text before the merge\n", encoding="utf-8")
+    out = run("install")
+    assert re.findall(r"^\+ systemctl --user try-restart (\S+)$", out, re.M) == ["pgdt-alertmanager.service"]
+    assert re.findall(r"^\+ systemctl --user reload (\S+)$", out, re.M) == ["pgdt-prometheus.service"]   # alertmanager is not reloaded too
+    assert "summary: restarts: pgdt-svc-runner.service changed; takes effect at its next restart" in out
+    assert "summary: reloads:  pgdt-alertmanager.service try-restarted; pgdt-prometheus.service reloaded; " in out
+    assert not (home / "enabled-pgdt-airflow.service").exists() and "failed: \n" in out
+    (folder / "pgdt-alertmanager.service").write_text("[Unit]\n", encoding="utf-8")
+    check = run("check")
+    plus = [ln for ln in check.splitlines() if ln.startswith("+ ")]
+    assert len(plus) == 3 and "try-restart" not in "".join(plus) and "\npending=3\n" in check    # the copy, the install, the daemon-reload
+    assert (home / "restarts").read_text(encoding="utf-8").split() == ["pgdt-alertmanager.service"]
+    (home / "fail-pgdt-alertmanager.service").write_text("", encoding="utf-8")
+    failed = run("install")
+    assert "+ systemctl --user try-restart pgdt-alertmanager.service" in failed
+    assert ("failed: pgdt-alertmanager.service did not restart and runs its old text: journalctl --user -u pgdt-alertmanager.service says why"
+            in failed)
 
 
 @needs_bash

@@ -27,7 +27,8 @@
 #   5. the units of the role into ~/.config/systemd/user: its services of conf/deploy/host_tasks.yaml, rendered, then the unit files of
 #      conf/deploy/systemd/common and <role> as they are (decision 0079). Each timer whose file has [Install] is enabled; any other is
 #      written disabled. A service declared `enabled: true` (host_tasks.py render --enabled; the role svc's Marquez password made once before,
-#      lineage_secret) is enabled and started; any other is written only, and the RUNBOOK's section of each enables it.
+#      lineage_secret) is enabled and started; any other is written only, and the RUNBOOK's section of each enables it. An active service
+#      whose file changed is try-restarted, but a Type=oneshot one and the one this runs in; an active unit with ExecReload= is reloaded.
 # A file it replaces is kept beside it first as <file>.before_<UTC stamp>.
 #
 # --disk-budget: du of ~/pgdt and of the Docker data root (`docker info`, else ~/.local/share/docker; du runs in rootless Docker's user
@@ -582,7 +583,7 @@ lineage_secret() { # the role svc: Marquez's db.password, made once while its da
 
 install_units() {
   local -a py=()
-  local unit text reload=no pyyaml file enabled reloadable="" reloaded="" units="$REPO/conf/deploy/systemd"
+  local unit text reload="" pyyaml file enabled reloadable="" reloaded="" restarted="" self units="$REPO/conf/deploy/systemd"
   if [ -n "${PGDT_PYTHON:-}" ]; then py=("$PGDT_PYTHON")
   elif [ -x "$REPO/.venv/bin/python" ]; then py=("$REPO/.venv/bin/python")
   elif [ -n "$uv_bin" ] && [ -x "$uv_bin" ]; then
@@ -592,13 +593,19 @@ install_units() {
   fi
   for unit in ${ROLE_UNITS[$role]}; do
     text="$("${py[@]}" -I "$REPO/governance/host_tasks.py" render "$unit" | tr -d '\r')" || { echo "cannot render $unit from conf/deploy/host_tasks.yaml" >&2; exit 1; }
-    put_file "$UNIT_DIR/$unit" 644 "$text"; [ "$changed" = no ] || reload=yes
+    put_file "$UNIT_DIR/$unit" 644 "$text"; [ "$changed" = no ] || reload="$reload $unit"
     case "$text" in *$'\n'ExecReload=*) reloadable="$reloadable $unit" ;; esac   # the rendered text says which units reread their configuration
   done
   for file in "$units"/{common,$role}/pgdt-*; do       # decision 0079: then the unit files, each written as it is
-    if [ -f "$file" ]; then put_file "$UNIT_DIR/${file##*/}" 644 "$(< "$file")"; [ "$changed" = no ] || reload=yes; fi
+    if [ -f "$file" ]; then put_file "$UNIT_DIR/${file##*/}" 644 "$(< "$file")"; [ "$changed" = no ] || reload="$reload ${file##*/}"; fi
   done
-  if [ "$reload" = yes ]; then run systemctl --user daemon-reload; fi
+  if [ -n "$reload" ]; then run systemctl --user daemon-reload; fi
+  self="$(grep -o '[^/]*\.service' "${PGDT_CGROUP:-/proc/self/cgroup}" 2> /dev/null | tail -n 1)" || self=""   # the unit this runs in
+  for unit in $reload; do   # an active service whose text changed runs it now, before the enables: try-restart starts nothing; --check counts none
+    if [ "$mode" = check ] || [[ $unit != *.service ]] || grep -qx 'Type=oneshot' "$UNIT_DIR/$unit" || ! systemctl --user is-active --quiet "$unit" 2> /dev/null; then continue
+    elif [ "$unit" = "$self" ]; then summary+=("restarts: $unit changed; takes effect at its next restart (this run is inside it)")
+    elif run systemctl --user try-restart "$unit"; then restarted="$restarted $unit"; else failed+=("$unit did not restart and runs its old text: journalctl --user -u $unit says why"); fi
+  done
   enabled="$("${py[@]}" -I "$REPO/governance/host_tasks.py" render --enabled "$role" | tr -d '\r')" || { echo "cannot read the enabled services" >&2; exit 1; }
   # each timer file with an [Install] section, then each service declared `enabled: true`; any other unit is written and left alone
   for unit in $(grep -lx '\[Install\]' "$units"/{common,$role}/*.timer 2> /dev/null | sed 's|.*/||') $enabled; do
@@ -607,11 +614,11 @@ install_units() {
   done
   # each active unit with ExecReload= rereads the configuration the deploy moved the clone to; an inactive one stays down; --check reloads and counts none
   for unit in $reloadable; do
-    if [ "$mode" != check ] && systemctl --user is-active --quiet "$unit" 2> /dev/null; then
+    if [ "$mode" != check ] && [[ "$restarted " != *" $unit "* ]] && systemctl --user is-active --quiet "$unit" 2> /dev/null; then
       if run systemctl --user reload "$unit"; then reloaded="$reloaded $unit"; else failed+=("$unit did not reload and keeps its old configuration: journalctl --user -u $unit says why"); fi
     fi
   done
-  summary+=("reloads:  ${reloaded:+${reloaded# } reloaded; }an active unit with ExecReload= rereads its configuration from the clone on every run but --check")
+  summary+=("reloads:  ${restarted:+${restarted# } try-restarted; }${reloaded:+${reloaded# } reloaded; }an active service runs its changed text and an active unit with ExecReload= rereads its configuration on every run but --check; a changed Type=oneshot service at its next run")
   summary+=("timers:   pgdt-docker-hygiene.timer (unused images after 24 h, build cache 20 GB), pgdt-disk-budget.timer (${PGDT_DISK_BUDGET_GB:-$BUDGET_GB} GB by default)")
   summary+=("services: ${enabled:+${enabled//$'\n'/ } enabled and started (enabled: true in conf/deploy/host_tasks.yaml); }the role's other services written, each enabled by hand as its RUNBOOK section says")
   if [ "$role" = svc ]; then summary+=("timers:   pgdt-warehouse-backup (02:00), pgdt-airflow-db-backup (03:15) and pgdt-offsite-backup (04:00) enabled; the four pgdt-warehouse-pitr timers and pgdt-restore-drill written, disabled until the Lead enables them (RUNBOOK, Point-in-time recovery of the warehouse); pgdt-airflow-db-restic (03:45), pgdt-lineage-restic (04:15), pgdt-restic-check (Sunday 05:00) and pgdt-airflow-restic-drill (the first Saturday 06:00) written, disabled until the Lead's first run by hand (RUNBOOK, restic for the small stores); pgdt-offsite-check (the second Saturday 06:00) written, disabled until the Lead's first run by hand (RUNBOOK, The off-site copy check of pgdt-svc)"); fi
@@ -631,12 +638,10 @@ du_bytes() {       # du_bytes <folder> [<command and arguments du runs under>...
 }
 
 disk_budget() {
-  local gb="${PGDT_DISK_BUDGET_GB:-$BUDGET_GB}" root pidfile pgdt_b pgdt_how docker_b docker_how total
+  local gb="${PGDT_DISK_BUDGET_GB:-$BUDGET_GB}" root pidfile pgdt_b pgdt_how docker_b=- docker_how total
   if ! [[ "$gb" =~ ^[0-9]+$ ]]; then echo "PGDT_DISK_BUDGET_GB is '$gb', not a whole number of GB" >&2; exit 2; fi
-  root="$("$DOCKER" info --format '{{.DockerRootDir}}' 2> /dev/null || true)"
-  root="${root:-$HOME/.local/share/docker}"
+  root="$("$DOCKER" info --format '{{.DockerRootDir}}' 2> /dev/null || true)"; root="${root:-$HOME/.local/share/docker}"
   read -r pgdt_b pgdt_how < <(du_bytes "$PGDT")
-  docker_b=-
   pidfile="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/docker.pid"
   if [ -r "$pidfile" ] && command -v nsenter > /dev/null; then
     # rootless Docker's user namespace, where this account is root and reads the files its containers own under subordinate ids
@@ -647,13 +652,8 @@ disk_budget() {
   total=$((pgdt_b + docker_b))
   gbs() { awk -v b="$1" 'BEGIN { printf "%.1f GB", b / 1e9 }'; }
   echo "disk budget: $PGDT $(gbs "$pgdt_b") ($pgdt_how), Docker data root $root $(gbs "$docker_b") ($docker_how), total $(gbs "$total") of $gb GB"
-  if [ "$pgdt_how" = partial ] || [ "$docker_how" = partial ]; then
-    echo "disk budget: du could not read every folder, so the total is at least the above"
-  fi
-  if [ "$total" -gt $((gb * 1000000000)) ]; then
-    echo "OVER BUDGET: $(gbs "$total") is more than $gb GB; docker system df and du -sh ~/pgdt/* say where" >&2
-    exit 1
-  fi
+  if [ "$pgdt_how" = partial ] || [ "$docker_how" = partial ]; then echo "disk budget: du could not read every folder, so the total is at least the above"; fi
+  if [ "$total" -gt $((gb * 1000000000)) ]; then echo "OVER BUDGET: $(gbs "$total") is more than $gb GB; docker system df and du -sh ~/pgdt/* say where" >&2; exit 1; fi
 }
 
 main() {
