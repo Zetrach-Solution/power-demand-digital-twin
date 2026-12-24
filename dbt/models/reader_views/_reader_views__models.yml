@@ -187,26 +187,6 @@ models:
       - {name: city_key, data_type: text, description: "The city the cell belongs to: the prefecture name followed by the city name."}
       - {name: method, data_type: text, description: "How the value was made, as text: the same text on every row."}
 
-  - name: reader_fit_pv_city_solar
-    description: "The feed-in-tariff solar totals of each city for the pinned data month (the project variable fit_data_month), under the name its readers use: the rows of the model fit_pv_city_solar (dbt_prod.fit_pv_city_solar), certified capacity and number of certifications below 10 kW and from 10 kW. Built by dbt (models/reader_views). Public feed-in-tariff figures only."
-    config:
-      meta:
-        sensitivity: null
-        usage: null
-        owner: null
-        update_freq: null
-        source: null
-      schema: staging
-      alias: fit_pv_city_solar
-      grants:
-        select: [pgdt_ingest]
-    columns:
-      - {name: city_key, data_type: text, description: "The prefecture name followed by the city name. The key."}
-      - {name: res_kw, data_type: numeric, description: "Certified capacity below 10 kW, in kW."}
-      - {name: com_kw, data_type: numeric, description: "Certified capacity from 10 kW, in kW."}
-      - {name: res_cnt, data_type: numeric, description: "Number of certifications below 10 kW."}
-      - {name: com_cnt, data_type: numeric, description: "Number of certifications from 10 kW."}
-
   - name: reader_pv_capacity_cell
     description: "Certified PV capacity on the 500 m grid, in kW, under the name its readers use: the rows of the model pv_capacity_cell (dbt_prod.pv_capacity_cell), each 1 km mesh's capacity divided equally among its 500 m children in the registry. Built by dbt (models/reader_views). Public feed-in-tariff figures and the grid only."
     config:

@@ -2479,7 +2479,8 @@ def test_a_change_of_the_substation_mesh_sql_is_seen_because_a_build_does_not_ap
     assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "b16a2a4eca9660fa"
 
 
-# migrate_066: the three relations dt/foundation/build_pv_mesh_dasymetric.py wrote, the readers' names, and their columns in order.
+# migrate_066: the three relations dt/foundation/build_pv_mesh_dasymetric.py wrote, the names readers had for them then, and their columns in order.
+# staging.fit_pv_city_solar is that name no more: migrate_202612242000 dropped it, and readers read dbt_prod.fit_pv_city_solar (#1965).
 PV_MESH_RELATIONS = {
     "mesh_city_map": ("canonical.mesh_city_map", ["mesh_1km", "city_code", "city_key", "method"]),
     "fit_pv_city_solar": ("staging.fit_pv_city_solar", ["city_key", "res_kw", "com_kw", "res_cnt", "com_cnt"]),
@@ -2488,7 +2489,7 @@ PV_MESH_RELATIONS = {
 
 
 def test_the_pv_mesh_models_are_materialized_views_dbt_never_replaces_with_one_writer_and_no_proof():
-    """migrate_066: canonical.mesh_city_map, staging.fit_pv_city_solar and public_data.pv_mesh_1km are views over the three models in dbt_prod, so each follows
+    """migrate_066: canonical.mesh_city_map, staging.fit_pv_city_solar (dropped since by migrate_202612242000) and public_data.pv_mesh_1km are views over the three models in dbt_prod, so each follows
     input_coverage's two rules (a materialized view a build refreshes in place; a change ships by --full-refresh -s <model>+), returns the stored table's columns in its order, and is the
     only writer: the hand-run builder and the three strangler proofs that compared the two are gone. The models that read the residential PV name the model
     by ref, so dbt orders them after it; canonical.v_fit_pv_city_solar, which only a proof read, is declared nowhere."""

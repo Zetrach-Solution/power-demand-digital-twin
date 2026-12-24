@@ -2,7 +2,7 @@
 place as its FY2024 leaf (#1963).
 
 Without a database: the house shape (the refusal first, lock_timeout, the preconditions before anything changes, the assertions last), that its
-version is the highest, that the leaf is attached in place (no DROP, no rename, no view recreated), that its rows and fingerprint are recorded
+version appears once and the next one above it, if any, is 202612241900, that the leaf is attached in place (no DROP, no rename, no view recreated), that its rows and fingerprint are recorded
 before and compared after, and that the one grant is grants.yml's.
 """
 
@@ -24,7 +24,7 @@ def _code(sql):
     return "\n".join(re.sub(r"--.*$", "", line) for line in sql.splitlines())
 
 
-def test_the_migration_has_the_house_shape_and_its_number_is_the_highest():
+def test_the_migration_has_the_house_shape_and_its_version_is_unique_and_followed_by_202612241900():
     code = _code(SQL)
     first = code.index("DO $$")
     assert (
@@ -50,8 +50,9 @@ def test_the_migration_has_the_house_shape_and_its_number_is_the_highest():
         int(re.match(r"migrate_(\d+)_", p.name).group(1))
         for p in (REPO / "db").glob("migrate_*.sql")
     )
-    # Flyway runs with outOfOrder off: a later migration's pull request changes max(numbers) here to the greatest version below its own.
-    assert max(n for n in numbers if n < 202612241900) == int(ID) and numbers.count(int(ID)) == 1
+    # Flyway runs with outOfOrder off: nothing may come between this version and the next one, #1973's 202612241900.
+    later = [n for n in numbers if n > int(ID)]
+    assert numbers.count(int(ID)) == 1 and (not later or min(later) == 202612241900)
     assert b"\r" not in FILE.read_bytes() and SQL.isascii()
     assert (
         f"-- Reversal: ALTER TABLE {PARENT} DETACH PARTITION {LEAF};" in SQL

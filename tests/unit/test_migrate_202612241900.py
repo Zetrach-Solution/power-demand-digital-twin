@@ -27,10 +27,11 @@ def _number(p):
     return int(re.match(r"migrate_(?:pub_)?(\d+)_", p.name).group(1))
 
 
-def test_the_version_is_above_every_warehouse_and_publication_migration_on_main():
-    # the two folders share one version sequence
+def test_the_version_is_unique_across_both_folders_and_followed_by_202612242000():
+    # the two folders share one version sequence; Flyway runs with outOfOrder off, so nothing may come between this version and #1965's
     others = [p for p in [*(REPO / "db").glob("migrate_*.sql"), *(REPO / "db" / "pub").glob("migrate_pub_*.sql")] if p != FILE]
-    assert all(_number(p) < int(VERSION) for p in others)
+    later = [_number(p) for p in others if _number(p) > int(VERSION)]
+    assert all(_number(p) != int(VERSION) for p in others) and (not later or min(later) == 202612242000)
     assert [_number(p) for p in (REPO / "db").glob("migrate_*.sql")].count(int(VERSION)) == 1
 
 

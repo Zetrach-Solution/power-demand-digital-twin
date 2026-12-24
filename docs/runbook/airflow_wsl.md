@@ -211,7 +211,7 @@ reads. A change is proved in `dbt_dev` first; it reaches `dbt_prod` when it is m
 | target | schema | who runs it | who reads it |
 |---|---|---|---|
 | `dev` (default) | `dbt_dev` (migrate_030) | an agent's manual `dbt build` / `dbt test` | the agent |
-| `prod` | `dbt_prod` (migrate_061) | the DAG `pgdt_dbt`, scheduled and manual; `pgdt_verify`'s read-only `dbt test` of the contracts, nightly | `public_data.input_coverage` (migrate_062), `canonical.station_features` (migrate_063), `canonical.substation_mesh` (migrate_064), `canonical.mesh_city_map`, `staging.fit_pv_city_solar` and `public_data.pv_mesh_1km` (migrate_066), `grid.pv_capacity_cell`, `grid.substation_pv_area_weighted`, `grid.pv_rollup_report` and `grid.pv_rollup_movement` (migrate_067), `grid.crosswalk_utility_area` and `grid.pv_cell_weight` (migrate_069), `canonical.substation_pv` (migrate_070), the engine's PV input, `canonical.source_catalog` (migrate_071, from the seed), and their readers |
+| `prod` | `dbt_prod` (migrate_061) | the DAG `pgdt_dbt`, scheduled and manual; `pgdt_verify`'s read-only `dbt test` of the contracts, nightly | `public_data.input_coverage` (migrate_062), `canonical.station_features` (migrate_063), `canonical.substation_mesh` (migrate_064), `canonical.mesh_city_map` and `public_data.pv_mesh_1km` (migrate_066), `grid.pv_capacity_cell`, `grid.substation_pv_area_weighted`, `grid.pv_rollup_report` and `grid.pv_rollup_movement` (migrate_067), `grid.crosswalk_utility_area` and `grid.pv_cell_weight` (migrate_069), `canonical.substation_pv` (migrate_070), the engine's PV input, `canonical.source_catalog` (migrate_071, from the seed), and their readers |
 
 **Switching production to the prod target, once** (the pull request that adds it). In this order, in one sitting, with no
 flow load in between: (1) merge; (2) the Lead applies `db/migrate_061_dbt_prod_schema.sql`, which creates `dbt_prod` (dbt's
@@ -262,7 +262,7 @@ today.
 **After a load of an input of the residential PV, trigger `pgdt_dbt` by hand**, unless `pgdt_load_mesh` loaded the census table,
 which starts a run of what reads it. `mesh_city_map`, `fit_pv_city_solar` and
 `pv_mesh_1km` read the feed-in-tariff municipal sheet, the census mesh tables, the administrative boundaries and the national
-grid, so a manual run refreshes them all, and with them `canonical.mesh_city_map`, `staging.fit_pv_city_solar` and
+grid, so a manual run refreshes them all, and with them `canonical.mesh_city_map` and
 `public_data.pv_mesh_1km`, and `substation_pv` with `canonical.substation_pv`, the engine's PV input (migrate_070). The same run refreshes
 the PV roll-up on the 500 m grid (`pv_capacity_cell`, `substation_pv_area_weighted`, `pv_rollup_report`, `pv_rollup_movement`)
 and with it the four `grid` views of migrate_067, and the utility area of each cell and the cell weights (`crosswalk_utility_area`,
