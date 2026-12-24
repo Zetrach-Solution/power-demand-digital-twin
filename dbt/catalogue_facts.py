@@ -518,7 +518,7 @@ CADDY_LOG = re.compile(r"^\s*log(\s|\{|$)", re.M)
 def log_switches(reg, caddyfile=None):
     """{switch: on} of what turns a log sink on in configuration (#2097): the realm's two event flags, and a `log` directive in the Caddyfile."""
     realm = json.loads((REPO / reg["identity_provider"]["realm"]).read_text(encoding="utf-8"))
-    caddy = "\n".join(ln.split("#")[0] for ln in CADDYFILE.read_text(encoding="utf-8").splitlines())
+    caddy = "\n".join(ln.split("#")[0] for ln in (caddyfile or CADDYFILE).read_text(encoding="utf-8").splitlines())
     return {"eventsEnabled": bool(realm.get("eventsEnabled")), "adminEventsEnabled": bool(realm.get("adminEventsEnabled")),
             "log": bool(CADDY_LOG.search(caddy))}
 
