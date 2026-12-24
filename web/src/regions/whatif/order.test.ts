@@ -23,6 +23,8 @@ const part = (kind: Part["kind"], dispatch: Dispatch = "reverse_flow"): Part => 
   kind,
   dispatch,
   values: { ...NEW_PART.values, size_kw: "500", power_kw: "300", duration_h: "2" },
+  // A schedule store (#1968) carries its plan, so only the order can block it.
+  ...(dispatch === "schedule" ? { schedule_kw: [1, -1] } : {}),
 });
 const partsOf = (parts: OrderedPart[]) =>
   parts.map((p) => part(p.type as Part["kind"], (p.dispatch ?? "reverse_flow") as Dispatch));
@@ -60,7 +62,7 @@ describe("the dispatch select", () => {
     const parts = [part("add_load"), part("add_storage", "capture")];
     const offered = dispatchesOf(parts, 1);
     expect(offered).not.toContain("capture");
-    expect(dispatchOptions(offered, "capture")).toEqual(["reverse_flow", "peak_shave", "capture"]);
+    expect(dispatchOptions(offered, "capture")).toEqual(["reverse_flow", "peak_shave", "capture", "schedule"]);
     expect(dispatchOptions(offered, "peak_shave")).toEqual(offered);
     expect(blockers(parts)).toEqual([{ position: 1, rule: "capture_without_pv" }]);
   });

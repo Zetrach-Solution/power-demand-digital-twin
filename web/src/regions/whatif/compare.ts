@@ -3,7 +3,10 @@ import type { ScenarioKpiRow, ScenarioRunListed, ScenarioSpec } from "@/data/typ
 // How a run's KPI rows pair into the compare view's rows. A module of its own, without the form's bounds, so the fixture's result file (src/data/fixture.ts) pairs
 // them with the same function under the end-to-end runner too; dt/api/scenario_export.py pairs them alike (tests/fixtures/scenario_compare_cases.json).
 
-/** The KPIs the compare view shows, in this order. Those with a `_base` row are drawn base, scenario and change; the others are the scenario's value alone. */
+/**
+ * The KPIs the compare view shows, in this order. Those with a `_base` row are drawn base, scenario and change; the others are the scenario's value alone. A
+ * schedule store's clipped energy (#1968, pddt_scenarios.d3_added_storage in its `schedule` mode) comes last: only a run with one has it, never a zero.
+ */
 export const KPIS = [
   "reverse_flow_hours",
   "overload_hours",
@@ -12,6 +15,7 @@ export const KPIS = [
   "curtailed_energy_kwh",
   "charged_energy_kwh",
   "discharged_energy_kwh",
+  "schedule_clipped_energy_kwh",
 ] as const;
 
 /**

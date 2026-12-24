@@ -5,13 +5,15 @@ import BOUNDS from "../../data/scenarioBounds.json" with { type: "json" };
 // An added load's custom profile from the developer's own file (#1930): the rules the form reads a CSV by before Run, and the API's per-hour refusals
 // (#1911) mapped back to the file's rows. The bounds are the API's (scenarioBounds.json, from dt/api/openapi.yaml); its 422 stays the authority (decision 0081).
 
-/** The API's bounds on `shape_kw`: each hour's value and the longest list. */
+/** The API's bounds on `shape_kw`, or on a store's `schedule_kw` (#1968): each hour's value and the longest list. */
 export interface ShapeBounds {
   minimum: number;
   maximum: number;
   maxItems: number;
 }
 export const SHAPE_BOUNDS: ShapeBounds = BOUNDS.add_load.shape_kw;
+/** A storage operating schedule's bounds (#1968): a discharge is below zero, so its values are signed. */
+export const SCHEDULE_BOUNDS: ShapeBounds = BOUNDS.add_storage.schedule_kw;
 
 /** The largest file the form reads, in bytes: 32 bytes per hour of the API's longest profile. A reversible bound of the form, derived from the API's. */
 export const fileBytesMax = (b: ShapeBounds = SHAPE_BOUNDS) => b.maxItems * 32;
@@ -47,8 +49,14 @@ const capped = (all: ProfileProblem[]): ProfileProblem[] =>
 /**
  * A CSV of one value per line as `shape_kw`: UTF-8 with any BOM stripped, LF or CRLF, a first line that is not a number read as a header, a decimal point,
  * trailing empty lines ignored. Each line's problem names its line; the count and a profile never above zero are the whole file's, listed first.
+ * `signed` reads a storage operating schedule (#1968) instead, a charge above zero and a discharge below it, within its own bounds (`SCHEDULE_BOUNDS`): its
+ * whole-file rule is a schedule zero in every hour, and its peak hour is the largest charge or discharge.
  */
-export function parseLoadProfile(text: string, hours: number, bounds: ShapeBounds = SHAPE_BOUNDS): ParsedProfile {
+export function parseLoadProfile(
+  text: string,
+  hours: number,
+  { signed = false, bounds = signed ? SCHEDULE_BOUNDS : SHAPE_BOUNDS }: { signed?: boolean; bounds?: ShapeBounds } = {},
+): ParsedProfile {
   const lines = (text.charCodeAt(0) === BOM ? text.slice(1) : text).split(/\r?\n/);
   while (lines.length > 0 && lines[lines.length - 1]!.trim() === "") lines.pop();
   const header = lines.length > 0 && !NUMBER.test(lines[0]!.trim());
@@ -73,18 +81,21 @@ export function parseLoadProfile(text: string, hours: number, bounds: ShapeBound
   const read = lines.length - (header ? 1 : 0);
   const whole: ProfileProblem[] = [
     ...(read === hours ? [] : [{ row: null, rule: "count" as const, count: read }]),
-    ...(values.length > 0 && values.every((v) => v <= 0) ? [{ row: null, rule: "zero" as const }] : []),
+    ...(values.length > 0 && values.every((v) => (signed ? v === 0 : v <= 0))
+      ? [{ row: null, rule: "zero" as const }]
+      : []),
   ];
   const problems = capped([...whole, ...rows]);
   if (problems.length > 0) return { problems, header };
-  return { shape_kw: values, header, peakHour: values.indexOf(Math.max(...values)) };
+  const size = signed ? values.map(Math.abs) : values;
+  return { shape_kw: values, header, peakHour: size.indexOf(Math.max(...size)) };
 }
 
 /** A file too large to read: the one problem the form names without reading it. */
 export const tooLarge = (bytes: number, b: ShapeBounds = SHAPE_BOUNDS): ProfileProblem[] | null =>
   bytes > fileBytesMax(b) ? [{ row: null, rule: "size" }] : null;
 
-const POINTER = /^\/modifications\/(\d+)\/shape_kw(?:\/(\d+))?$/;
+const POINTER = /^\/modifications\/(\d+)\/(?:shape_kw|schedule_kw)(?:\/(\d+))?$/;
 
 /** The API's refusal of a submit as each part's profile rows: by part (in `specOf`'s order), and whether any error is not a profile's. */
 export interface ProfileRefusal {
@@ -94,8 +105,8 @@ export interface ProfileRefusal {
 
 /**
  * A submit's 422 (RFC 9457, one RFC 6901 pointer per error, #1911) as rows of the parts' files: `/modifications/{i}/shape_kw/{h}` is part i's row h + 1, plus
- * one when its file had a header; `/modifications/{i}/shape_kw`, and `""` for each custom part, is that part's whole profile. `custom` is each part, in
- * order, as null when it sends no custom profile. Null for any other refusal, and for a 422 none of whose pointers names a profile. The API's `detail` is
+ * one when its file had a header; `/modifications/{i}/shape_kw`, and `""` for each custom part, is that part's whole profile. A storage operating schedule's
+ * `/modifications/{i}/schedule_kw/{h}` (#1968) is read alike. `custom` is each part, in order, as null when it sends no hourly file. Null for any other refusal, and for a 422 none of whose pointers names a profile. The API's `detail` is
  * never kept.
  */
 export function profileRefusal(e: unknown, custom: (null | { header: boolean })[]): ProfileRefusal | null {

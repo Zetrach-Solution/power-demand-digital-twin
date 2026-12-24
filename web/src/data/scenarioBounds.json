@@ -34,6 +34,11 @@
       "exclusiveMinimum": 0,
       "maximum": 1,
       "default": 1
+    },
+    "schedule_kw": {
+      "minimum": -300000,
+      "maximum": 300000,
+      "maxItems": 8784
     }
   },
   "screening": {
