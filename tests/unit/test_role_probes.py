@@ -19,6 +19,7 @@ from role_probes import (  # noqa: E402
     GATES,
     GRID_PROBES,
     INGEST_STRAY_SEQUENCES_SQL,
+    KEY_NUMBERS_READS,
     LAYERS,
     OPS_RO,
     PLAT,
@@ -233,6 +234,18 @@ def test_the_read_login_reads_each_extract_relation_and_writes_nothing():
     assert {_WRITE.match(sql).group(2) for sql in denied} == {"public_data", "canonical"}
     [read_only] = [sql for what, _, sql in PROBES[OPS_RO] if what == "its session is read-only"]
     assert "'default_transaction_read_only=on' = ANY(rolconfig)" in read_only and read_only.startswith("SELECT 1 / count(*) ")
+
+
+def test_the_read_login_reads_what_the_published_figures_generator_reads_as_its_lineage_names_it():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration"))
+    import pgdt_loaders
+    reads = pgdt_loaders.SCRIPTS["dt/publish/gen_key_numbers.py"].reads
+    warehouse = {pgdt_loaders.asset_name(t) for t in reads if not pgdt_loaders.PUB_TABLE.fullmatch(t)}   # pgdt_pub's are pub_api_ro's
+    assert len(KEY_NUMBERS_READS) == len(set(KEY_NUMBERS_READS)) and set(KEY_NUMBERS_READS) == warehouse
+    ok = _probes(OPS_RO, "ok")
+    for rel in KEY_NUMBERS_READS:
+        assert (f"reads {rel}, which the published-figures generator reads", "ok", f"SELECT count(*) FROM (SELECT 1 FROM {rel} LIMIT 1) s;") in PROBES[OPS_RO], rel
+    assert not [sql for sql in ok if _WRITE.match(sql)]
 
 
 # ---- pgdt_verify_ro, the nightly tests' read login (db/migrate_202612241900, #1973) ------------------------------------------------------

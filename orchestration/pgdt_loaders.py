@@ -653,6 +653,7 @@ SCRIPTS = {
             "estimates.estimated_demand",
             "estimates.estimation_run",
             "estimates.substation_master",
+            "metadata.raw_ingestion",  # four columns: the input_coverage staleness test (dt/ingest/coverage_refresh.py)
             "public_data.input_coverage",
             "validation.station_key_map",
         )

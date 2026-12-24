@@ -84,7 +84,7 @@ up, once, in this order, with no load, estimate or `pgdt_pipeline` run in progre
 Until step 2 is done, the two tasks fail at their first statement: the role does not exist. Merge the pull request that carries the migration
 and apply it in the same release window.
 
-**The read login (migrate_202612181620, #479 slice 3).** The `monthly_blend` and `check_contracts` tasks, `pgdt_check_results`' producer,
+**The read login (migrate_202612181620, #479 slice 3).** The `monthly_blend`, `key_numbers` and `check_contracts` tasks, `pgdt_check_results`' producer,
 pgdt_verify's `check_contracts` and `golden_check` (#1363), and
 the four publication extracts (`db/pub/build_values.sql` and the three `db/pub/*_input.sql`) write no database, and run as `pgdt_ops_ro`: a
 login that joins `pgdt_read`, holds nothing of its own, and whose sessions are read-only by default (`default_transaction_read_only = on`,
@@ -112,7 +112,7 @@ DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_projection python pipelines/sync_canonic
 DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_projection python dt/validate/publish_capture.py  # 2b. published capture % (validation side, after 2)
 # 2c. trigger the Airflow DAG pgdt_dbt by hand (docs/runbook/airflow_wsl.md, "Run `pgdt_dbt`")
 DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_ops_ro python dt/validate/stage2_monthly_blend.py  # 3. blind validation
-DT_DB_CONTAINER=pgdt-db python dt/publish/gen_key_numbers.py --fiscal-year current   # 4. published figures of the current year (DATA_CONTRACT §3)
+DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_ops_ro python dt/publish/gen_key_numbers.py --fiscal-year current   # 4. published figures of the current year (DATA_CONTRACT §3)
 python dt/publish/claims_check.py --render                         # 4b. claims accounts, rendered from the new figures
 DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_ops_ro python governance/check_contracts.py    # 5. gates
 ```
@@ -4531,7 +4531,7 @@ its privileges through its layer's NOLOGIN group role, which it joins with
 | Layer role | Member | Holds |
 |---|---|---|
 | `pgdt_ingest` | `pgdt_platform` | what migrate_018 and its successors granted the platform engineer, but the projection's writes (migrate_202612181600 moves them to `pgdt_projection`); the grid feature load's INSERT and TRUNCATE (migrate_202612152200: `dt/grid/features.py --apply` runs as `pgdt_platform`, never the superuser); EXECUTE on `metadata.premake_fiscal_year_partitions` (migrate_202612241600: the DAG `pgdt_partition_maintenance` calls it as `pgdt_platform`, which holds no grant of its own) |
-| `pgdt_read` | `pgdt_ci_ro`, `pgdt_ops_ro` (pgdt_pipeline's `monthly_blend` and `check_contracts`, `pgdt_check_results`' producer, pgdt_verify's `check_contracts` and `golden_check`, the publication extracts), `pgdt_verify_ro` (pgdt_verify's dbt tests, target `verify_read`; migrate_202612241900), and `pgdt_projection` for its reads | what migrate_072 granted the read-only role, and SELECT on any relation the five publication extracts read that it lacked (migrate_202612181620 names each in its closing notice) |
+| `pgdt_read` | `pgdt_ci_ro`, `pgdt_ops_ro` (pgdt_pipeline's `monthly_blend`, `key_numbers` and `check_contracts`, `pgdt_check_results`' producer, pgdt_verify's `check_contracts` and `golden_check`, the publication extracts), `pgdt_verify_ro` (pgdt_verify's dbt tests, target `verify_read`; migrate_202612241900), and `pgdt_projection` for its reads | what migrate_072 granted the read-only role, and SELECT on any relation the five publication extracts read that it lacked (migrate_202612181620 names each in its closing notice) |
 | `pgdt_transform` | `dbt_runner`, `dbt_dev_runner` | `dbt/grants.yml` (migrate_079, 081) |
 | `pgdt_service_ro` | none | the serve layer (migrate_016) |
 
