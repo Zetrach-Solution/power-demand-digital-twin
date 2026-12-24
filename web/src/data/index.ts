@@ -204,11 +204,33 @@ const headroomData: GridData = playedHeadroom
     }
   : submitData;
 
+// A development build can play a station's year call failing or held, the KPI strip's figures: ?stationYear=500 (every call fails), 500-once (the tab's first page load fails, the
+// query's retry with it, and a reload is answered) or slow (each call is held until the page calls window.__releaseStationYear(), so a test sees the wait whatever the map's arrival takes).
+const playedYear = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("stationYear") : null;
+const YEAR_ONCE_KEY = "pgdt-played-stationYear-once";
+const yearFailsHere =
+  playedYear === "500" || (playedYear === "500-once" && window.sessionStorage.getItem(YEAR_ONCE_KEY) === null);
+if (playedYear === "500-once") window.sessionStorage.setItem(YEAR_ONCE_KEY, "played");
+const yearReleased =
+  playedYear === "slow"
+    ? new Promise<void>((done) => ((window as unknown as { __releaseStationYear: () => void }).__releaseStationYear = done))
+    : null;
+const yearData: GridData = playedYear
+  ? {
+      ...headroomData,
+      getYear: async (unitKey) => {
+        await yearReleased;
+        if (yearFailsHere) throw new ApiError(500, { code: "error", message: "x" });
+        return headroomData.getYear(unitKey);
+      },
+    }
+  : headroomData;
+
 // A development build can play a caller the register-sources route gives no rows (?registerSources=none), to see that no tab, chip or pointer is drawn for it.
 const registerData: GridData =
   import.meta.env.DEV && new URLSearchParams(window.location.search).get("registerSources") === "none"
-    ? { ...headroomData, getRegisterSources: async () => [] }
-    : headroomData;
+    ? { ...yearData, getRegisterSources: async () => [] }
+    : yearData;
 
 // A development build can play the screen's values being absent, to see that the tag says so in place of a count and the map is left as it is: ?screenValues=refused (the station
 // statistics route refuses), none (it answers with no value for any station) or no-frame (the run serves no PV or total-demand frame).
