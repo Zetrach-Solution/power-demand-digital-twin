@@ -218,6 +218,10 @@ jobs:
       - name: the Python environment from the lock file, the repository installed
         uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
 
+      # The alert rules' unit tests (promtool test rules) and the router's check (amtool) fail in CI without these tools, never skip.
+      - name: promtool and amtool, cached by version
+        uses: ./.github/actions/setup-prometheus-tools  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
+
       # The fast checks are declared once, in .pre-commit-config.yaml (#869): its manual stage, less pytest (the foreground here) and the web checks (the web job),
       # is ruff, mypy (which also holds that every import resolves: pyproject.toml, [tool.mypy]; #876), the database
       # layer's pattern rules and the workflow linters zizmor and actionlint (on the changed workflow files). pre-commit runs in the background while pytest
