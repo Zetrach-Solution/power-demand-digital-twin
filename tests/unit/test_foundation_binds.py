@@ -542,17 +542,15 @@ def test_p4_writes_a_name_with_a_backslash_as_an_e_string():
     assert bind(_statement(P4, "ON CONFLICT DO NOTHING"), ["RKFIX_002", BACKSLASH, 36.5, 136.5]) == old_p4_insert(2, BACKSLASH, 36.5, 136.5).replace(f"'{BACKSLASH}'", _e_string(BACKSLASH))
 
 
-# ══ slice 6b: six mesh and geometry builders of dt/foundation and two of dt/grid ═════════════════════════════════════════════════════════════
+# ══ slice 6b: five mesh and geometry builders of dt/foundation and two of dt/grid ════════════════════════════════════════════════════════════
 # The same proof for slice 6b. The named changes, each tested where it arises:
 # - an identifier taken from the command line is composed with psycopg.sql and quoted: build_mesh_allocation_v2's tables
 #   ("<schema>"."<prefix>mesh_substation_allocation", "<schema>"."<prefix>mesh_allocation_unallocated") and register (f'"{E}"."substation_master"'),
 #   and build_substation_voronoi's schema ("<schema>"._vclass, "<schema>".substation_voronoi) and register (the same quoted name);
-# - a value with a backslash is an E-string (build_admin_simplified's names, build_isj_chomoku's names);
-# - a prefecture or city name with an apostrophe, which build_isj_chomoku wrote unescaped (a broken statement), is now bound: 'O''Hara'.
+# - a value with a backslash is an E-string (build_admin_simplified's names).
 # A name fixed in the module (features.py's and rebuild_mesh_1km's tables and columns, build_admin_simplified's two tables) stays as it was,
 # under a noqa for S608 naming its table, so those scripts are byte for byte main's.
 ADMIN = "dt/foundation/build_admin_simplified.py"
-ISJ = "dt/foundation/build_isj_chomoku.py"
 GRID = "dt/foundation/build_mesh_grid_national.py"
 PV_COM = "dt/foundation/build_pv_com_mesh.py"
 
@@ -560,7 +558,6 @@ PV_COM = "dt/foundation/build_pv_com_mesh.py"
 PINS_6B = {
     "admin_inputs": "0225cf6fce907c35672f611c6843122bc83bb4e3e8254f9a13e854a087e5e12d",  # E-strings written back as main's literals
     "admin_sent": "f26bf5b74289a32e098a69237c410a09e87aa74409309a4579eeefad1e190e2d",
-    "isj_inputs": "2045dc17b1c8b85306fcc402e2f3e6ca9df076d0f64b74ffbec128bc0e773a11",  # E-strings written back as main's literals
     "grid_statements": "68387a474393ef9431b7cbb507ed5c697a8d4157a62b6d2b793105c6a78d203a",
     # the two INSERT batches the whole-table script gave on the fixture, recorded before #1963 made it one year's pure function
     "pv_com_inserts": "623a57e6716995cd240a85f734060cf98289b6643a3fb990e1f5c70310d4522b",
@@ -648,94 +645,6 @@ def test_admin_simplified_on_the_fixture_gives_what_main_gave(monkeypatch, tmp_p
     assert backslashed and any("'" in v for v in backslashed)
     assert db.inputs == [_e_named(s, backslashed) for s in ci + pi]
     assert db.sent[1] == cc and db.sent[3] == pc
-
-
-# ── dt/foundation/build_isj_chomoku.py ────────────────────────────────────────────────────────────────────────────────────────────────────────
-def old_isj_inserts(raw):
-    """main's loop body for one archive: the INSERT batches into isj_chomoku and isj_city."""
-    import csv
-    import zipfile
-    from collections import defaultdict
-
-    z = zipfile.ZipFile(io.BytesIO(raw))
-    cn = [n for n in z.namelist() if n.lower().endswith(".csv")][0]
-    txt = z.read(cn).decode("cp932", "replace")
-    agg = defaultdict(lambda: [0.0, 0.0, 0])
-    cagg = defaultdict(lambda: [0.0, 0.0, 0])
-    rd = csv.reader(io.StringIO(txt))
-    next(rd, None)
-    for row in rd:
-        if len(row) < 10:
-            continue
-        pref, city, oaza = row[0], row[1], row[2]
-        try:
-            lat = float(row[8])
-            lon = float(row[9])
-        except Exception:
-            continue
-        if not (20 < lat < 46 and 122 < lon < 154):
-            continue
-        a = agg[(pref, city, oaza)]
-        a[0] += lat
-        a[1] += lon
-        a[2] += 1
-        c = cagg[(pref, city)]
-        c[0] += lat
-        c[1] += lon
-        c[2] += 1
-    vals = [f"('{k[0]}','{k[1]}','{k[2].replace(chr(39), chr(39) * 2)}',{v[0] / v[2]:.6f},{v[1] / v[2]:.6f},{v[2]})" for k, v in agg.items() if v[2] > 0]
-    out = ["INSERT INTO public_data.isj_chomoku(pref,city,oaza,lat,lon,n) VALUES " + ",".join(vals[i : i + 2000]) + " ON CONFLICT DO NOTHING;" for i in range(0, len(vals), 2000)]
-    cvals = [f"('{k[0]}','{k[1]}',{v[0] / v[2]:.6f},{v[1] / v[2]:.6f},{v[2]})" for k, v in cagg.items() if v[2] > 0]
-    if cvals:
-        out.append("INSERT INTO public_data.isj_city(pref,city,lat,lon,n) VALUES " + ",".join(cvals) + " ON CONFLICT DO NOTHING;")
-    return out
-
-
-def test_isj_chomoku_on_the_fixture_gives_what_main_gave(monkeypatch, tmp_path):
-    import time
-
-    import requests
-
-    # run from a copy whose repository root is tmp_path, so the archives it saves go there; the downloads are the fixture's
-    shutil.copy(ROOT / ISJ, tmp_path / "build_isj_chomoku.py")
-    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
-    monkeypatch.setattr(requests, "Session", F.IsjSession)
-    monkeypatch.setattr(time, "sleep", lambda s: None)
-    db = F.FakeDB(F.isj_serve).install(monkeypatch)
-    assert not isinstance(_run_path(monkeypatch, tmp_path / "build_isj_chomoku.py"), SystemExit)
-    _pin("isj_inputs", F.sha("\n;;\n".join(_unname_e(s) for s in db.inputs)))
-    old = [s for p in (1, 2) for s in old_isj_inserts(F.isj_zip(p))]
-    assert len(old) == 5  # prefecture 1: chome in two batches of 2,000 and 3, then its municipalities; prefecture 2: one and one
-    # the one change: a name with a backslash is an E-string (the fixture has no apostrophe in a prefecture or municipality name: main broke on it)
-    assert db.inputs[1:] == [_e_named(s, ["Naka\\ku", "Back\\slash"]) for s in old]
-    assert db.sent == ["SELECT (SELECT count(*) FROM public_data.isj_chomoku), (SELECT count(*) FROM public_data.isj_city)"]
-
-
-def test_isj_chomoku_binds_names_coordinates_and_counts():
-    from decimal import Decimal
-
-    cho = (_statement(ISJ, "isj_chomoku(pref", placeholder="{}"), _statement(ISJ, "(%s,%s,%s,%s,%s,%s)"))
-    city = (_statement(ISJ, "isj_city(pref", placeholder="{}"), _statement(ISJ, "(%s,%s,%s,%s,%s)"))
-    rows = [("Kita-ken", "Aoba-shi", APOSTROPHE, 35.12345649, 139.0000005, 2), ("Kita-ken", "Aoba-shi", "Chuo", 35.9999996, 139.25, 7)]
-    old = old_isj_rows(rows)
-    params = [v for p, c, o, la, lo, n in rows for v in (p, c, o, Decimal(f"{la:.6f}"), Decimal(f"{lo:.6f}"), n)]
-    assert bind(_rows(cho, len(rows)), params) == old[0]
-    params = [v for p, c, _o, la, lo, n in rows for v in (p, c, Decimal(f"{la:.6f}"), Decimal(f"{lo:.6f}"), n)]
-    assert bind(_rows(city, len(rows)), params) == old[1]
-    # the named changes: a prefecture or municipality name with an apostrophe (main broke the statement) and one with a backslash
-    for name in (APOSTROPHE, BACKSLASH):
-        got = bind(_rows(city, 1), [name, name, Decimal("35.000000"), Decimal("139.000000"), 1])
-        lit = "'" + name.replace("'", "''") + "'" if "\\" not in name else _e_string(name)
-        assert got == f"INSERT INTO public_data.isj_city(pref,city,lat,lon,n) VALUES ({lit},{lit},35.000000,139.000000,1) ON CONFLICT DO NOTHING;"
-
-
-def old_isj_rows(rows):
-    vals = [f"('{p}','{c}','{o.replace(chr(39), chr(39) * 2)}',{la:.6f},{lo:.6f},{n})" for p, c, o, la, lo, n in rows]
-    cvals = [f"('{p}','{c}',{la:.6f},{lo:.6f},{n})" for p, c, _o, la, lo, n in rows]
-    return (
-        "INSERT INTO public_data.isj_chomoku(pref,city,oaza,lat,lon,n) VALUES " + ",".join(vals) + " ON CONFLICT DO NOTHING;",
-        "INSERT INTO public_data.isj_city(pref,city,lat,lon,n) VALUES " + ",".join(cvals) + " ON CONFLICT DO NOTHING;",
-    )
 
 
 # ── dt/foundation/build_mesh_grid_national.py ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1017,7 +926,6 @@ def test_voronoi_on_the_fixture_gives_what_main_gave(monkeypatch, schema):
 # the list misses.
 SLICE_6B = [
     "dt.foundation.build_admin_simplified",
-    "dt.foundation.build_isj_chomoku",
     "dt.foundation.build_mesh_allocation_v2",
     "dt.foundation.build_mesh_grid_national",
     "dt.foundation.build_pv_com_mesh",
@@ -1027,14 +935,11 @@ SLICE_6B = [
 ]
 RUN_ON_IMPORT = (  # scripts without a __main__ guard (they query or download when imported): their templates are read from the source
     "dt.foundation.build_admin_simplified",
-    "dt.foundation.build_isj_chomoku",
     "dt.foundation.build_mesh_grid_national",
 )
 VORONOI_NAMES = ("s", "master")  # build_substation_voronoi.names()
 ALLOC_NAMES = ("alloc", "un", "master")  # build_mesh_allocation_v2.write_sql's names
 TEMPLATES_6B = {
-    ("dt.foundation.build_isj_chomoku", "CHOMOKU_SQL"): ("",),  # the VALUES list, one positional {}
-    ("dt.foundation.build_isj_chomoku", "CITY_SQL"): ("",),
     ("dt.foundation.build_mesh_allocation_v2", "_ALLOCATION_SQL"): ALLOC_NAMES,
     ("dt.foundation.build_mesh_allocation_v2", "_UNALLOCATED_SQL"): ALLOC_NAMES,
     ("dt.foundation.build_mesh_allocation_v2", "_UNALLOCATED_END_SQL"): ALLOC_NAMES,

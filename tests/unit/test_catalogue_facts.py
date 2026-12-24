@@ -496,14 +496,21 @@ def test_every_family_and_every_unloaded_publisher_has_exactly_one_inventory_row
         family = pgdt_loaders.FAMILIES.get(m["inventory"])
         by = m["ingested_by"]
         if family is None:
+            # a publisher whose files a family's task lands and loads (the location reference, #2075) names that DAG and one module of it
+            dag, _, module = by.partition(": ")
+            if dag.startswith("pgdt_load_"):
+                (owner,) = [f for f in pgdt_loaders.FAMILIES.values() if f.dag_id == dag]
+                assert module in {loader.run.split(":")[0] for loader in owner.loaders if not loader.derived}, relation
+                continue
             assert by == "not recorded" or by.startswith("by hand: "), relation
             if by.startswith("by hand: "):
                 assert (REPO / by[len("by hand: "):]).is_file(), relation
             continue
         dag, _, loaders = by.partition(": ")
         assert dag == family.dag_id and dag in dags, relation                     # the DAG id names a file of orchestration/dags
-        # a derived task ingests no publisher's files (#1522); a module two tasks run (the area records' landing and load, #1764) is named once
-        modules = list(dict.fromkeys(loader.run.split(":")[0] for loader in family.loaders if not loader.derived))
+        # a derived task ingests no publisher's files (#1522), and a reference task's publisher has its own row (#2075); a module two tasks
+        # run (the area records' landing and load, #1764) is named once
+        modules = list(dict.fromkeys(loader.run.split(":")[0] for loader in family.loaders if not (loader.derived or loader.reference)))
         if m["inventory"] == "flow":
             assert not any(mod in str(t) for mod in modules), relation             # the served file names no flow loader module (NEVER_NAMED)
         else:

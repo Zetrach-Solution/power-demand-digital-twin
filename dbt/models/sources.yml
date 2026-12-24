@@ -318,15 +318,18 @@ sources:
             description: "The municipality the mesh belongs to, as the allocation keys it."
           - name: method
             description: "How the mesh value was made, as text."
-      # MLIT's location reference points, the geocoder of pv_com_mesh_1km below: dt/foundation/build_isj_chomoku.py builds both by hand, its
-      # CREATE TABLE fixes their columns, and dt/foundation/build_pv_com_mesh.py reads them (CHOMOKU_SQL, CITY_SQL); a unit test holds the three
-      # equal to the columns below. pv_com_mesh_1km holds the `isj` inventory row, so the two carry no `inventory` key of their own (#2044).
+      # MLIT's location reference points, the geocoder of pv_com_mesh_1km below: migrate_202612242200 creates both, pgdt_load_fit_facilities
+      # loads them (dt/ingest/isj_location_reference.py, tasks isj_land and isj), and dt/foundation/build_pv_com_mesh.py reads them (CHOMOKU_SQL,
+      # CITY_SQL); a unit test holds the migration's columns equal to the columns below, and the reader's to them but `edition`, the loader's
+      # lineage column, and dlt's `_dlt_load_id` and `_dlt_id`, which the reader leaves out. pv_com_mesh_1km holds the `isj`
+      # inventory row, so the two carry no `inventory` key of their own (#2044).
       - name: isj_chomoku
         config:
           meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "not recorded",
                  published_through: {fiscal_year: null, checked: null, page: "https://nlftp.mlit.go.jp/isj/",
-                                     release: {none: "a portal home page, not a page that lists this source's fiscal years"}},
-                 ingested_by: "by hand: dt/foundation/build_isj_chomoku.py", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+                                     release: {none: "the edition follows the calendar year, not the fiscal year, and lands with the family pgdt_load_fit_facilities"}},
+                 ingested_by: "pgdt_load_fit_facilities: dt.ingest.isj_location_reference", held: "the edition in the column edition",
+                 no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
         description: "MLIT location reference information: one representative point per chome or oaza, the mean of its block points"
         columns:
           - name: pref
@@ -347,12 +350,22 @@ sources:
           - name: n
             data_type: integer
             description: "The number of block points averaged into the representative point."
+          - name: edition
+            data_type: text
+            description: "The location reference edition the row was loaded from (<yy>.0a); empty for a row loaded before migrate_202612242200."
+          - name: _dlt_load_id
+            data_type: text
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            data_type: text
+            description: "dlt's id of the row."
       - name: isj_city
         config:
           meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "not recorded",
                  published_through: {fiscal_year: null, checked: null, page: "https://nlftp.mlit.go.jp/isj/",
-                                     release: {none: "a portal home page, not a page that lists this source's fiscal years"}},
-                 ingested_by: "by hand: dt/foundation/build_isj_chomoku.py", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
+                                     release: {none: "the edition follows the calendar year, not the fiscal year, and lands with the family pgdt_load_fit_facilities"}},
+                 ingested_by: "pgdt_load_fit_facilities: dt.ingest.isj_location_reference", held: "the edition in the column edition",
+                 no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
         description: "MLIT location reference information: one representative point per municipality, the geocoder's fallback"
         columns:
           - name: pref
@@ -370,6 +383,15 @@ sources:
           - name: n
             data_type: integer
             description: "The number of block points averaged into the representative point."
+          - name: edition
+            data_type: text
+            description: "The location reference edition the row was loaded from (<yy>.0a); empty for a row loaded before migrate_202612242200."
+          - name: _dlt_load_id
+            data_type: text
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            data_type: text
+            description: "dlt's id of the row."
       - name: pv_com_mesh_1km
         config:
           meta:
@@ -380,9 +402,9 @@ sources:
             source: null
             inventory: "isj"
             published_through: {fiscal_year: null, checked: null, page: "https://nlftp.mlit.go.jp/isj/",
-                                release: {none: "a portal home page, not a page that lists this source's fiscal years"}}
-            ingested_by: "by hand: dt/foundation/build_isj_chomoku.py"
-            held: "not recorded"
+                                release: {none: "the edition follows the calendar year, not the fiscal year, and lands with the family pgdt_load_fit_facilities"}}
+            ingested_by: "pgdt_load_fit_facilities: dt.ingest.isj_location_reference"
+            held: "the edition in the column edition of public_data.isj_chomoku"
             no_freshness: "no load-time column"
         # catalogue-facts:begin public_data.pv_com_mesh_1km
         meta:

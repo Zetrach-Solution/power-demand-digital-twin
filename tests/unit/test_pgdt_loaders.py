@@ -400,6 +400,8 @@ def test_a_run_that_names_no_year_skips_every_year_loader_before_it_starts(monke
         for task_id, task in tasks.items():
             if task_id in ("due", "audit", "publish", "flow_land", "egc_land", "fit_setsubi_land"):  # audit and publish drain what is staged; a landing task loads no year
                 continue
+            if task_id in ("isj_land", "isj"):                                                     # nor does the location reference (#2075)
+                continue
             r = _run(task, tmp_path / family, NO_EVENT)
             assert r.returncode == 99 and "no fiscal year named: a clock run loads only a year an event or a person names" in r.stderr
             assert _seen(tmp_path / family) == ""                                                  # neither the lock check nor the loader ran
@@ -618,17 +620,24 @@ def test_the_egc_family_lands_first_with_no_outlets(loaders, monkeypatch):
 
 def test_the_fit_facilities_family_lands_first_with_no_outlets(loaders, monkeypatch):
     family = loaders.FAMILIES["fit_facilities"]
-    land, load, cells = family.loaders
+    land, load, isj_land, isj, cells = family.loaders
     assert (land.task_id, land.run, land.args, land.writes, land.fiscal_year, land.gated) == (
         "fit_setsubi_land", "dt.ingest.ingest_fit_setsubi_national", "--fetch", (), False, False)
     assert (load.task_id, load.args, load.fiscal_year, load.gated) == ("fit_setsubi", "--load", True, True)
+    # MLIT's location reference, the geocoder of the cells (#2075): landed, then loaded on the family's cadence, which due judges without it
+    assert (isj_land.task_id, isj_land.run, isj_land.args, isj_land.writes, isj_land.fiscal_year, isj_land.gated, isj_land.reference) == (
+        "isj_land", "dt.ingest.isj_location_reference:main","--fetch", (), False, False, True)
+    assert (isj.task_id, isj.run, isj.args, isj.gated, isj.fiscal_year, isj.reference, isj.derived) == (
+        "isj", "dt.ingest.isj_location_reference:main","--load", True, False, True, False)
+    assert isj.writes == ("public_data.isj_chomoku", "public_data.isj_city")
     # the year's commercial PV cells, derived from the facility list (#1963): no task replaces a stored year
     assert (cells.task_id, cells.run, cells.args, cells.gated, cells.fiscal_year, cells.derived) == (
         "pv_com_mesh", "dt.foundation.build_pv_com_mesh:main", "--apply", True, True, True)
     assert cells.writes == ("public_data.pv_capacity_commercial_cells",) and family.source_tables == ("public_data.fit_setsubi_pv",)
     _, tasks, edges, _ = _load(monkeypatch, DAGS / "pgdt_load_fit_facilities.py")
-    assert list(tasks) == ["due", "fit_setsubi_land", "fit_setsubi", "pv_com_mesh"] and ("due", "fit_setsubi_land") in edges
-    assert ("fit_setsubi_land", "fit_setsubi") in edges and ("fit_setsubi", "pv_com_mesh") in edges
+    assert list(tasks) == ["due", "fit_setsubi_land", "fit_setsubi", "isj_land", "isj", "pv_com_mesh"] and ("due", "fit_setsubi_land") in edges
+    assert {("fit_setsubi_land", "fit_setsubi"), ("fit_setsubi", "isj_land"), ("isj_land", "isj"), ("isj", "pv_com_mesh")} <= set(edges)
+    assert ("due", "isj_land") in edges and tasks["isj_land"].kw["outlets"] == [] and "ALLOW_DB_WRITE=1 " in tasks["isj"].kw["bash_command"]
     assert "ALLOW_DB_WRITE=1 " in tasks["pv_com_mesh"].kw["bash_command"]
     assert tasks["fit_setsubi_land"].kw["outlets"] == [] and "ALLOW_DB_WRITE=1" not in tasks["fit_setsubi_land"].kw["bash_command"]
     assert tasks["fit_setsubi_land"].kw["bash_command"].rstrip().endswith("-m dt.ingest.ingest_fit_setsubi_national --fetch")

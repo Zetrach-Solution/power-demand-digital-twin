@@ -275,7 +275,7 @@ module = [
     "dt.training.p7_hourshape_tepco",
     "dt.engine.estimate.v6_5.engine", "dt.foundation.apply_okinawa_official_load", "dt.foundation.area_allocation",
     "dt.foundation.build_canonical_roster", "dt.foundation.build_capacity_crosswalk", "dt.foundation.build_fit_regional",
-    "dt.foundation.build_isj_chomoku", "dt.foundation.build_mesh_allocation_v2", "dt.foundation.build_pv_com_mesh", "dt.foundation.build_v5r_reconciled",
+    "dt.foundation.build_mesh_allocation_v2", "dt.foundation.build_pv_com_mesh", "dt.foundation.build_v5r_reconciled",
     "dt.foundation.fetch_fit_national", "dt.foundation.keitozu_far_solve", "dt.foundation.keitozu_integrate",
     "dt.foundation.keitozu_ocr", "dt.foundation.p4_hokuriku_repair", "dt.foundation.pv1_haihen_alloc", "dt.foundation.pv1_national",
     "dt.foundation.reaggregate_fit_dc", "dt.foundation.tepco_amatrix_build", "dt.foundation.tepco_amatrix_kcl", "dt.foundation.tepco_far_resolve_v2",
