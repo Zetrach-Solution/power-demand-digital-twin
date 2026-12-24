@@ -604,8 +604,8 @@ def test_the_personal_data_inventory_has_one_line_per_classified_column_with_the
     writes = cf.api_writes()
     assert writes[("scenario.scenario_run", "subject")] == ["SCENARIO_INSERT"] and writes[("metadata.access_log", "subject")] == ["INSERT_LOG"]
     assert writes[("scenario.scenario_run", "display_name")] == ["SCENARIO_RENAME"]
-    assert "| pgdt_pub | scenario.scenario_run | display_name | member_text | 365 days (dt/publish/retention.py) | dt/api/store.py SCENARIO_RENAME |" in lines
-    assert not [line for line in lines if "none configured" in line]                                   # both pgdt_pub tables are enforced (#1974)
+    assert "| pgdt_pub | scenario.scenario_run | display_name | member_text | none configured | dt/api/store.py SCENARIO_RENAME |" in lines
+    assert "| pgdt_pub | metadata.access_log | subject | pseudonymous_id | 365 days (dt/publish/retention.py) | dt/api/store.py INSERT_LOG |" in lines   # #1974
 
 
 # ---- the retention schedule (#1974): docs/security/retention_schedule.md, one row per store that holds a member's data -------------------------
@@ -618,23 +618,28 @@ def test_every_table_with_a_personal_field_has_a_schedule_row_and_every_row_with
         assert len(row) == 6 and all(isinstance(c, str) and c.strip() for c in row), row
         assert row[2].strip() and row[4].strip(), row                                                  # a period, and the basis it rests on
     kept = cf.table_retention()
-    for rel in ("metadata.access_log", "scenario.scenario_run"):
-        assert kept[rel]["period_days"] == 365 and kept[rel]["enforced_by"] == "dt/publish/retention.py", rel
-    assert {kept["metadata.access_log"]["rule"], kept["scenario.scenario_run"]["rule"]} == {"age", "last_request"}
+    log = kept["metadata.access_log"]
+    assert log["period_days"] == 365 and log["enforced_by"] == "dt/publish/retention.py" and log["rule"] == "age"
+    # a member's saved runs: kept until members exist (the ruling of 2026-12-24 on #1988), so no code anonymises them and the register names the follow-up
+    assert kept["scenario.scenario_run"] == {"period_days": None, "enforced_by": None}
+    (runs,) = [r for r in rows if r[1] == "scenario.scenario_run"]
+    assert runs[0] == "pgdt_pub" and runs[5].startswith("none yet: (f)") and runs[2] == "kept; event-based erasure when members exist (ruling 2026-12-24)"
+    (users,) = [r for r in rows if r[1].startswith("users ")]
+    assert users[2] == runs[2]
 
 
 def test_the_schedule_lists_every_store_of_the_census_with_its_follow_up_and_the_realm_periods_read_from_the_realm(reg_fresh):
     reg, _ = reg_fresh
     rows = cf.retention_schedule(reg)
     records = {r[1]: r for r in rows}
-    for record in ("users (username, email, first and last name) and their Organization memberships", "login events", "admin events",
+    for record in ("scenario.scenario_run", "users (username, email, first and last name) and their Organization memberships", "login events", "admin events",
                    "one line per export", "every row of the backed-up schemas, as it was when the copy was taken"):
         assert records[record][5].startswith("none yet: ("), record                                     # enforced by nothing yet, and its follow-up named
     realm = cf.identity_provider(reg)
     assert records["login events"][2].endswith(f"(the realm: {realm['login']})") and realm["login"] == f"{_realm()['eventsExpiration'] / 86400:g} days"
     assert records["admin events"][2].endswith("(the realm: none configured)")
     assert "90 days" not in cf.REGISTER.read_text(encoding="utf-8").split("retention_schedule:")[1].replace("the latest 90 days", "")   # never typed
-    assert {f["follow_up"][:3] for f in reg["retention_schedule"]} == {"(a)", "(b)", "(c)", "(e)"}
+    assert {f["follow_up"][:3] for f in reg["retention_schedule"]} == {"(a)", "(b)", "(c)", "(e)", "(f)"}
 
 
 def test_the_schedule_file_is_what_the_register_produces_and_the_check_bites_a_stale_or_unmarked_file(reg_fresh, tmp_path, monkeypatch, capsys):

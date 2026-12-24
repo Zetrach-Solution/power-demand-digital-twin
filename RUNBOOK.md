@@ -4869,14 +4869,12 @@ a map scale the rule refuses. The lake is the one store of the result: dbt's ste
 ### Record retention (pub_retention, migrate_pub_202612242100)
 
 The daily DAG `pgdt_record_retention` (04:20 Asia/Tokyo, outside the warehouse writers' pool) enforces the project lead's ruling of 2026-12-24 on #1314
-for the publication database. Its one task, `pub_retention` (`dt.publish.retention.main`), runs as the login `pub_retention`, which may read
-only the columns its two rules need, update only what anonymising writes, and delete only the access log's rows (`db/pub/grants.yml`). It
-first anonymises the scenario runs created before the cutoff whose member has no `metadata.access_log` row since it. For each such run, the
-subject becomes `anonymised`, `display_name` and every string parameter of `spec_json` become null, `spec_hash` is re-keyed over the redacted
-spec, and `anonymised_at` is set. The run, its results and the scenario lake stay. It then deletes the access log's rows older than the cutoff.
-Each batch holds at most 5,000 rows and commits on its own. Each period comes from the table's `retention` meta in
-`dbt/models/published/metadata.yml`, and the cutoff is the database's `now()`, read once. The task logs one line per store
-(`retention store=... rule=... cutoff=... rows=... batches=...`), and a second run touches nothing. No run row is ever deleted.
+for the publication database's access log. Its one task, `pub_retention` (`dt.publish.retention.main`), runs as the login `pub_retention`,
+which may read only the log's `entry_id` and `at` and delete its rows, nothing else (`db/pub/grants.yml`). It deletes the log's rows older
+than the cutoff, in batches of at most 5,000 rows that each commit on their own. The period comes from the table's `retention` meta in
+`dbt/models/published/metadata.yml`, and the cutoff is the database's `now()`, read once. The task logs one line
+(`retention store=... rule=... cutoff=... rows=... batches=...`), and a second run touches nothing. A member's saved scenario runs are not touched:
+the project lead's ruling of 2026-12-24 on #1988 keeps them and member accounts until members exist, then erases them on an event.
 `docs/security/retention_schedule.md` lists what the rest of the ruling still needs.
 
 The Lead's host steps, after the migration: set the role's password over stdin (`ALTER ROLE pub_retention PASSWORD ...`) until the

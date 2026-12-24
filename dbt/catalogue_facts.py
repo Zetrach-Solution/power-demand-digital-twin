@@ -456,12 +456,12 @@ def personal_data_doc(reg):
 SCHEDULE = REPO / "docs" / "security" / "retention_schedule.md"
 SCHEDULE_BEGIN = "<!-- retention-schedule:begin: written by dbt/catalogue_facts.py --write; do not edit by hand -->"
 SCHEDULE_END = "<!-- retention-schedule:end -->"
-TRIGGERS = {"age": "the row's age", "last_request": "the member's last request: none in metadata.access_log within the period"}
+TRIGGERS = {"age": "the row's age"}
 
 
 def retention_schedule(reg):
     """[(store, record, period, trigger, legal basis, enforced by)] (#1974): each declared table whose `retention` meta carries a period, then
-    the register's stores outside dbt (`retention_schedule`), with a realm's period read from the realm beside the ruled one. A table with a
+    the register's records no table's meta enforces (`retention_schedule`), with a realm's period read from the realm beside the ruled one. A table with a
     period and no known `rule` or no `basis` is refused."""
     rows = []
     for rel, r in table_retention().items():

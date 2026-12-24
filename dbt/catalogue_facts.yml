@@ -251,18 +251,26 @@ identity_provider:
     userId: pseudonymous_id
     ipAddress: network_identifier
 
-# The retention schedule's stores outside dbt (#1974, the project lead's ruling of 2026-12-24 on #1314), for docs/security/retention_schedule.md,
-# after the declared tables whose `retention` meta carries a period. Each entry: its store and record, the period the ruling sets, what starts it,
-# its legal basis, and `enforced_by: null` with the follow-up that will enforce it. `realm` names a period the realm file configures (login or
-# admin, as identity_provider reads it): the schedule shows it beside the ruled one, read from the realm, never typed here.
+# The retention schedule's records that no declared table's `retention` meta enforces (#1974, the project lead's rulings of 2026-12-24 on #1314
+# and on #1988), for docs/security/retention_schedule.md, after the declared tables whose meta carries a period. Each entry: its store and record,
+# the period the ruling sets, what starts it, its legal basis, and `enforced_by: null` with the follow-up that will enforce it. A member's saved
+# runs and account are kept until members exist (the ruling on #1988): nothing erases or anonymises them. `realm` names a period the realm
+# file configures (login or admin, as identity_provider reads it): the schedule shows it beside the ruled one, read from the realm, never typed here.
 retention_schedule:
+  - store: "pgdt_pub"
+    record: "scenario.scenario_run"
+    period: "kept; event-based erasure when members exist (ruling 2026-12-24)"
+    trigger: "a member's erasure event, once members exist"
+    basis: "The project lead's ruling of 2026-12-24 on #1988: member accounts and saved what-if runs are out of scope until members exist (APPI Article 22)"
+    enforced_by: null
+    follow_up: "(f) event-based erasure of a member's saved runs, built when members exist; until then nothing erases or anonymises them"
   - store: "identity provider (conf/gateway/realm-pgdt.json)"
     record: "users (username, email, first and last name) and their Organization memberships"
-    period: "365 days after the member leaves"
-    trigger: "the member leaves: the user is disabled"
-    basis: "The project lead's ruling of 2026-12-24 on #1314 (APPI Article 22; ISO/IEC 27001:2022 A.8.10)"
+    period: "kept; event-based erasure when members exist (ruling 2026-12-24)"
+    trigger: "a member's erasure event, once members exist"
+    basis: "The project lead's ruling of 2026-12-24 on #1988: member accounts and saved what-if runs are out of scope until members exist (APPI Article 22)"
     enforced_by: null
-    follow_up: "(b) a Keycloak service-account client with only manage-users deletes users disabled for more than 365 days and their Organization memberships, through the admin API"
+    follow_up: "(b) event-based erasure of a member's account and Organization memberships, built when members exist"
   - store: "identity provider (conf/gateway/realm-pgdt.json)"
     record: "login events"
     realm: login
