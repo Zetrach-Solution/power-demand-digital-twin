@@ -75,19 +75,26 @@ def test_every_table_declaring_a_column_of_a_personal_data_class_is_left_out_of_
 
 
 def test_the_proof_has_a_line_per_copied_table_then_the_privileges_and_the_seal():
-    classes = [("pub.station", "run"), ("metadata.schema_migrations", "whole"), ("tenancy.tenant", "none")]
+    classes = [("pub.station", "run"), ("metadata.flyway_schema_history", "whole"), ("tenancy.tenant", "none")]
     lines = ms.checks_sql(classes, "fill9.2026-01-01").strip().splitlines()
     assert len(lines) == 4 and lines[0].startswith("SELECT 'pub.station'") and "WHERE t.run_id = 'fill9.2026-01-01'" in lines[0]
-    assert lines[1].startswith("SELECT 'metadata.schema_migrations'") and "WHERE" not in lines[1]
+    assert lines[1].startswith("SELECT 'metadata.flyway_schema_history'") and "WHERE" not in lines[1]
     assert lines[2].startswith("SELECT 'privileges'") and "aclexplode" in lines[2] and lines[3].startswith("SELECT 'seal'")
     assert all(line.endswith(";") for line in lines)
     assert "md5(string_agg(md5(t::text), '' ORDER BY md5(t::text)))" in lines[0]               # the fingerprint of db/pub/hash_fill1.py, over the whole row as text
 
 
 def test_the_other_run_check_counts_only_tables_that_have_a_run_id():
-    classes = [("pub.station", "run"), ("metadata.schema_migrations", "whole")]
+    classes = [("pub.station", "run"), ("metadata.flyway_schema_history", "whole")]
     text = ms.extra_sql(classes, "R1")
-    assert "pub.station" in text and "run_id <> 'R1'" in text and "schema_migrations" not in text
+    assert "pub.station" in text and "run_id <> 'R1'" in text and "flyway_schema_history" not in text
+
+
+def test_the_migration_records_are_copied_whole_as_tables_and_the_view_is_gone():
+    # #2011: Flyway's history and the record up to its baseline are tables a restore can COPY into; the view metadata.schema_migrations took no INSERT
+    records = {"metadata.flyway_schema_history", "metadata.schema_migrations_before_flyway"}
+    assert ms.classify(set(), records) == [(t, "whole") for t in sorted(records)]
+    assert records <= set(ms.REFERENCE_TABLES) and "metadata.schema_migrations" not in ms.REFERENCE_TABLES
 
 
 def test_a_run_that_is_not_sealed_is_refused(monkeypatch):

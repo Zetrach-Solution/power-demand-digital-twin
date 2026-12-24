@@ -135,8 +135,8 @@ def faked(tmp_path, tmp_path_factory, monkeypatch):
     monkeypatch.setattr(b, "find_seven_zip", lambda: "7z")
     monkeypatch.setattr(b, "preflight", lambda container, seven, key_file, folder: folder.mkdir(parents=True, exist_ok=True) or "7z")   # makes the folder, as the real one does
     monkeypatch.setattr(b, "dump_to", lambda container, target: target.write_bytes(b"plain dump"))
-    # the ledger (apply_pub.applied): a row up to the baseline with its sha256, then Flyway's, whose sha256 the view shows as null
-    monkeypatch.setattr(b.apply_pub, "psql", lambda container, sql, **kw: "t\n" if "to_regclass" in sql else "pub_011|abc\npub_012|\n")
+    # Flyway's history (apply_pub.history): its baseline row, with no checksum, then a migration it applied
+    monkeypatch.setattr(b.apply_pub, "psql", lambda container, sql, **kw: "t\n" if "to_regclass" in sql else "011|BASELINE|\n012|SQL|-42\n")
     state = {"fail": None, "handed": None, "sevens": []}
 
     def run(cmd, timeout, what, stdout=None, stdin=None, secret=False, feed=None):
@@ -175,10 +175,10 @@ def test_a_good_run_writes_the_archive_into_the_folder_and_no_plain_file_anywher
     assert not plain_under(faked["folder"], faked["temp"]) and not list(faked["temp"].iterdir())
 
 
-def test_the_manifest_lists_every_migration_the_ledger_records_flyways_without_a_sha256(faked):
-    # #876: `version || '|' || sha256` was null for Flyway's rows, so a manifest taken after the handover lacked pub_012 on
+def test_the_manifest_lists_flyways_history_the_baseline_row_included(faked):
+    # #2011: Flyway's history is the one record of the migrations applied; the view metadata.schema_migrations is gone
     assert b.main(faked["args"]) == 0
-    assert faked["state"]["manifest"]["migrations"] == ["pub_011|abc", "pub_012|"]
+    assert faked["state"]["manifest"]["migrations"] == ["011|BASELINE|", "012|SQL|-42"]
 
 
 def test_the_key_reaches_7zip_on_its_standard_input_and_never_on_a_command_line(faked):
@@ -229,6 +229,40 @@ def docker_ready():
     return r.returncode == 0
 
 
+FLYWAY_HISTORY_DDL = """
+CREATE TABLE metadata.flyway_schema_history (installed_rank integer PRIMARY KEY, version varchar(50), description varchar(200) NOT NULL,
+  type varchar(20) NOT NULL, script varchar(1000) NOT NULL, checksum integer, installed_by varchar(100) NOT NULL,
+  installed_on timestamp NOT NULL DEFAULT now(), execution_time integer NOT NULL, success boolean NOT NULL);
+"""
+
+
+def migrate_as_production(name):
+    """Build pgdt_pub in container `name` as production was built: each file up to Flyway's baseline with its ledger row in one transaction (the
+    retired apply tool's rule), then db/flyway/handover_pub.sql, Flyway's history table with its BASELINE row, and each file above the baseline with its
+    history row, as pgdt_migrator with Flyway's search_path (pub.toml's defaultSchema). Flyway itself is not run: the release proves its part."""
+    sys.path.insert(0, str(REPO / "db" / "flyway"))
+    import migrate as flyway_migrate
+
+    base = flyway_migrate.baseline_of(flyway_migrate.TARGETS["pub"]["config"])
+
+    def psql(data, user="postgres"):
+        r = subprocess.run(["docker", "exec", "-i", name, "psql", "-U", user, "-d", "pgdt_pub", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-1"],
+                           input=data, capture_output=True, timeout=300)
+        assert r.returncode == 0, r.stderr[-300:]
+
+    files = apply_pub.files()
+    for f in [f for f in files if int(f.name.split("_")[2]) <= base]:
+        psql(f.read_bytes() + (f"\nINSERT INTO metadata.schema_migrations(version, filename, sha256) "
+                               f"VALUES ('{apply_pub.version_of(f)}', '{f.name}', '{apply_pub.sha256(f)}');\n").encode())
+    psql((REPO / "db" / "flyway" / "handover_pub.sql").read_bytes())
+    psql((FLYWAY_HISTORY_DDL + f"INSERT INTO metadata.flyway_schema_history VALUES (1, '{base:03d}', '<< Flyway Baseline >>', 'BASELINE', "
+          "'<< Flyway Baseline >>', NULL, 'pgdt_migrator', now(), 0, true);\n").encode("utf-8"), user="pgdt_migrator")
+    for rank, f in enumerate([f for f in files if int(f.name.split("_")[2]) > base], start=2):
+        version = f.name.split("_")[2]
+        psql(b"SET search_path = metadata;\n" + f.read_bytes() + (f"\nINSERT INTO metadata.flyway_schema_history VALUES ({rank}, '{version}', "
+             f"'{f.stem}', 'SQL', '{f.name}', 0, 'pgdt_migrator', now(), 0, true);\n").encode(), user="pgdt_migrator")
+
+
 def seven_zip():
     for c in (shutil.which("7z"), os.path.join(os.environ.get("ProgramFiles", ""), "7-Zip", "7z.exe")):
         if c and os.path.isfile(c):
@@ -249,13 +283,7 @@ def test_a_real_backup_opens_with_the_key_holds_dump_roles_and_manifest_and_leav
             logs = subprocess.run(["docker", "logs", name], capture_output=True)
             if (logs.stdout + logs.stderr).count(b"ready to accept connections") >= 2:
                 break
-        for f in sorted((REPO / "db" / "pub").glob("migrate_pub_*.sql")):
-            # each file with its ledger row in one transaction, the row the migrations up to Flyway's baseline were recorded with
-            record = (f"\nINSERT INTO metadata.schema_migrations(version, filename, sha256) "
-                      f"VALUES ('{apply_pub.version_of(f)}', '{f.name}', '{apply_pub.sha256(f)}');\n")
-            r = subprocess.run(["docker", "exec", "-i", name, "psql", "-U", "postgres", "-d", "pgdt_pub", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-1"],
-                               input=f.read_bytes() + record.encode("utf-8"), capture_output=True, timeout=300)
-            assert r.returncode == 0, r.stderr[-300:]
+        migrate_as_production(name)
         env = tmp_path / ".env"
         env.write_text(f"BACKUP_ENCRYPT_PASSWORD={password}\n", encoding="utf-8")
         folder = tmp_path / "out"
@@ -277,9 +305,9 @@ def test_a_real_backup_opens_with_the_key_holds_dump_roles_and_manifest_and_leav
         dump = out / manifest["dump"]
         assert hashlib.sha256(dump.read_bytes()).hexdigest() == manifest["dump_sha256"] and manifest["dump_bytes"] == dump.stat().st_size > 0
         assert manifest["schemas"] == ["pub", "pub_internal", "metadata", "tenancy", "scenario"] and manifest["roles"] == sorted(ROLES, key=manifest["roles"].index) and set(manifest["roles"]) == ROLES
-        # the migrations applied above are the ones in the checkout, so the manifest must list exactly those (a new migrate_pub_NNN file needs no edit here)
-        expected = ["pub_" + f.name.split("_")[2] for f in sorted((REPO / "db" / "pub").glob("migrate_pub_*.sql"))]
-        assert [m.split("|")[0] for m in manifest["migrations"]] == expected and expected[:3] == ["pub_001", "pub_002", "pub_003"]
+        # Flyway's history: the baseline, then every file of the checkout above it (a new migrate_pub_NNN file needs no edit here)
+        above = [f.name.split("_")[2] for f in apply_pub.files() if int(f.name.split("_")[2]) > 11]
+        assert [m.split("|")[:2] for m in manifest["migrations"]] == [["011", "BASELINE"]] + [[v, "SQL"] for v in above] and above
         assert {line.split()[2] for line in (out / "roles.sql").read_text(encoding="utf-8").splitlines() if line.startswith("CREATE ROLE")} == ROLES
         # a container that is not there, and a key that is not set, each fail loudly and leave nothing new behind
         before = sorted(p.name for p in folder.iterdir())

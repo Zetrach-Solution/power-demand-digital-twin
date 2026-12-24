@@ -7,6 +7,7 @@ These tests keep the files equal to the declaration and keep the refusals first.
 holds it, and grants.yml describes the state after the latest migration.
 """
 import copy
+import hashlib
 import pathlib
 import re
 import sys
@@ -176,8 +177,10 @@ def test_the_member_tables_declared_columns_are_the_columns_their_migrations_cre
 
 
 def test_the_frozen_grants_migration_is_the_one_the_databases_record():
-    # the restore drill's rule (apply_pub.recorded_form): the bytes on disk, or the same content with LF or CRLF line ends
-    assert apply_pub.recorded_form(PUB_003_SHA256, PUB / "migrate_pub_003_grants.sql") is not None, "migrate_pub_003 is applied history: restore it, never edit it"
+    # the bytes on disk, or the same content with LF or CRLF line ends (a Windows checkout's core.autocrlf)
+    lf = (PUB / "migrate_pub_003_grants.sql").read_bytes().replace(b"\r\n", b"\n")
+    forms = {hashlib.sha256(lf).hexdigest(), hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest()}
+    assert PUB_003_SHA256 in forms, "migrate_pub_003 is applied history: restore it, never edit it"
 
 
 @pytest.mark.parametrize("sql, name", [(SQL1, "001"), (SQL2, "002"), (SQL3, "pub_003"), (SQL4, "004"), (SQL5, "005"), (SQL6, "006"), (SQL10, "010")])
@@ -365,7 +368,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
                                                                       "pub_202612230300", "pub_202612230400", "pub_202612230500", "pub_202612230600",
                                                                       "pub_202612230800", "pub_202612230900", "pub_202612231301", "pub_202612231500",
                                                                       "pub_202612231700", "pub_202612231900", "pub_202612232100", "pub_202612232330",
-                                                                      "pub_202612241500", "pub_202612241700", "pub_202612242100"]
+                                                                      "pub_202612241500", "pub_202612241700", "pub_202612242100", "pub_202612242112"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():
@@ -374,15 +377,16 @@ def test_the_library_applies_lists_and_validates_nothing_flyway_does():
     assert "__main__" not in pathlib.Path(apply_pub.__file__).read_text(encoding="utf-8")
 
 
-def test_the_ledger_reader_returns_every_recorded_version_flyways_with_an_empty_sha256(monkeypatch):
-    # #876: Flyway's rows have sha256 null in the view (migrate_pub_012); the reader coalesces it, so they are not dropped as a null concatenation
+def test_the_history_reader_returns_flyways_successful_rows_in_order_the_baseline_included(monkeypatch):
+    # #2011: Flyway's history is the one record; the BASELINE row has no checksum, which the reader coalesces so the row is not lost to a null
     seen = []
-    answers = iter(["t\n", "pub_001|aa\npub_011|bb\npub_012|\n"])
+    answers = iter(["t\n", "011|BASELINE|\n202612152201|SQL|-1234\n"])
     monkeypatch.setattr(apply_pub, "psql", lambda name, sql, **k: seen.append((sql, k)) or next(answers))
-    assert apply_pub.applied("pgdt_pub", read_only=True) == {"pub_001": "aa", "pub_011": "bb", "pub_012": ""}
-    assert "coalesce(sha256, '')" in seen[1][0] and all(k == {"read_only": True} for _, k in seen)
-    monkeypatch.setattr(apply_pub, "psql", lambda *a, **k: "f\n")                       # a database without the ledger records nothing
-    assert apply_pub.applied("pgdt_pub") == {}
+    assert apply_pub.history("pgdt_pub", read_only=True) == ["011|BASELINE|", "202612152201|SQL|-1234"]
+    assert seen[1][0] == apply_pub.HISTORY_SQL and "coalesce(checksum::text, '')" in seen[1][0] and "WHERE success ORDER BY installed_rank" in seen[1][0]
+    assert all(k == {"read_only": True} for _, k in seen) and "flyway_schema_history" in seen[0][0]
+    monkeypatch.setattr(apply_pub, "psql", lambda *a, **k: "f\n")                       # a database Flyway has not baselined records nothing
+    assert apply_pub.history("pgdt_pub") == []
 
 
 def test_psql_runs_stdin_in_one_transaction_only_when_asked(monkeypatch):

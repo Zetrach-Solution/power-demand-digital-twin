@@ -539,7 +539,7 @@ the newest 14 kept. Inside, with file names encrypted (`-mhe=on`): `pgdt_pub_<st
 (`pg_dump -Fc` of the schemas `pub`, `pub_internal`, `metadata` and `tenancy`, the set
 `db/pub/restore_check.py` uses), `roles.sql` (a `CREATE ROLE` for each role named in
 `db/pub/grants.yml`, no passwords) and `manifest.json` (stamp, container, image, the dump's
-size and sha256, the schemas, the roles, and the migrations applied with their hashes).
+size and sha256, the schemas, the roles, and Flyway's history as `version|type|checksum` lines).
 It does not hold the warehouse database (today: `lab_database`).
 
 **The key** is `BACKUP_ENCRYPT_PASSWORD` in the `.env` of the lab_database checkout, the same
@@ -567,17 +567,12 @@ or missed run ("The outside dead-man switch").
    pgdt_pub_<stamp>.dump`. Check the dump's sha256 against `manifest.json` first.
 4. Set the role passwords (`ALTER ROLE ... PASSWORD ...`, over stdin, never in a file of the
    repository): `pub_api_ro`, `pub_api_internal`, `pub_log_w`, `pub_log_r`.
-5. Check the migrations the restored database records, in two parts. **Above Flyway's baseline** (pub_012 on), on a copy
-   taken after pgdt_pub's handover: `db/flyway/migrate.py --target pub info`, then `validate` ("Migrations through Flyway"),
-   with `PGDT_PUB_MIGRATOR_DSN_FILE` naming a DSN for the restored copy and `pgdt_migrator` given a password as in step 4;
-   by hand, `validate` also reports a file newer than the archive as pending, which `migrate` applies next. **At or below the
-   baseline (pub_001 to pub_011) Flyway checks nothing**: those files are not handed to it, and their sha256 is in the ledger
-   alone. Only the drill compares it with `manifest.json` and this repository:
-   `DT_PUB_CONTAINER=<the restored container> python db/pub/restore_drill.py --archive <the same archive>` (its step 4).
-   A recorded hash counts as equal when it is the file's sha256 with LF or with CRLF line ends (a database
-   built from a Windows checkout records the CRLF one; `apply_pub.recorded_form`), and the drill notes the form. Any
-   other hash is a failure. Migration `migrate_pub_003` is not re-applied to a restored copy: later migrations moved
-   tables it names, so it fails there.
+5. Check the migrations the restored database records with Flyway, whose history (`metadata.flyway_schema_history`) is their one
+   record: `db/flyway/migrate.py --target pub info`, then `validate` ("Migrations through Flyway"), with `PGDT_PUB_MIGRATOR_DSN_FILE`
+   naming a DSN for the restored copy and `pgdt_migrator` given a password as in step 4; by hand, `validate` also reports a file
+   newer than the archive as pending, which `migrate` applies next. The files up to the baseline (pub_001 to pub_011) are not
+   handed to Flyway; `metadata.schema_migrations_before_flyway` keeps the record of when they ran. Migration `migrate_pub_003` is
+   not re-applied to a restored copy: later migrations moved tables it names, so it fails there.
 `db/pub/restore_check.py` does steps 1 to 5 from a live container into a throwaway (it compares the
 migrations and the table privileges with the source) and proves the key numbers; run it after a restore to
 the real container's data.
@@ -595,7 +590,9 @@ up to 24 hours (02:50). The archives and the sealed warehouse copies sit on the 
 archive also leaves the host, encrypted, to the project lead's OneDrive: the WSL off-site copy, kind `pub` ("Off-site copy
 (OneDrive)").
 
-The drill applies no migration: one written after the archive is a note, and Flyway applies it ("Migrations through Flyway"). Only
+The drill compares the copy's Flyway history with the running database's: the copy's must be its start, and a version applied
+since the archive is a note. It never reads the manifest's migrations, so an archive of any age stays drillable. It applies no
+migration: Flyway does ("Migrations through Flyway"). Only
 `--rehearse-handover`, by hand, has Flyway apply them, to the throwaway copy ("Rehearse pgdt_pub's handover").
 
 
@@ -4748,7 +4745,8 @@ The module has no `__main__` guard (the entry-point hook admits no new runnable 
 The warehouse's baseline is 072 because that is the newest version `metadata.schema_migrations` records as applied on the warehouse of
 record, read there on 2026-12-10. 073, 074 and 075 are in `db/` but not applied there, so they stay above the baseline: after `baseline`,
 the first `migrate` applies them in order, and no `repair` is needed. Before running `baseline` on either target, read the newest applied
-version in that database's `metadata.schema_migrations` again; if it is no longer the baseline in `db/flyway/<target>.toml`, stop and
+version in that database's `metadata.schema_migrations` again (still the table there: `migrate_077` and `migrate_pub_012`, which rename it
+to `metadata.schema_migrations_before_flyway`, sit above the baselines); if it is no longer the baseline in `db/flyway/<target>.toml`, stop and
 correct the file first.
 
 The file reads the connection from the DSN file that a host setting names (`PGDT_MIGRATOR_DSN_FILE` for the warehouse,
@@ -4817,8 +4815,8 @@ the account that takes that host's pgdt_pub backups: `python db/pub/restore_dril
 database's drill comes back whole, the same run applies `handover_pub.sql` to the throwaway `pgdt_pub_drill` in one transaction as the
 administrative role, gives `pgdt_migrator` a random password there only, and runs the same pinned Flyway image in the copy's network
 namespace, with `db/flyway/pub.toml` and the files above its baseline: `info`, `baseline`, the release's `validate`, `migrate` and `info`
-with the release's flags, and a second `migrate` that must apply nothing. It then checks that `metadata.schema_migrations` is a view that
-keeps its old rows and shows the new `pub_NNN` versions. The copy is a fresh server of the archive's image, so there is no `pg_hba.conf`
+with the release's flags, and a second `migrate` that must apply nothing: the versions are Flyway's history, which that `migrate` is
+held to (#2011). The copy is a fresh server of the archive's image, so there is no `pg_hba.conf`
 step. A failure is a `FAIL:` line naming the step, and the copy is removed either way. The drill's timer never passes the flag.
 
 ### The scenario write role (pub_scenario_w, migrate_pub_202612152201)
