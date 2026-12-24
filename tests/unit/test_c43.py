@@ -119,7 +119,7 @@ def test_a_model_is_declared_in_every_targets_schema_a_source_by_its_identifier_
 
 
 def test_the_dbt_test_judges_only_the_warehouse_lines_of_the_list():
-    sql = render()                                              # the list's pgdt_pub part holds pub.area_series
+    sql = render()                                              # the synthetic list's pgdt_pub part holds pub.area_series; the real list has none
     assert "'canonical.demand'" in sql and "area_series" not in sql
 
 

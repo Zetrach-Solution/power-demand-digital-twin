@@ -1,6 +1,6 @@
 # The read models of the publication database that the API serves and that are not a published dataset of their own (decision 0049: the manifest records
 # what exists and where it comes from). Each table is declared here so the routes that read it have their exposure (dbt/models/exposures.yml) and so C43
-# sees it declared. Each description is read from the migration that creates the table (db/pub/migrate_pub_002, 006, 008 and 009) and the dbt model (target
+# sees it declared; station_mean and area_series, which no route reads, are declared for C43 alone. Each description is read from the migration that creates the table (db/pub/migrate_pub_002, 006, 008 and 009) and the dbt model (target
 # pub) or loader that fills it. No `meta.dataset`: dt/api/datasets.py lists no table of this file. dbt connects to the warehouse database and never to
 # pgdt_pub, so no table carries a dbt test, and no model or test names this source.
 version: 2
@@ -129,3 +129,18 @@ sources:
           - {name: lens, data_type: text, description: "The lens: municipality or prefecture."}
           - {name: variable, data_type: text, description: "Which series the frame holds: net (net flow), pv (PV generation) or demand (gross demand)."}
           - {name: frame, data_type: bytea, description: "The frame: float16 little-endian, hour-major, one column per unit in unit_index order; NaN where the unit is blank."}
+      - name: station_mean
+        description: "The mean net flow and the mean PV generation over the year of each register substation that has a series, taken in float64 and stored as real. Built by dbt (target pub, pub_station_mean) from the run's stg_pub__station_series, with pub_station_series. No route reads it."
+        columns:
+          - {name: run_id, data_type: text, description: "The estimate run the row was built from."}
+          - {name: station_key, data_type: text, description: "The substation's register key: its utility area and its identifier in the register, joined by a slash."}
+          - {name: mean_net_mw, data_type: real, meta: {unit: MW}, description: "The mean of the substation's hourly net flow over the year, in MW."}
+          - {name: mean_pv_mw, data_type: real, meta: {unit: MW}, description: "The mean of the substation's hourly PV generation over the year, in MW."}
+      - name: area_series
+        description: "An hourly net-flow series per utility area of a run, with a reference mean and a flag for whether a relative reading holds. Created by migrate_pub_002; no build writes it and no route reads it."
+        columns:
+          - {name: run_id, data_type: text, description: "The estimate run the row is for."}
+          - {name: utility, data_type: text, description: "The utility area, as an upper-case code."}
+          - {name: net_mw, data_type: bytea, meta: {unit: MW}, description: "The area's net flow per hour of the fiscal year, float16, hour 0 first."}
+          - {name: reference_mean, data_type: real, description: "The reference mean a relative reading of the series is taken against. Empty where there is none."}
+          - {name: relative_ok, data_type: boolean, description: "True where a relative reading of the series against the reference mean holds."}
