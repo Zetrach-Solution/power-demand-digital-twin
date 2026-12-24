@@ -515,19 +515,20 @@ def gates(client):
     return runs(client, "tags.promotion_gate != ''")
 
 
-def test_an_unset_champion_needs_the_baseline_run(arena, ring):
+def test_an_unset_champion_needs_the_baseline_run(bare, bare_ring):
+    """On the store whose `@champion` stays unset: in the arena's, `promoted` sets it, and xdist's worksteal may run that first."""
     assert CH.resolved(R.CHAMPION) is None
     with pytest.raises(ValueError, match="not set: name the champion's run"):
-        compare(arena)
-    result = compare(arena, champion_run_id=arena["baseline"])
+        compare(bare)
+    result = compare(bare, champion_run_id=bare["baseline"])
     assert result.champion_source == CH.BASELINE_RUN and result.champion_version is None
-    assert result.champion_run_id == arena["baseline"] and result.gate.passed
-    tags = ring.get_run(result.gate.run_id).data.tags
+    assert result.champion_run_id == bare["baseline"] and result.gate.passed
+    tags = bare_ring.get_run(result.gate.run_id).data.tags
     assert (
         tags[CH.CHAMPION_SOURCE_TAG] == CH.BASELINE_RUN
-        and tags["champion_run_id"] == arena["baseline"]
+        and tags["champion_run_id"] == bare["baseline"]
     )
-    assert R.CHAMPION not in ring.get_registered_model(R.candidates(CH.NAME)).aliases
+    assert R.CHAMPION not in bare_ring.get_registered_model(R.candidates(CH.NAME)).aliases
 
 
 @pytest.fixture(scope="module")
