@@ -2,7 +2,7 @@
 
     python dbt/catalogue_facts.py            # print the file it would produce (nothing is written)
     python dbt/catalogue_facts.py --check    # exit 1 if dbt/models/sources.yml or an exposure file is not what the register, the routes and the pages produce
-    python dbt/catalogue_facts.py --write    # rewrite dbt/models/sources.yml, exposures.yml and page_exposures.yml
+    python dbt/catalogue_facts.py --write    # rewrite dbt/models/sources.yml, exposures.yml, page_exposures.yml and the docs/security pages
 
 Each table dbt reads in sources.yml carries a marked block (a catalogue-only table, `catalogue_only`, carries none):
 
@@ -32,9 +32,11 @@ attribute the register does not classify or one the realm lacks.
 
 docs/security/retention_schedule.md has one marked block (#1974): the retention schedule, one row per store that holds a member's data, from
 the tables' `retention` meta and the register's `retention_schedule`, with the realm's two periods read from the realm.
+docs/security/log_inventory.md has one of the same kind (#2097): the log inventory, one row per log sink of the register's `log_inventory`.
 """
 import argparse
 import ast
+import fnmatch
 import json
 import pathlib
 import re
@@ -486,13 +488,84 @@ def schedule_block(reg):
     return lines
 
 
+def _marked(text, name, begin, end, block):
+    """`text` with the lines between its one `begin` and one `end` line replaced by `block`; refused when a marker is missing."""
+    lines = text.split("\n")
+    if lines.count(begin) != 1 or lines.count(end) != 1 or lines.index(begin) > lines.index(end):
+        raise SystemExit(f"{name} needs one {begin!r} line, then one {end!r} line")
+    i, j = lines.index(begin), lines.index(end)
+    return "\n".join(lines[: i + 1] + block + lines[j:])
+
+
 def schedule_text(text, reg):
     """docs/security/retention_schedule.md's `text` with the lines between its markers rewritten; refused when a marker is missing."""
-    lines = text.split("\n")
-    if lines.count(SCHEDULE_BEGIN) != 1 or lines.count(SCHEDULE_END) != 1 or lines.index(SCHEDULE_BEGIN) > lines.index(SCHEDULE_END):
-        raise SystemExit(f"{SCHEDULE.name} needs one {SCHEDULE_BEGIN!r} line, then one {SCHEDULE_END!r} line")
-    i, j = lines.index(SCHEDULE_BEGIN), lines.index(SCHEDULE_END)
-    return "\n".join(lines[: i + 1] + schedule_block(reg) + lines[j:])
+    return _marked(text, SCHEDULE.name, SCHEDULE_BEGIN, SCHEDULE_END, schedule_block(reg))
+
+
+LOG_INVENTORY = REPO / "docs" / "security" / "log_inventory.md"
+LOG_BEGIN = "<!-- log-inventory:begin: written by dbt/catalogue_facts.py --write; do not edit by hand -->"
+LOG_END = "<!-- log-inventory:end -->"
+CADDYFILE = REPO / "conf" / "gateway" / "Caddyfile"
+PUB_GRANTS = REPO / "db" / "pub" / "grants.yml"
+CADDY_LOG = re.compile(r"^\s*log(\s|\{|$)", re.M)
+
+
+def log_switches(reg, caddyfile=None):
+    """{switch: on} of what turns a log sink on in configuration (#2097): the realm's two event flags, and a `log` directive in the Caddyfile."""
+    realm = json.loads((REPO / reg["identity_provider"]["realm"]).read_text(encoding="utf-8"))
+    caddy = "\n".join(ln.split("#")[0] for ln in (caddyfile or CADDYFILE).read_text(encoding="utf-8").splitlines())
+    return {"eventsEnabled": bool(realm.get("eventsEnabled")), "adminEventsEnabled": bool(realm.get("adminEventsEnabled")),
+            "log": bool(CADDY_LOG.search(caddy))}
+
+
+def constant_keys(ref):
+    """The keys (a dict) or the items (a tuple or list) of the module-level constant `<path>:<NAME>`, read with ast, never imported."""
+    path, name = ref.split(":")
+    for node in ast.parse((REPO / path).read_text(encoding="utf-8")).body:
+        target = node.target if isinstance(node, ast.AnnAssign) else node.targets[0] if isinstance(node, ast.Assign) else None
+        if isinstance(target, ast.Name) and target.id == name and node.value is not None:
+            value = node.value
+            return [ast.literal_eval(k) for k in value.keys] if isinstance(value, ast.Dict) else list(ast.literal_eval(value))
+    raise ValueError(f"{ref}: no module-level constant of that name")
+
+
+def readers(table, grants=None):
+    """The roles of db/pub/grants.yml whose `select` reaches `table`, a pattern such as `pub.*` included; a column-level grant names its columns."""
+    out = []
+    for role, g in yaml.safe_load((grants or PUB_GRANTS).read_text(encoding="utf-8"))["roles"].items():
+        for p in (g or {}).get("select") or []:
+            for pattern, cols in (p.items() if isinstance(p, dict) else [(p, None)]):
+                if fnmatch.fnmatchcase(table, pattern):
+                    out.append(role + (f" ({', '.join(cols)} only)" if cols else ""))
+    return out
+
+
+def log_inventory(reg):
+    """[(layer, sink, written by, events, format, stored in, used for, read by, retention)] of each register entry whose switch is on, with its
+    events, readers and retention period read where the entry points (#2097)."""
+    on, periods = log_switches(reg), {row[1]: row[2] for row in retention_schedule(reg)}
+    rows = []
+    for e in reg["log_inventory"]:
+        if e.get("present_while") and not on[e["present_while"]]:
+            continue
+        ev, rd, rt = e["events"], e["read_by"], e["retention"]
+        events = ", ".join(constant_keys(ev["from"])) + f" ({ev['from']})" if isinstance(ev, dict) else ev
+        read = ", ".join(readers(rd["grants"])) + " (db/pub/grants.yml)" if isinstance(rd, dict) else rd
+        kept = f"{periods[rt['schedule']]} (docs/security/retention_schedule.md, {rt['schedule']})" if isinstance(rt, dict) else rt
+        rows.append((e["layer"], e["sink"], e["written_by"], events, e["format"], e["stored_in"], e["used_for"], read, kept))
+    return rows
+
+
+def log_block(reg):
+    """The lines between the log inventory's markers: the table, then the one sentence on metrics."""
+    lines = ["| Layer | Sink | Written by | Events | Format | Stored in | Used for | Read by | Retention |", "|---|---|---|---|---|---|---|---|---|"]
+    lines += ["| " + " | ".join(_cell(c) for c in row) + " |" for row in log_inventory(reg)]
+    return lines + ["", "The API's request metrics (dt/api/telemetry.py, OpenTelemetry) are not a log: they are counts and durations, with no event record."]
+
+
+def log_text(text, reg):
+    """docs/security/log_inventory.md's `text` with the lines between its markers rewritten; refused when a marker is missing."""
+    return _marked(text, LOG_INVENTORY.name, LOG_BEGIN, LOG_END, log_block(reg))
 
 
 def docs_text(reg, fresh):
@@ -576,10 +649,13 @@ def main(argv=None):
     exposures = exposures_texts()
     schedule_old = SCHEDULE.read_text(encoding="utf-8")
     schedule = schedule_text(schedule_old, reg)
+    logs_old = LOG_INVENTORY.read_text(encoding="utf-8")
+    logs = log_text(logs_old, reg)
     if a.write:
         SOURCES.write_text(new, encoding="utf-8", newline="\n")
         DOCS.write_text(docs, encoding="utf-8", newline="\n")
         SCHEDULE.write_text(schedule, encoding="utf-8", newline="\n")
+        LOG_INVENTORY.write_text(logs, encoding="utf-8", newline="\n")
         for path, _, new_exposures in exposures:
             path.write_text(new_exposures, encoding="utf-8", newline="\n")
         return 0
@@ -591,6 +667,8 @@ def main(argv=None):
             bad.append("dbt/models/catalogue_inputs.md is not what dbt/catalogue_facts.yml produces")
         if schedule != schedule_old:
             bad.append("docs/security/retention_schedule.md is not what the tables' retention and dbt/catalogue_facts.yml produce")
+        if logs != logs_old:
+            bad.append("docs/security/log_inventory.md is not what dbt/catalogue_facts.yml and the code and configuration it reads produce")
         bad.extend(f"dbt/models/{path.name} is not what the API routes' x-reads and the pages' calls produce"
                    for path, old, new_exposures in exposures if new_exposures != old)
         bad.extend(f"the description of {r} does not end with {doc_call(r)}" for r in reg["tables"] if not description_refers_to_doc(text, r))
