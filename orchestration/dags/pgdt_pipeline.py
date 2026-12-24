@@ -24,7 +24,8 @@ moves it.
    refreshes `dbt_prod.station_features`, which `canonical.station_features` is a view over (migrate_063). This task is green only when that run
    is green; its tasks stay in `pgdt_dbt`, and none is repeated here.
 6. **monthly_blend**: `dt/validate/stage2_monthly_blend.py` as pgdt_ops_ro, the blind validation.
-7. **key_numbers**: `dt/publish/gen_key_numbers.py`, the published figures. It reads the publication database with the role
+7. **key_numbers**: `dt/publish/gen_key_numbers.py --fiscal-year current`, the published figures of the year docs/key_numbers.json is of, so a
+   sealed build of a later year never changes the published year on its own (that is the project lead's `--promote`). It reads the publication database with the role
    `pub_api_ro`, from the DSN in PGDT_PUB_DSN_RO (see "The publication database's DSN").
 8. **claims_accounts**: `dt/publish/claims_check.py --render`, the claims accounts (`docs/product/claims/*.md`) rewritten from their templates
    and the key_numbers.json task 7 wrote. They are views of that file, so this step keeps them from going stale; the claims unit test, which compares them, runs in the
@@ -356,7 +357,7 @@ with DAG(
     )
     figures = step(
         "key_numbers",
-        f"{READ_PUB_DSN}; {script('dt/publish/gen_key_numbers.py')}",
+        f"{READ_PUB_DSN}; {script('dt/publish/gen_key_numbers.py --fiscal-year current')}",
         20,
         tables="dt/publish/gen_key_numbers.py",
     )  # the one task given the DSN

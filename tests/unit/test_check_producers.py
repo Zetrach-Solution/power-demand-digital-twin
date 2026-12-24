@@ -280,7 +280,7 @@ MISSING_YEAR = [
 
 
 def _freshness_row(raw, record):
-    [row] = check_result.freshness_results(freshness_rows.rows(raw, {"TEPCO": record}, "2026-10-20"), "freshness_rows")
+    [row] = check_result.freshness_results(freshness_rows.rows(raw, {"TEPCO": record}, "2026-10-20", 2024), "freshness_rows")
     return row
 
 

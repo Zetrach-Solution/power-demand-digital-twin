@@ -78,10 +78,10 @@ def test_no_loader_rebuilds_the_coverage_airflow_does():
 
 
 def test_c15_checks_freshness_before_it_reads_and_a_stale_summary_stops_it():
-    src = (REPO / "dt" / "publish" / "gen_key_numbers.py").read_text(encoding="utf-8")
-    assert src.index("_cov.stale(_db)") < src.index("_fresh.load()")
-    gate = src[src.index("_stale = _cov.stale(_db)"):src.index("from dt.publish import freshness_rows")]
-    assert 'print(f"FAIL: {_stale}")' in gate and "sys.exit(1)" in gate and "refresh" not in gate.replace("refresh command", "")   # read-only: it never calls refresh
+    src = (REPO / "dt" / "publish" / "key_numbers.py").read_text(encoding="utf-8")
+    assert src.index("_cov.stale(_db)") < src.index("_fresh.load(year)")
+    gate = src[src.index("stale = _cov.stale(_db)"):src.index("_fresh.load(year)")]
+    assert 'print(f"FAIL: {stale}")' in gate and "sys.exit(1)" in gate and "refresh" not in gate.replace("refresh command", "")   # read-only: it never calls refresh
     assert "_cov.live_compare_due(os.environ)" in gate and "_cov.drift(_db)" in gate
 
 

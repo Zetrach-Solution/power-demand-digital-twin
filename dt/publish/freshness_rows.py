@@ -41,7 +41,6 @@ SELECT = (  # VIEW spelled out: the statement is one literal, nothing is formatt
     "FROM public_data.input_coverage ORDER BY utility, fiscal_year"
 )
 COLUMNS = ("utility", "fiscal_year", "n_rows", "n_devices", "min_ts", "max_ts", "loaded_at")
-ESTIMATION_FY = 2024  # the estimate is of FY2024 (docs/key_numbers.json hours_fy2024); an earlier or a partial year under it is a defect, a later one is news
 EDGE = datetime.timedelta(days=1)  # a year is whole within this of both its ends
 FIELDS = ("loaded_through_fy", "loaded_on", "published_through_fy", "checked_on", "status")
 UNKNOWN, OK, NEUTRAL, WARN, CRITICAL = 0, 1, 2, 3, 4
@@ -197,9 +196,10 @@ def status_of(loaded_through, whole, published_through, estimation_whole=True):
     return OK, 4
 
 
-def rows(raw, published, checked):
+def rows(raw, published, checked, fiscal_year):
     """{UTILITY: {field: int}} for every utility in `published`, from the coverage rows `raw` (None when the view could not be read). A field that cannot be stated is left out; the
-    status is then 0 (view not read) or 4 (view read, no FY2024 row). Never a guess: loaded_* come from the view, published_* and checked_on from the catalogue's record."""
+    status is then 0 (view not read) or 4 (view read, no row of `fiscal_year`, the estimate's year: an earlier or a partial year under it is a defect, a later one is news).
+    Never a guess: loaded_* come from the view, published_* and checked_on from the catalogue's record."""
     got = normalise(raw) if raw is not None else {}
     out = {}
     for u in sorted(published):
@@ -217,7 +217,7 @@ def rows(raw, published, checked):
         if pub is not None:
             row["published_through_fy"] = int(pub)
         row["checked_on"] = _yyyymmdd(info.get("checked", checked))
-        est = got.get((u, ESTIMATION_FY))
+        est = got.get((u, fiscal_year))
         pubint = int(pub) if pub is not None else None
         if raw is None:
             row["status"] = UNKNOWN  # the view was not read: nothing to compare
@@ -226,7 +226,7 @@ def rows(raw, published, checked):
                 top,
                 bool(d) and is_whole(d, top),
                 pubint,
-                None if est is None else is_whole(est, ESTIMATION_FY),
+                None if est is None else is_whole(est, fiscal_year),
             )[0]
         out[u] = row
     return out
@@ -248,11 +248,11 @@ def fetch_rows():
     return raw, None
 
 
-def load(catalogue=CATALOGUE):
-    """The block for docs/key_numbers.json, and why the view was not read (or None). The caller decides what an unreadable view means for the file."""
+def load(fiscal_year, catalogue=CATALOGUE):
+    """The block of the year's key numbers, and why the view was not read (or None). The caller decides what an unreadable view means for the file."""
     checked, published = published_through(catalogue)
     raw, why = fetch_rows()
-    return rows(raw, published, checked), why
+    return rows(raw, published, checked, fiscal_year), why
 
 
 # ---- the per-partition report of dbt source freshness (#1816) ------------------------------------------------------------------------------------------
@@ -478,7 +478,8 @@ def main(argv=None):
             print(f"the freshness report failed: {e}", file=sys.stderr)
             return 1
         return report(args.report_sources, dbt_reader(args.dbt_target), send)
-    block, why = load()
+    # the year of the published estimate, as before; the key-number generator passes its own
+    block, why = load(2024)
     if why:
         print(f"the view was not read: {why}")
     results = check_result.freshness_results(

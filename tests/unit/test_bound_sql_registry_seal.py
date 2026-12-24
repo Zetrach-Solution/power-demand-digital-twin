@@ -123,14 +123,15 @@ def test_a_value_with_a_backslash_is_bound_as_an_e_string_the_named_change():
 
 
 # ---- dt/registry/run_record.py -----------------------------------------------------------------------------------------------------
-def test_the_run_record_statements_are_the_old_text():
-    assert run_record.LOAD_SQL == (
+@pytest.mark.parametrize("year", [2024, 2025])
+def test_the_run_record_statements_are_the_old_text(year):
+    assert run_record.load_sql(year) == (
         f"SELECT coalesce(json_object_agg(run_id, persist_record), '{{}}'::json) FROM {E}.estimation_run "
-        "WHERE persist_record IS NOT NULL AND (persist_record->>'fiscal_year')::int = " + str(run_record.FISCAL_YEAR))
-    assert run_record.FRESH_SQL == (
+        "WHERE persist_record IS NOT NULL AND (persist_record->>'fiscal_year')::int = " + str(year))
+    assert run_record.fresh_sql(year) == (
         "SELECT coalesce(json_agg(json_build_object('run_id', run_id, 'utility', utility, 'station_id', station_id, 'src', src, 'n', n)), '[]'::json) "
         "FROM (SELECT run_id, utility, station_id, coalesce(max(src), '') AS src, count(*) AS n FROM " + run_record.TABLE
-        + " WHERE fiscal_year = " + str(run_record.FISCAL_YEAR) + " GROUP BY run_id, utility, station_id) t")
+        + " WHERE fiscal_year = " + str(year) + " GROUP BY run_id, utility, station_id) t")
 
 
 # ---- db/pub/seal_run.py and apply_pub.py ---------------------------------------------------------------------------------------------------------------

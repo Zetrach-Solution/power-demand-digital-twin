@@ -5,7 +5,10 @@ import re
 
 import pytest
 
+from dt.registry.run_record import published_run_pattern
 from dt.validate import tier_notes as T
+
+RUN_LIKE = published_run_pattern(2024)  # the published FY2024 runs, as load(2024) selects them from the estimate's rows
 
 JA = re.compile("[\u3040-\u30ff\u4e00-\u9fff]")
 
@@ -100,10 +103,11 @@ def test_a_station_the_engine_gave_no_covariates_keeps_its_series_and_carries_th
 
 
 def test_the_no_covariates_query_is_read_only_and_names_the_engine_join_and_the_published_runs():
-    sql = T.NO_COVARIATES_SQL
+    sql = T.no_covariates_sql(2024)
     assert "canonical.mesh_substation_allocation" in sql and "a.station_id = sm.station_id" in sql and "e.src = 'z2'" in sql and "coalesce(e.pvmax, 0) = 0" in sql
     assert "AND NOT EXISTS (SELECT 1 FROM canonical.mesh_substation_allocation a WHERE" in sql, "a station WITHOUT an allocation: reversing the test would flag the other 5,900"
-    assert "is_published" in sql and "stage2_pvaware_fy2024_%" in sql and "kind='master'" in sql
+    assert "is_published" in sql and "LIKE 'stage2_pvaware_fy2024_%'" in sql and "e.fiscal_year = 2024 GROUP BY" in sql and "kind='master'" in sql   # FY2024 binds 2024
+    assert "LIKE 'stage2_pvaware_fy2025_%'" in T.no_covariates_sql(2025) and "e.fiscal_year = 2025 GROUP BY" in T.no_covariates_sql(2025)
     assert not any(word in sql.upper() for word in ("INSERT ", "UPDATE ", "DELETE ", "DROP ", "ALTER ", "CREATE ", "GRANT "))
 
 
@@ -116,9 +120,9 @@ def test_load_hands_the_flagged_set_to_the_records(monkeypatch):
     seen = {}
 
     def fake_rows(db, sql, n):
-        if sql is T.NO_COVARIATES_SQL:
+        if sql == T.no_covariates_sql(2024):
             return [("TEPCO", "r1")]
-        if "estimated_demand WHERE fiscal_year = 2024" in sql:
+        if "estimated_demand WHERE fiscal_year = 2024 AND run_id LIKE 'stage2_pvaware_fy2024_%'" in sql:
             return [("TEPCO", "e1", "r1", "A", "59"), ("TEPCO", "e2", "r2", "B", "59")]
         if "canonical.demand" in sql:
             return [("TEPCO:r1", "T3_proxy"), ("TEPCO:r2", "T3_proxy")]
@@ -132,7 +136,7 @@ def test_load_hands_the_flagged_set_to_the_records(monkeypatch):
 
     monkeypatch.setattr(T, "rows", fake_rows)
     monkeypatch.setattr(T, "build_records", spy)
-    stations, _ = T.load()
+    stations, _ = T.load(2024)
     assert seen["flagged"] == {"TEPCO/r1"} and stations["TEPCO/r1"]["flag"] == T.NO_COVARIATES and stations["TEPCO/r2"]["flag"] is None
 
 
@@ -186,7 +190,7 @@ def _records(rows_):
 
 def _bridge_rows(records, keymap, register):
     """What gen_key_numbers' bridge query answers: DISTINCT (run LIKE the published pattern, utility, engine id) over the records, joined to the register."""
-    est = sorted({(_like(T.RUN_LIKE, rid), u, e) for rid, rec in records.items() for ids in rec["by_src"].values() for u, e in ids})
+    est = sorted({(_like(RUN_LIKE, rid), u, e) for rid, rec in records.items() for ids in rec["by_src"].values() for u, e in ids})
     return [["t" if pub else "f", *row] for pub, u, e in est for row in _bridged([(u, e)], keymap, register)]
 
 
@@ -194,10 +198,10 @@ def _fake_rows(seen, rows_, keymap, register, tiers, key_node, roster):
     """tier_notes.rows for load(): each query answered from the fixture; any other query fails the test."""
     def fake(db, sql, n):
         seen.append(sql)
-        if sql is T.NO_COVARIATES_SQL:
+        if sql == T.no_covariates_sql(2024):
             got = [("TEPCO", "r2"), ("KANSAI", "r5")]
-        elif "WITH est AS (SELECT DISTINCT utility, station_id FROM " in sql and f"LIKE '{T.RUN_LIKE}'" in sql:
-            got = _bridged(sorted({(u, e) for rid, u, e, _ in rows_ if _like(T.RUN_LIKE, rid)}), keymap, register)
+        elif "WITH est AS (SELECT DISTINCT utility, station_id FROM " in sql and f"LIKE '{RUN_LIKE}'" in sql:
+            got = _bridged(sorted({(u, e) for rid, u, e, _ in rows_ if _like(RUN_LIKE, rid)}), keymap, register)
         elif sql == T.TIERS_SQL:
             got = tiers
         elif sql == T.KEY_NODE_SQL:
@@ -221,7 +225,7 @@ def test_the_record_bridge_gives_the_headline_and_tier_counts_of_the_row_scans_b
     rows_, keymap, register, tiers, key_node, roster = fx = _estimate_fixture()
     seen_full, seen_lean = [], []
     monkeypatch.setattr(T, "rows", _fake_rows(seen_full, *fx))
-    full_stations, _ = T.load()                                                               # before: tier_notes.load() and its two scans
+    full_stations, _ = T.load(2024)                                                           # before: tier_notes.load() and its two scans
     full = T.tier_counts_by_area(full_stations)
     old_headline = len({f"{u}:{rid}" for u, _e, rid, *_ in _bridged(sorted({(r[1], r[2]) for r in rows_}), keymap, register)})
 
@@ -237,7 +241,7 @@ def test_the_record_bridge_gives_the_headline_and_tier_counts_of_the_row_scans_b
     assert n_covered == old_headline == 8                                                     # the trial run's r8 counts for the headline, as before
     assert not any("estimated_demand" in q for q in seen_lean), "tier_counts scans no row of the estimate"
     assert seen_lean == [T.TIERS_SQL, T.KEY_NODE_SQL]                                        # no roster, no no-covariate set: they change no tier
-    assert T.NO_COVARIATES_SQL in seen_full                                                   # load(), the card file's reader, is unchanged
+    assert T.no_covariates_sql(2024) in seen_full                                             # load(), the card file's reader, is unchanged
 
 
 def test_tier_counts_rests_on_the_record_so_a_record_that_differs_from_the_rows_moves_it(monkeypatch):
@@ -245,7 +249,7 @@ def test_tier_counts_rests_on_the_record_so_a_record_that_differs_from_the_rows_
     from dt.registry import run_record as rr
     rows_, keymap, register, tiers, key_node, roster = fx = _estimate_fixture()
     monkeypatch.setattr(T, "rows", _fake_rows([], *fx))
-    full = T.tier_counts_by_area(T.load()[0])
+    full = T.tier_counts_by_area(T.load(2024)[0])
     recs = _records(rows_)
     recs["stage2_pvaware_fy2024_tepco"] = rr.build(["e2"], ["z2"], 8760, "TEPCO")             # the record lost station e1
     assert T.tier_counts(rr.register_bridge(_bridge_rows(recs, keymap, register))[1], db=object())["TEPCO"] != full["TEPCO"]
@@ -261,15 +265,16 @@ def test_register_bridge_keys_the_headline_as_the_sql_did_and_stops_on_a_publish
 
 
 def test_c15_takes_the_lean_path_and_its_bridge_selects_what_load_selects():
-    src = (pathlib.Path(__file__).resolve().parents[2] / "dt" / "publish" / "gen_key_numbers.py").read_text(encoding="utf-8")
+    src = (pathlib.Path(__file__).resolve().parents[2] / "dt" / "publish" / "key_numbers.py").read_text(encoding="utf-8")
     code = "\n".join(line for line in src.splitlines() if not line.strip().startswith("#"))
-    assert "_tn.tier_counts(_published_pairs, _db)" in code and "_tn.load()" not in code
+    assert "_tn.tier_counts(published_pairs, _db)" in code and "_tn.load(" not in code
     tn = (pathlib.Path(__file__).resolve().parents[2] / "dt" / "validate" / "tier_notes.py").read_text(encoding="utf-8")
-    load_sql = tn[tn.index("def load():"):tn.index("def tier_counts_by_area")]
-    bridge = code[code.index("_rr.register_bridge("):code.index("n_decision")]
+    load_sql = tn[tn.index("def load(fiscal_year):"):tn.index("def tier_counts_by_area")]
+    bridge = code[code.index("_rr.register_bridge("):code.index("stations = {")]
     for part in ("e.utility, e.station_id, sm.station_id, coalesce(sm.station_name, sm.station_id), coalesce(sm.opcap_mva, 0)::text",
                  "JOIN validation.station_key_map k ON k.kind='master' AND k.utility=e.utility AND k.key=e.station_id",
                  "sm ON sm.utility=e.utility AND sm.station_id=k.src_name AND sm.node_type='haihen'",
-                 f"LIKE '{T.RUN_LIKE}'"):
+                 "LIKE %s"):
         assert part in load_sql and part in bridge, part
+    assert "published_run_pattern(fiscal_year)" in load_sql and "pattern = _rr.published_run_pattern(year)" in code and "[pattern, int(year)]" in bridge
     assert "SELECT DISTINCT e.published, e.utility" in bridge and "estimated_demand" not in bridge

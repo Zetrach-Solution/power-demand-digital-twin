@@ -102,6 +102,10 @@ def load(root):
 # other figure and names, on its last line, the ones it did not compare, so that the PASS of the generator's `--check` (shown as that line) never hides
 # the skip; generating key_numbers.json without them still stops.
 MICRO_ACCURACY = pathlib.Path("artifacts") / "validation" / "h0" / "micro_accuracy.csv"
+# The fiscal year both files describe, as their producers write it: dt/validate/h0_rescore.py scores the runs its RUN_PREFIX names, and dt/validate/accuracy_panel.py
+# writes the year into the panel. Neither file's rows carry a year, so the figures of any other year leave both keys out (tests/unit/test_panel_key_numbers.py holds
+# this equal to both producers).
+FISCAL_YEAR = 2024
 
 
 def private_figures(root, check):

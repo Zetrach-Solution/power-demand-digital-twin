@@ -17,24 +17,32 @@ from typing import Any
 
 from dt.db import bind
 
-FISCAL_YEAR = 2024
 TABLE = "lab_data.estimated_demand"
 REFRESH_HINT = "re-run pipelines/persist_stage2_fy2024.py for the area (it writes the record with the rows), or apply db/migrate_056 for the first backfill"
 
-# every run in the FY2024 rows, its record: the one query the generator's `--check` makes
-LOAD_SQL = bind(
-    "SELECT coalesce(json_object_agg(run_id, persist_record), '{}'::json) FROM lab_data.estimation_run "
-    "WHERE persist_record IS NOT NULL AND (persist_record->>'fiscal_year')::int = %s",
-    [FISCAL_YEAR],
-)
 
-# the recomputation: the grouping the generator's `--check`'s old queries used (one group per run, utility and station; max(src); one count per row)
-FRESH_SQL = bind(
-    "SELECT coalesce(json_agg(json_build_object('run_id', run_id, 'utility', utility, 'station_id', station_id, 'src', src, 'n', n)), '[]'::json) "  # noqa: S608 (TABLE, this module's constant)
-    f"FROM (SELECT run_id, utility, station_id, coalesce(max(src), '') AS src, count(*) AS n FROM {TABLE}"
-    " WHERE fiscal_year = %s GROUP BY run_id, utility, station_id) t",
-    [FISCAL_YEAR],
-)
+def published_run_pattern(fiscal_year: int) -> str:
+    """The LIKE pattern of a fiscal year's published runs (stage2_pvaware_fy<Y>_<area>): the one place the run-id shape of a year is written."""
+    return f"stage2_pvaware_fy{int(fiscal_year)}_%"
+
+
+def load_sql(fiscal_year: int) -> str:
+    """Every run of the year's rows, its record: the one query the generator's `--check` makes."""
+    return bind(
+        "SELECT coalesce(json_object_agg(run_id, persist_record), '{}'::json) FROM lab_data.estimation_run "
+        "WHERE persist_record IS NOT NULL AND (persist_record->>'fiscal_year')::int = %s",
+        [int(fiscal_year)],
+    )
+
+
+def fresh_sql(fiscal_year: int) -> str:
+    """The recomputation: the grouping the generator's `--check`'s old queries used (one group per run, utility and station; max(src); one count per row)."""
+    return bind(
+        "SELECT coalesce(json_agg(json_build_object('run_id', run_id, 'utility', utility, 'station_id', station_id, 'src', src, 'n', n)), '[]'::json) "  # noqa: S608 (TABLE, this module's constant)
+        f"FROM (SELECT run_id, utility, station_id, coalesce(max(src), '') AS src, count(*) AS n FROM {TABLE}"
+        " WHERE fiscal_year = %s GROUP BY run_id, utility, station_id) t",
+        [int(fiscal_year)],
+    )
 
 
 def build(
@@ -43,8 +51,9 @@ def build(
     rows_per_station: int,
     utility: str,
     recorded_by: str = "persist",
+    fiscal_year: int = 2024,
 ) -> dict[str, Any]:
-    """The record of one run, from what persist holds in memory: station ids, the source layer of each, the hours each has, the utility."""
+    """The record of one run, from what persist holds in memory: station ids, the source layer of each, the hours each has, the utility, the year (persist's is FY2024)."""
     by_src: dict[str, list[list[str]]] = {}
     for sid, s in zip(stations, src, strict=False):
         by_src.setdefault(str(s), []).append([utility, str(sid)])
@@ -52,7 +61,7 @@ def build(
         by_src[k].sort()
     n = sum(len(v) for v in by_src.values())
     return {
-        "fiscal_year": FISCAL_YEAR,
+        "fiscal_year": int(fiscal_year),
         "stations": n,
         "rows": n * int(rows_per_station),
         "by_src": dict(sorted(by_src.items())),
@@ -72,8 +81,8 @@ def canonical(rec: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def from_groups(groups: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Records computed from the rows' groups ([{run_id, utility, station_id, src, n}, ...]), run by run, in the shape persist writes."""
+def from_groups(groups: Iterable[Mapping[str, Any]], fiscal_year: int) -> dict[str, dict[str, Any]]:
+    """Records computed from the year's rows' groups ([{run_id, utility, station_id, src, n}, ...]), run by run, in the shape persist writes."""
     per: dict[str, dict[str, Any]] = {}
     for g in groups:
         r = per.setdefault(g["run_id"], {"rows": 0, "by_src": {}})
@@ -82,7 +91,7 @@ def from_groups(groups: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]
     return {
         rid: canonical(
             {
-                "fiscal_year": FISCAL_YEAR,
+                "fiscal_year": int(fiscal_year),
                 "stations": sum(len(v) for v in r["by_src"].values()),
                 "rows": r["rows"],
                 "by_src": r["by_src"],
@@ -101,14 +110,14 @@ def _query_json(db: Any, sql: str) -> Any:  # db: dt.db, or a stand-in with its 
     return json.loads(p.stdout.decode("utf-8", "replace").strip() or "null")
 
 
-def load(db: Any) -> dict[str, Any]:
-    """{run_id: record} for every run that has a record. Read-only; empty when nothing is recorded."""
-    return _query_json(db, LOAD_SQL) or {}
+def load(db: Any, fiscal_year: int) -> dict[str, Any]:
+    """{run_id: record} for every run of the year that has a record. Read-only; empty when nothing is recorded."""
+    return _query_json(db, load_sql(fiscal_year)) or {}
 
 
-def fresh(db: Any) -> dict[str, dict[str, Any]]:
-    """{run_id: canonical record} computed now from the rows themselves. The scan the generator's `--check` no longer makes in a pull request."""
-    return from_groups(_query_json(db, FRESH_SQL) or [])
+def fresh(db: Any, fiscal_year: int) -> dict[str, dict[str, Any]]:
+    """{run_id: canonical record} computed now from the year's rows themselves. The scan the generator's `--check` no longer makes in a pull request."""
+    return from_groups(_query_json(db, fresh_sql(fiscal_year)) or [], fiscal_year)
 
 
 def summarise(
@@ -152,19 +161,19 @@ def register_bridge(
     return len(covered), sorted(published)
 
 
-def problem(records: Mapping[str, Any]) -> str | None:
-    """Why the record cannot be used, or None: nothing recorded at all."""
+def problem(records: Mapping[str, Any], fiscal_year: int) -> str | None:
+    """Why the record cannot be used, or None: nothing recorded at all for the year."""
     if not records:
-        return f"lab_data.estimation_run.persist_record holds no record for fiscal year {FISCAL_YEAR}; {REFRESH_HINT}"
+        return f"lab_data.estimation_run.persist_record holds no record for fiscal year {int(fiscal_year)}; {REFRESH_HINT}"
     return None
 
 
-def compare(db: Any) -> str | None:
+def compare(db: Any, fiscal_year: int) -> str | None:
     """None when every recorded run equals a fresh count of its rows, both ways (a run in the rows without a record, a record without rows), else why.
 
     The full recomputation (about 50 s); the full tier and a developer's run make it, a pull request does not."""
-    rec = {rid: canonical(r) for rid, r in load(db).items()}
-    new = fresh(db)
+    rec = {rid: canonical(r) for rid, r in load(db, fiscal_year).items()}
+    new = fresh(db, fiscal_year)
     out = []
     for rid in sorted(set(rec) | set(new)):
         if rid not in new:

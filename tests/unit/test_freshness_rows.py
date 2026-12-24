@@ -55,17 +55,24 @@ def test_the_status_and_the_edge_that_set_it(loaded, whole, published, est, want
 def test_the_critical_edge_reads_fy2024_itself_not_the_latest_loaded_year():
     """The Validator's condition on Zetrach-Solution/power-grid-dt-history#1596: FY2025 loaded and whole with FY2024 half loaded is critical; so is FY2025 loaded with no FY2024 row."""
     pub = {"A": {"published_through": 2025}}
-    half = fr.rows([_row("A", 2024, hi="2024-12-31 23:00:00+09"), _row("A", 2025)], pub, "2026-10-20")
+    half = fr.rows([_row("A", 2024, hi="2024-12-31 23:00:00+09"), _row("A", 2025)], pub, "2026-10-20", 2024)
     assert half["A"]["loaded_through_fy"] == 2025 and half["A"]["status"] == fr.CRITICAL
-    none = fr.rows([_row("A", 2025)], pub, "2026-10-20")
+    none = fr.rows([_row("A", 2025)], pub, "2026-10-20", 2024)
     assert none["A"]["loaded_through_fy"] == 2025 and none["A"]["status"] == fr.CRITICAL
-    both = fr.rows([_row("A", 2024), _row("A", 2025)], pub, "2026-10-20")
+    both = fr.rows([_row("A", 2024), _row("A", 2025)], pub, "2026-10-20", 2024)
     assert both["A"]["status"] == fr.OK                                                  # the control: both whole
+
+
+def test_the_estimation_year_is_the_one_the_caller_names():
+    """The generator of another year's figures reads that year's row: FY2025 whole and FY2024 half loaded is critical for FY2024 and not for FY2025."""
+    pub, raw = {"A": {"published_through": 2025}}, [_row("A", 2024, hi="2024-12-31 23:00:00+09"), _row("A", 2025)]
+    assert fr.rows(raw, pub, "2026-10-20", 2024)["A"]["status"] == fr.CRITICAL
+    assert fr.rows(raw, pub, "2026-10-20", 2025)["A"]["status"] == fr.OK                 # FY2025's own row is whole, and so is the latest year
 
 
 def test_rows_state_the_five_integers_from_the_given_rows_and_the_files_dates():
     raw = [_row("A", 2024), _row("B", 2023), _row("B", 2024, loaded="2026-10-14 09:42:42.5+09"), _row("C", 2024, hi="2025-03-10 23:00:00+09")]
-    got = fr.rows(raw, PUB, "2026-10-20")
+    got = fr.rows(raw, PUB, "2026-10-20", 2024)
     assert got["A"] == {"loaded_through_fy": 2024, "loaded_on": 20260716, "published_through_fy": 2025, "checked_on": 20261020, "status": fr.NEUTRAL}
     assert got["B"] == {"loaded_through_fy": 2024, "loaded_on": 20261014, "published_through_fy": 2024, "checked_on": 20261020, "status": fr.OK}      # the latest loaded year, and its own load date
     assert got["C"] == {"loaded_through_fy": 2024, "loaded_on": 20260716, "published_through_fy": 2026, "checked_on": 20261021, "status": fr.CRITICAL}   # its own `checked` wins; FY2024 is not whole
@@ -73,7 +80,7 @@ def test_rows_state_the_five_integers_from_the_given_rows_and_the_files_dates():
 
 
 def test_a_view_that_could_not_be_read_gives_status_0_and_no_loaded_figure_never_a_guess():
-    got = fr.rows(None, PUB, "2026-10-20")
+    got = fr.rows(None, PUB, "2026-10-20", 2024)
     assert set(got) == set(PUB)
     for u, r in got.items():
         assert r["status"] == fr.UNKNOWN and "loaded_through_fy" not in r and "loaded_on" not in r
@@ -81,12 +88,12 @@ def test_a_view_that_could_not_be_read_gives_status_0_and_no_loaded_figure_never
 
 
 def test_a_utility_the_view_has_no_row_for_is_left_without_loaded_figures_and_is_critical_because_the_view_was_read():
-    got = fr.rows([_row("A", 2024)], PUB, "2026-10-20")
+    got = fr.rows([_row("A", 2024)], PUB, "2026-10-20", 2024)
     assert got["B"]["status"] == fr.CRITICAL and "loaded_through_fy" not in got["B"]
 
 
 def test_a_utility_with_no_hand_checked_record_lacks_the_published_figure_and_is_unknown():
-    got = fr.rows([_row("A", 2024)], {"A": {"page": "x"}}, "2026-10-20")
+    got = fr.rows([_row("A", 2024)], {"A": {"page": "x"}}, "2026-10-20", 2024)
     assert got["A"]["status"] == fr.UNKNOWN and "published_through_fy" not in got["A"] and got["A"]["loaded_through_fy"] == 2024
 
 
@@ -94,9 +101,9 @@ def test_the_kyushu_january_to_march_rows_are_read_through_the_view_so_the_year_
     """The statement reads public_data.input_coverage, never the physical partition that holds Kyushu's January-March rows under FY2023."""
     assert fr.VIEW == "public_data.input_coverage" and fr.VIEW in fr.SELECT
     assert "flow_measured" not in fr.SELECT and "FROM public_data.input_coverage" in fr.SELECT
-    got = fr.rows([_row("KYUSHU", 2024)], {"KYUSHU": {"published_through": 2024}}, "2026-10-20")
+    got = fr.rows([_row("KYUSHU", 2024)], {"KYUSHU": {"published_through": 2024}}, "2026-10-20", 2024)
     assert got["KYUSHU"]["loaded_through_fy"] == 2024 and got["KYUSHU"]["status"] == fr.OK
-    short = fr.rows([_row("KYUSHU", 2024, lo="2024-04-01 00:00:00+09", hi="2024-12-31 23:00:00+09")], {"KYUSHU": {"published_through": 2024}}, "2026-10-20")
+    short = fr.rows([_row("KYUSHU", 2024, lo="2024-04-01 00:00:00+09", hi="2024-12-31 23:00:00+09")], {"KYUSHU": {"published_through": 2024}}, "2026-10-20", 2024)
     assert short["KYUSHU"]["status"] == fr.CRITICAL                                         # the year the view gives, as far as it goes: not whole
 
 
@@ -104,7 +111,7 @@ def test_the_catalogue_record_is_read_as_it_is_and_every_utility_in_it_gets_a_ro
     checked, utilities = fr.published_through()
     assert datetime.date.fromisoformat(checked).isoformat() == checked and len(utilities) == 10
     assert all(set(i) <= {"published_through", "checked"} and type(i["published_through"]) is int for i in utilities.values())   # a utility may carry its own date
-    got = fr.rows(None, utilities, checked)
+    got = fr.rows(None, utilities, checked, 2024)
     assert set(got) == set(utilities) and all(r["status"] == fr.UNKNOWN for r in got.values())
 
 

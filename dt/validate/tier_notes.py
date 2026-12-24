@@ -7,7 +7,7 @@ The output is a derived file, not source: it stays out of git and out of the ser
     python -m dt.validate.tier_notes --self-test
     DT_DB_CONTAINER=pgdt-db python -m dt.validate.tier_notes OUT.json        (read-only SELECTs; needs an operator slot)
 
-Tables read: lab_data.estimated_demand, fiscal_year 2024 (engine ids of the published runs; layer and PV per station), lab_data.estimation_run, validation.station_key_map (kind='master'),
+Tables read: lab_data.estimated_demand, the year load() is given (2024 from the command line) (engine ids of the published runs; layer and PV per station), lab_data.estimation_run, validation.station_key_map (kind='master'),
 lab_data.substation_master (haihen), canonical.haihen_roster (Kansai), canonical.demand (tier label only), canonical.station_features (id bridge for stations the decision layer
 names by another id), canonical.mesh_substation_allocation (existence of a row only).
 """
@@ -18,6 +18,9 @@ import json
 import os
 import pathlib
 import sys
+
+from dt.db import bind
+from dt.registry.run_record import published_run_pattern
 
 OPT = "-c default_transaction_read_only=on -c statement_timeout=240000"
 ACCOUNT = "docs/product/claims/validation-account.md at 212067f (#274)"
@@ -219,24 +222,27 @@ def rows(db, sql, n):
     )  # a query without ORDER BY returns whatever the plan produces; the file must not depend on it
 
 
-NO_COVARIATES_SQL = """WITH runs AS (SELECT run_id FROM lab_data.estimation_run WHERE run_id LIKE 'stage2_pvaware_fy2024_%' AND is_published),
-    est AS (SELECT e.utility, e.station_id, max(e.src) AS src, max(e.pv_mw) AS pvmax FROM lab_data.estimated_demand e JOIN runs r ON r.run_id = e.run_id WHERE e.fiscal_year = 2024 GROUP BY e.utility, e.station_id)
+def no_covariates_sql(fiscal_year):
+    """The year's no-covariate stations: its published runs (dt/registry/run_record.py published_run_pattern) and its rows, both bound."""
+    return bind(
+        """WITH runs AS (SELECT run_id FROM lab_data.estimation_run WHERE run_id LIKE %s AND is_published),
+    est AS (SELECT e.utility, e.station_id, max(e.src) AS src, max(e.pv_mw) AS pvmax FROM lab_data.estimated_demand e JOIN runs r ON r.run_id = e.run_id WHERE e.fiscal_year = %s GROUP BY e.utility, e.station_id)
     SELECT DISTINCT sm.utility, sm.station_id
       FROM est e JOIN validation.station_key_map k ON k.kind='master' AND k.utility=e.utility AND k.key=e.station_id
       JOIN lab_data.substation_master sm ON sm.utility=e.utility AND sm.station_id=k.src_name AND sm.node_type='haihen'
      WHERE e.src = 'z2' AND coalesce(e.pvmax, 0) = 0
        AND NOT EXISTS (SELECT 1 FROM canonical.mesh_substation_allocation a WHERE a.utility = sm.utility AND a.station_id = sm.station_id)
-     ORDER BY 1, 2"""
+     ORDER BY 1, 2""",
+        [published_run_pattern(fiscal_year), int(fiscal_year)],
+    )
 
 
-def no_covariate_keys(db):
+def no_covariate_keys(db, fiscal_year):
     """{'AREA/<register id>'}: register stations of layer z2 that have no row in canonical.mesh_substation_allocation (the engine's own join for covariates) and a PV estimate of
     zero in every hour. The engine gives such a station the area's median covariates and no PV (engine.py, the `_fb` branch), so its series is the area's fallback profile at its capacity."""
-    return {f"{u}/{rid}" for u, rid in rows(db, NO_COVARIATES_SQL, 2)}
+    return {f"{u}/{rid}" for u, rid in rows(db, no_covariates_sql(fiscal_year), 2)}
 
 
-# the published runs, as load() selects them from the estimate's rows
-RUN_LIKE = "stage2_pvaware_fy2024_%"
 TIERS_SQL = "SELECT node_id, min(valid_tier) FROM canonical.demand GROUP BY 1"
 KEY_NODE_SQL = "SELECT DISTINCT utility, node_id, station_key FROM canonical.station_features"
 
@@ -259,25 +265,29 @@ def tier_counts(pairs, db=None):
     the rows wherever run_record.compare holds; the full tier of the generator's check fails where it does not, and the 5,968 headline rests on the same record.
     The Kansai roster and the no-covariate set are not read: in build_records they decide only the series state and the flag words, never which
     stations there are or a station's tier_code, which come from the pairs, canonical.demand and canonical.station_features alone.
-    tests/unit/test_tier_notes.py holds the two equal on a fixture."""
+    tests/unit/test_tier_notes.py holds the two equal on a fixture. No year is read here: the pairs carry the year's stations, and the decision layer holds
+    no year column, so the generator first checks which year canonical.demand's runs are of and calls this only for that year."""
     if db is None:
         from dt import db
     tiers, key_node = _tiers_and_key_node(db)
     return tier_counts_by_area(build_records(pairs, tiers, key_node, {}, frozenset())[0])
 
 
-def load():
-    """Read the database (read-only) and return (stations, per_area) on the 5,968 register basis."""
+def load(fiscal_year):
+    """Read the database (read-only) and return (stations, per_area) of the year's published runs on the register basis (5,968 for FY2024)."""
     from dt import db
     from dt.core.naming import norm2
 
     pairs = rows(
         db,
-        """WITH est AS (SELECT DISTINCT utility, station_id FROM lab_data.estimated_demand WHERE fiscal_year = 2024 AND run_id LIKE 'stage2_pvaware_fy2024_%')
+        bind(
+            """WITH est AS (SELECT DISTINCT utility, station_id FROM lab_data.estimated_demand WHERE fiscal_year = %s AND run_id LIKE %s)
         SELECT e.utility, e.station_id, sm.station_id, coalesce(sm.station_name, sm.station_id), coalesce(sm.opcap_mva, 0)::text
         FROM est e JOIN validation.station_key_map k ON k.kind='master' AND k.utility=e.utility AND k.key=e.station_id
         JOIN lab_data.substation_master sm ON sm.utility=e.utility AND sm.station_id=k.src_name AND sm.node_type='haihen'
         ORDER BY 1, 2, 3""",
+            [int(fiscal_year), published_run_pattern(fiscal_year)],
+        ),
         5,
     )
     tiers, key_node = _tiers_and_key_node(db)
@@ -291,7 +301,7 @@ def load():
         if k:
             ros[k].append((nm, nid, float(emw) if float(emw) > 0 else float(omw)))
     roster = {k: v for k, v in ros.items() if len(v) > 1}
-    return build_records(pairs, tiers, key_node, roster, no_covariate_keys(db))
+    return build_records(pairs, tiers, key_node, roster, no_covariate_keys(db, fiscal_year))
 
 
 def tier_counts_by_area(stations):
@@ -303,8 +313,8 @@ def tier_counts_by_area(stations):
     return {u: out[u] for u in sorted(out)}
 
 
-def main(out):
-    stations, per_area = load()
+def main(out, fiscal_year):
+    stations, per_area = load(fiscal_year)
     rep = document(stations, per_area)
     pathlib.Path(out).write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(rep["meta"], ensure_ascii=False, indent=1))
@@ -346,6 +356,6 @@ if __name__ == "__main__":
         self_test()
         print("tier_notes self-test ok")
     elif len(sys.argv) == 2:
-        main(sys.argv[1])
+        main(sys.argv[1], 2024)  # the card file of the published FY2024 build, as before
     else:
         sys.exit(__doc__)

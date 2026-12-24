@@ -160,7 +160,7 @@ allow_indirect_imports = true
 ignore_imports = [
     "dt.core.eccodes_import -> psycopg",     # loader order only: psycopg must load before eccodes (see the module docstring); nothing uses the name
     "dt.api.store -> psycopg",               # debt: the API store opens its own connection; it moves onto dt/db
-    "dt.publish.gen_key_numbers -> psycopg", # debt: the key-numbers generator opens its own connection; it moves onto dt/db
+    "dt.publish.key_numbers -> psycopg",     # debt: the key-numbers generator opens its own connection; it moves onto dt/db
 ]
 
 [[tool.importlinter.contracts]]

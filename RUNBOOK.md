@@ -107,7 +107,7 @@ DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_projection python pipelines/sync_canonic
 DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_projection python dt/validate/publish_capture.py  # 2b. published capture % (validation side, after 2)
 # 2c. trigger the Airflow DAG pgdt_dbt by hand (docs/runbook/airflow_wsl.md, "Run `pgdt_dbt`")
 DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_ops_ro python dt/validate/stage2_monthly_blend.py  # 3. blind validation
-DT_DB_CONTAINER=pgdt-db python dt/publish/gen_key_numbers.py    # 4. published figures
+DT_DB_CONTAINER=pgdt-db python dt/publish/gen_key_numbers.py --fiscal-year current   # 4. published figures of the current year (DATA_CONTRACT §3)
 python dt/publish/claims_check.py --render                         # 4b. claims accounts, rendered from the new figures
 DT_DB_CONTAINER=pgdt-db DT_DB_ROLE=pgdt_ops_ro python governance/check_contracts.py    # 5. gates
 ```

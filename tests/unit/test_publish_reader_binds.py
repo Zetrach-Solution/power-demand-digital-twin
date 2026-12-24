@@ -5,7 +5,6 @@ values the code passes in production. The old builders are copied below from the
 the change: the hourly export's hand-quoted run-id list is now `= ANY('{...}')`, and db/tuning.py's ALTER SYSTEM names the setting as a quoted identifier. The freshness
 statement (dt/publish/freshness_rows.py) had only a module constant formatted in; it is now one literal, pinned to the same text. No database."""
 
-import ast
 import pathlib
 import sys
 import types
@@ -108,16 +107,16 @@ def test_the_freshness_statement_is_one_literal_with_the_same_text():
 
 
 # ── dt/publish/gen_key_numbers.py: the newest sealed run, or a named run, on the publication database ──
-GEN = ROOT / "dt" / "publish" / "gen_key_numbers.py"
 SEAL = "run_sealed"
 
 
-def old_pub_sql(run):
+def old_pub_sql(run, year):
+    """The old statement with the year added: a named run must be of the year, and the sealed build is the year's newest, in dt/api/store.py YEAR_RUN's order."""
     chosen = (
-        f"SELECT i.run_id FROM metadata.build_info i WHERE i.run_id = '{run}'"
+        f"SELECT i.run_id FROM metadata.build_info i WHERE i.run_id = '{run}' AND i.fiscal_year = {year}"
         if run is not None
         else f"SELECT i.run_id FROM metadata.build_info i JOIN metadata.build_definition d ON d.run_id = i.run_id AND d.name = '{SEAL}' AND d.value = i.run_id "
-        f"ORDER BY i.built_at DESC, i.run_id DESC LIMIT 1"
+        f"WHERE i.fiscal_year = {year} ORDER BY i.fiscal_year DESC, i.built_at DESC, i.run_id DESC LIMIT 1"
     )
     return (
         f"WITH r AS ({chosen}) "
@@ -141,15 +140,14 @@ class Conn:
         return types.SimpleNamespace(fetchone=lambda: out[0], fetchall=lambda: out)
 
 
+@pytest.mark.parametrize("year", [2024, 2025])
 @pytest.mark.parametrize("run", [None, *RUNS])
-def test_gen_key_numbers_binds_the_run_or_the_seal_name_with_the_same_text(monkeypatch, run):
-    """The function compiled alone (the script queries the database on import), with only the driver's connection faked."""
+def test_gen_key_numbers_binds_the_run_or_the_seal_name_with_the_same_text(monkeypatch, run, year):
+    """The generator's function (importing it reads no database), with only the driver's connection faked."""
+    from dt.publish import key_numbers
+
     monkeypatch.setenv("PGDT_PUB_DSN_RO", "postgresql://pub_api_ro@127.0.0.1:55433/pgdt_pub")
-    tree = ast.parse(GEN.read_text(encoding="utf-8"))
-    node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "pub_no_value")
-    ns = {"os": __import__("os"), "_SEAL_NAME": SEAL, "_db": db}
-    exec(compile(ast.Module([node], []), str(GEN), "exec"), ns)
     seen = []
     monkeypatch.setattr(psycopg, "connect", lambda dsn, **kw: Conn(seen))
-    assert ns["pub_no_value"](run) == (1, "r", 2)
-    assert seen[-1] == old_pub_sql(run)
+    assert key_numbers.pub_no_value(year, run) == (1, "r", 2)
+    assert seen[-1] == old_pub_sql(run, year)
