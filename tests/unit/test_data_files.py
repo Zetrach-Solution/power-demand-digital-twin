@@ -179,6 +179,14 @@ def test_the_sniff_passes_area_strata_and_json_with_no_station_key():
     assert df.sniff_json('{"key": "C15", "label": "text"}') == ([], [])
 
 
+def test_a_placeholder_station_id_names_no_station_but_a_real_key_beside_it_still_does():
+    """The worked requests of docs/product/guides/what-if-examples/ hold `EXAMPLE/...` placeholders, never a register key."""
+    assert df.sniff_json('{"type": "add_pv", "station_id": "EXAMPLE/STATION_1", "size_kw": 800}') == ([], [])
+    assert df.sniff_json('[{"station_id": "EXAMPLE/STATION_1", "mw": 1}, {"station_id": "TEPCO/A", "mw": 2}]') == (["station_id"], ["mw"])
+    assert df.sniff_json('{"station_id": "EXAMPLE/A", "key": "TEPCO/A", "mw": 2}') == (["key"], ["mw"])
+    assert df.sniff_json('{"station_id": "TEPCO/EXAMPLE/A", "mw": 2}')[0]
+
+
 def test_the_sniff_reads_a_parquet_schema(tmp_path):
     pa = pytest.importorskip("pyarrow")
     pq = pytest.importorskip("pyarrow.parquet")

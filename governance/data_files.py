@@ -12,18 +12,17 @@ The header sniff. Every tracked CSV, TSV, JSON or Parquet file anywhere in the r
 the schema in a Parquet file's footer) for a station key column beside a numeric column. The station keys are the names in KEY_COLUMNS:
 the register's key columns (docs/DATA_CONTRACT.md: substation_master's station_id, station_key_map's src_name and key, the crosswalk's
 station_key, the roster's national_id), the short forms the pipelines write (sid, name_norm), and the station name columns, since the
-register's key is a station's normalised name. A JSON object keyed by an engine station id (`TEPCO|<name>`) counts too. A file the sniff
+register's key is a station's normalised name. A JSON object keyed by an engine station id (`TEPCO|<name>`) counts too; a JSON key field
+whose value is a documented placeholder (`"EXAMPLE/..."`, the worked requests of docs/product/guides/) names no station. A file the sniff
 finds is per-station; the ones known today carry the mark `per-station` on their line of the baseline and are reported as the known set.
-A new one fails, and so does a mark on a file the sniff no longer finds, so the marks shrink with the files. A mark that the first
-committed version did not carry fails like a new line.
+A new one fails, as does a mark on a file the sniff no longer finds (the marks shrink with the files) or that the first committed version lacked.
 
-The required inputs. REQUIRED lists the tracked files a clone needs to run and check the engine (the migration audit of 2026-07-28); each
-must stay tracked.
+The required inputs. REQUIRED lists the tracked files a clone needs to run and check the engine (the migration audit of 2026-07-28); each must stay tracked.
 
 The private data root. PRIVATE lists the files that left Git but are kept at their paths in the private data root: the files of record that
 hold estimates, truth or scores per station (the plan's group A), the register and topology files keyed by station name, code or
-coordinates (group B), and the third-party file a build still reads (the plan's B5). Git does not
-track them (.gitignore); they sit at the same paths, so no reader changed. A checkout has the private data root when any of them is present.
+coordinates (group B), and the third-party file a build still reads (the plan's B5). Git does not track them (.gitignore);
+they sit at the same paths, so no reader changed. A checkout has the private data root when any of them is present.
 There, each file with a pin must be present and hash-equal to it, under the "lf" rule of dt/publish/build_record.py, so a changed or
 missing copy fails as a changed tracked file used to. A public clone holds none of them, and the check reports them as absent. The pin of
 station_levels_v6.csv is the golden reference's (artifacts/golden/fy2024.json), so it is kept in one place. A file without a pin is kept in
@@ -190,6 +189,7 @@ _FIELD = re.compile(r'"((?:[^"\\]|\\.)*)"\s*:\s*("(?:[^"\\]|\\.)*"|[-+\d.][^,}\]
 # An object key that is an engine station id, `TEPCO|<name>`, with a value; `CHUBU|partial` (an area and a lower-case word: a stratum, not a
 # station) is not one.
 _STATION_ID_KEY = re.compile(r'"(?:' + "|".join(UTILITIES) + r')\|(?![a-z_]+")[^"]+"\s*:\s*[\[{\d-]')
+_PLACEHOLDER = re.compile(r'"EXAMPLE/[^"]*"')
 
 
 def is_key(column):
@@ -247,7 +247,7 @@ def sniff_json(text):
         return ["<UTILITY>|<name>"], ["(values)"]
     for obj in _FLAT_OBJECT.finditer(text):
         fields = _FIELD.findall(obj.group(0))
-        keys = [k for k, _ in fields if is_key(k)]
+        keys = [k for k, v in fields if is_key(k) and not _PLACEHOLDER.fullmatch(v)]
         numeric = [k for k, v in fields if not is_key(k) and _is_number(v)]
         if keys and numeric:
             return keys, numeric
