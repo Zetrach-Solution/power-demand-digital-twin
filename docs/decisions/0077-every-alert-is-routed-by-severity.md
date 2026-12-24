@@ -31,8 +31,9 @@ uses all 20 checks of its free plan, so it cannot take them. They were seen only
 
 Severity labels with an owner, a routing tree whose root has a real receiver, and grouping is Alertmanager's standard configuration
 (the Prometheus documentation; kube-prometheus's `severity` labels). Page versus ticket is the SRE Workbook's split ("Alerting on
-SLOs"). The standard configuration also has inhibition rules; none is set, because the members' API sends no metrics and has no
-liveness series before slice 3 of 0058, so a rule muting its SLO alerts could never apply.
+SLOs"). The standard configuration also has inhibition rules (#2096), so one outage opens one issue: each fast burn of the members'
+API withholds its slow burn of the same job and environment, and `PgdtMembersSiteDown` for the probe `members-site` or `members-api`
+withholds all four burn alerts, since a site or API that does not answer is their cause. The dead-man rule of #1619 is the fourth.
 
 ## Consequences
 

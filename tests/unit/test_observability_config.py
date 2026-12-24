@@ -395,7 +395,7 @@ def test_the_watchdog_alone_reaches_healthchecks_as_a_repeated_success_ping_and_
 def test_a_failing_issue_receiver_withholds_the_watchdog_and_no_route_matches_an_alert_by_name():
     """#1619, kube-prometheus's AlertmanagerFailedToSendAlerts: while webhook deliveries fail, one inhibit rule withholds the deadman
     severity alone, so Healthchecks e-mails through a channel the broken receiver is not on; the alert itself is routed by its severity."""
-    [inhibit] = ALERTMANAGER["inhibit_rules"]
+    [inhibit] = [r for r in ALERTMANAGER["inhibit_rules"] if r["target_matchers"] == ['severity="deadman"']]
     assert inhibit == {"source_matchers": ['alertname="PgdtAlertDeliveryFailing"'], "target_matchers": ['severity="deadman"']}
     source = ALERTS["PgdtAlertDeliveryFailing"]                                     # the source is an alert of rules.yaml
     assert 'alertmanager_notifications_failed_total{job="alertmanager", integration="webhook"}' in source["expr"]
@@ -404,6 +404,30 @@ def test_a_failing_issue_receiver_withholds_the_watchdog_and_no_route_matches_an
     assert "pgdt-alert-github" in source["annotations"]["summary"] and "TOKEN_FILE" in source["annotations"]["summary"]
     assert [n for n, s in SEVERITY.items() if s == "deadman"] == ["PgdtWatchdog"]   # the target is the dead-man alone
     assert not any("alertname" in m for r in ALERTMANAGER["route"]["routes"] for m in r["matchers"])
+
+
+def test_one_outage_of_the_members_api_pages_once_the_fast_burn_and_the_site_probe_withholding_the_rest():
+    """#2096, Alertmanager's inhibition on the SRE Workbook's multi-window burn-rate alerts: a fast burn withholds its own slow burn of the
+    same API and environment, and the site or API probe down withholds all four burn alerts (the sign-in probe does not: a Keycloak outage
+    does not explain the API's errors). Pinned here as files: amtool has no offline test of inhibition, only of routes."""
+    burns = "PgdtMembersApi(Error|Latency)Budget(Fast|Slow)Burn"
+    assert ALERTMANAGER["inhibit_rules"][1:] == [
+        {"source_matchers": [f'alertname="PgdtMembersApi{o}BudgetFastBurn"'], "target_matchers": [f'alertname="PgdtMembersApi{o}BudgetSlowBurn"'],
+         "equal": ["service", "deployment_environment_name"]} for o in ("Error", "Latency")] + [
+        {"source_matchers": ['alertname="PgdtMembersSiteDown"', 'probe=~"members-site|members-api"'],
+         "target_matchers": [f'alertname=~"{burns}"']}]
+    probes = {g["labels"]["probe"] for g in yaml.safe_load((OBS / "blackbox.targets.template.yml").read_text(encoding="utf-8"))}
+    for rule in ALERTMANAGER["inhibit_rules"]:
+        for side in ("source_matchers", "target_matchers"):
+            for label, op, value in (re.fullmatch(r'(\w+)(=~|=)"([^"]*)"', m).groups() for m in rule[side]):
+                if label == "alertname":                                                     # every name an alert of rules.yaml
+                    named = {n for n in ALERTS if (re.fullmatch(value, n) if op == "=~" else n == value)}
+                    assert named, (side, value)
+                    if side == "source_matchers":
+                        assert {SEVERITY[n] for n in named} == {"page"}, value             # only a page withholds
+                elif label == "probe":
+                    assert set(value.split("|")) < probes and "members-login" not in value, value
+    assert {n for n in ALERTS if re.fullmatch(burns, n)} == {f"PgdtMembersApi{o}Budget{s}" for o in ("Error", "Latency") for s in BURN_ROWS}
 
 
 def test_the_issue_title_names_the_severity_the_alert_and_the_service_on_one_line():

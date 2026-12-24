@@ -81,6 +81,7 @@ alert resolve soon after the errors stop. `/healthz` and the exports are left ou
 ### Impact
 
 A `page` of `grid`, service the API's job. Members get errors; at these rates the month's budget is gone in two to five days.
+While it fires, its slow burn is withheld; while `PgdtMembersSiteDown` fires for `members-site` or `members-api`, it is itself withheld.
 
 ### Diagnosis
 
@@ -103,6 +104,7 @@ whole of it within the month if nothing changes. `/healthz` and the exports are 
 ### Impact
 
 A `ticket` of `grid`, service the API's job. A small share of members' requests fails, too few to page.
+Withheld while `PgdtMembersApiErrorBudgetFastBurn` fires for the same job, or `PgdtMembersSiteDown` for `members-site` or `members-api`.
 
 ### Diagnosis
 
@@ -125,7 +127,8 @@ the exports are left out.
 ### Impact
 
 A `page` of `grid`, service the API's job. Most members' requests are slow; the 30-day good-request ratio
-(`pgdt:members_api_latency_good:ratio_30d`) falls towards its objective within days.
+(`pgdt:members_api_latency_good:ratio_30d`) falls towards its objective within days. While it fires, its slow burn is withheld;
+while `PgdtMembersSiteDown` fires for `members-site` or `members-api`, it is itself withheld.
 
 ### Diagnosis
 
@@ -148,7 +151,8 @@ three days. `/healthz` and the exports are left out.
 ### Impact
 
 A `ticket` of `grid`, service the API's job. Members wait more often than objective 2 allows; the 30-day good-request ratio
-(`pgdt:members_api_latency_good:ratio_30d`) drifts down.
+(`pgdt:members_api_latency_good:ratio_30d`) drifts down. Withheld while `PgdtMembersApiLatencyBudgetFastBurn` fires for the same
+job, or `PgdtMembersSiteDown` for `members-site` or `members-api`.
 
 ### Diagnosis
 
@@ -169,6 +173,7 @@ the site, by the blackbox exporter) has not answered 200 for 5 minutes. The summ
 ### Impact
 
 A `page` of `grid`, service `members-site`. Members cannot reach the site or its API; objective 1's availability falls.
+For `members-site` or `members-api` it withholds the four burn alerts of the API, so the outage opens this one issue.
 
 ### Diagnosis
 
