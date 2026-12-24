@@ -99,49 +99,6 @@ def unknown_sections(text, runbook):
     return sorted(q for q in quotes if not any(h.startswith(q) for h in headings))
 
 
-def _accounts_sql():
-    """`ACCOUNTS_SQL` of conf/gateway/release_up.sh, the query `users-verify` pipes into keycloak_users.py."""
-    text = (REPO / "conf" / "gateway" / "release_up.sh").read_text(encoding="utf-8")
-    m = re.search(r'^ACCOUNTS_SQL="([^"]+)"$', text, re.M)
-    assert m, "release_up.sh no longer defines ACCOUNTS_SQL"
-    return m.group(1)
-
-
-def _way_back(text):
-    """The section "The way back" of the sheet, up to the next level-2 heading."""
-    m = re.search(r"^## The way back\n(.*?)(?=^## |\Z)", text, re.M | re.S)
-    return m.group(1) if m else ""
-
-
-def way_back_faults(text, accounts_sql):
-    """What the way back of `text` misses: the web unit disabled, not only stopped, so a reboot cannot serve ESI again; and step 2's
-    command, a `docker exec pgdt-prd-kcdb psql` piped into keycloak_users.py whose SQL is `accounts_sql` character for character."""
-    section = _way_back(text)
-    faults = []
-    if not section:
-        return ["no section The way back"]
-    if "systemctl --user disable --now pgdt-prd-web.service" not in section:
-        faults.append("step 1 does not disable pgdt-prd-web")
-    if re.search(r"systemctl --user stop pgdt-prd-web\b", section):
-        faults.append("step 1 only stops pgdt-prd-web")
-    commands = re.findall(
-        r'docker exec pgdt-prd-kcdb psql [^"\n]*-c "([^"]*)"[^\n]*\|[^\n]*keycloak_users\.py',
-        section,
-    )
-    if not commands:
-        faults.append(
-            "step 2 names no docker exec pgdt-prd-kcdb psql command into keycloak_users.py"
-        )
-    faults += [
-        f"step 2's SQL differs from ACCOUNTS_SQL: {sql}" for sql in commands if sql != accounts_sql
-    ]
-    return faults
-
-
-def test_the_way_back_disables_the_site_and_names_step_2s_command():
-    assert way_back_faults(SHEET, _accounts_sql()) == []
-
-
 def test_every_unit_the_sheet_names_is_a_unit_of_the_production_account():
     units = _prd_units()
     assert {"pgdt-prd-web.service", "pgdt-prd-keycloak.service", "pgdt-prd-kcdb.service"} <= units
@@ -160,8 +117,8 @@ def test_every_check_the_sheet_names_is_one_liveness_ping_knows():
 
 
 def test_the_sheet_names_each_check_of_the_transition_backups_while_they_stand():
-    """The WSL checks that watch the backups of the Windows site (liveness_ping.WSL_UNTIL_EXIT) stay through the rollback window, and the
-    sheet says when they go: each is named by its full name, so a renamed or retired one fails the check above."""
+    """The WSL checks that watch the backups of the Windows site (liveness_ping.WSL_UNTIL_EXIT) stay until #744's retirement of the
+    Windows site, and the sheet says when they go: each is named by its full name, so a renamed or retired one fails the check above."""
     kept = set(_liveness_module().WSL_UNTIL_EXIT)
     assert kept and kept <= _liveness_names()
     assert set(CHECK.findall(SHEET)) >= kept
@@ -176,17 +133,16 @@ def test_every_runbook_section_the_sheet_quotes_is_a_heading():
     assert unknown_sections(SHEET, RUNBOOK) == []
 
 
-def test_the_switch_and_the_way_back_never_remove_a_volume():
-    """The Windows site's volumes are the way back, and removing them is #744's one-way door: no command of the sheet removes one."""
+def test_the_sheet_never_removes_a_volume():
+    """Removing the Windows site's volumes is #744's one-way door: no command of the sheet removes one."""
     assert not re.search(r"\bdown\s+-v\b|docker volume rm|volume prune|docker rm -v", SHEET)
-    assert (
-        "docker stop pgdt_gateway_lan-caddy-1 pgdt_gateway_lan-api-1 pgdt_gateway_lan-keycloak-1"
-        in SHEET
-    )
-    assert (
-        "docker start pgdt_gateway_lan-keycloak-1 pgdt_gateway_lan-api-1 pgdt_gateway_lan-caddy-1"
-        in SHEET
-    )
+
+
+def test_the_sheet_walks_the_loopback_origin_through_a_tunnel():
+    """Step 1 serves https://localhost:8443 (Caddy's internal CA); the browser reaches it by an SSH tunnel so its origin is the served one."""
+    assert "ssh -N -L 8443:127.0.0.1:8443 pgdt-prd@<ESI server>" in SHEET
+    assert "PGDT_MEMBERS_SITE_ORIGIN=https://localhost:8443" in SHEET
+    assert not re.search(r"(?i)parallel run|rollback window|^## The way back", SHEET, re.M)
 
 
 def test_the_checks_bite_on_planted_names():
@@ -206,20 +162,3 @@ def test_the_checks_bite_on_planted_names():
         'RUNBOOK, "No such section" and RUNBOOK "Service levels"',
         "## Service levels (2026-11-24)\n",
     ) == ["No such section"]
-    good = (
-        "## The way back\n```bash\nsystemctl --user disable --now pgdt-prd-web.service\n"
-        "docker exec pgdt-prd-kcdb psql -U keycloak -d keycloak -At -F'|' -c \"select 1\""
-        " | python3 conf/gateway/keycloak_users.py <export>\n```\n## Phase 3\n"
-    )
-    assert way_back_faults(good, "select 1") == []
-    only_stopped = good.replace("disable --now", "stop")
-    assert way_back_faults(only_stopped, "select 1") == [
-        "step 1 does not disable pgdt-prd-web",
-        "step 1 only stops pgdt-prd-web",
-    ]
-    assert way_back_faults(good, "select 2") == ["step 2's SQL differs from ACCOUNTS_SQL: select 1"]
-    no_command = good.replace("docker exec pgdt-prd-kcdb psql", "psql")
-    assert way_back_faults(no_command, "select 1") == [
-        "step 2 names no docker exec pgdt-prd-kcdb psql command into keycloak_users.py"
-    ]
-    assert way_back_faults("## Phase 3\n", "select 1") == ["no section The way back"]

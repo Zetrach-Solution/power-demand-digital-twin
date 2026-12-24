@@ -130,7 +130,7 @@ UNIT_SCRIPT = re.compile(r"(?<![\w./-])((?:[\w-]+/)+[\w-]+\.py)(?![\w.])")      
 USER_HOST_SERVICES, STG_HOST_SERVICES, SVC_HOST_SERVICES, PRD_HOST_SERVICES = "user_host_services", "stg_host_services", "svc_host_services", "prd_host_services"
 HOST_ROLES = {"user": (USER_HOST_SERVICES,), "stg": (STG_HOST_SERVICES,), "svc": (SVC_HOST_SERVICES,), "prd": (PRD_HOST_SERVICES,)}
 UNIT_FILES = ("conf", "deploy", "systemd")                                        # common/ and <role>/: the unit files, installed as they are
-# The WSL timers of the transition backups (#744): the backups of the stores the members' site serves until the #468 cut-over plus its rollback window.
+# The WSL timers of the transition backups (#744): the backups of the stores the Windows members' site served, until #744's retirement of the Windows site.
 # Declared and shape-checked only, never rendered or compared; a `${NAME}` in their text is a host setting of the WSL account.
 WSL_SECTION = "wsl_timers"
 HOST_SERVICE_SECTIONS = (USER_HOST_SERVICES, STG_HOST_SERVICES, SVC_HOST_SERVICES, PRD_HOST_SERVICES)

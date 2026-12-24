@@ -52,7 +52,7 @@ account's alone), and `docker run --env NAME` passes each by name. Every `docker
 Production on ESI (RUNBOOK, "Production on ESI") is the same mechanism under the profile PRODUCTION, `--environment production` (staging is the default, so every staging
 command is unchanged), run as the account pgdt-prd: its own folder, units (never the two Keycloak units: a deploy does not touch the accounts), secrets file, volumes and
 probe. The served values that are the host's (the origin, the bind address, the site's certificate and key) come from the account's host env file at each switch, never
-from the deploy log or this repository, each checked by host_served.
+from the deploy log or this repository, each checked by host_served: with no certificate, the loopback mode (127.0.0.1, Caddy's internal CA), else the public one.
 """
 from __future__ import annotations
 
@@ -454,12 +454,13 @@ def served_text(entry, profile=STAGING, host=None) -> str:
     values = served_values(entry, profile, host)
     paths_ = {name for name, _, kind in profile.host_values if kind in ("file", "key")}
     origins = {name for name, _, kind in profile.host_values if kind == "origin"}
-    pins = set(profile.served_vars[1:4])
+    pins, loopback = set(profile.served_vars[1:4]), any(values.get(n) == BIND for n, _, kind in profile.host_values if kind == "bind")
     missing = [n for n in profile.served_vars if n not in values]
     if missing:
         raise Stop(f"the served file of {profile.name} would have no {', '.join(missing)}")
     for name, value in values.items():
-        if not (PLAIN_PATH if name in paths_ else SITE_ORIGIN if name in origins else PLAIN_PIN if name in pins else PLAIN).fullmatch(value):
+        if not (PLAIN_PATH if name in paths_ else SITE_ORIGIN if name in origins else PLAIN_PIN if name in pins else PLAIN).fullmatch(value) and not (
+                loopback and name in paths_ and value == ""):           # the loopback mode serves no certificate: Caddy's internal CA
             raise Stop(f"{name}={value!r} is not a plain value")        # the units expand these in a shell: nothing but name characters
     head = (f"# Written by conf/deploy/staging_deploy.py (bundle or rollback): the release the {profile.name} units run. No secret. Edited by nothing else;"
             " the deploy log beside it records each change.")
@@ -467,22 +468,30 @@ def served_text(entry, profile=STAGING, host=None) -> str:
 
 
 def host_served(profile, setting=None, environ=None, posix=None) -> dict:
-    """The served values `profile` reads from the account's host env file (Profile.host_values), each checked: an origin https://<host>:8443 with no
-    path (and its host name, for the proxy), a bind address that
-    conf/gateway/preflight.py admits and that is not the loopback (the members' site address), and files that exist, the key's mode 0600 on POSIX
-    (read by stat; the file is never opened). Raises Stop naming every one that is missing or refused, before anything is changed. `setting` is
-    dt/paths.setting (the tests give their own)."""
+    """The served values `profile` reads from the account's host env file (Profile.host_values), each checked: an origin https://<host>:8443 with no path (and
+    its host name, for the proxy). The certificate and key settings switch the mode, both set or both unset: set, the public mode, a bind address that
+    conf/gateway/preflight.py admits and is not the loopback, and files that exist, the key's mode 0600 on POSIX (by stat; never opened); unset, the loopback
+    mode, the bind 127.0.0.1 (an address set must be it), the origin's host `localhost` (Caddy's internal CA), the two paths served empty. Raises Stop naming
+    every one missing or refused, before anything is changed. `setting` is dt/paths.setting (the tests give their own)."""
     posix = (os.name == "posix") if posix is None else posix
     setting = setting or (lambda name: host_paths.setting(name, required=False, environ=environ))
-    out, bad = {}, []
+    raw, files = {name: (setting(name) or "").strip() for _, name, _ in profile.host_values}, [n for _, n, kind in profile.host_values if kind in ("file", "key")]
+    loopback, out, bad = bool(files) and not any(raw[n] for n in files), {}, []
     for served, name, kind in profile.host_values:
-        value = (setting(name) or "").strip()
-        if not value:
-            bad.append(f"the host setting {name} is not set (~/.config/pgdt/host.env; RUNBOOK, \"Production on ESI\")")
+        value = raw[name]
+        if loopback and kind in ("file", "key", "bind"):
+            if kind == "bind" and value not in ("", BIND):
+                bad.append(f"{name}={value!r} with no certificate is refused: an address other than {BIND} waits for {' and '.join(files)}")
+            value = BIND if kind == "bind" else ""
+        elif not value:
+            bad.append(f"the host setting {name} is not set (~/.config/pgdt/host.env; RUNBOOK, \"Production on ESI\")"
+                       + (f": {' and '.join(files)} are set together (the public mode) or not at all (the loopback mode)" if name in files else ""))
         elif kind in ("origin", "origin_host"):
             m = SITE_ORIGIN.fullmatch(value)
             if not m:
                 bad.append(f"{name}={value!r} is not the members' site origin https://<host>:8443 (a host name, port 8443, no path)")
+            elif loopback and m.group(1) != "localhost":
+                bad.append(f"{name}={value!r} with no certificate is refused: the loopback mode's origin is https://localhost:8443 (an internal certificate is made for a name)")
             elif kind == "origin_host":
                 value = m.group(1)
         elif kind == "bind":
@@ -580,8 +589,7 @@ def load_db_command(docker, pin, volume, profile=STAGING) -> str:
 
 
 def restore_command(docker, pin, snapshot, basemap, profile=STAGING) -> str:
-    """The shell command sops exec-env runs for the bundle's own restore (pub-restore.sh), with the four passwords passed by name (SECRET_NAMES only:
-    a profile's other secrets, Keycloak's, never reach the restore)."""
+    """The bundle's own restore (pub-restore.sh) for sops exec-env, the four passwords passed by name (SECRET_NAMES only: Keycloak's never reach it)."""
     env = [a for n in SECRET_NAMES for a in ("--env", n)]
     return "exec " + " ".join(shlex.quote(str(a)) for a in [
         docker, "run", "--pull", "never", "--rm", "--network", profile.load_network, *env, "--volume", f"{snapshot}:/snapshot:ro", "--volume",
@@ -608,10 +616,8 @@ class UserHost:
     def repo_digests(self, ref) -> list[str]:
         """The image's RepoDigests (`name@sha256:<manifest digest>`), what a pull by digest records; its Id is the config digest, never the manifest's."""
         r = self.docker("image", "inspect", "--format", "{{json .RepoDigests}}", ref)
-        if r.returncode != 0:
-            return []
         try:
-            found = json.loads(r.stdout.strip() or "null")
+            found = json.loads(r.stdout.strip() or "null") if r.returncode == 0 else None
         except ValueError:
             return []
         return [str(d) for d in found] if isinstance(found, list) else []
@@ -708,8 +714,7 @@ def fill_volumes(host, release, pin, volume, basemap, snapshot, profile, existin
     """restore_pub's restore once the volumes are safe to write: create the missing ones, start the throwaway load server on them, run
     pub-restore.sh, stop the load server, and remove again a volume this run made and could not fill."""
     for v in made:
-        if host.docker("volume", "create", "--label", f"pgdt.{profile.name}.tag={release['tag']}", "--label", f"pgdt.{profile.name}.run={release['run_id']}",
-                       v).returncode != 0:
+        if host.docker("volume", "create", "--label", f"pgdt.{profile.name}.tag={release['tag']}", "--label", f"pgdt.{profile.name}.run={release['run_id']}", v).returncode != 0:
             raise Stop(f"docker could not create the volume {v}")
     host.docker("rm", "--force", profile.load_db)                        # a throwaway left by an interrupted run; never the served database
     if host.docker("network", "inspect", profile.load_network).returncode != 0:
@@ -729,8 +734,7 @@ def fill_volumes(host, release, pin, volume, basemap, snapshot, profile, existin
             for v in made:
                 host.docker("volume", "rm", v)
     if not ok:
-        raise Stop(f"the restore of {release['run_id']} into {volume} did not end in '{RESTORED}'"
-                   + (f"; the volume(s) this run made were removed ({', '.join(made)})" if made else "") + f": {detail}")
+        raise Stop(f"the restore of {release['run_id']} into {volume} did not end in '{RESTORED}'" + (f"; the volume(s) this run made were removed ({', '.join(made)})" if made else "") + f": {detail}")
     return {"volume": "reused" if volume in existing else "created"}
 
 
@@ -801,8 +805,7 @@ def user_deploy(bundle, stage, host, prober=None, now=_now, profile=STAGING, val
                            served_volume=now_served["volume"] if now_served else None, reuse_volume=reuse_volume)
     entry = {"id": max([e.get("id", 0) for e in entries], default=0) + 1, "at": now(), "action": "deploy", "tag": release["tag"],
              "commit": release["commit"], "run_id": release["run_id"], "images": pins, "volume": volume, "basemap": basemap, "bundle": str(bundle),
-             "volume_state": restored["volume"],
-             "previous": now_served["id"] if now_served else None}
+             "volume_state": restored["volume"], "previous": now_served["id"] if now_served else None}
     return switch(stage, host, entry, now_served, prober, profile, values)
 
 
@@ -813,8 +816,7 @@ def quarantine_name(volume, now) -> str:
 def fingerprint(host, pin, volume) -> str:
     """What a volume holds, computed inside a throwaway container of the release's own pubdb image with the volume read-only: the number of files, their
     bytes, and the sorted sha256 list of every file (paths relative to the volume's root)."""
-    r = host.docker("run", "--pull", "never", "--rm", "--user", "0", "--network", "none", "--entrypoint", "/bin/sh", "--volume", f"{volume}:/v:ro", pin,
-                    "-c", FINGERPRINT)
+    r = host.docker("run", "--pull", "never", "--rm", "--user", "0", "--network", "none", "--entrypoint", "/bin/sh", "--volume", f"{volume}:/v:ro", pin, "-c", FINGERPRINT)
     if r.returncode != 0 or not (r.stdout or "").startswith("files "):
         raise Stop(f"the files of {volume} could not be listed and summed: {(r.stderr or r.stdout or '').strip()[-200:]}")
     return r.stdout
@@ -825,11 +827,9 @@ def copy_volume(host, release, pin, src, dst, profile) -> None:
     sorted sha256 list. Raises Stop on a failure or a difference; `dst` is left for the caller to remove."""
     if host.volume_exists(dst):
         raise Stop(f"the volume {dst} already exists: it is not overwritten")
-    if host.docker("volume", "create", "--label", f"pgdt.{profile.name}.tag={release['tag']}", "--label", f"pgdt.{profile.name}.copy-of={src}",
-                   dst).returncode != 0:
+    if host.docker("volume", "create", "--label", f"pgdt.{profile.name}.tag={release['tag']}", "--label", f"pgdt.{profile.name}.copy-of={src}", dst).returncode != 0:
         raise Stop(f"docker could not create the volume {dst}")
-    r = host.docker("run", "--pull", "never", "--rm", "--user", "0", "--network", "none", "--entrypoint", "/bin/sh", "--volume", f"{src}:/from:ro",
-                    "--volume", f"{dst}:/to", pin, "-c", "cp -a /from/. /to/")
+    r = host.docker("run", "--pull", "never", "--rm", "--user", "0", "--network", "none", "--entrypoint", "/bin/sh", "--volume", f"{src}:/from:ro", "--volume", f"{dst}:/to", pin, "-c", "cp -a /from/. /to/")
     if r.returncode != 0:
         raise Stop(f"the copy of {src} to {dst} failed: {(r.stderr or r.stdout or '').strip()[-200:]}")
     a, b = fingerprint(host, pin, src), fingerprint(host, pin, dst)

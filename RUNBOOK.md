@@ -265,7 +265,7 @@ examples only (`<profile>` is that account's user profile folder, `<user>` its n
 | setting | Windows account | Ubuntu (WSL) account |
 |---|---|---|
 | `DT_BACKUP_DIR` | `D:\backup\lab_database` (no nightly writer since 2026-12-01; its archives are kept) | `/mnt/d/backup/lab_database_wsl` (no nightly backup since #744; its archives are kept, and the off-site copy of the transition backups writes its log there) |
-| `DT_PUB_BACKUP_DIR` | `D:\backup\pgdt_pub` (no nightly writer; its archives are kept) | `/mnt/d/backup/pgdt_pub_wsl` (nightly, the WSL timer of the transition backups, until #468's rollback window ends) |
+| `DT_PUB_BACKUP_DIR` | `D:\backup\pgdt_pub` (no nightly writer; its archives are kept) | `/mnt/d/backup/pgdt_pub_wsl` (nightly, the WSL timer of the transition backups, until #744's retirement of the Windows site) |
 | `PGDT_BACKUP_ENV_FILE` | `<profile>\Workspace\lab_database\.env` | `/mnt/c/Users/<user>/Workspace/lab_database/.env` |
 | `DT_KEYCLOAK_BACKUP_DIR` | `D:\backup\keycloak` (backups by hand before a gateway change) | `/mnt/d/backup/keycloak_wsl` (no nightly writer since its WSL timer retired on 2026-12-21; its archives are kept) |
 | `DT_WATCHDOG_DIR` | `D:\backup\watchdog` | |
@@ -534,7 +534,7 @@ pg_restore -U postgres -d <db> -j 4 <db>_<stamp>.dump             # the owners c
 (`conf/deploy/systemd/prd`), which pings `pgdt-pub-backup-prd` from its unit. Until #468 the members' site
 serves the Windows host's `pgdt_pub`, so that store is backed up on the Windows host, at 02:50, by `pgdt-pub-backup-wsl`, a WSL timer of the
 transition backups (`conf/deploy/host_tasks.yaml`, wsl_timers), into the WSL account's own folder, pinging `pgdt-pub-backup-wsl`. That
-timer retires after the #468 cut-over plus its rollback window ("The outside dead-man switch (Healthchecks.io)", The free plan's limit).
+timer retires at #744's retirement of the Windows site ("The outside dead-man switch (Healthchecks.io)", The free plan's limit).
 
 **What is backed up.** One 7-Zip archive per run, `<DT_PUB_BACKUP_DIR>/pgdt_pub_YYYYMMDD_HHMMSS.7z`,
 the newest 14 kept. Inside, with file names encrypted (`-mhe=on`): `pgdt_pub_<stamp>.dump`
@@ -659,7 +659,7 @@ run prunes another's copies (a kind not named is neither copied nor pruned):
 |---|---|---|
 | `pgdt-offsite-backup` of `pgdt-svc` on ESI (`conf/deploy/systemd/svc`; "The data platform on ESI"), from `~/pgdt/repo` with the rclone of `~/.local/bin` | `warehouse,airflow`: the warehouse of record and Airflow's metadata database | that account's Airflow database backup (03:15, a 30-minute limit) |
 | `pgdt-prd-offsite-backup` of `pgdt-prd` on ESI (`conf/deploy/systemd/prd`; "Production on ESI"), from `~/pgdt/repo` with the rclone of `~/.local/bin`, into its own `PGDT_OFFSITE_FOLDER`; it pings `pgdt-offsite-backup-prd` | `pub,keycloak`: the production publication database and the production Keycloak | that account's publication backup (02:50, a 3-hour limit) |
-| `pgdt-offsite-backup-wsl` of the WSL account (wsl_timers, the transition backups, until the #468 cut-over plus its rollback window), from that account's clone, into its own `PGDT_OFFSITE_FOLDER`; it pings `pgdt-offsite-backup-wsl` | `pub,keycloak`: the Windows host's `pgdt_pub`, and the `lan` Keycloak's last archive, already on the remote (its timer retired on 2026-12-21) | the WSL publication backup (02:50) |
+| `pgdt-offsite-backup-wsl` of the WSL account (wsl_timers, the transition backups, until #744's retirement of the Windows site), from that account's clone, into its own `PGDT_OFFSITE_FOLDER`; it pings `pgdt-offsite-backup-wsl` | `pub,keycloak`: the Windows host's `pgdt_pub`, and the `lan` Keycloak's last archive, already on the remote (its timer retired on 2026-12-21) | the WSL publication backup (02:50) |
 
 First each run asks rclone what the remote
 is, and stops before any upload when rclone is older than 1.67, when the remote is not in the configuration, or when the remote offers no hash
@@ -937,7 +937,7 @@ by hand, outside `local.checks`, gets its channel by hand when it is created. Wh
 | `pgdt-warehouse-pitr-check-svc` | the same, from `pgdt-warehouse-pitr-check` (hourly at :20) of `pgdt-svc` | 1 hour, 2 h | `pgbackrest check` and the freshness judge (`check_backup_fresh.py --pgbackrest`) passed: the newest backup is at most 26 h old, the newest full at most 8 days, and WAL archiving works. It carries the outcome of the full, diff and incr backups, which have no check of their own, so a failed or missing backup of any type shows here. While the full backup runs, the unit skips `pgbackrest check` (one journal line) and stays green |
 | `pgdt-restore-drill-svc` | the same, from `pgdt-restore-drill` (Sunday 06:00) | 7 days, 14 h (past the unit's 12-hour limit) | the weekly point-in-time restore began and ended clean, with the development database's dump; the journal has the RTO, the RPO and the dump's line |
 | `pgdt-keycloak-backup-prd`, `pgdt-pub-backup-prd`, `pgdt-offsite-backup-prd` | the units of the systemd user timers `pgdt-prd-keycloak-backup` (01:45), `pgdt-prd-pub-backup` (02:50) and `pgdt-prd-offsite-backup` (04:00) of the production account `pgdt-prd`: start, then success or `fail` by `$SERVICE_RESULT`, as the `-svc` units | 1 day, 1 h (the publication backup and the off-site copy 3.5 h, past their units' 3-hour limit) | the production Keycloak's backup, the backup of `pgdt_pub_prd`, or the off-site copy of the kinds `pub` and `keycloak`, began and ended clean; a `/fail` carries no reason, which is in `archive_keycloak.log` or `archive_offsite.log` in `~/pgdt/logs`, or the publication backup's journal. Until `pgdt-prd` has its remote (#468), its off-site copy stops at its preflight. The URL files are in `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`. `pgdt-offsite-backup-prd` is created when the `-wsl` checks of the transition backups are deleted (The free plan's limit, below) |
-| `pgdt-pub-backup-wsl`, `pgdt-offsite-backup-wsl` (held by hand, outside `local.checks`) | the WSL timers of the transition backups (`conf/deploy/host_tasks.yaml` wsl_timers): the publication backup's unit (start, then success or `fail` by `$SERVICE_RESULT`) and `archive_warehouse.py offsite --healthcheck` | 1 day, as set on the account | the Windows host's `pgdt_pub`, the store the members' site serves until #468, was backed up, or the newest archives copied off-site, clean. They retire after the #468 cut-over plus its rollback window (The free plan's limit, below) |
+| `pgdt-pub-backup-wsl`, `pgdt-offsite-backup-wsl` (held by hand, outside `local.checks`) | the WSL timers of the transition backups (`conf/deploy/host_tasks.yaml` wsl_timers): the publication backup's unit (start, then success or `fail` by `$SERVICE_RESULT`) and `archive_warehouse.py offsite --healthcheck` | 1 day, as set on the account | the Windows host's `pgdt_pub`, the store the members' site serves until #468, was backed up, or the newest archives copied off-site, clean. They retire at #744's retirement of the Windows site (The free plan's limit, below) |
 | `pgdt-check-results-prd` | the unit of the systemd user timer `pgdt-prd-check-results` (04:30) of the production account `pgdt-prd`: start, then success or `fail` by `$SERVICE_RESULT`, as the `-svc` units | 1 day, 1 h | the restore check of `pgdt_pub_prd` passed, and its rows and every file of the landing folder are in its `metadata.check_result` ("Production on ESI", "Check results"); the URL file is in `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR` |
 | `pgdt-watchdog-databases`, `-exposure` | `governance/watchdog.py`, from `PGDT_DatabaseWatchdog` (declared in `host_tasks.yaml`, registered since 2026-11-27; "The database watchdog") | 600 s, 1,200 s | that check of the watchdog found nothing; a `/fail` ping carries what it found |
 
@@ -1003,14 +1003,13 @@ still pinged (`liveness_ping.WSL_UNTIL_EXIT`): their WSL timers (`wsl_timers`) a
 enabled and back up the members' site's `pgdt_pub` on the Windows
 host, and deleting a check a live backup of the serving site pings would hide that
 backup's failure. **The serving site is watched at every point**: these checks stay
-until the #468 cut-over plus its rollback window, while the Windows site is the
-way back, and the `-prd` checks watch ESI's site from the switch on. `pgdt-keycloak-backup-wsl`
+until #744's retirement of the Windows site (stopped since 2026-12-19), and the `-prd` checks watch ESI's site. `pgdt-keycloak-backup-wsl`
 retired on 2026-12-21 with its timer, the Windows site and its Keycloak having stopped ("Host tasks").
 
 **The count.** Once step 2 below is done, the account holds the 13 of `local.checks` less one, and the two
 `-wsl` checks: 14 of 20. The one left out until the transition backups retire is
 `pgdt-offsite-backup-prd`: it cannot go green before #468 gives `pgdt-prd` its remote,
-and during the rollback window the Lead reads `pgdt-prd-offsite-backup`'s result on
+and until then the Lead reads `pgdt-prd-offsite-backup`'s result on
 the host instead (`systemctl --user --failed` as `pgdt-prd`). Nothing in
 `infra/terraform/healthchecks` deletes a check (`prevent_destroy` guards them), so the
 Lead deletes by hand in Healthchecks, **before** each apply:
@@ -1035,8 +1034,8 @@ Lead deletes by hand in Healthchecks, **before** each apply:
    Copy `alerting-svc.url` (mode 0600) into the folder `pgdt-svc`'s `PGDT_HEALTHCHECKS_DIR`
    names. Alertmanager reads it at each send, so the next `PgdtWatchdog` delivery (within
    5 minutes) is the check's first ping; no restart is needed.
-3. **After the #468 cut-over plus its rollback window** (the transition backups' retire
-   condition; `docs/runbook/members_site_cutover.md`, phase 3): disable the two WSL
+3. **At #744's retirement of the Windows site** (the transition backups' retire
+   condition; `docs/runbook/members_site_cutover.md`, The transition backups): disable the two WSL
    timers, delete `pgdt-pub-backup-wsl` and
    `pgdt-offsite-backup-wsl`, run `plan` and `apply` again with `TF_VAR_deferred_checks`
    unset (the account then holds 13 of 20), copy `offsite-backup-prd.url` into `pgdt-prd`'s
@@ -1429,8 +1428,8 @@ The Operator's hand step, once; no agent runs it. Until it is done, 8443 runs fr
 
 ## The long-lived services (2026-11-14)
 
-`api_lan` (127.0.0.1:8001, the members' site rollback upstream) runs as the scheduled task `PGDT_Svc_ApiLan`, with a 5-minute keep-alive
-trigger; it retires with the old rollback ("Retire the outside copies", step 6). A stop is deliberate until the next `-Start`: `register_services.ps1 -Stop` disables the task and then stops it, and `-Start` enables it
+`api_lan` (127.0.0.1:8001) was the retired Windows members' site's rollback upstream, run by the scheduled task `PGDT_Svc_ApiLan` with a
+5-minute keep-alive trigger. The task is disabled since that site stopped on 2026-12-19 (declared `enabled: false`), and #744 unregisters it. A stop is deliberate until the next `-Start`: `register_services.ps1 -Stop` disables the task and then stops it, and `-Start` enables it
 and starts it. Never stop it with `Stop-ScheduledTask` alone: the keep-alive starts it again at the next 5-minute mark (2026-11-14 11:10, during the copy-only reopen
 of the publication run). Whoever stops it for a window checks that 8001 stays free for longer than one mark before relying on it.
 
@@ -1605,8 +1604,8 @@ shows as `live only` until it is unregistered on its host (`config.cmd remove`) 
 
 The Windows host's scheduled tasks are declared in `conf/deploy/host_tasks.yaml`: trigger, account and logon type, run level, time limit,
 each action, and the Healthchecks check a run pings. Of the WSL systemd timers it declared beside them, the two of the transition
-backups remain (`wsl_timers`: the publication backup of the members' site and the off-site copy) until the #468 cut-over
-plus its rollback window; they are shape-checked, never rendered or compared ("The outside dead-man switch (Healthchecks.io)", The
+backups remain (`wsl_timers`: the publication backup of the members' site and the off-site copy) until #744's retirement of the Windows site;
+they are shape-checked, never rendered or compared ("The outside dead-man switch (Healthchecks.io)", The
 free plan's limit). The rest retired with the Windows exit (#744). `tests/unit/test_host_tasks.py` holds the file's shape and placeholders (host settings, never a path), and that every check of
 `infra/terraform/healthchecks` is pinged by a declared task or timer or listed as pending. CI cannot read the host, so the Lead
 compares it after any change to a task. Read-only, no elevation, from the main checkout, with `PGDT_JOBS_CHECKOUT`, `PGDT_OPS_CHECKOUT`
@@ -2554,7 +2553,7 @@ The members' site moves to the ESI server as a second copy of "Staging on ESI": 
 production deploy profile (`--environment production`), under its own account `pgdt-prd`, with Keycloak on its own PostgreSQL. This
 section says only what differs. Every step it does not name is staging's, with `pgdt-prd` for `pgdt-stg`, `~/pgdt/production` for
 `~/pgdt/staging`, `production.sops.env` for `staging.sops.env`, `--role prd` on `install_user_env.sh` and `--environment production`
-on every `staging_deploy.py` command. Until the cut-over, the members' site on the Windows host is unchanged.
+on every `staging_deploy.py` command.
 
 **The verified path from GHCR (#1414, #1391).** `staging_deploy.py images --environment production --release grid-X.Y.Z` serves the
 API and web images of a grid promotion by GHCR digest. Nobody types a reference: the promotion's plan resolves the two references from
@@ -2573,8 +2572,8 @@ The host needs the `gh` CLI for `gh attestation verify`.
 | | staging (`pgdt-stg`) | production (`pgdt-prd`) |
 |---|---|---|
 | units | `pgdt-stg-pubdb`, `pgdt-stg-api`, `pgdt-stg-web` (`stg_host_services`, `--role stg`) | `pgdt-prd-pubdb` (its container is `pgdt_pub_prd`, the name the backup admits), `pgdt-prd-api`, `pgdt-prd-web`, and the Keycloak units `pgdt-prd-kcdb` and `pgdt-prd-keycloak` (`prd_host_services`) |
-| listener | 127.0.0.1:18443, Caddy's internal CA | port 8443 on the address of the host setting `PGDT_MEMBERS_SITE_ADDRESS`, which `conf/gateway/preflight.py` must admit; the site's own certificate. Nothing listens on the loopback |
-| origin and probe | https://localhost:18443: `/api/v1/copy` and `/` | the host setting `PGDT_MEMBERS_SITE_ORIGIN` (https://<members-site-host>:8443, never written in the repository): the same two and the Keycloak sign-in page (`promote.PROBE_PATHS`), connected to `PGDT_MEMBERS_SITE_ADDRESS` with the origin's host name for TLS and `Host` (as `curl --resolve`) |
+| listener | 127.0.0.1:18443, Caddy's internal CA | two modes, switched by the host settings `PGDT_MEMBERS_SITE_CERT` and `PGDT_MEMBERS_SITE_KEY`. Loopback (both unset, until the UPKI certificate): 127.0.0.1:8443, Caddy's internal CA, for the team only. Public (both set): port 8443 on the address of the host setting `PGDT_MEMBERS_SITE_ADDRESS`, which `conf/gateway/preflight.py` must admit; the site's own certificate |
+| origin and probe | https://localhost:18443: `/api/v1/copy` and `/` | the host setting `PGDT_MEMBERS_SITE_ORIGIN`: loopback, https://localhost:8443 (an internal certificate is made for a name); public, https://<members-site-host>:8443, never written in the repository. The probe asks the same two and the Keycloak sign-in page (`promote.PROBE_PATHS`), connected to the bind address (127.0.0.1, or `PGDT_MEMBERS_SITE_ADDRESS`) with the origin's host name for TLS and `Host` (as `curl --resolve`) |
 | secrets | the four database passwords | those four and `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD`; none shared with staging or the Windows host |
 | timers | the housekeeping two | and the unit files of `conf/deploy/systemd/prd` (decision 0079): the Keycloak backup (01:45), the publication backup (02:50), the off-site copy (04:00) and the check results (04:30), enabled by their `[Install]`; the restic backups of Keycloak (02:05) and the publication database (02:30) and the restic check (Sunday 05:00), written disabled until the Lead's first run by hand ("restic for the small stores") |
 
@@ -2596,11 +2595,16 @@ The account's host env file `~/.config/pgdt/host.env` (from `conf/deploy/host.en
 `PGDT_BACKUP_ENV_FILE`, and the off-site copy's settings with `PGDT_OFFSITE_KINDS=pub,keycloak` and a `PGDT_OFFSITE_FOLDER` of this
 account's own: the WSL host copies the same two kinds until it retires, and two writers in one folder would prune each other.
 
-**The certificate.** The Lead places the site's certificate (the leaf, then its chain) and its key in files of this account, the key
-with mode 0600, and names their absolute paths in `PGDT_MEMBERS_SITE_CERT` and `PGDT_MEMBERS_SITE_KEY`. No agent opens either file.
+**The certificate.** Its presence is the switch between the two modes; there is no other setting or flag. Until the ESI
+administrator opens TCP 8443 and the UPKI certificate is issued (#468), production runs in the loopback mode: `PGDT_MEMBERS_SITE_CERT`,
+`PGDT_MEMBERS_SITE_KEY` and `PGDT_MEMBERS_SITE_ADDRESS` empty (or the address 127.0.0.1) and `PGDT_MEMBERS_SITE_ORIGIN=https://localhost:8443`.
+The deploy writes the bind 127.0.0.1 and two empty certificate paths into the served file, and `pgdt-prd-web` then takes
+`GATEWAY_TLS=internal`, Caddy's local CA, with no mount; the team reaches it through `ssh -N -L 8443:127.0.0.1:8443`. For the public
+mode the Lead places the site's certificate (the leaf, then its chain) and its key in files of this account, the key with mode 0600,
+and names their absolute paths in `PGDT_MEMBERS_SITE_CERT` and `PGDT_MEMBERS_SITE_KEY`. No agent opens either file. Then
 `staging_deploy.py --environment production` refuses to deploy or roll back until the address is admitted and both paths are files,
-the key this account's alone; it hands the proxy unit the paths, which mounts the two files read-only. Until a certificate is issued
-for the server's name, production is not deployed.
+the key this account's alone; it hands the proxy unit the paths, which mounts the two files read-only. It refuses, before anything
+changes, an address with no certificate, one of the two files without the other, and a loopback origin whose host is not `localhost`.
 
 **Keycloak.** The two images are pulled once, by the digests of the `keycloak-db` and `keycloak` services of
 `conf/gateway/compose.yaml`, which the units take (`--pull never` makes a missing one an error), and the database volume is made once:
@@ -2635,22 +2639,21 @@ an existing database volume that is not the served one (a failed deploy leaves o
 last served from it, the "xlog flush request ... is not satisfied" failure. Remove the volume (`docker volume rm`) and deploy again,
 or, once it is certain nothing mounts it and its content is wanted, pass `--reuse-volume` to `bundle`.
 
-**The rollback window.** For 14 days after the cut-over the Windows members' site is kept as it is: no change to it, its volumes kept,
-and no invitation on either host, since an account made on one would be missing on the other. The way back for the move is to point
-the members back to the Windows site. After 14 days with the service levels met ("Service levels"), the Lead retires the Windows
-members' site; removing its volumes is a one-way door. The cut-over itself, from the parallel run through the switch to the way back,
-and the project lead's open decisions for it, are the sheet [`docs/runbook/members_site_cutover.md`](docs/runbook/members_site_cutover.md).
+**The cut-over** from the loopback to the members, and the project lead's open decisions for it, are the sheet
+[`docs/runbook/members_site_cutover.md`](docs/runbook/members_site_cutover.md). The Windows members' site has been stopped since
+2026-12-19 and is no way back; #744 retires it, and removing its volumes is a one-way door there.
 
 **The cut-over is not done** (#468) until the three `-prd` checks `pgdt-pub-backup-prd`, `pgdt-keycloak-backup-prd` and
 `pgdt-check-results-prd` exist in Healthchecks and each has pinged once. The fourth, `pgdt-offsite-backup-prd`, takes a slot of the `-wsl` checks of
-the transition backups when the rollback window ends ("The outside dead-man switch (Healthchecks.io)", The free plan's limit, step 2).
+the transition backups at #744's retirement of the Windows site ("The outside dead-man switch (Healthchecks.io)", The free plan's limit, step 2).
 
 **Check it.**
 
 ```bash
 systemctl --user status pgdt-prd-pubdb.service pgdt-prd-api.service pgdt-prd-web.service pgdt-prd-kcdb.service pgdt-prd-keycloak.service
-docker ps --format '{{.Names}} {{.Ports}}'                         # five containers; only pgdt-prd-web publishes, on the site address, port 8443
-curl -s -o /dev/null -w '%{http_code}\n' "$(. ~/pgdt/repo/conf/deploy/host_env.sh; pgdt_setting PGDT_MEMBERS_SITE_ORIGIN)/api/v1/copy"   # 200, with the certificate verified
+docker ps --format '{{.Names}} {{.Ports}}'                         # five containers; only pgdt-prd-web publishes, port 8443 on the served bind
+curl -sk -o /dev/null -w '%{http_code}\n' https://localhost:8443/api/v1/copy   # loopback mode: 200 (-k: Caddy's internal CA)
+curl -s -o /dev/null -w '%{http_code}\n' "$(. ~/pgdt/repo/conf/deploy/host_env.sh; pgdt_setting PGDT_MEMBERS_SITE_ORIGIN)/api/v1/copy"   # public mode: 200, with the certificate verified
 ~/pgdt/repo/.venv/bin/python ~/pgdt/repo/db/archive_keycloak.py prd --check   # the backup finds both Keycloak containers by their labels
 ```
 
@@ -2740,7 +2743,7 @@ expired copy is removed by running `expire --apply` by hand.
 **Retire condition.** Production on ESI retires when the members' site moves to another host. Then: `systemctl --user disable --now`
 its units and timers, and one pull request removes `conf/deploy/systemd/prd` and `prd_host_services`, the role `prd` of
 `install_user_env.sh` and `governance/host_tasks.py`, the `production` profile of `staging_deploy.py`, `conf/gateway/env/prd.env`,
-`prd` from `check_backup_fresh.KEYCLOAK_STACKS`, this section and the glossary rows of the production account and the rollback window.
+`prd` from `check_backup_fresh.KEYCLOAK_STACKS`, this section and the glossary row of the production account.
 
 ## Development database on ESI (2026-12-03)
 
@@ -3928,7 +3931,7 @@ warehouse"), and the warehouse of record is `pgdt-db` of `pgdt-svc`, on 127.0.0.
 - **Healthchecks.** The ESI backup units ping `warehouse-backup-svc`, `airflow-db-backup-svc` and `offsite-backup-svc`, the
   pgBackRest check unit `warehouse-pitr-check-svc` (which carries the outcome of the full, diff and incr backups) and the drill
   `restore-drill-svc`, from URL files the Lead copies into the account ("The record upgrade, as `pgdt-svc`").
-  The WSL warehouse backup's check is retired; the `-wsl` checks of the transition backups stay until the #468 cut-over plus its rollback window
+  The WSL warehouse backup's check is retired; the `-wsl` checks of the transition backups stay until #744's retirement of the Windows site
   ("The outside dead-man switch", The free plan's limit).
 - **Open**: the warehouse of record's archives are not sealed, and the pgBackRest timers and the restore drill are written disabled until the Lead has applied "Point-in-time recovery of the warehouse (pgBackRest)".
 
