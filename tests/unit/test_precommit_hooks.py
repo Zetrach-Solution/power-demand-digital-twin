@@ -656,12 +656,15 @@ def test_the_hooks_read_the_three_kinds_of_migration_file_and_nothing_else(path,
 
 def test_the_exclude_list_is_the_old_files_with_their_own_transaction_at_or_below_flyway_s_baselines():
     """History, and it only shrinks: each entry is one tracked file that Flyway never runs (a rollback file, or a version at or below its
-    configuration's baselineVersion), so its checksum forbids the edit; a new file beside it is read."""
+    configuration's baselineVersion), so its checksum forbids the edit; a new file beside it is read. A deleted file's line warns, as above (#962)."""
     base = {name: int(tomllib.loads((ROOT / "db" / "flyway" / f"{name}.toml").read_text(encoding="utf-8"))["flyway"]["baselineVersion"])
             for name in ("warehouse", "pub")}
     paths = listed(SQUAWK, 0)
     assert paths and len(set(paths)) == len(paths)
     for path in paths:
+        if path not in MIGRATION_FILES and not (ROOT / path).exists():
+            warnings.warn(f"{SQUAWK['id']}: {path} is gone: its exclude line is stale", stacklevel=1)
+            continue
         assert path in MIGRATION_FILES and not reads(SQUAWK, path) and reads(NOT_IN_TXN, path), path
         m = re.fullmatch(r"db/(pub/migrate_pub_|migrate_)(\d+)_[^/]+\.sql", path)
         assert path.startswith("db/rollback/") or int(m.group(2)) <= base["pub" if m.group(1).startswith("pub") else "warehouse"], path
