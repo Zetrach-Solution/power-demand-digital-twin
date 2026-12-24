@@ -150,7 +150,6 @@ vars:
     warehouse:
       # estimates: the schema of source('estimates'), the warehouse's estimates schema (dt.db.client.ESTIMATES_SCHEMA)
       canonical:
-        source_catalog: estimation
         v_flow_canon: estimation
       digital_twin:
         v_latest_demand: platform

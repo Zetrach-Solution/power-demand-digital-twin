@@ -2422,6 +2422,16 @@ def test_the_substation_mesh_is_a_materialized_view_dbt_never_replaces_with_one_
                 if re.search(r"source\(\s*'canonical_mesh'", f.read_text(encoding="utf-8"))]
 
 
+def test_the_source_documents_are_read_under_one_name_the_seeds():
+    """One name per concept (#2120): the reader view canonical.source_catalog and its reader model are gone, so the register's source documents are
+    read as the seed source_catalog (dbt_prod.source_catalog) alone; no dbt SQL or YAML names the old view."""
+    assert not (DBT / "models" / "reader_views" / "reader_source_catalog.sql").exists()
+    assert "source_catalog" not in _text("models/reader_views/_reader_views__models.yml")
+    assert (DBT / "seeds" / "source_catalog.csv").exists()
+    assert not [f.name for f in [*DBT.glob("models/**/*.sql"), *DBT.glob("models/**/*.yml"), *DBT.glob("tests/**/*.sql"), *DBT.glob("macros/**/*.sql")]
+                if re.search(r"canonical\.source_catalog|reader_source_catalog", f.read_text(encoding="utf-8"))]
+
+
 def test_a_change_of_the_substation_mesh_sql_is_seen_because_a_build_does_not_apply_it():
     """As for station_features: an edit of models/substation_mesh.sql never reaches dbt_prod by a build, so dbt_prod.substation_mesh would go on showing the
     old rows. The SQL, comments and spacing aside, is pinned here: a change of it ships with dbt run --full-refresh -s substation_mesh+, which rebuilds

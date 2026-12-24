@@ -29,7 +29,8 @@ SCHEMAS = ["canonical", "grid", "public_data", "staging"]
 HISTORICAL = {"062", "063", "064", "066", "067", "069", "070", "071"}
 # A view of the fourteen whose reader model a later change deleted, with the migration that dropped the view: this file is history and still names it
 # (the pattern of DROPPED_LATER in test_migrate_065.py).
-DROPPED_LATER = {"staging.fit_pv_city_solar": "202612242000", "canonical.substation_mesh": "202612242110"}
+DROPPED_LATER = {"staging.fit_pv_city_solar": "202612242000", "canonical.substation_mesh": "202612242110",
+                 "canonical.source_catalog": "202612250001"}
 
 
 def _code(sql):

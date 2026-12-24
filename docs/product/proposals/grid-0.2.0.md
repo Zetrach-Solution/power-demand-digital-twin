@@ -64,11 +64,11 @@ DROP: does not move.
 | Map: accuracy badges, measured-backed rings | DROP | — | They read `validation.*` truth | Replaced by a grade per value |
 | Map: KPI strip | DROP | — | Typed and computed figures | — |
 | **Integrated analysis tab:** an iframe of the studio | MERGE (see the studio below) | — | — | — |
-| **Register tab:** list with filters | KEEP, re-sorted | A, D, F: "which substations, in my area, as a list I can cite" | `canonical.haihen_roster`, `canonical.source_catalog` | Sorted by what a client asks (area, then net flow or PV), not by internal number |
+| **Register tab:** list with filters | KEEP, re-sorted | A, D, F: "which substations, in my area, as a list I can cite" | `canonical.haihen_roster`, `dbt_prod.source_catalog` | Sorted by what a client asks (area, then net flow or PV), not by internal number |
 | Register: "measured mean" and "APE" columns | DROP | — | They read validation truth | Replaced by a shape-error grade from the validator (panel rank 4); a claims change |
 | Register: CSV download | MERGE into data-platform export | B, D, E, F: "export, stable ids, licence" (panel rank 2) | data-platform | Stable ids; a licence, which is the project lead's decision |
 | Register: service area × voltage pivot | DROP | Nobody asked for it | — | — |
-| Register: source registry | KEEP | F: provenance | `canonical.source_catalog` | None |
+| Register: source registry | KEEP | F: provenance | `dbt_prod.source_catalog` | None |
 | **Accuracy check tab:** per-station actual vs estimate, accuracy table | DROP from the client product | — | Validation truth (`validation.tepco_bank_fy2024_full`, `validation.flow_lt_truth`) | Stays on the internal page. Clients get the validation account and the grade |
 | **Consistency tab:** our area totals against published statistics | KEEP | A, B, F: "does it add up to what the utility publishes" | Published statistics, compared after the estimate (`dt/validate/coverage_reconcile.py`); never an input | The figures come from `capture_fy2024` in key_numbers, not typed. The PV row is relabelled: it is not pv1 |
 | Consistency: typed ranges | DROP | — | — | — |
