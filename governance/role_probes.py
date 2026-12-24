@@ -50,8 +50,7 @@ PROJECTION = "pgdt_projection"
 # Decision 0065: a login role holds its privileges through its layer's NOLOGIN group role, which it joins with INHERIT (db/migrate_078, 079, 081),
 # and holds no privilege of its own but what it owns and DECLARED_DIRECT: dbt_dev_runner's on dbt_dev (migrate_081), dbt_runner's on the reader schemas (migrate_202612181610; dbt/grants.yml).
 LAYERS = {PLAT: "pgdt_ingest", CI_RO: "pgdt_read", OPS_RO: "pgdt_read", VERIFY_RO: "pgdt_read", "dbt_runner": "pgdt_transform", "dbt_dev_runner": "pgdt_transform"}
-# What the five publication extracts read (db/pub/build_values.sql and the four db/pub/*_input.sql): pgdt_ops_ro reads each through pgdt_read.
-# Since #2101 they select their runs by champion (canonical.v_champion_run, migrate_202612250000), and none reads the run register.
+# What the five publication extracts read (db/pub/build_values.sql, db/pub/*_input.sql; runs by champion since #2101): pgdt_ops_ro reads each through pgdt_read.
 EXTRACT_READS = ("canonical.haihen_roster", "canonical.mesh_substation_allocation", "canonical.substation_voronoi", "canonical.v_champion_run",
                  f"{ESTIMATES}.estimated_demand_fy2024", f"{ESTIMATES}.substation_master", "public_data.census_mesh_1km", "public_data.jepx_spot", "validation.station_key_map")
 DECLARED_DIRECT = {"dbt_dev_runner": ("schema dbt_dev",), "dbt_runner": ("schema canonical", "schema grid", "schema public_data", "schema staging")}
