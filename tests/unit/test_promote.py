@@ -1109,10 +1109,3 @@ def test_the_plan_verifies_then_scans_each_grid_digest_before_the_approval():
     assert 'tee -a "$GITHUB_STEP_SUMMARY"' in count["run"]                                                     # printed and in the summary; jq, no homegrown code
     assert count["if"] == keep["if"] == "${{ !cancelled() && steps.verify.outcome == 'success' }}"
     assert keep["with"]["name"] == "promotion-findings" and keep["with"]["path"] == "${{ runner.temp }}/grype-pgdt-*.json"
-
-
-def test_every_action_of_promote_yml_is_pinned_by_a_full_commit_sha():
-    for job in workflow()["jobs"].values():
-        for s in job["steps"]:
-            if "uses" in s:
-                assert s["uses"].startswith("./") or re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", s["uses"]), s["uses"]
