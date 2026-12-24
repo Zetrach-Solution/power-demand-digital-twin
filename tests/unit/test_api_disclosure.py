@@ -844,7 +844,8 @@ def test_a_back_channel_logout_ends_the_session_at_the_api_and_its_next_request_
     path, logout = f"/v1/stations/{Z1}/headroom", api.BACKCHANNEL_LOGOUT_PATH
     assert call(app, path, query="kind=reverse", headers=bearer)["status"] == 200
     for body, headers in ((urlencode({"logout_token": "not.a.token"}), form), (urlencode({"logout_token": logout_token()}), {}),
-                          (urlencode([("logout_token", logout_token())] * 2), form), (b"", form)):
+                          (urlencode([("logout_token", logout_token())] * 2), form), (b"", form),
+                          (urlencode({"logout_token": logout_token(headers={"kid": "k1"})}), form)):
         got = call(app, logout, method="POST", headers=headers, body=body.encode() if isinstance(body, str) else body)
         assert got["status"] == 400 and rows[-1]["refusal"] == "logout-token-invalid" and len(ended) == 0
     got = call(app, logout, method="POST", headers=form, body=urlencode({"logout_token": logout_token()}).encode())

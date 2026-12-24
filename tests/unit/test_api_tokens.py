@@ -235,13 +235,13 @@ class Clock:
         return self.now
 
 
-def logout_token(claims=None, key=KEY, drop=()):
-    body = {"iss": ISSUER, "aud": sessions.LOGOUT_AUDIENCE, "iat": int(time.time()), "jti": "j1", "sid": "s1", "sub": "u1",
+def logout_token(claims=None, key=KEY, drop=(), headers=None, age=0):
+    body = {"iss": ISSUER, "aud": sessions.LOGOUT_AUDIENCE, "iat": int(time.time()) - age, "jti": "j1", "sid": "s1", "sub": "u1",
             "events": {sessions.LOGOUT_EVENT: {}}}
     body.update(claims or {})
     for k in drop:
         body.pop(k, None)
-    return jwt.encode(body, key, algorithm="RS256", headers={"kid": "k1", "typ": "logout+jwt"})
+    return jwt.encode(body, key, algorithm="RS256", headers=headers if headers is not None else {"kid": "k1", "typ": "logout+jwt"})
 
 
 def ended_verifier(clock=None):
@@ -290,11 +290,45 @@ def test_a_logout_token_naming_only_the_subject_ends_the_tokens_issued_before_it
     (lambda: logout_token(drop=["sid", "sub"]), "subject"),
     (lambda: make({"sid": "s1"}), "invalid"),            # an access token is not a logout token: aud is the API, and it has no events
     (lambda: "not.a.token", "invalid"),
+    (lambda: logout_token(headers={"kid": "k1"}), "typ"),                                      # ASVS 5.0 V10.5.5: an untyped token
+    (lambda: logout_token(headers={"kid": "k1", "typ": "JWT"}), "typ"),
+    (lambda: logout_token({"aud": "pgdt-web"}, drop=["events"], headers={"kid": "k1", "typ": "JWT"}), "invalid"),   # Keycloak's ID-token shape
+    (lambda: logout_token(age=121 + int(tokens.LEEWAY_SECONDS)), "stale"),
 ])
 def test_a_logout_token_is_validated_as_section_2_6_requires_and_a_refused_one_records_nothing(token, why):
     ended, verifier, logout = ended_verifier()
     assert logout.accept(token()) == why and len(ended) == 0
     assert verifier.verify(make({"sid": "s1"}))[1] is None
+
+
+@pytest.mark.parametrize("token", [
+    lambda: logout_token(headers={"kid": "k1", "typ": "application/logout+jwt"}),
+    lambda: logout_token(headers={"kid": "k1", "typ": "LOGOUT+JWT"}),
+    lambda: logout_token(age=119),
+])
+def test_a_logout_token_typed_either_way_in_any_case_and_younger_than_two_minutes_is_accepted(token):
+    ended, _, logout = ended_verifier()
+    assert logout.accept(token()) is None and len(ended) == 1
+
+
+def test_a_replayed_logout_token_is_refused_stale_and_records_nothing_new():
+    clock = Clock(int(time.time()))
+    ended, _, logout = ended_verifier(clock)
+    token = logout_token(drop=["sid"], claims={"iat": int(clock.now)})
+    assert logout.accept(token) is None
+    before = dict(ended._entries)
+    clock.now += 200
+    assert logout.accept(token) == "stale" and ended._entries == before
+
+
+def test_the_age_bound_is_two_minutes_plus_the_leeway_to_the_second():
+    clock = Clock(int(time.time()))
+    _, _, logout = ended_verifier(clock)
+    token = logout_token(claims={"iat": int(clock.now)})
+    clock.now += 120 + tokens.LEEWAY_SECONDS
+    assert logout.accept(token) is None and sessions.LOGOUT_TOKEN_MAX_AGE_SECONDS == 120
+    clock.now += 1
+    assert logout.accept(token) == "stale"
 
 
 def test_an_entry_is_purged_after_the_access_token_lifespan_and_the_leeway():

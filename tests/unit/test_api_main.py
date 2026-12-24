@@ -207,7 +207,7 @@ def test_the_back_channel_logout_and_the_verifier_share_one_list_of_ended_sessio
     member = token(sid="s1")
     assert get(app, "/v1/version", member)["status"] == 200
     logout = jwt.encode({"iss": ISSUER, "aud": sessions.LOGOUT_AUDIENCE, "iat": int(time.time()), "jti": "j1", "sid": "s1",
-                         "events": {sessions.LOGOUT_EVENT: {}}}, KEY, algorithm="RS256", headers={"kid": "k1"})
+                         "events": {sessions.LOGOUT_EVENT: {}}}, KEY, algorithm="RS256", headers={"kid": "k1", "typ": "logout+jwt"})
     got = call(app, api.BACKCHANNEL_LOGOUT_PATH, method="POST", headers={"content-type": "application/x-www-form-urlencoded"},
                body=urlencode({"logout_token": logout}).encode())
     assert got["status"] == 200
