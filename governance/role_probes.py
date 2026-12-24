@@ -90,6 +90,18 @@ CALIB_PRESENT_SQL = ("SELECT count(*) = 1 FROM pg_catalog.pg_class c JOIN pg_cat
                      "WHERE n.nspname = 'validation' AND c.relname = 'v_tepco_truth_key' AND c.relkind = 'v'")
 REGISTRY_RETIRED_SQL = ("SELECT count(*) = 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'lab_data' "
                         "AND c.relname = 'run_registration' AND strpos(obj_description(c.oid, 'pg_class'), 'migrate_202612242113') > 0")   # its marker
+# The sequences of the six schemas pgdt_ingest may use or set that no table it may insert into draws from, by a column default or an identity
+# (migrate_202612242114, which revokes them, derives its keep set the same way): one name per row, none once the migration has run.
+INGEST_STRAY_SEQUENCES_SQL = """SELECT s.oid::regclass::text FROM pg_class s JOIN pg_namespace n ON n.oid = s.relnamespace
+     WHERE s.relkind = 'S' AND n.nspname IN ('canonical', 'lab_data', 'public_data', 'metadata', 'raw_data', 'validation')
+       AND CASE WHEN s.relkind = 'S' THEN has_sequence_privilege('pgdt_ingest', s.oid, 'USAGE') OR has_sequence_privilege('pgdt_ingest', s.oid, 'UPDATE') END
+       AND NOT EXISTS (SELECT 1 FROM pg_class t WHERE t.relkind IN ('r', 'p') AND has_any_column_privilege('pgdt_ingest', t.oid, 'INSERT')
+               AND (EXISTS (SELECT 1 FROM pg_depend d JOIN pg_attrdef ad ON ad.oid = d.objid
+                             WHERE d.classid = 'pg_attrdef'::regclass AND d.refclassid = 'pg_class'::regclass AND d.refobjid = s.oid AND ad.adrelid = t.oid)
+                    OR EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = s.oid
+                                 AND d.refclassid = 'pg_class'::regclass AND d.refobjid = t.oid AND d.deptype = 'i')))"""
+INGEST_SEQUENCES_SQL = ("SELECT count(*) = 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'lab_data' "
+                        "AND c.relname = 'run_registration_reg_id_seq' AND strpos(obj_description(c.oid, 'pg_class'), 'migrate_202612242114') > 0")   # its marker
 # One mechanism for every absent relation or role: a probe whose SQL matches a gate's pattern is skipped, loudly, while the gate's catalogue query is
 # false. migrate_202612181410 (the calibration view and pgdt_engine's two reads) can be unapplied while pgdt_engine
 # exists (migrate_080). A login's probes take it with SET ROLE (check_role_grants.as_role), skipped until it exists; the engine's gate first, as the cause.
@@ -103,6 +115,7 @@ GATES = {
     "ops": (rf'\bSET ROLE "{OPS_RO}"', f"SELECT to_regrole('{OPS_RO}') IS NOT NULL", f"the role {OPS_RO} does not exist yet: migrate_202612181620"),
     "verify": (rf'\bSET ROLE "{VERIFY_RO}"', f"SELECT to_regrole('{VERIFY_RO}') IS NOT NULL", f"the role {VERIFY_RO} does not exist yet: migrate_202612241900"),
     "registry": (rf'\bINSERT INTO "?{ESTIMATES}"?\.run_(?:registration|input)\b', REGISTRY_RETIRED_SQL, "migrate_202612242113 is not applied yet: the retired appends (decision 0082 point 2) are granted"),
+    "ingest_sequences": (r"\bhas_sequence_privilege\('pgdt_ingest'", INGEST_SEQUENCES_SQL, "migrate_202612242114 is not applied yet: pgdt_ingest holds USAGE on every sequence of six schemas"),
 }
 
 
@@ -152,18 +165,12 @@ PROBES = {
          "SELECT count(*) FROM (SELECT 1 FROM lab_data.uncertainty_band LIMIT 1) s;"),
         ("reads t2_capture_pct, from an examiner statistic (decision 0003)", "ok",
          "SELECT count(t2_capture_pct) FROM lab_data.estimation_run;"),
-        ("cannot write the estimate", "denied",
-         "DELETE FROM lab_data.estimated_demand WHERE false;"),
-        ("cannot write validation", "denied",
-         "DELETE FROM validation.station_key_map WHERE false;"),
-        ("cannot write public_data", "denied",
-         "DELETE FROM public_data.area_demand_by_voltage WHERE false;"),
-        ("cannot create tables in public_data", "denied",
-         "CREATE TABLE public_data._probe(x int);"),
-        ("cannot create tables in validation", "denied",
-         "CREATE TABLE validation._probe(x int);"),
-        ("cannot use the staging schema", "denied",
-         "CREATE TABLE staging._probe(x int);"),
+        ("cannot write the estimate", "denied", "DELETE FROM lab_data.estimated_demand WHERE false;"),
+        ("cannot write validation", "denied", "DELETE FROM validation.station_key_map WHERE false;"),
+        ("cannot write public_data", "denied", "DELETE FROM public_data.area_demand_by_voltage WHERE false;"),
+        ("cannot create tables in public_data", "denied", "CREATE TABLE public_data._probe(x int);"),
+        ("cannot create tables in validation", "denied", "CREATE TABLE validation._probe(x int);"),
+        ("cannot use the staging schema", "denied", "CREATE TABLE staging._probe(x int);"),
         ("cannot append a run registration (retired, decision 0082 point 2)", "denied",
          "INSERT INTO lab_data.run_registration SELECT * FROM lab_data.run_registration WHERE false;"),
         ("cannot append a run input (retired, decision 0082 point 2)", "denied",
@@ -189,37 +196,27 @@ PROBES = {
     ],
     PLAT: [
         ("cannot create tables in exp_estimation", "denied", "CREATE TABLE exp_estimation._probe(x int);"),
-        ("writes an ingested source", "ok",
-         "DELETE FROM public_data.area_demand_by_voltage WHERE false;"),
-        ("writes measured flows through the partition parent", "ok",
-         "DELETE FROM public_data.flow_measured WHERE false;"),
+        ("writes an ingested source", "ok", "DELETE FROM public_data.area_demand_by_voltage WHERE false;"),
+        ("writes measured flows through the partition parent", "ok", "DELETE FROM public_data.flow_measured WHERE false;"),
         # the projection's writes are pgdt_projection's (migrate_202612181600); the naming bridge's INSERT goes in the superuser's step after it
         ("cannot rebuild canonical.demand", "denied", "DELETE FROM canonical.demand WHERE false;"),
-        ("cannot write the estimate", "denied",
-         "DELETE FROM lab_data.estimated_demand WHERE false;"),
-        ("cannot update t2_capture_pct on the run register", "denied",
-         "UPDATE lab_data.estimation_run SET t2_capture_pct = t2_capture_pct WHERE false;"),
-        ("cannot update other run-register columns", "denied",
-         "UPDATE lab_data.estimation_run SET run_id = run_id WHERE false;"),
-        ("appends to the audit trail", "ok",
-         "INSERT INTO canonical.correction_log SELECT * FROM canonical.correction_log WHERE false;"),
-        ("cannot delete from the audit trail", "denied",
-         "DELETE FROM canonical.correction_log WHERE false;"),
-        ("cannot delete from the naming bridge", "denied",
-         "DELETE FROM validation.station_key_map WHERE false;"),
-        ("creates a scratch table in staging", "ok",
-         "CREATE TABLE staging._probe(x int); DROP TABLE staging._probe;"),
+        ("cannot write the estimate", "denied", "DELETE FROM lab_data.estimated_demand WHERE false;"),
+        ("cannot update t2_capture_pct on the run register", "denied", "UPDATE lab_data.estimation_run SET t2_capture_pct = t2_capture_pct WHERE false;"),
+        ("cannot update other run-register columns", "denied", "UPDATE lab_data.estimation_run SET run_id = run_id WHERE false;"),
+        ("appends to the audit trail", "ok", "INSERT INTO canonical.correction_log SELECT * FROM canonical.correction_log WHERE false;"),
+        ("cannot delete from the audit trail", "denied", "DELETE FROM canonical.correction_log WHERE false;"),
+        ("cannot delete from the naming bridge", "denied", "DELETE FROM validation.station_key_map WHERE false;"),
+        ("creates a scratch table in staging", "ok", "CREATE TABLE staging._probe(x int); DROP TABLE staging._probe;"),
         ("cannot write release", "denied", "DELETE FROM release.v63_run_meta WHERE false;"),
-        ("reads the run registrations", "ok",
-         "SELECT count(*) FROM (SELECT 1 FROM lab_data.run_registration LIMIT 1) s;"),
-        ("reads the run inputs", "ok",
-         "SELECT count(*) FROM (SELECT 1 FROM lab_data.run_input LIMIT 1) s;"),
-        ("reads the champions", "ok",
-         "SELECT count(*) FROM (SELECT 1 FROM lab_data.champion LIMIT 1) s;"),
-        ("cannot append a run registration", "denied",
-         "INSERT INTO lab_data.run_registration SELECT * FROM lab_data.run_registration WHERE false;"),
-        ("cannot promote a champion", "denied",
-         "INSERT INTO lab_data.champion SELECT * FROM lab_data.champion WHERE false;"),
+        ("reads the run registrations", "ok", "SELECT count(*) FROM (SELECT 1 FROM lab_data.run_registration LIMIT 1) s;"),
+        ("reads the run inputs", "ok", "SELECT count(*) FROM (SELECT 1 FROM lab_data.run_input LIMIT 1) s;"),
+        ("reads the champions", "ok", "SELECT count(*) FROM (SELECT 1 FROM lab_data.champion LIMIT 1) s;"),
+        ("cannot append a run registration", "denied", "INSERT INTO lab_data.run_registration SELECT * FROM lab_data.run_registration WHERE false;"),
+        ("cannot promote a champion", "denied", "INSERT INTO lab_data.champion SELECT * FROM lab_data.champion WHERE false;"),
+        # read from the catalogue, never by drawing: a sequence is not rolled back. 1 / 0 fails when the privilege is there (migrate_202612242114)
+        ("uses no sequence that none of its inserts draws from (decision 0065)", "ok", f"SELECT 1 / (count(*) = 0)::int FROM ({INGEST_STRAY_SEQUENCES_SQL}) s;"),  # noqa: S608 (a constant)
+        ("cannot draw an id of the retired run registration (decision 0082 point 2)", "ok", "SELECT 1 / (NOT has_sequence_privilege('pgdt_ingest', "
+         "'lab_data.run_registration_reg_id_seq', 'USAGE') AND NOT has_sequence_privilege('pgdt_ingest', 'lab_data.run_registration_reg_id_seq', 'UPDATE'))::int;"),
     ],
     ENGINE: [
         # the roster, not canonical.substation_pv: migrate_070's header lists every code reader of that name, and a probe is not one

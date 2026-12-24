@@ -519,6 +519,17 @@ def test_the_stray_write_line_skips_only_the_inserts_a_closed_gate_names(capsys)
     assert "champion" not in out and c.stray_line("", _present("registry")) == ""
 
 
+def test_until_migrate_202612242114_the_two_sequence_probes_alone_are_skipped_and_name_it():
+    """pgdt_ingest holds USAGE on every sequence until the release applies the migration: its two sequence probes would FAIL, so they are skipped."""
+    why = GATES["ingest_sequences"][2]
+    reasons = {what: c.skip_reason(sql, _present("ingest_sequences")) for what, _, sql in c.PROBES}
+    assert {what for what, r in reasons.items() if r} == {"platform uses no sequence that none of its inserts draws from (decision 0065)",
+                                                          "platform cannot draw an id of the retired run registration (decision 0082 point 2)"}
+    assert set(filter(None, reasons.values())) == {why} and "migrate_202612242114" in why
+    sql = GATES["ingest_sequences"][1]
+    assert "to_regclass" not in sql and "information_schema" not in sql and "strpos(obj_description(c.oid, 'pg_class'), 'migrate_202612242114') > 0" in sql
+
+
 def test_the_registry_check_reads_the_marker_from_the_catalogue_alone():
     sql = GATES["registry"][1]
     assert "to_regclass" not in sql and "information_schema" not in sql and sql.startswith("SELECT count(*) = 1 ")
