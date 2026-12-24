@@ -711,8 +711,8 @@ first. The rows live here, not in a file of their own, because the tab is part o
   `{area}`) before Run. A custom-profile load or a schedule store in an area screening puts "What-if, submit, area"
   (`{fields}`, each part's file row) under Run. The result's order select adds "What-if, sites, order, firm", the
   default when the first part is an added load or PV; with it the scope line is "What-if, sites, scope, firm", the
-  column is the part's firm-size row and the file's header "What-if, file, order, firm". A run whose stations share one
-  area begins the scope line with "What-if, sites, scope, area" (`{area}`). Past the form's bound of rows the table
+  column is the part's firm-size row and the file's header "What-if, file, order, firm". A run at every counted
+  substation of one area begins the scope line with "What-if, sites, scope, area" (`{area}`). Past the form's bound of rows the table
   shows the first rows in the API's order and "What-if, sites, show all" (`{n}`); the map rings the rows shown.
 
 | Key | EN |

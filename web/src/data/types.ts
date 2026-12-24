@@ -267,6 +267,8 @@ export type ScenarioRunListed = ScenarioRun;
 export type ScenarioRunHourly = components["schemas"]["ScenarioRunHourly"];
 /** A constraint KPI a multi-site screening is ordered by (#1940). */
 export type ScenarioScreenKpi = components["schemas"]["ScenarioScreenKpi"];
+/** What the API orders a screening by: a constraint KPI, or the first part's firm size, the largest first (#2022). */
+export type ScenarioScreenOrder = components["schemas"]["ScenarioScreenOrder"];
 /** A multi-site screening's stations as the API orders them: counted substations first by the KPI, then those not counted (#1940). */
 export type ScenarioRunStations = components["schemas"]["ScenarioRunStations"];
 
@@ -286,7 +288,7 @@ export interface GridData {
   /** A succeeded run's hourly delta at one station. 409 not_ready, 404 and 404 `not_served` (over the serving bound) throw an `ApiError`. */
   getScenarioHourly(runId: string, key: string): Promise<ScenarioRunHourly>;
   /** A succeeded run's stations in the API's order by `order` (GET .../stations, #1940); the page never sorts them. 409 not_ready throws an `ApiError`. */
-  getScenarioStations(runId: string, order: ScenarioScreenKpi): Promise<ScenarioRunStations>;
+  getScenarioStations(runId: string, order: ScenarioScreenOrder): Promise<ScenarioRunStations>;
   /**
    * A succeeded run's result as one file the data side makes (GET /v1/scenarios/runs/{run_id}/export). The page saves it as it is. With `compare`, another
    * succeeded run on the same base case, the file is the two side by side, CSV only (#1767); 409 `different_base_case` otherwise. With `order` (and no
@@ -297,7 +299,7 @@ export interface GridData {
     format: StationExportFormat,
     lang: Lang,
     compare?: string,
-    order?: ScenarioScreenKpi,
+    order?: ScenarioScreenOrder,
   ): Promise<StationExportFile>;
   /** A succeeded run's hours at every served station as one CSV file (GET /v1/scenarios/runs/{run_id}/hourly/export). 409 not_ready and 404 `not_served` throw an `ApiError`. */
   getScenarioRunHourlyExport(runId: string, lang: Lang): Promise<StationExportFile>;

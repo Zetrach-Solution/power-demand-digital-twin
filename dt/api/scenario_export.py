@@ -311,7 +311,11 @@ def screened(
         )
 
     def place(s: Mapping[str, Any]) -> tuple[Any, ...]:
-        value = (s[order] if order == FIRM_ORDER else s["kpis"][order]["scenario"]) if s["counted"] else None
+        value = (
+            (s[order] if order == FIRM_ORDER else s["kpis"][order]["scenario"])
+            if s["counted"]
+            else None
+        )
         rank = -(value or 0.0) if order == FIRM_ORDER else value or 0.0
         return (not s["counted"], value is None, rank, s["station_id"])
 

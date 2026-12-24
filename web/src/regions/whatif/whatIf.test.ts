@@ -37,6 +37,9 @@ import {
   shownParts,
   stationsOf,
   STATIONS_MAX,
+  areaScreened,
+  areaStations,
+  rowsShown,
   CUSTOM_PROFILES_MAX,
   SWEEP_PERCENT,
   curveOf,
@@ -956,6 +959,42 @@ describe("multi-site screening (#1940)", () => {
     expect(blockers([part("add_pv"), custom], CUSTOM_PROFILES_MAX + 1)).toEqual([{ position: 1, profiles: 9 }]);
     expect(blockers([custom, custom], 5)).toEqual([{ position: 0, profiles: 10 }]);
     expect(blockers([part("add_pv")], STATIONS_MAX)).toEqual([]);
+  });
+});
+
+describe("area screening (#2022)", () => {
+  const unit = (key: string, area: string, rankingEligible = true) => ({ key, area, rankingEligible });
+  const units = [unit("A/1", "A"), unit("A/2", "A", false), unit("B/1", "B"), unit("A/3", "A"), unit("A/4", "A")];
+  it("takes every counted unit of the focus's area, the focus first, then the bundle's order", () => {
+    expect(areaStations(units, "A/3")).toEqual(["A/3", "A/1", "A/4"]);
+    expect(areaStations(units, "B/1")).toEqual(["B/1"]);
+    // a focus not counted is still screened first, as the inspector's station; one the bundle lacks is alone
+    expect(areaStations(units, "A/2")).toEqual(["A/2", "A/1", "A/3", "A/4"]);
+    expect(areaStations(units, "Z/9")).toEqual(["Z/9"]);
+  });
+  it("refuses a custom-profile load or a schedule store before Run, in place of the profile-count refusal", () => {
+    const custom: Part = { ...part("add_load"), profile: "custom", shape_kw: [1, 2] };
+    const schedule: Part = { ...part("add_storage"), dispatch: "schedule", schedule_kw: [1, -1] };
+    expect(blockers([custom, schedule], 2500, true)).toEqual([
+      { position: 0, area: "shape_kw" },
+      { position: 1, area: "schedule_kw" },
+    ]);
+    // a file not yet chosen is refused once, for the area: no file problem besides it
+    expect(blockers([{ ...custom, shape_kw: undefined }], 2500, true)).toEqual([{ position: 0, area: "shape_kw" }]);
+    expect(blockers([part("add_load"), part("add_pv")], 2500, true)).toEqual([]);
+  });
+  it("names the area only for a run at every counted unit of it", () => {
+    expect(areaScreened(units, ["A/4", "A/1", "A/3"])).toBe("A");
+    expect(areaScreened(units, ["A/1", "A/2", "A/3", "A/4"])).toBe("A"); // one not counted beside them
+    expect(areaScreened(units, ["A/1", "A/3"])).toBeNull(); // A/4 missing: a multi-site screening
+    expect(areaScreened(units, ["A/1", "A/3", "A/4", "B/1"])).toBeNull(); // two areas
+    expect(areaScreened(units, ["B/1"])).toBeNull(); // one station
+  });
+  it("shows the first STATIONS_MAX rows in the API's order until Show all, then every row", () => {
+    const rows = Array.from({ length: STATIONS_MAX + 2 }, (_, i) => `S${i}`);
+    expect(rowsShown(rows, false)).toEqual(rows.slice(0, STATIONS_MAX));
+    expect(rowsShown(rows, true)).toEqual(rows);
+    expect(rowsShown(rows.slice(0, 3), false)).toEqual(rows.slice(0, 3));
   });
 });
 
