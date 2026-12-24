@@ -60,7 +60,7 @@ class Failed(Exception):
 
 def _host_setting(name: str) -> str | None:
     spec = importlib.util.spec_from_file_location(
-        "pgdt_logins_paths", pathlib.Path(__file__).resolve().parents[1] / "paths.py"
+        "pgdt_logins_paths", pathlib.Path(__file__).resolve().parents[2] / "dt" / "paths.py"
     )
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
