@@ -617,6 +617,32 @@ Fix the migration through a pull request, then re-run the failed jobs of the rel
 old file. Never edit `flyway_schema_history` by hand. The next morning's check that finds no drift sends no gauge, and the series
 expires a day after the last one.
 
+## PgdtAirflowPoolDrift
+
+### Meaning
+
+Airflow's own REST API on `pgdt-svc` (`GET /api/v2/pools`) lists the named pool otherwise than git declares. Git declares one pool,
+`POOL` of `orchestration/pgdt_pins.py`, with `POOL_SLOTS` of `orchestration/pgdt_loaders.py`; `orchestration/wsl/start_airflow.sh` sets it
+when Airflow starts. The state is `missing` (in git, not in Airflow), `slots` (the live slots differ from git's) or `extra` (in Airflow, not
+in git; Airflow's own `default_pool` never is). `pgdt_verify`'s task `dag_states` sends the gauge each morning it lasts
+(`dt/publish/dag_states.py`).
+
+### Impact
+
+A `ticket` of `data-platform`, service `airflow`, one issue per pool and state. A pool with more slots lets the loaders and `pgdt_dbt`'s
+build meet at the database lock, so a run fails; a missing pool leaves every writer task queued for ever. An extra pool changes nothing
+that runs, but it is a hand edit git does not hold. The task stays green.
+
+### Diagnosis
+
+The log of the task `dag_states` names each difference (`pool slots: pgdt_warehouse_write`). The Airflow UI's Admin, Pools page, or
+`airflow pools list`, shows the live pools and their slots; compare them with the two constants.
+
+### Mitigation
+
+Restart Airflow through a deploy, so `start_airflow.sh` sets the pool back to git's value, or change git; never a hand edit of the pool in the UI or the CLI. An `extra` pool a person created by hand is removed by that
+person. The next morning's check that finds no drift sends no gauge, and the series expires a day after the last one.
+
 ## PgdtSourceStale
 
 ### Meaning

@@ -447,6 +447,14 @@ groups:
         annotations:
           summary: "the {{ $labels.target }} database on pgdt-svc holds a Flyway migration in the state {{ $labels.state }}, not as its release declares: re-run the failed deploy job, or add a new expand-only migration; never a hand edit of flyway_schema_history"
           runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmigrationdrift"
+      # #2112: an Airflow pool otherwise than git declares (missing, other slots, or extra), a gauge each morning from the same task dag_states
+      # (ttl 26h). One issue per pool and state; nothing sets a pool but start_airflow.sh.
+      - alert: PgdtAirflowPoolDrift
+        expr: max by (pool, state) (pgdt_airflow_pool_drift) == 1
+        labels: {severity: ticket, team: data-platform, service: airflow}
+        annotations:
+          summary: "Airflow on pgdt-svc holds the pool {{ $labels.pool }} otherwise than git declares: {{ $labels.state }}; restart Airflow through a deploy, or change git, never a hand edit of the pool"
+          runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowpooldrift"
 
   # Every partition dbt source freshness holds past its error threshold (#1816; data-observability alerting per partition, apart from the
   # job-failure alerts above): pgdt_verify's task source_freshness sends one gauge per source, utility and period each night

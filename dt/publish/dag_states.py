@@ -1,4 +1,4 @@
-"""The live Airflow DAGs against git (#1892, epic #1390): GitOps drift detection, report-only.
+"""The live Airflow DAGs and pools against git (#1892, #2112, epic #1390): GitOps drift detection, report-only.
 
 Git declares the DAGs, the `dag_id=` of every file of orchestration/dags/ (check_result.read_dags, read with `ast`, never imported), and
 declares each of them unpaused: a new DAG starts paused on a new Airflow and a person unpauses it (orchestration/wsl/airflow_env.sh), and no
@@ -13,6 +13,13 @@ runbook names a DAG that stays paused on pgdt-svc. The live state is Airflow's o
 The first three open PgdtAirflowDagDrift, the fourth PgdtLineageNotReceived, one issue per DAG (conf/observability/rules.yaml). Nothing is
 ever paused, unpaused or triggered here (unpausing is a person's act), and nothing is written to Marquez.
 
+Pools are the other Airflow objects compared (#2112). Git declares one, `POOL` of orchestration/pgdt_pins.py with `POOL_SLOTS` of
+orchestration/pgdt_loaders.py (read with `ast`, never imported), which orchestration/wsl/start_airflow.sh sets only when Airflow starts. The live
+pools are `GET /api/v2/pools` (`name`, `slots`); each difference is one line and one gauge, `pgdt.airflow_pool_drift.<state>.<pool>`, where the
+state is `missing`, `slots` (the live slots differ from git's) or `extra`, and opens PgdtAirflowPoolDrift. Airflow's own `default_pool` is never
+extra: Airflow creates it on every metadata database and refuses to delete it, and no PGDT task runs in it. No pool is ever set, created or
+deleted here; the next start converges it.
+
 Lineage is judged per DAG on Airflow's newest run in state success or failed that started within the last 26 hours and ended at least
 10 minutes ago (`GET /api/v2/dags/{dag_id}/dagRuns`); a DAG with no such run is not judged (PgdtAirflowDagStale owns it). The run was received
 when a job of the provider's namespace (`AIRFLOW__OPENLINEAGE__NAMESPACE`) named `<dag_id>` or `<dag_id>.<task_id>` has a latest run that
@@ -20,7 +27,7 @@ started (else was created) no earlier than 5 minutes before the Airflow run's st
 client file (`AIRFLOW__OPENLINEAGE__CONFIG_PATH`), on 127.0.0.1 only. `AIRFLOW__OPENLINEAGE__DISABLED=True` (PGDT_LINEAGE=off): nothing
 is judged, and one line says so.
 
-Product: the Airflow 3 REST API (`POST /auth/token`, then `GET /api/v2/dags` and `/dagRuns`), Marquez's API (`GET /api/v1/namespaces/{ns}/jobs`),
+Product: the Airflow 3 REST API (`POST /auth/token`, then `GET /api/v2/dags`, `/dagRuns` and `/pools`), Marquez's API (`GET /api/v1/namespaces/{ns}/jobs`),
 reached with `urllib.request` as dt/api/dag_runs.py does, and the Prometheus statsd_exporter through Airflow's own StatsD settings
 (freshness_rows.statsd_sender).
 
@@ -30,6 +37,7 @@ Settings from the environment every task inherits from orchestration/wsl/airflow
 read: the task, and so the run, is red for a fault of the reader alone, and a drift is never a pass by omission.
 """
 
+import ast
 import datetime
 import json
 import os
@@ -51,6 +59,11 @@ TIMEOUT = 10  # seconds, per request
 PAGE = 100  # Airflow's default maximum page size, and the page asked of Marquez
 PASSWORDS = "simple_auth_manager_passwords.json.generated"
 STATES = ("missing", "extra", "paused", "no_lineage")
+POOL_STATES = ("missing", "slots", "extra")
+DEFAULT_POOL = (
+    "default_pool"  # Airflow's own, on every metadata database: never declared, never extra
+)
+ORCHESTRATION = check_result.DAGS.parent
 RUNS = 25  # the newest runs of a DAG read for its newest finished one
 WINDOW = datetime.timedelta(hours=26)  # a run started earlier is not judged
 # A run that ended later than SETTLE ago is not judged yet (the provider sends after the end); a Marquez run may start SKEW before
@@ -127,27 +140,77 @@ def _reached(
         raise ReportError(f"{what} cannot be reached ({type(e).__name__})") from None
 
 
-def live_dags(env: Mapping[str, str] = os.environ, request: Request = _request) -> dict[str, bool]:
-    """{dag_id: is_paused} for every DAG Airflow's API lists. ReportError naming the step, never a credential, for anything else."""
+def _listed(env: Mapping[str, str], request: Request, key: str, noun: str) -> list[Any]:
+    """Every item of the Airflow API's list `/api/v2/<key>`, paged by total_entries; ReportError for an answer that is not a page of it."""
     base, auth = _token(env, request)
-    dags: dict[str, bool] = {}
+    items: list[Any] = []
     while True:
-        url = f"{base}/api/v2/dags?limit={PAGE}&offset={len(dags)}"
+        url = f"{base}/api/v2/{key}?limit={PAGE}&offset={len(items)}"
         status, answer = _reached("the Airflow API", request, "GET", url, None, auth)
-        page = answer.get("dags") if isinstance(answer, dict) else None
+        page = answer.get(key) if isinstance(answer, dict) else None
         total = answer.get("total_entries") if isinstance(answer, dict) else None
         if status != 200 or not isinstance(page, list) or not isinstance(total, int):
-            raise ReportError(f"the Airflow API did not list the DAGs (status {status})")
-        for dag in page:
-            if not (
-                isinstance(dag, dict)
-                and isinstance(dag.get("dag_id"), str)
-                and isinstance(dag.get("is_paused"), bool)
-            ):
-                raise ReportError("the Airflow API listed a DAG without a dag_id and is_paused")
-            dags[dag["dag_id"]] = dag["is_paused"]
-        if not page or len(dags) >= total:
-            return dags
+            raise ReportError(f"the Airflow API did not list the {noun} (status {status})")
+        items += page
+        if not page or len(items) >= total:
+            return items
+
+
+def _has(item: Any, name: str, kind: type, value: str, of: type) -> bool:
+    """A dict whose `name` is a `kind` and whose `value` is an `of`, a bool never standing in for an int."""
+    if not isinstance(item, dict) or not isinstance(item.get(name), kind):
+        return False
+    v = item.get(value)
+    return isinstance(v, of) and (of is bool or not isinstance(v, bool))
+
+
+def live_dags(env: Mapping[str, str] = os.environ, request: Request = _request) -> dict[str, bool]:
+    """{dag_id: is_paused} for every DAG Airflow's API lists. ReportError naming the step, never a credential, for anything else."""
+    dags = _listed(env, request, "dags", "DAGs")
+    if not all(_has(d, "dag_id", str, "is_paused", bool) for d in dags):
+        raise ReportError("the Airflow API listed a DAG without a dag_id and is_paused")
+    return {d["dag_id"]: d["is_paused"] for d in dags}
+
+
+def _constant(path: pathlib.Path, name: str) -> Any:
+    """The literal a module assigns to `name` at its top level, read with `ast`; ReportError when it assigns none."""
+    for node in ast.parse(path.read_text(encoding="utf-8"), filename=str(path)).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == name for t in node.targets
+        ):
+            try:
+                return ast.literal_eval(node.value)
+            except ValueError:
+                break
+    raise ReportError(f"{path.name} assigns no literal {name}")
+
+
+def git_pools(folder: pathlib.Path | str = ORCHESTRATION) -> dict[str, int]:
+    """{pool: slots} git declares, pgdt_pins.POOL with pgdt_loaders.POOL_SLOTS, read without importing either (dt never imports orchestration)."""
+    pool = {
+        "name": _constant(pathlib.Path(folder, "pgdt_pins.py"), "POOL"),
+        "slots": _constant(pathlib.Path(folder, "pgdt_loaders.py"), "POOL_SLOTS"),
+    }
+    if not _has(pool, "name", str, "slots", int):
+        raise ReportError("git's POOL and POOL_SLOTS are not a name and a number of slots")
+    return {pool["name"]: pool["slots"]}
+
+
+def live_pools(env: Mapping[str, str] = os.environ, request: Request = _request) -> dict[str, int]:
+    """{pool: slots} for every pool Airflow's API lists; ReportError as live_dags."""
+    pools = _listed(env, request, "pools", "pools")
+    if not all(_has(p, "name", str, "slots", int) for p in pools):
+        raise ReportError("the Airflow API listed a pool without a name and slots")
+    return {p["name"]: p["slots"] for p in pools}
+
+
+def pool_differences(git: Mapping[str, int], live: Mapping[str, int]) -> list[tuple[str, str]]:
+    """(state, pool) for each difference, sorted by state as POOL_STATES orders them, then by pool. DEFAULT_POOL is never extra: Airflow
+    creates it on every metadata database and refuses to delete it, so git cannot hold it otherwise, and no PGDT task runs in it."""
+    found = [("missing", p) for p in git if p not in live]
+    found += [("slots", p) for p in git if p in live and live[p] != git[p]]
+    found += [("extra", p) for p in live if p not in git and p != DEFAULT_POOL]
+    return sorted(found, key=lambda f: (POOL_STATES.index(f[0]), f[1]))
 
 
 def differences(git: Iterable[str], live: Mapping[str, bool]) -> list[tuple[str, str]]:
@@ -259,14 +322,14 @@ def no_lineage(
     return [d for d, s in started.items() if not received(d, s)]
 
 
-def gauge(state: str, dag_id: str) -> str:
+def gauge(state: str, name: str, series: str = "airflow_dag_drift") -> str:
     """The StatsD name of one difference; a character StatsD or the exporter's glob would split on becomes `_`."""
-    return f"pgdt.airflow_dag_drift.{state}.{re.sub(r'[^A-Za-z0-9_-]', '_', dag_id)}"
+    return f"pgdt.{series}.{state}.{re.sub(r'[^A-Za-z0-9_-]', '_', name)}"
 
 
 def main(argv: list[str] | None = None) -> int:
-    """`python -c 'from dt.publish.dag_states import main; main()'` [--dags FOLDER]: report each live DAG that differs from git; exit 1 when
-    Airflow, Marquez or git cannot be read."""
+    """`python -c 'from dt.publish.dag_states import main; main()'` [--dags FOLDER]: report each live DAG and pool that differs from git; exit 1
+    when Airflow, Marquez or git cannot be read."""
     import argparse
 
     ap = argparse.ArgumentParser(description=(main.__doc__ or "").split("\n")[0])
@@ -277,7 +340,8 @@ def main(argv: list[str] | None = None) -> int:
         found = differences(git, live)
         lineage = no_lineage(git & set(live))
         found += [("no_lineage", d) for d in lineage or ()]
-        send = statsd_sender() if found else None
+        pools = pool_differences(git_pools(), live_pools())
+        send = statsd_sender() if found or pools else None
     except (ReportError, OSError, SyntaxError) as e:
         print(f"dag_states: {e}", file=sys.stderr)
         return 1
@@ -289,5 +353,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{state}: {dag_id}")
         if send:
             send(gauge(state, dag_id))
-    print(f"dag_states: {len(found)} difference(s) from git")
+    for state, pool in pools:
+        print(f"pool {state}: {pool}")
+        if send:
+            send(gauge(state, pool, "airflow_pool_drift"))
+    print(f"dag_states: {len(found) + len(pools)} difference(s) from git")
     return 0
