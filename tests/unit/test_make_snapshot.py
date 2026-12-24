@@ -6,6 +6,7 @@ secrets only from the environment; and that the two sides render text the same w
 """
 
 import hashlib
+import io
 import json
 import pathlib
 import re
@@ -17,6 +18,7 @@ import yaml
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "db" / "pub"))
 sys.path.insert(0, str(REPO))
+import archive_pub  # noqa: E402
 import make_snapshot as ms  # noqa: E402
 
 SCRIPT = (REPO / "db" / "pub" / "pub-restore.sh").read_text(encoding="utf-8")
@@ -95,6 +97,38 @@ def test_the_migration_records_are_copied_whole_as_tables_and_the_view_is_gone()
     records = {"metadata.flyway_schema_history", "metadata.schema_migrations_before_flyway"}
     assert ms.classify(set(), records) == [(t, "whole") for t in sorted(records)]
     assert records <= set(ms.REFERENCE_TABLES) and "metadata.schema_migrations" not in ms.REFERENCE_TABLES
+
+
+PUB_RUNS = ["grid-0.5.2_fy2024", "fill1.2026-12-01"]
+
+
+def quoted(table):
+    """schema.table as psycopg's sql.Identifier renders it."""
+    return '"' + table.replace(".", '"."') + '"'
+
+
+@pytest.mark.parametrize("run", PUB_RUNS)
+def test_the_snapshot_copy_quotes_the_table_and_binds_the_run(run, monkeypatch, tmp_path):
+    cmds = []
+
+    class Proc:
+        def __init__(self, cmd, **kw):
+            cmds.append(cmd)
+            self.stdout, self.stderr, self.returncode = io.BytesIO(b""), io.BytesIO(b""), 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    monkeypatch.setattr(ms.subprocess, "Popen", Proc)
+    ms.dump_rows("pgdt_pub", "pub.station", "run", run, tmp_path / "a.gz")
+    ms.dump_rows("pgdt_pub", "metadata.table_catalog", "whole", run, tmp_path / "b.gz")
+    assert [c[-1] for c in cmds] == [f"COPY (SELECT * FROM {quoted('pub.station')} WHERE run_id = '{run}') TO STDOUT", f"COPY (SELECT * FROM {quoted('metadata.table_catalog')}) TO STDOUT"]
+
+
+def test_the_snapshot_schemas_are_the_archives():
+    assert ms.SCHEMAS == archive_pub.SCHEMAS
 
 
 def test_a_run_that_is_not_sealed_is_refused(monkeypatch):
