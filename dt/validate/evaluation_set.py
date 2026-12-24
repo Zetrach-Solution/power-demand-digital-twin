@@ -234,6 +234,12 @@ def read_key_map(path) -> dict[tuple[str, str], str]:
     }
 
 
+def key_map_digest(key_map: Mapping[tuple[str, str], str] | None) -> str:
+    """The key map's tag: the sha256 of its (utility, substation, key) triples in order, or of `null` without a map."""
+    triples = None if key_map is None else sorted([*pair, key] for pair, key in key_map.items())
+    return hashlib.sha256(json.dumps(triples).encode("utf-8")).hexdigest()
+
+
 def calendar(registered: EvaluationSet) -> pd.DatetimeIndex:
     """The set's hours, JST. ValueError when its members do not share one period."""
     periods = registered.members[list(PERIOD)].drop_duplicates()
