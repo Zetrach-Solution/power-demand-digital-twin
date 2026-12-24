@@ -9,7 +9,6 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "governance"))
 from role_probes import (  # noqa: E402
-    APPENDS,
     DIRECT_HOLDERS,
     DIRECT_READS,
     ENGINE,
@@ -33,7 +32,8 @@ from role_probes import (  # noqa: E402
 
 # the schema may be a quoted identifier: the engine's probes compose the estimates schema with psycopg.sql
 _WRITE = re.compile(r"^\s*(INSERT\s+INTO|UPDATE|DELETE\s+FROM|CREATE\s+TABLE)\s+\"?([a-z_]+)\"?\.([a-z_]+)", re.I)
-REGISTRY = ("lab_data.run_registration", "lab_data.run_input", "lab_data.champion")
+RUN_LOGS = ("lab_data.run_registration", "lab_data.run_input")         # retired with decision 0082 point 2: read, never written
+REGISTRY = (*RUN_LOGS, "lab_data.champion")
 
 
 def _probes(role, expect):
@@ -49,27 +49,28 @@ def test_no_estimation_probe_expects_a_validation_read_refused():
                 if sql.lstrip().startswith("SELECT") and "validation." in sql]
 
 
-def test_every_estimation_write_allowed_is_inside_exp_estimation_or_an_append():
-    # The one exception is appending run registrations (migrate_019, option A):
-    # INSERT into the tables in APPENDS, and nothing else.
+def test_every_estimation_write_allowed_is_inside_exp_estimation():
+    # decision 0082 point 2 retired the one exception, appending run registrations (migrate_202612242113)
     for sql in _probes(EST, "ok"):
         m = _WRITE.match(sql)
-        if m and m.group(2) != "exp_estimation":
-            assert m.group(1).upper().startswith("INSERT"), sql
-            assert f"{m.group(2)}.{m.group(3)}" in APPENDS[EST], sql
+        assert not m or m.group(2) == "exp_estimation", sql
 
 
-def test_estimation_appends_to_the_two_run_logs_and_nothing_else():
-    assert set(APPENDS) == {EST}
-    assert set(APPENDS[EST]) == {"lab_data.run_registration", "lab_data.run_input"}
-    ok = _probes(EST, "ok")
-    for t in APPENDS[EST]:
-        assert any(sql.startswith(f"INSERT INTO {t} ") for sql in ok), t
+def test_estimation_writes_nothing_outside_exp_estimation_and_the_retired_appends_wait_for_one_gate():
+    denied = _probes(EST, "denied")
+    for t in RUN_LOGS:
+        assert f"INSERT INTO {t} SELECT * FROM {t} WHERE false;" in denied, t
+    pattern, query, why = GATES["registry"]
+    assert "obj_description(c.oid, 'pg_class')" in query and "'migrate_202612242113'" in query and "to_regclass" not in query
+    assert "migrate_202612242113" in why
+    gated = {(role, what) for role in PROBES for what, _, sql in PROBES[role] if needs("registry", sql)}
+    assert {role for role, _ in gated} == {EST, ENGINE, PLAT} and all(what.startswith("cannot append") for _, what in gated)
+    assert not [sql for role in PROBES for _, e, sql in PROBES[role] if needs("registry", sql) and e != "denied"]
 
 
 def test_estimation_cannot_rewrite_the_logs_or_promote():
     denied = _probes(EST, "denied")
-    for t in APPENDS[EST]:
+    for t in RUN_LOGS:
         assert any(sql.startswith(f"UPDATE {t} ") for sql in denied), t
         assert f"DELETE FROM {t} WHERE false;" in denied
     assert any(sql.startswith("INSERT INTO lab_data.champion ") for sql in denied)
@@ -83,17 +84,11 @@ def test_platform_reads_the_run_registry_and_cannot_promote():
     assert any(sql.startswith("INSERT INTO lab_data.champion ") for sql in _probes(PLAT, "denied"))
 
 
-def test_the_stray_write_query_exempts_only_insert_on_the_appends():
-    sql = stray_writes_sql(EST)
-    allowed = "<> ALL('{" + ",".join(APPENDS[EST]) + "}'::text[])"        # one bound array (#345)
-    assert sql.count(allowed) == 1
-    assert sql.index("'INSERT')") < sql.index(allowed) < sql.index("'UPDATE')")
-    assert "has_any_column_privilege" in sql
-    assert "'lab_data.champion'" not in sql
-
-
-def test_the_stray_write_query_for_a_role_without_appends_exempts_nothing():
-    assert "<> ALL('{}'::text[])" in stray_writes_sql(PLAT)
+def test_the_stray_write_query_exempts_nothing():
+    for role in (EST, PLAT):
+        sql = stray_writes_sql(role)
+        assert "has_any_column_privilege" in sql and "<> ALL(" not in sql and "lab_data.run_" not in sql
+        assert "CASE WHEN has_any_column_privilege('" + role + "', c.oid, 'INSERT') THEN 'INSERT' END," in sql
 
 
 def test_estimation_is_refused_writes_to_the_estimate_and_outside_its_schema():
@@ -119,19 +114,19 @@ def test_a_grid_probe_never_selects_star():
 
 # ---- pgdt_engine, the published estimate's login (db/migrate_080) ----------------------------------------------------------------------
 
-ENGINE_WRITES = {f"{ESTIMATES}.{t}" for t in ("estimated_demand", "estimation_run", "run_registration", "run_input")}
+ENGINE_WRITES = {f"{ESTIMATES}.{t}" for t in ("estimated_demand", "estimation_run")}
 Q = f'"{ESTIMATES}"'                                                 # the estimates schema as the engine's probes write it
 
 
-def test_the_engine_reads_an_input_and_writes_the_estimate_and_a_registration():
+def test_the_engine_reads_an_input_and_writes_the_estimate_but_no_registration():
     ok = _probes(ENGINE, "ok")
     assert any(sql.startswith("SELECT") and ("canonical." in sql or "public_data." in sql) for sql in ok)
     assert f"SELECT count(*) FROM (SELECT 1 FROM {Q}.substation_master LIMIT 1) s;" in ok
     assert f"DELETE FROM {Q}.estimated_demand WHERE false;" in ok
     assert f"INSERT INTO {Q}.estimated_demand SELECT * FROM {Q}.estimated_demand WHERE false;" in ok
-    assert f"INSERT INTO {Q}.run_registration SELECT * FROM {Q}.run_registration WHERE false;" in ok
+    assert f"INSERT INTO {Q}.run_registration SELECT * FROM {Q}.run_registration WHERE false;" in _probes(ENGINE, "denied")   # migrate_202612242113
     assert f"UPDATE {Q}.estimation_run SET notes = notes WHERE false;" in ok
-    for sql in ok:                                                   # every write it may make is one of the four of migrate_080
+    for sql in ok:                                                   # every write it may make is one of migrate_080's two left
         m = _WRITE.match(sql)
         if m:
             assert f"{m.group(2)}.{m.group(3)}" in ENGINE_WRITES, sql
@@ -150,7 +145,7 @@ def test_the_engine_is_refused_canonical_public_data_ddl_and_a_comment():
 
 
 def test_the_engine_joins_no_layer_writes_no_append_and_its_probes_need_the_role():
-    assert ENGINE not in LAYERS and ENGINE not in APPENDS                       # decision 0065 point 4; its writes are its own grants
+    assert ENGINE not in LAYERS                                                 # decision 0065 point 4; its writes are its own grants
     assert READS[ENGINE] == (ESTIMATES, "validation")                           # its two row-secured tables, and TEPCO's truth (migrate_202612181410)
     assert ENGINE_PRESENT_SQL == "SELECT to_regrole('pgdt_engine') IS NOT NULL"
     assert not [sql for _, _, sql in PROBES[ENGINE] if needs("grid", sql)]
@@ -217,7 +212,7 @@ _EXTRACT_REL = re.compile(rf"\b((?:{ESTIMATES}|public_data|canonical|metadata|va
 
 
 def test_the_read_login_joins_pgdt_read_and_its_probes_wait_for_it():
-    assert LAYERS[OPS_RO] == "pgdt_read" and OPS_RO not in DIRECT_HOLDERS and OPS_RO not in APPENDS
+    assert LAYERS[OPS_RO] == "pgdt_read" and OPS_RO not in DIRECT_HOLDERS
     pattern, query, why = GATES["ops"]
     assert query == f"SELECT to_regrole('{OPS_RO}') IS NOT NULL" and "migrate_202612181620" in why
     assert needs("ops", f'SET ROLE "{OPS_RO}"; SELECT 1;') and not [sql for role in PROBES for _, _, sql in PROBES[role] if needs("ops", sql)]
@@ -247,7 +242,7 @@ def test_the_nightly_login_and_its_layer_are_the_role_and_the_membership_its_mig
     [(layer, role)] = re.findall(r"^GRANT (\w+) TO (\w+) WITH INHERIT TRUE, SET TRUE;$", text, re.M)   # its one membership
     assert re.search(rf"^\s+CREATE ROLE {role} LOGIN ", text, re.M)
     assert (VERIFY_RO, LAYERS[VERIFY_RO]) == (role, layer)
-    assert VERIFY_RO not in DIRECT_HOLDERS and VERIFY_RO not in APPENDS
+    assert VERIFY_RO not in DIRECT_HOLDERS
 
 
 def test_the_nightly_logins_probes_wait_for_it_and_are_ops_ros_but_the_extract_reads():
