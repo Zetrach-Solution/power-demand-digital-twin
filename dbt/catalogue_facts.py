@@ -59,45 +59,42 @@ import pgdt_loaders  # noqa: E402  FAMILIES: the source families the loader DAGs
 
 from dt.publish import freshness_rows  # noqa: E402  the one reader of the catalogue's `published_through`, shared with the freshness check
 
-PUBLISHED = REPO / "orchestration" / "freshness_published.yaml"
-FLOW_SOURCES = REPO / "data" / "flow_sources.yaml"      # its `collection` block holds each utility's terms address (load_published)
-TYPED_ELSEWHERE = ("published_through", "checked")      # a fact of the catalogue's record; a copy in the published file is refused
+FLOW_SOURCES = REPO / "data" / "flow_sources.yaml"      # its `collection` block records each utility's terms and the day they were read (load_published)
 
 
-def load_published(path=PUBLISHED, declared=FLOW_SOURCES, catalogue=freshness_rows.CATALOGUE):
-    """The record-level `checked` and the utilities' lines. Each line takes its published year (and its own `checked`, if it has one) from
-    `config.meta.published_through` of the flow source in `catalogue` (dbt/models/sources.yml), and its `terms` address from `collection.<UTILITY>.terms`
-    of `declared` (data/flow_sources.yaml): each is written once, there. A year, a date or a `terms` line in the published file is a second copy, and is
-    refused; so is a utility that one of the two files lists and the other does not."""
-    data = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))
-    name = pathlib.Path(path).name
-    for key in TYPED_ELSEWHERE:
-        if key in data:
-            raise ValueError(f"`{key}` is typed in {name}; it lives in dbt/models/sources.yml, config.meta.published_through of the flow source")
+def load_published(declared=FLOW_SOURCES, catalogue=freshness_rows.CATALOGUE):
+    """The record-level `checked` and one line per utility, each fact from its one record: the page from `config.meta.release.pages` and the
+    published year (and its own `checked`, if it has one) from `config.meta.published_through` of the flow source in `catalogue`
+    (dbt/models/sources.yml), and `terms` and `terms_read` (its date part) from `collection.<UTILITY>` of `declared` (data/flow_sources.yaml).
+    A utility with a ruled condition, in `config.meta.release.conditions`, carries it as `condition`.
+    A utility that one of the three lists and another does not is refused, and so is a condition for a utility with no year."""
     checked, years = freshness_rows.published_through(catalogue)        # strict: a missing or malformed year or date is refused there
-    if set(years) != set(data["utilities"]):
-        raise ValueError(f"the utilities of {name} and of the catalogue's published_through differ: "
-                         f"{sorted(set(data['utilities']) ^ set(years))}; every utility has one line in each")
+    [flow] = [t for s in yaml.safe_load(pathlib.Path(catalogue).read_text(encoding="utf-8"))["sources"] if s["name"] == freshness_rows.FLOW_SOURCE[0]
+              for t in s["tables"] if t["name"] == freshness_rows.FLOW_SOURCE[1]]
+    release = flow["config"]["meta"].get("release") or {}
+    pages, conditions = release.get("pages") or {}, release.get("conditions") or {}
+    if set(conditions) - set(years) or not all(isinstance(v, str) and v for v in conditions.values()):
+        raise ValueError(f"release.conditions of the flow source: every entry is a utility of published_through with a non-empty text: {conditions}")
     collection = yaml.safe_load(pathlib.Path(declared).read_text(encoding="utf-8")).get("collection") or {}
-    for u, info in data["utilities"].items():
-        for key in TYPED_ELSEWHERE:
-            if key in info:
-                raise ValueError(f"{u}: `{key}` is typed in {name}; it lives in dbt/models/sources.yml, config.meta.published_through.utilities.{u}")
-        info.update(years[u])
-        if "terms" in info:
-            raise ValueError(f"{u}: `terms` is typed in {name}; the address lives in data/flow_sources.yaml, collection.{u}.terms")
-        terms = (collection.get(u) or {}).get("terms")
-        if terms:
-            info["terms"] = terms
-        elif "terms_read" in info:
-            raise ValueError(f"{u}: terms were read ({info['terms_read']}) but data/flow_sources.yaml has no collection.{u}.terms")
-    return checked, data["utilities"]
+    for name, listed in (("release.pages of the flow source", pages), ("collection of data/flow_sources.yaml", collection)):
+        if set(listed) != set(years):
+            raise ValueError(f"the utilities of {name} and of the catalogue's published_through differ: "
+                             f"{sorted(set(listed) ^ set(years))}; every utility has one entry in each")
+    out = {}
+    for u in years:
+        c = collection[u] or {}
+        if not (c.get("terms") and c.get("terms_read")):
+            raise ValueError(f"{u}: data/flow_sources.yaml collection.{u} needs both `terms` and `terms_read`")
+        out[u] = {"page": pages[u], **years[u], "terms": c["terms"], "terms_read": str(c["terms_read"])[:10]}
+        if u in conditions:
+            out[u]["condition"] = conditions[u]
+    return checked, out
 
 
 def load():
     """The register and the published facts: each utility's page and terms, from load_published()."""
     reg = yaml.safe_load(REGISTER.read_text(encoding="utf-8"))
-    return reg, {"utilities": load_published()[1]}        # page and terms_read from freshness_published.yaml, terms from data/flow_sources.yaml
+    return reg, {"utilities": load_published()[1]}
 
 
 def publisher_facts(reg, fresh, pid):
@@ -293,7 +290,7 @@ def releases():
     `held` rule that names `utilities`, as
     {inventory, family, utility, page, release, held, problem}. `family` is the loader family's key, or None for a publisher no family loads;
     `problem` says why the rule is not one, or is None. The flow source's rules are `config.meta.release.utilities`, beside its
-    `published_through` (whose shape dt/publish/freshness_rows.py reads), and its pages are orchestration/freshness_published.yaml's."""
+    `published_through` (whose shape dt/publish/freshness_rows.py reads), and its pages are `config.meta.release.pages` (load_published())."""
     out = []
     for _, t in inventory():
         m = t["config"]["meta"]
@@ -346,7 +343,7 @@ def inventory_doc():
         key = m["inventory"]
         label = families[key].source if key in families else publishers[key]["source"]
         p = m["published_through"]
-        page = "the ten utilities' pages (orchestration/freshness_published.yaml)" if "utilities" in p else p["page"]
+        page = "the ten utilities' pages (the flow source's `release.pages`)" if "utilities" in p else p["page"]
         f = t.get("freshness")
         fresh = f"warn after {f['warn_after']['count']} days, error after {f['error_after']['count']} days" if f else m["no_freshness"]
         if m.get("completeness") in blocks:

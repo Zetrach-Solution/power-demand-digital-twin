@@ -3,8 +3,8 @@
 # if sources.yml differs from what this file produces, or if a table or a source lacks one of the four.
 #
 # Where each fact comes from. The publishers' names, pages, terms and the date the terms were read are the product manager's register
-# (docs/product/copy/register-sources.md; a test pins every name and link to it). A utility's page and the date its terms were read come from
-# orchestration/freshness_published.yaml and its terms address from data/flow_sources.yaml (`collection`), each written once, through
+# (docs/product/copy/register-sources.md; a test pins every name and link to it). A utility's page comes from the flow source's `release.pages`
+# in dbt/models/sources.yml, and its terms address and the date they were read from data/flow_sources.yaml (`collection`), each written once, through
 # load_published() in dbt/catalogue_facts.py. `year` is the vintage of the file we hold, as the register writes it;
 # where the register writes none, it is `not recorded`: nothing is inferred. `consent` is where the request for the publisher's consent stands, and
 # it is not one constant: the ten utilities' terms need prior consent, and for them it is `Not requested` (decision D52 says
@@ -95,7 +95,7 @@ publishers:
     year: "not recorded"
     consent: "Unknown: no terms were found"
 
-# The ten utilities' substation lists. Page and the date read come from orchestration/freshness_published.yaml, terms from data/flow_sources.yaml, by this key.
+# The ten utilities' substation lists. Page from the flow source's `release.pages`, terms and the date read from data/flow_sources.yaml, by this key.
 utilities:
   HOKKAIDO: "Hokkaido Electric Power Network"
   TOHOKU:   "Tohoku Electric Power Network"
