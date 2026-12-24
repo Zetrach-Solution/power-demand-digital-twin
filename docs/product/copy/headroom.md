@@ -731,6 +731,13 @@ first. The rows live here, not in a file of their own, because the tab is part o
   column is the part's firm-size row and the file's header "What-if, file, order, firm". A run at every counted
   substation of one area begins the scope line with "What-if, sites, scope, area" (`{area}`). Past the form's bound of rows the table
   shows the first rows in the API's order and "What-if, sites, show all" (`{n}`); the map rings the rows shown.
+- **Battery siting** ([#2073](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2073), glossary "price
+  curve"): an arbitrage store's price file is sent in an area screening, once for every substation of the run, and the file's
+  header and the assumptions say "What-if, price, shared". When the first part is an arbitrage store, the order select adds
+  "What-if, sites, order, revenue" and opens on it; with it the scope line is "What-if, sites, scope, revenue", the columns
+  are "What-if, kpi, arbitrage_revenue_yen" and "What-if, kpi, arbitrage_revenue_lost_to_margin_yen" in "What-if, unit,
+  yen", and the file's header "What-if, file, order, revenue". The layer toggle reads "What-if, sites, colour by revenue"
+  (`workbench-controls.md`, "Legend, revenue"). A screening rule on the member's own prices: never a revenue forecast or a pick.
 - **The firm-size layer and the GeoJSON file** ([#2034](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2034)): where the firm-size order is offered
   and the run has more than one station, a toggle button "What-if, sites, colour by firm size" colours the headroom map by the first part's
   firm size at every substation of the run, not only the rows shown (`workbench-controls.md`, "Legend, firm size, demand"); pressed again,
@@ -784,6 +791,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, price, file, carried | This run's own price curve, {hours} hours, is kept. Choose a file to replace it. |
 | What-if, price, file, zero | Every price is zero, so no hour is cheaper to charge in than another. |
 | What-if, price, own | Price curve: the member's own, not a market price this service provides |
+| What-if, price, shared | Price curve: one price curve, the member's own, for every substation; not a market price this service provides |
 | What-if, connection | Connection |
 | What-if, connection, firm | Firm: never curtailed |
 | What-if, connection, flexible | Flexible (non-firm): curtailed last in, first out where it would take the flow above the operating margin |
@@ -1017,7 +1025,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, sites, these | These substations |
 | What-if, sites, area | Every counted substation in {area} |
 | What-if, sites, area, count | {n} counted substations in {area}, this one first. The same parts run at each, on its own estimated year. |
-| What-if, submit, area | An area screening sends no hourly file: for {fields}, choose another profile or dispatch, or screen at these substations. |
+| What-if, submit, area | An area screening sends no hourly load profile or operating schedule: for {fields}, choose another profile or dispatch, or screen at these substations. |
 | What-if, sites, order, firm | Firm size of the first part, the largest first |
 | What-if, sites, scope, firm | {counted} of the {n} substations screened are counted substations. They come first, the largest firm size of the first part first. |
 | What-if, sites, scope, area | Screened at every counted substation in {area}. |
@@ -1026,6 +1034,10 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, sites, download, geojson | Download GeoJSON |
 | What-if, sites, download, geojson, name | Download GeoJSON: the substations screened, for a GIS |
 | What-if, file, order, firm | Substations in the order of the table: the counted substations first, by the first part's firm size, the largest first. |
+| What-if, sites, order, revenue | Trading revenue of the first store, the largest first |
+| What-if, sites, scope, revenue | {counted} of the {n} substations screened are counted substations. They come first, the largest trading revenue of the first store first, on one price curve for every substation. |
+| What-if, sites, colour by revenue | Colour the map by trading revenue |
+| What-if, file, order, revenue | Substations in the order of the table: the counted substations first, by the first store's trading revenue within the operating margin, the largest first. |
 | What-if, rename | Rename |
 | What-if, rename, field | Scenario name (up to {max} characters) |
 | What-if, rename, save | Save |
@@ -1096,6 +1108,7 @@ JA UI copy:
 | What-if, price, file, carried | この試算で使った{hours}時間分の価格カーブをそのまま使います。ファイルを選ぶと置き換わります。 |
 | What-if, price, file, zero | どの価格もゼロのため、ほかより安く充電できる時間がありません。 |
 | What-if, price, own | 価格カーブ:利用者自身が用意したもので、このサービスが提供する市場価格ではありません |
+| What-if, price, shared | 価格カーブ:利用者自身が用意した1本を、すべての配変に共通して使います。このサービスが提供する市場価格ではありません |
 | What-if, connection | 接続の種類 |
 | What-if, connection, firm | ファーム型:抑制しない |
 | What-if, connection, flexible | ノンファーム型接続:運用マージンを超える分を、後から接続したものから順に抑制する |
@@ -1329,7 +1342,7 @@ JA UI copy:
 | What-if, sites, these | 選んだ配変 |
 | What-if, sites, area | {area}の集計対象のすべての配変 |
 | What-if, sites, area, count | {area}の集計対象の配変{n}か所で、この配変を先頭に試算します。同じ要素を、それぞれの配変の推計の1年間で試算します。 |
-| What-if, submit, area | エリア単位の試算では時間別のファイルを送れません。{fields}で別の負荷の形か運転方法を選ぶか、選んだ配変で試算してください。 |
+| What-if, submit, area | エリア単位の試算では時間別の負荷の形や運転計画のファイルを送れません。{fields}で別の負荷の形か運転方法を選ぶか、選んだ配変で試算してください。 |
 | What-if, sites, order, firm | 1つ目の要素のファーム容量(大きい順) |
 | What-if, sites, scope, firm | 試算した{n}か所のうち{counted}か所が集計対象の配変で、1つ目の要素のファーム容量が大きいものから先に並べています。 |
 | What-if, sites, scope, area | {area}の集計対象のすべての配変で試算しました。 |
@@ -1338,6 +1351,10 @@ JA UI copy:
 | What-if, sites, download, geojson | GeoJSONをダウンロード |
 | What-if, sites, download, geojson, name | GeoJSONをダウンロード:GISで使う、試算した配変の一覧 |
 | What-if, file, order, firm | 画面の表と同じ順です。集計対象の配変を先に、1つ目の要素のファーム容量が大きいものから並べています。 |
+| What-if, sites, order, revenue | 1つ目の蓄電池の売買収益(大きい順) |
+| What-if, sites, scope, revenue | 試算した{n}か所のうち{counted}か所が集計対象の配変で、1つ目の蓄電池の売買収益が大きいものから先に並べています。価格カーブはすべての配変に共通の1本です。 |
+| What-if, sites, colour by revenue | 地図を売買収益で色分け |
+| What-if, file, order, revenue | 画面の表と同じ順です。集計対象の配変を先に、1つ目の蓄電池が運用マージンの範囲で得られる売買収益が大きいものから並べています。 |
 | What-if, rename | 名前を変更 |
 | What-if, rename, field | 試算名({max}文字まで) |
 | What-if, rename, save | 保存 |

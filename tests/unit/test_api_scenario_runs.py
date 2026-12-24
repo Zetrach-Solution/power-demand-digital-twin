@@ -831,6 +831,9 @@ EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {bu
                scenario_export.ORDER_ROW: "In the table's order, by {kpi}.", scenario_export.SCOPE: "{counted} of {n} counted.",
                scenario_export.ORDER_FIRM: "In the table's order, by firm size, the largest first.",
                scenario_export.SCOPE_FIRM: "{counted} of {n} counted, the largest firm size first.",
+               scenario_export.ORDER_REVENUE: "In the table's order, by revenue, the largest first.",
+               scenario_export.SCOPE_REVENUE: "{counted} of {n} counted, the largest revenue first.",
+               scenario_export.PRICE_SHARED: "Price curve: one, the member's own, for every substation.",
                scenario_export.SCOPE_REST: "{rest} not counted follow.", scenario_export.SITES_CAVEAT: "Thermal screening only.",
                "memberReason.noOwnSeries": "No series of its own.", "memberReason.negativeDemand": "Below zero in an hour.",
                **ASSUMPTION_CASES[0]["copy"]}
@@ -1029,6 +1032,52 @@ def test_by_firm_size_a_tie_goes_by_key_and_the_figure_is_the_first_parts_own():
     assert all(s["firm_size_kw"] is not None for s in scenario_export.screened(rows, register, "overload_hours")[:3])
 
 
+# Battery siting (#2073): the first arbitrage store's revenue and what the margin takes from it, by station. D/1 and D/2 tie; D/3 is combined, its
+# first arbitrage store at position 1; D/4 has no arbitrage store; D/5 earns most but is not counted.
+REVENUE_ROWS = [{"station_id": s, "kpi": k, "value": v} for s, k, v in (
+    ("D/2", "0.add_storage.arbitrage_revenue_yen", 800.0), ("D/2", "0.add_storage.arbitrage_revenue_lost_to_margin_yen", 20.0),
+    ("D/1", "0.add_storage.arbitrage_revenue_yen", 800.0), ("D/1", "0.add_storage.arbitrage_revenue_lost_to_margin_yen", 0.0),
+    ("D/3", "0.add_pv.firm_size_kw", 10.0), ("D/3", "1.add_storage.arbitrage_revenue_yen", 1200.0),
+    ("D/3", "1.add_storage.arbitrage_revenue_lost_to_margin_yen", 300.0), ("D/3", "2.add_storage.arbitrage_revenue_yen", 9e9),
+    ("D/4", "0.add_storage.charged_energy_kwh", 5.0), ("D/5", "0.add_storage.arbitrage_revenue_yen", 5000.0))]
+REVENUE_COUNTED = {k: {"rank_eligible_member": k != "D/5"} for k in ("D/1", "D/2", "D/3", "D/4", "D/5")}
+
+
+def test_by_revenue_counted_stations_come_largest_first_ties_by_key_one_without_it_and_those_not_counted_last():
+    found = scenario_export.screened(REVENUE_ROWS, REVENUE_COUNTED, "arbitrage_revenue_yen")
+    assert [(s["station_id"], s["arbitrage_revenue_yen"], s["arbitrage_revenue_lost_to_margin_yen"]) for s in found] == [
+        ("D/3", 1200.0, 300.0),    # the first arbitrage store's, never a later one's
+        ("D/1", 800.0, 0.0), ("D/2", 800.0, 20.0),   # a tie, by key
+        ("D/4", None, None),       # no arbitrage store: null, never zero, after the counted ones with it
+        ("D/5", 5000.0, None),     # not counted: last, its revenue lifts nothing
+    ]
+    # Any other order still carries the two figures.
+    assert {s["station_id"]: s["arbitrage_revenue_yen"] for s in scenario_export.screened(REVENUE_ROWS, REVENUE_COUNTED, "overload_hours")}[
+        "D/3"] == 1200.0
+
+
+def test_the_screening_file_by_revenue_names_that_order_its_scope_and_the_runs_one_price_curve(screen_exported):
+    screen_exported.runs.kpi_rows[DONE] = [*SCREEN_KPIS, *({**r, "station_id": s} for s, r in zip(
+        ("A/1", "B/1"), ({"kpi": "0.add_storage.arbitrage_revenue_yen", "value": 100.0}, {"kpi": "0.add_storage.arbitrage_revenue_yen", "value": 400.0}),
+        strict=True))]
+    _, headers, body = screen_exported(query="order=arbitrage_revenue_yen")
+    notes, rows = hourly_file(body)
+    assert "# In the table's order, by revenue, the largest first." in notes and "# 3 of 5 counted, the largest revenue first." in notes
+    assert [r[:2] for r in rows[1:]] == [["1", "B/1"], ["2", "A/1"], ["3", "A/3"], ["", "A/2"], ["", "Z/9"]]
+    assert [r[-2:] for r in rows[1:3]] == [["400", ""], ["100", ""]]
+    assert headers[b"content-disposition"].startswith(b'attachment; filename="pddt_whatif_screening_revenue_yen_')
+
+
+def test_the_runs_one_price_curve_is_named_once_and_a_stores_own_curve_by_its_store():
+    copy = {**EXPORT_COPY, scenario_export.PRICE_CURVE: "own", scenario_export.PRICE_SHARED: "shared"}
+    store = {"type": "add_storage", "power_kw": 1, "duration_h": 1, "dispatch": "arbitrage"}
+    shared = {"modifications": [{**store, "station_id": s} for s in ("A/1", "B/1")], "price_yen_per_kwh": [1.0]}
+    lines = [v for k, v in scenario_export.header(copy, shared, "2026-10-22", "h3") if v in ("own", "shared")]
+    assert lines == ["shared"]
+    own = {"modifications": [{**store, "station_id": "A/1", "price_yen_per_kwh": [1.0]}]}
+    assert [v for _, v in scenario_export.header(copy, own, "2026-10-22", "h3") if v in ("own", "shared")] == ["own"]
+
+
 def test_a_station_not_counted_comes_last_with_its_reason_and_a_key_the_register_lacks_has_none():
     _, body = screened(screen_app(FakeRuns()))
     assert [(s["station_id"], s["reason"]) for s in body["stations"] if not s["counted"]] == [("A/2", "negative-demand"), ("Z/9", None)]
@@ -1102,8 +1151,10 @@ def test_the_screening_files_stations_are_the_stations_routes_in_its_order(scree
     _, rows = hourly_file(body)
     _, served = screened(screen_exported.app, query=f"order={order}")
     assert tuple(rows[0]) == scenario_export.SCREEN_COLUMNS and [r[1] for r in rows[1:]] == [s["station_id"] for s in served["stations"]]
-    # the firm size column is the route's figure (#2022), an empty cell where it is null
-    assert [r[-1] for r in rows[1:]] == ["" if s["firm_size_kw"] is None else f"{s['firm_size_kw']:g}" for s in served["stations"]]
+    # the firm size and revenue columns are the route's figures (#2022, #2073), an empty cell where one is null
+    for column in ("firm_size_kw", "arbitrage_revenue_yen", "arbitrage_revenue_lost_to_margin_yen"):
+        at = scenario_export.SCREEN_COLUMNS.index(column)
+        assert [r[at] for r in rows[1:]] == ["" if s[column] is None else f"{s[column]:g}" for s in served["stations"]]
     [line] = audit()
     assert line["what"] == (f"scenario screening export csv by {order}: organisation {ORG}, spec h3, 5 rows, "
                             f"sha256 {hashlib.sha256(body).hexdigest()}")
@@ -1118,12 +1169,12 @@ def test_the_screening_file_counts_positions_over_counted_substations_and_names_
                      "# For the member's own use."]
     empty = [""] * 3
     assert rows[1:] == [                                    # A/3 has no base: empty, never zero; no curtailment served: empty
-        ["1", "A/3", "Unplaced", "A", "true", "", "", "3", "", *empty, *empty, *empty, ""],
-        ["2", "A/1", "Alpha", "A", "true", "", "2", "5", "3", *empty, "1", "1", "0", *empty, "50"],
-        ["3", "B/1", "Bee", "B", "true", "", "1", "5", "4", *empty, "", "0", "", *empty, "70"],
-        ["", "A/2", "'=Aye", "A", "false", "Below zero in an hour.", "", "0", "", *empty, *empty, *empty, "900"],
-        ["", "Z/9", "", "", "false", "", "", "1", "", *empty, *empty, *empty, ""],   # a key the register lacks: not counted, no sentence
-    ]
+        ["1", "A/3", "Unplaced", "A", "true", "", "", "3", "", *empty, *empty, *empty, "", "", ""],
+        ["2", "A/1", "Alpha", "A", "true", "", "2", "5", "3", *empty, "1", "1", "0", *empty, "50", "", ""],
+        ["3", "B/1", "Bee", "B", "true", "", "1", "5", "4", *empty, "", "0", "", *empty, "70", "", ""],
+        ["", "A/2", "'=Aye", "A", "false", "Below zero in an hour.", "", "0", "", *empty, *empty, *empty, "900", "", ""],
+        ["", "Z/9", "", "", "false", "", "", "1", "", *empty, *empty, *empty, "", "", ""],   # a key the register lacks: not counted, no sentence
+    ]                                                       # no arbitrage store: the revenue columns are empty, never zero
     text = unvintaged((body + screen_exported(query="order=overload_hours")[1][b"content-disposition"]).decode("utf-8").lower())
     for word in HIDDEN:                                     # the member sentence, never the flag code
         assert word not in text, word
@@ -2009,6 +2060,21 @@ def test_a_price_curves_refused_hour_is_named_by_its_pointer(tmp_path, audit):
     assert [p for p, _ in found] == ["/modifications/0/price_yen_per_kwh/17"]
     found, _ = problem(tmp_path, {**SPEC, "modifications": [{**STORE, "dispatch": "arbitrage", "price_yen_per_kwh": PRICE[:-24]}]})
     assert len(found) == 1 and "price curve" in found[0][1]
+
+
+def test_an_area_screening_sends_the_runs_one_curve_once_and_its_refused_hour_is_named_at_spec_level(tmp_path, audit):
+    # Battery siting (#2073): the curve at spec level, shared by every station's store; the stored spec keeps it once.
+    stores = [{**STORE, "station_id": s, "dispatch": "arbitrage"} for s in ("A/1", "A/2", "A/3")]
+    store, airflow = FakeStore(), FakeAirflow()
+    body = {**SPEC, "modifications": stores, "price_yen_per_kwh": PRICE}
+    got = post(write_app(tmp_path, store, airflow), body)
+    assert got["status"] == 202 and json.loads(got["body"])["spec_hash"] == spec_hash(ScenarioSpec.model_validate(body))
+    stored = store.calls[0][3]
+    assert stored["price_yen_per_kwh"] == PRICE and not any("price_yen_per_kwh" in m for m in stored["modifications"])
+    found, _ = problem(tmp_path, {**body, "price_yen_per_kwh": [*PRICE[:17], 1e9, *PRICE[18:]]})
+    assert [p for p, _ in found] == ["/price_yen_per_kwh/17"]
+    found, _ = problem(tmp_path, {**SPEC, "modifications": stores[:1] + [{**stores[1], "price_yen_per_kwh": PRICE}], "price_yen_per_kwh": PRICE})
+    assert len(found) == 1 and "carries its own price_yen_per_kwh" in found[0][1]
 
 
 def test_an_arbitrage_runs_files_carry_its_revenue_rows_and_say_the_price_curve_is_the_members_own():

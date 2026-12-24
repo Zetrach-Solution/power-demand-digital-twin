@@ -38,8 +38,9 @@ tab's scenario comparison pairs them (`compare_runs`, `compare_run_parts`): `wit
 
 The screening file (#1957, the same route with `order`, `render_screening`) is a multi-site run's stations as one CSV or GeoJSON (#2034), one row per station in the
 stations route's order (`screened`, the one place the order is made): the position among the counted substations, whether counted, the grid's
-member sentence for one not counted, each of SCREEN_KPIS without and with the project and the change, and the first part's firm size (#2022), which
-an area screening is ordered by, the largest first. Its header is the result file's with the order, the scope line and the thermal-only caveat of
+member sentence for one not counted, each of SCREEN_KPIS without and with the project and the change, the first part's firm size (#2022), which
+an area screening is ordered by, the largest first, and the first arbitrage store's revenue and the revenue the margin takes from it (#2073), the
+battery-siting order, the largest revenue first. A run's one price curve (the spec's `price_yen_per_kwh`) is named once in the header. Its header is the result file's with the order, the scope line and the thermal-only caveat of
 "Substations screened".
 
 The CSV and GeoJSON writers, the cell escaping and the geometry are the station-list export's (dt/api/station_list_export.py); nothing is copied.
@@ -92,9 +93,12 @@ SCREEN_KPIS = (
     "reverse_flow_hours",
     "curtailed_energy_kwh",
 )
-# What a screening is ordered by (#2022, area screening): a constraint KPI ascending, or the first part's own firm size, the largest first.
+# What a screening is ordered by (#2022, area screening): a constraint KPI ascending, or the first part's own firm size, the largest first, or
+# (#2073, battery siting) the first arbitrage store's revenue at the run's price curve, the largest first, with the revenue the margin takes beside it.
 FIRM_ORDER = "firm_size_kw"
-SCREEN_ORDERS = (*SCREEN_KPIS, FIRM_ORDER)
+REVENUE_ORDER, REVENUE_LOST = ARBITRAGE_KPIS[0], ARBITRAGE_KPIS[2]
+DESCENDING = (FIRM_ORDER, REVENUE_ORDER)
+SCREEN_ORDERS = (*SCREEN_KPIS, *DESCENDING)
 # A part's own KPIs a combined project shows: the flow KPIs are the scenario's, one connection's.
 PART_KPIS = PART_ORDER[3:]
 KIND_ROW = {
@@ -119,8 +123,9 @@ DISPATCH_ROW = {
     "schedule": "What-if, dispatch, schedule",
     "arbitrage": "What-if, dispatch, arbitrage",
 }
-# An arbitrage store's price curve (#2048) is the member's own: the header says so after its dispatch.
-PRICE_CURVE = "What-if, price, own"
+# An arbitrage store's price curve (#2048) is the member's own: the header says so after its dispatch. The run's one curve (#2073), shared by
+# every store that carries none, is said once after the projects.
+PRICE_CURVE, PRICE_SHARED = "What-if, price, own", "What-if, price, shared"
 # An added PV's firm size (#1801) and storage-backed firm size (#1809) are labelled by their own rows: the largest PV of its shape never curtailed.
 # Its curtailed hours and share of its annual energy (#1840) follow; its curtailed energy is the run's own "curtailed_energy_kwh" row, never repeated.
 PV_FIRM_SIZE = "What-if, pv, firm size"
@@ -157,6 +162,7 @@ HEADROOM_ROWS = (
     "What-if, dispatch",
     *DISPATCH_ROW.values(),
     PRICE_CURVE,
+    PRICE_SHARED,
     *CONNECTION_KPIS.values(),
     *(r for r in PV_ROWS.values() if r not in CONNECTION_KPIS.values()),
     *ASSUMPTION_ROWS,
@@ -205,6 +211,8 @@ SCREEN_COLUMNS = (
     "note",
     *(f"{k}_{p}" for k in SCREEN_KPIS for p in ("without_project", "with_project", "change")),
     FIRM_ORDER,
+    REVENUE_ORDER,
+    REVENUE_LOST,
 )
 ORDER_ROW, SCOPE, SCOPE_REST, SITES_CAVEAT = (
     "What-if, file, order",
@@ -214,13 +222,21 @@ ORDER_ROW, SCOPE, SCOPE_REST, SITES_CAVEAT = (
 )
 # The order and scope sentences of a screening by firm size (#2022), the largest first; the constraint KPIs keep ORDER_ROW and SCOPE.
 ORDER_FIRM, SCOPE_FIRM = "What-if, file, order, firm", "What-if, sites, scope, firm"
+# And of a screening by revenue (#2073), the largest first.
+ORDER_REVENUE, SCOPE_REVENUE = "What-if, file, order, revenue", "What-if, sites, scope, revenue"
+DESCENDING_ROWS = {
+    FIRM_ORDER: (ORDER_FIRM, SCOPE_FIRM),
+    REVENUE_ORDER: (ORDER_REVENUE, SCOPE_REVENUE),
+}
 SCREEN_COPY_KEYS = COPY_KEYS + tuple(
     f"headroom.{r}"
     for r in (
         ORDER_ROW,
         ORDER_FIRM,
+        ORDER_REVENUE,
         SCOPE,
         SCOPE_FIRM,
+        SCOPE_REVENUE,
         SCOPE_REST,
         SITES_CAVEAT,
         *sle.REASON_ROW.values(),
@@ -233,6 +249,7 @@ SCREEN_NAME = {
     "reverse_flow_hours": "reverse_h",
     "curtailed_energy_kwh": "curtailed_kwh",
     FIRM_ORDER: "firm_kw",
+    REVENUE_ORDER: "revenue_yen",
 }
 
 
@@ -295,9 +312,10 @@ def screened(
 ) -> list[dict[str, Any]]:
     """A multi-site screening's stations (#1940, GET .../stations): per station of the KPI rows, its key, `counted` (the register's
     `rank_eligible_member`; a key the register lacks is not counted), its reason when not counted, each of SCREEN_KPIS paired as
-    `compare_rows` pairs it, {base, scenario, change}, null where the run serves none, and the first part's firm size (`first_firm_size`,
-    #2022). Counted stations first, by `order`'s scenario value ascending, or by the firm size descending (one without it after them), ties
-    by key; then the stations not counted, by key."""
+    `compare_rows` pairs it, {base, scenario, change}, null where the run serves none, the first part's firm size (`first_firm_size`,
+    #2022), and the first arbitrage store's revenue and the revenue the margin takes from it (`first_arbitrage`, #2073). Counted stations
+    first, by `order`'s scenario value ascending, or by the firm size or the revenue descending (one without it after them), ties by key;
+    then the stations not counted, by key."""
     out = []
     for key in sorted({r["station_id"] for r in rows}):
         paired = {c["kpi"]: c for c in compare_rows(rows, key)}
@@ -317,19 +335,32 @@ def screened(
                 "reason": reason,
                 "kpis": kpis,
                 FIRM_ORDER: firm,
+                **first_arbitrage(rows, key),
             }
         )
 
+    descending = order in DESCENDING
+
     def place(s: Mapping[str, Any]) -> tuple[Any, ...]:
-        value = (
-            (s[order] if order == FIRM_ORDER else s["kpis"][order]["scenario"])
-            if s["counted"]
-            else None
-        )
-        rank = -(value or 0.0) if order == FIRM_ORDER else value or 0.0
+        value = (s[order] if descending else s["kpis"][order]["scenario"]) if s["counted"] else None
+        rank = -(value or 0.0) if descending else value or 0.0
         return (not s["counted"], value is None, rank, s["station_id"])
 
     return sorted(out, key=place)
+
+
+def first_arbitrage(rows: Sequence[Mapping[str, Any]], station: str) -> dict[str, float | None]:
+    """The first arbitrage store's revenue and the revenue the margin takes from it at the station (#2073): the KPIs of the lowest position
+    that has `arbitrage_revenue_yen`, or in a run of one part the bare names, as `first_firm_size` reads its part; None for a run without
+    an arbitrage store."""
+    bare, own = _split(rows, station)
+    found = sorted(
+        (p, k, v) for p, kind, k, v in own if kind == "add_storage" and k in ARBITRAGE_KPIS
+    )
+    first = {k: v for p, k, v in found if p == found[0][0]} if found else {}
+    if not first and not _combined(own):
+        first = bare
+    return {REVENUE_ORDER: first.get(REVENUE_ORDER), REVENUE_LOST: first.get(REVENUE_LOST)}
 
 
 def first_firm_size(rows: Sequence[Mapping[str, Any]], station: str) -> float | None:
@@ -549,6 +580,7 @@ def _closing(copy: Mapping[str, str]) -> list[tuple[str, str]]:
 def _projects(copy: Mapping[str, str], spec: Mapping[str, Any]) -> list[tuple[str, str]]:
     """Each modification as entered, an added load's connection, a store's dispatch and an arbitrage store's price curve, as `header` lists them."""
     projects: list[tuple[str, str]] = []
+    shared = spec.get("price_yen_per_kwh") is not None
     for i, m in enumerate(spec.get("modifications") or []):
         line = sle.fill(
             copy["What-if, file, project"],
@@ -570,9 +602,13 @@ def _projects(copy: Mapping[str, str], spec: Mapping[str, Any]) -> list[tuple[st
             projects.append(
                 (f"dispatch{i}", f"{sle.fill(copy['What-if, dispatch'])}: {sle.fill(copy[mode])}")
             )
-            # The price curve is the member's own (#2048), never one the project serves.
-            if m.get("dispatch") == "arbitrage":
+            # The price curve is the member's own (#2048), never one the project serves; a store taking the run's curve is said once below.
+            if m.get("dispatch") == "arbitrage" and (
+                not shared or m.get("price_yen_per_kwh") is not None
+            ):
                 projects.append((f"price{i}", sle.fill(copy[PRICE_CURVE])))
+    if shared:
+        projects.append(("price", sle.fill(copy[PRICE_SHARED])))
     return projects
 
 
@@ -724,15 +760,18 @@ def render_screening(
     found = screened(kpi_rows, held, order)
     counted = sum(1 for s in found if s["counted"])
     block = header(copy, spec, built, digest, assumed)
-    firm = order == FIRM_ORDER
+    rows_of = DESCENDING_ROWS.get(order)
     extra = [
         (
             "order",
-            sle.fill(copy[ORDER_FIRM])
-            if firm
+            sle.fill(copy[rows_of[0]])
+            if rows_of
             else sle.fill(copy[ORDER_ROW], kpi=copy[f"What-if, kpi, {order}"]),
         ),
-        ("scope", sle.fill(copy[SCOPE_FIRM if firm else SCOPE], counted=counted, n=len(found))),
+        (
+            "scope",
+            sle.fill(copy[rows_of[1] if rows_of else SCOPE], counted=counted, n=len(found)),
+        ),
     ]
     if counted < len(found):
         extra.append(("scope rest", sle.fill(copy[SCOPE_REST], rest=len(found) - counted)))
@@ -756,6 +795,8 @@ def render_screening(
                 note,
                 *values,
                 s[FIRM_ORDER],
+                s[REVENUE_ORDER],
+                s[REVENUE_LOST],
             ]
         )
     if fmt == "geojson":

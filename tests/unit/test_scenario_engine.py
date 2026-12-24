@@ -27,6 +27,7 @@ from pddt_scenarios.engine import (
     run,
     sweep,
 )
+from pddt_scenarios.job import station_spec
 from pddt_scenarios.sizing import ROUNDING
 from pddt_scenarios.spec import SIZE_KW_MAX, BaseCaseRef, ScenarioSpec
 from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
@@ -797,6 +798,26 @@ def test_an_arbitrage_store_runs_sweeps_and_takes_the_duration_and_efficiency_ro
             continue
         moved = store.model_copy(update={"round_trip_efficiency": percent / 100})
         assert _rows(rows, f"efficiency.{percent}.") == _kept(_spec(pv, moved))
+
+
+def test_a_store_taking_the_runs_curve_gives_the_kpis_of_one_carrying_it():
+    # An area screening sends the curve once, at spec level (#2073): run, sweep, one_at_a_time and the job's one-station spec all put it on
+    # the store, so each KPI is the one the store carrying the same curve gives.
+    price = tile_day([10.0] * 11 + [2.0, 1.0, 2.0] + [10.0] * 4 + [30.0, 40.0, 30.0] + [10.0] * 3).tolist()
+    pv = AddPV(station_id="S1", size_kw=150)
+    own = AddStorage(station_id="S1", power_kw=30, duration_h=2, round_trip_efficiency=0.9, dispatch="arbitrage",
+                     price_yen_per_kwh=price)
+    bare = own.model_copy(update={"price_yen_per_kwh": None})
+    carried = _spec(pv, own)
+    elsewhere = AddStorage(station_id="S2", power_kw=30, duration_h=2, dispatch="arbitrage")
+    shared = ScenarioSpec(
+        base_case=carried.base_case, modifications=[pv, bare, elsewhere], price_yen_per_kwh=price
+    )
+    one = station_spec(shared, "S1")
+    assert one.price_yen_per_kwh == price and len(one.modifications) == 2
+    for f in (lambda s: run(_station(), s).kpis, lambda s: sweep(_station(), s), lambda s: one_at_a_time(_station(), s)):
+        assert f(one) == f(carried)
+    assert run(_station(), one).kpis["1.add_storage.arbitrage_revenue_yen"] > 0
 
 
 def test_the_non_firm_sensitivity_skips_the_share_entered_and_leaves_firm_loads_as_entered():
