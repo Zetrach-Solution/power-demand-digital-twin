@@ -320,6 +320,7 @@ def test_a_dag_file_is_read_as_text_for_its_id_its_schedule_and_its_code_not_its
         ("schedule=None", "none"),                                     # triggered
         ("schedule=AssetAny(*FEEDS)", "asset"),
         ("schedule=sdk.AssetOrTimeSchedule(timetable=t, assets=a)", "asset"),
+        ("schedule=pgdt_loaders.assets(Asset, TABLE)", "asset"),       # the warehouse tables as assets (#1431)
         ("schedule=Timetable()", "other"),
         ("schedule=UNKNOWN", "other"),                                 # a name that is no string constant
         ("**dag_kwargs(FAMILY, __doc__)", "other"),                    # not resolved from the text
