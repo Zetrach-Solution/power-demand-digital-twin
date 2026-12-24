@@ -4713,8 +4713,8 @@ before the next target. A failed step stops the release with exit 1, naming its 
 
 **The pub target before its baseline.** Set `PGDT_PUB_MIGRATOR_DSN_FILE` on a host only after that host's pgdt_pub has had the operator's
 one-time handover and baseline: `db/flyway/handover_pub.sql` as the administrative role in one transaction, then
-`migrate.py --target pub baseline` at `pub.toml`'s baseline, after reading the newest applied version in
-`metadata.schema_migrations_before_flyway` again (below). That is a separate operator issue (kind/operator), which the Lead files for each live host once #832 is merged. Until then
+`migrate.py --target pub baseline` at `pub.toml`'s baseline, after reading the newest applied version in `metadata.schema_migrations`
+again (below). That is a separate operator issue (kind/operator), which the Lead files for each live host once #832 is merged. Until then
 the setting stays unset there, and the release step migrates the warehouse alone. Rehearse it first (below).
 
 - **Reading `info`**: one row per version. `Success` is applied (the release log shows each with its date), `Pending` is a file above
@@ -4745,7 +4745,8 @@ The module has no `__main__` guard (the entry-point hook admits no new runnable 
 The warehouse's baseline is 072 because that is the newest version `metadata.schema_migrations` records as applied on the warehouse of
 record, read there on 2026-12-10. 073, 074 and 075 are in `db/` but not applied there, so they stay above the baseline: after `baseline`,
 the first `migrate` applies them in order, and no `repair` is needed. Before running `baseline` on either target, read the newest applied
-version in that database's `metadata.schema_migrations_before_flyway` again; if it is no longer the baseline in `db/flyway/<target>.toml`, stop and
+version in that database's `metadata.schema_migrations` again (still the table there: `migrate_077` and `migrate_pub_012`, which rename it
+to `metadata.schema_migrations_before_flyway`, sit above the baselines); if it is no longer the baseline in `db/flyway/<target>.toml`, stop and
 correct the file first.
 
 The file reads the connection from the DSN file that a host setting names (`PGDT_MIGRATOR_DSN_FILE` for the warehouse,
