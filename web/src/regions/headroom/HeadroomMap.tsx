@@ -19,7 +19,7 @@ import { MapView, type MapHandle } from "@/components/MapView";
 import { useBundle, useHeadroomMap, useKeyNumbers, useServiceAreas } from "@/data/hooks";
 import { reachedShare } from "@/lib/reachedShare";
 import type { Lang } from "@/data/types";
-import { areaUnits, centreExtent, fitPoints, inNationalBox, NATIONAL_EXTENT, placement } from "@/lib/geo";
+import { areaUnits, centreExtent, centresView, fitPoints, inNationalBox, NATIONAL_EXTENT, placement } from "@/lib/geo";
 import { useFitPlan } from "@/lib/useFitPlan";
 import { withMW } from "@/lib/units";
 import { useMapLayout } from "@/lib/useMapLayout";
@@ -41,7 +41,7 @@ export function HeadroomMapRegion() {
   const geometry = useServiceAreas(bundle.data?.serviceAreasHref);
   const direction = useDirection();
   const kn = useKeyNumbers().data;
-  const { areas, stations, shown, focus, select, showLongFeeder } = useGrid();
+  const { areas, stations, shown, screening, focus, select, showLongFeeder } = useGrid();
   const map = useHeadroomMap(direction);
   // Only the loads that have not arrived are asked again.
   const slowStart = useSlowStartPrompt(!bundle.data || !map.data || !geometry.data, () => {
@@ -86,8 +86,8 @@ export function HeadroomMapRegion() {
     [map.data, showLongFeeder],
   );
   const indexOf = useMemo(() => new Map(units.map((u, i) => [u.key, i])), [units]);
-  // The rings: the selection, and the stations the grid sent here.
-  const selected = [...new Set([...stations, ...shown])].flatMap((k) => {
+  // The rings: the selection, the stations the grid sent here and those of the what-if run's screening, all alike (no order, number or colour).
+  const selected = [...new Set([...stations, ...shown, ...screening])].flatMap((k) => {
     const i = indexOf.get(k);
     return i !== undefined ? [i] : [];
   });
@@ -117,6 +117,17 @@ export function HeadroomMapRegion() {
   );
   // The stations the grid sent here: the one-time fit's extent and points, planned like an area's so the key and the credit stay clear of them.
   const shownFit = useRef<{ box: [number, number, number, number]; points: ReturnType<typeof fitPoints> } | null>(null);
+  // The screening's stations: its "Show on map" fits to their box (one rule, `centresView`), planned the same way.
+  const screeningKey = screening.join("|");
+  const screenFit = useMemo(() => {
+    if (!geometry.data || screening.length === 0) return null;
+    const keep = new Set(screening);
+    const view = centresView(units, (u) => keep.has(u.key));
+    return view?.kind === "fit"
+      ? { box: view.box, points: fitPoints(units, geometry.data, (u) => keep.has(u.key)) }
+      : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [units, geometry.data, screeningKey]);
   const same = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
   const { paneRef, reserve, plan, padTop } = useFitPlan(
     layout,
@@ -126,7 +137,9 @@ export function HeadroomMapRegion() {
         ? points
         : shownFit.current && same(fit, shownFit.current.box)
           ? shownFit.current.points
-          : undefined,
+          : screenFit && same(fit, screenFit.box)
+            ? screenFit.points
+            : undefined,
     handle,
   );
 
@@ -136,17 +149,14 @@ export function HeadroomMapRegion() {
     // The map exists once its data has arrived (MapView mounts then, and sets its handle before this effect runs).
     if (!showPending.current || !ready || !handle.current || !geometry.data || shown.length === 0) return;
     const keep = new Set(shown);
-    const at = units.flatMap((u) => (keep.has(u.key) && u.centre ? [u.centre] : []));
-    if (at.length === 0) return;
+    const view = centresView(units, (u) => keep.has(u.key));
+    if (!view) return;
     showPending.current = false;
-    const lon = at.map((c) => c[0]);
-    const lat = at.map((c) => c[1]);
-    const [w, e, s, n] = [Math.min(...lon), Math.max(...lon), Math.min(...lat), Math.max(...lat)];
     // One station, or several on one spot, has no extent to fit: look at it. Otherwise the planned fit.
-    if (w === e && s === n) handle.current.flyTo([w, s]);
+    if (view.kind === "fly") handle.current.flyTo(view.to);
     else {
-      shownFit.current = { box: [w, s, e, n], points: fitPoints(units, geometry.data, (u) => keep.has(u.key)) };
-      handle.current.fitBounds([w, s, e, n]);
+      shownFit.current = { box: view.box, points: fitPoints(units, geometry.data, (u) => keep.has(u.key)) };
+      handle.current.fitBounds(view.box);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
@@ -205,6 +215,18 @@ export function HeadroomMapRegion() {
         <span data-testid="legend-from-list">{t("Legend mark, from the list", { ns: "workbench-controls" })}</span>
       ) : null,
     },
+    screened: {
+      inView: screening.length > 0,
+      short: wc("Legend mark, screened, short") ? (
+        <span data-testid="legend-screened-short">
+          {t("Legend mark, screened, short", { ns: "workbench-controls" })}
+        </span>
+      ) : undefined,
+      sample: <span className="inline-block h-3 w-5 rounded-xs border-2 border-ink" />,
+      text: wc("Legend mark, screened") ? (
+        <span data-testid="legend-screened">{t("Legend mark, screened", { ns: "workbench-controls" })}</span>
+      ) : null,
+    },
     "no-value": {
       inView: noValue?.some(Boolean) ?? false,
       // The open key's short row; the count and the sentence are behind "All symbols".
@@ -251,6 +273,8 @@ export function HeadroomMapRegion() {
       (id) =>
         (id !== "from-list" ||
           (shown.length > 0 && wc("Legend mark, from the list, short") && wc("Legend mark, from the list"))) &&
+        (id !== "screened" ||
+          (screening.length > 0 && wc("Legend mark, screened, short") && wc("Legend mark, screened"))) &&
         (id !== "long-feeder" || showLongFeeder),
     )
     .map((id) => ({ id, ...rows[id] }));
@@ -267,6 +291,7 @@ export function HeadroomMapRegion() {
       data-direction={direction}
       data-selected={focus ?? ""}
       data-shown={shown.length}
+      data-screened={screening.length}
       data-focus-value={focusValue !== undefined && Number.isFinite(focusValue) ? String(focusValue) : ""}
     >
       <div

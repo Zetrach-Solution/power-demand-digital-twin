@@ -153,6 +153,22 @@ export const NATIONAL_EXTENT: [number, number, number, number] = (() => {
   return [NATIONAL_BOX.west - dx, NATIONAL_BOX.south - dy, NATIONAL_BOX.east + dx, NATIONAL_BOX.north + dy];
 })();
 
+/**
+ * The one rule for showing a set of substations on the map (the grid's Show on map, a screening's): the box of their centres, or, for one station or several on one spot (no
+ * extent to fit), that spot to fly to. Undefined when none of them has a centre.
+ */
+export function centresView(
+  units: Unit[],
+  keep: (u: Unit) => boolean,
+): { kind: "fly"; to: [number, number] } | { kind: "fit"; box: [number, number, number, number] } | undefined {
+  const at = units.flatMap((u) => (keep(u) && u.centre ? [u.centre] : []));
+  if (at.length === 0) return undefined;
+  const lon = at.map((c) => c[0]);
+  const lat = at.map((c) => c[1]);
+  const [w, e, s, n] = [Math.min(...lon), Math.max(...lon), Math.min(...lat), Math.max(...lat)];
+  return w === e && s === n ? { kind: "fly", to: [w, s] } : { kind: "fit", box: [w, s, e, n] };
+}
+
 /** Whether a substation lies in the national opening's box: the points its fit is planned clear of the overlays for. */
 export const inNationalBox = (u: Unit): boolean =>
   u.centre !== null &&

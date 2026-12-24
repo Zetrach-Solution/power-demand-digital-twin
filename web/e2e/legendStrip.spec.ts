@@ -37,9 +37,10 @@ test("the headroom legend rows are its mark kinds, one each; the rows in view ar
     for (const id of inView) expect(kinds, `${path}: ${id} is a mark kind`).toContain(id);
     // "All symbols" lists every kind, in the table's order, and the rows in view are among them.
     await page.getByTestId("legend-all-symbols").click();
-    // The ring of stations sent from the grid is listed only while such a set is on the map.
+    // The ring of stations sent from the grid is listed only while such a set is on the map, and the ring of a what-if
+    // run's screened stations only while its table is open (whatIfSites.spec.ts lists it there).
     // The long-feeder mark is an opt-in layer (off by default), so it is not listed either.
-    expect(await ids()).toEqual(kinds.filter((k) => k !== "from-list" && k !== "long-feeder"));
+    expect(await ids()).toEqual(kinds.filter((k) => k !== "from-list" && k !== "screened" && k !== "long-feeder"));
     for (const id of inView) expect(kinds).toContain(id);
   };
   await walk("/map?layer=headroom&lang=en", MAP_MARKS.headroom);
