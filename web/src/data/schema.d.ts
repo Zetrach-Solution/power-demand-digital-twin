@@ -1440,6 +1440,8 @@ export interface components {
             weather_year: number;
         };
         ScenarioRun: {
+            /** @description Whether the caller submitted the run (#2091): always true in the list and the update route's answer; false in the status route's answer for a colleague's run of the organisation, readable and not renamed by the caller. The submitter is never served. */
+            own: boolean;
             /** @description Whether the build the run's base case was read from is still the newest sealed build (#1742): false when a newer one has been sealed since, so its change is not added to the served year and a re-run screens it anew; null when the run records no build. */
             base_case_current: boolean | null;
             /**

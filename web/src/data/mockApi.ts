@@ -2,7 +2,7 @@ import { http, HttpResponse, type HttpHandler } from "msw";
 import { ApiError } from "./api";
 import { createFixtureData, FIXTURE_RUN_ID } from "./fixture";
 import type { components } from "./schema";
-import type { Audience, Frame, ScenarioSpec } from "./types";
+import type { Audience, Frame, ScenarioScreenOrder, ScenarioSpec } from "./types";
 
 // A mock of the publication API's contract (dt/api/openapi.yaml), built from the synthetic fixtures. Every response body is typed by the generated
 // schema, so a shape the draft does not allow fails to compile. It stands in for the real endpoints until they exist; the real ones then
@@ -77,7 +77,7 @@ export function mockHandlers(audience: Audience, base = "http://127.0.0.1:18960"
     ),
     // A multi-site screening's stations in the order the route gives them (#1940, #2022); an order outside the five is the fixed 400.
     http.get(url("/v1/scenarios/runs/:runId/stations"), async ({ params, request }) => {
-      const order = (q(request).get("order") ?? "overload_hours") as S["ScenarioScreenOrder"];
+      const order = (q(request).get("order") ?? "overload_hours") as ScenarioScreenOrder;
       const orders = [
         "overload_hours",
         "overload_energy_kwh",
@@ -104,7 +104,7 @@ export function mockHandlers(audience: Audience, base = "http://127.0.0.1:18960"
     http.get(url("/v1/scenarios/runs/:runId/export"), async ({ params, request }) => {
       const format = q(request).get("format") === "geojson" ? "geojson" : "csv";
       const lang = q(request).get("lang") === "ja" ? "ja" : "en";
-      const order = (q(request).get("order") ?? undefined) as S["ScenarioScreenOrder"] | undefined;
+      const order = (q(request).get("order") ?? undefined) as ScenarioScreenOrder | undefined;
       return data
         .getScenarioExport(String(params.runId), format, lang, q(request).get("compare") ?? undefined, order)
         .then(

@@ -954,6 +954,7 @@ describe("the focus when a comparison ends", () => {
     display_name: null,
     base_case_current: null,
     base_built_on: null,
+    own: true,
   });
   it("goes to the second pick's tick while the list draws it", () => {
     expect(focusAfterCompare(["a", "b"], [listed("a"), listed("b")], "A/1")).toBe("b");

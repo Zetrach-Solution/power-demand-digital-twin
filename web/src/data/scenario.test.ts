@@ -8,7 +8,7 @@ import {
 import { setupServer } from "msw/node";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ApiError, createApiData } from "./api";
-import { createFixtureData, FIXTURE_YEAR } from "./fixture";
+import { createFixtureData, FIXTURE_COLLEAGUE_RUN_ID, FIXTURE_YEAR } from "./fixture";
 import { mockHandlers } from "./mockApi";
 import {
   allKpis,
@@ -158,6 +158,7 @@ describe("the scenario routes over the contract mock", () => {
       "created_at",
       "display_name",
       "modifications",
+      "own",
       "run_id",
       "spec_hash",
       "status",
@@ -302,6 +303,16 @@ describe("the fixture's runs", () => {
     expect((await again.renameScenarioRun(run_id, " ")).display_name).toBeNull();
     await expect(again.renameScenarioRun("no-such-run", "x")).rejects.toMatchObject({ status: 404 });
   });
+  it("serve one colleague's run by its id alone: own false, not in the list, renamed by its member only (#2091)", async () => {
+    const data = createFixtureData("member");
+    const { run_id } = await data.submitScenario(spec(500));
+    expect((await data.getScenarioRun(run_id)).own).toBe(true);
+    const colleague = await data.getScenarioRun(FIXTURE_COLLEAGUE_RUN_ID);
+    expect([colleague.status, colleague.own]).toEqual(["succeeded", false]);
+    expect((await data.listScenarioRuns()).runs.map((r) => [r.run_id, r.own])).toEqual([[run_id, true]]);
+    await expect(data.renameScenarioRun(FIXTURE_COLLEAGUE_RUN_ID, "x")).rejects.toMatchObject({ status: 404 });
+    expect(Object.keys(colleague)).not.toContain("subject");
+  });
 });
 
 /**
@@ -378,6 +389,7 @@ describe("useScenarioRun's queries", () => {
       display_name: null,
       base_case_current: null,
       base_built_on: null,
+      own: true,
     });
     expect((await poll<ScenarioRun>(scenarioRunQuery(data, "r"))).delays).toEqual([]);
   });
@@ -427,6 +439,7 @@ describe("the member's list of runs (scenarioRunsQuery)", () => {
     display_name: null,
     base_case_current: null,
     base_built_on: null,
+    own: true,
   });
   // Read the list as the page holds it, every loaded page, and answer what its refetchInterval asks for next.
   const reader = (data: GridData, pages = 1) => {
