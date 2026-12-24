@@ -10,7 +10,15 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ApiError, createApiData } from "./api";
 import { createFixtureData, FIXTURE_YEAR } from "./fixture";
 import { mockHandlers } from "./mockApi";
-import { allKpis, notServed, pollDelay, scenarioKpisQuery, scenarioRunQuery, scenarioRunsQuery } from "./scenario";
+import {
+  allKpis,
+  anyInFlight,
+  notServed,
+  pollDelay,
+  scenarioKpisQuery,
+  scenarioRunQuery,
+  scenarioRunsQuery,
+} from "./scenario";
 import type { GridData, ScenarioKpiRow, ScenarioRun, ScenarioRunPage, ScenarioSpec } from "./types";
 
 // A test spec on the synthetic fixture: the base case names are the test's own, not the served build's.
@@ -404,5 +412,63 @@ describe("useScenarioRun's queries", () => {
     expect(rows).toEqual([{ station_id: "AREA_A/S01", kpi: "k", value: 1 }]);
     expect(page).toHaveBeenCalledTimes(3);
     expect(delays).toEqual([2000, 4000]);
+  });
+});
+
+describe("the member's list of runs (scenarioRunsQuery)", () => {
+  const run = (run_id: string, status: ScenarioRun["status"]): ScenarioRun => ({
+    run_id,
+    status,
+    spec_hash: "h",
+    created_at: "2026-12-21T00:00:00Z",
+    updated_at: "2026-12-21T00:00:00Z",
+    modifications: [],
+    base_case: null,
+    display_name: null,
+    base_case_current: null,
+    base_built_on: null,
+  });
+  // Read the list as the page holds it, every loaded page, and answer what its refetchInterval asks for next.
+  const reader = (data: GridData, pages = 1) => {
+    const client = new QueryClient();
+    const options = scenarioRunsQuery(data);
+    const interval = options.refetchInterval as unknown as (q: Query) => number | false;
+    return async () => {
+      await client.fetchInfiniteQuery({ ...options, pages, staleTime: 0 });
+      return interval(client.getQueryCache().find({ queryKey: options.queryKey })!);
+    };
+  };
+
+  it("polls every 15 s while a listed run is queued, and stops once the next read shows it succeeded", async () => {
+    const data = createFixtureData();
+    vi.spyOn(data, "listScenarioRuns")
+      .mockResolvedValueOnce({ runs: [run("b", "queued"), run("a", "succeeded")], next_page_token: null })
+      .mockResolvedValueOnce({ runs: [run("b", "succeeded"), run("a", "succeeded")], next_page_token: null });
+    const read = reader(data);
+    expect(await read()).toBe(15_000);
+    expect(await read()).toBe(false);
+  });
+
+  it("does not poll a list whose runs have all succeeded or failed", async () => {
+    const data = createFixtureData();
+    vi.spyOn(data, "listScenarioRuns").mockResolvedValue({
+      runs: [run("b", "failed"), run("a", "succeeded")],
+      next_page_token: null,
+    });
+    expect(await reader(data)()).toBe(false);
+    expect(anyInFlight(undefined)).toBe(false);
+  });
+
+  it("polls while the only running run is on the second loaded page", async () => {
+    const data = createFixtureData();
+    const list = vi
+      .spyOn(data, "listScenarioRuns")
+      .mockImplementation(async (token) =>
+        token === undefined
+          ? { runs: [run("c", "succeeded")], next_page_token: "p2" }
+          : { runs: [run("a", "running")], next_page_token: null },
+      );
+    expect(await reader(data, 2)()).toBe(15_000);
+    expect(list.mock.calls.map((c) => c[0])).toEqual([undefined, "p2"]);
   });
 });
