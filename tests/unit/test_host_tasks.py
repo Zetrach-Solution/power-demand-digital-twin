@@ -59,7 +59,7 @@ def value(name):
 
 def test_the_declared_file_loads_and_every_task_is_in_scope():
     d = ht.load(DECLARED)
-    assert len(d["tasks"]) >= 5
+    assert len(d["tasks"]) >= 4
     assert not any(n.endswith("Orchestration") for n in d["tasks"])            # the WSL Airflow's logon task is retired (decision 0070)
     assert all(any(n.startswith(p) for p in d["scope"]) for n in d["tasks"])
     assert set(d["accounts"]) == {"operator"}
@@ -113,8 +113,6 @@ def test_every_healthchecks_check_is_pinged_by_a_declared_task_or_timer_or_is_pe
     assert {"warehouse-backup-svc", "pub-backup-prd", "alerting-svc"} <= checks and "warehouse-backup" not in checks
     assert not {"members-site", "members-api", "docker-engine", "pub-database"} & checks           # retired with the blackbox exporter (#1117)
     assert not {"warehouse-backup-wsl", "keycloak-backup-wsl", "t0", "seal-backups"} & checks   # retired with the Windows exit (#744)
-    # the WSL checks of the transition backups are held on the account by hand, outside local.checks, until #744's retirement of the Windows site
-    assert not {"pub-backup-wsl", "offsite-backup-wsl"} & checks
     pinged = ({k for t in d["tasks"].values() for k in t.get("healthchecks", [])}
               | {k for f in UNIT_FILES.glob("*/*.service") for k in re.findall(r"orchestration/liveness_ping\.py ([\w-]+)", f.read_text(encoding="utf-8"))})
     assert pinged <= checks, sorted(pinged - checks)
@@ -585,62 +583,18 @@ def test_render_prints_a_user_host_unit_as_declared(monkeypatch, capsys):
     `render <unit>`, with no host setting at hand."""
     d = ht.load(DECLARED)
     host_units = ht.user_host_units(d)
-    assert host_units and not set(host_units) & {u for timer in d[ht.WSL_SECTION].values() for u in timer["units"]}
+    assert host_units and not any(u.endswith("-wsl.service") or u.endswith("-wsl.timer") for u in host_units)
     for unit, (_, text) in host_units.items():
         rc, out = _run(monkeypatch, capsys, ["render", unit])
         assert rc == 0 and out == text, unit
         assert not ht.PLACEHOLDER.search(text)
 
 
-@pytest.mark.parametrize("change, message", [
-    (lambda t: t.pop("schedule"), "needs a schedule, a command and a list of healthchecks"),
-    (lambda t: t["units"].pop("pgdt-sample-wsl.timer"), "a .timer among them"),
-    (lambda t: t.update(colour="red"), "unknown fields"),
-    (lambda t: t.pop("enabled"), "`enabled` must be true or false"),
-    (lambda t: t["units"].update({"sample.service": "[Unit]\n"}), "is not named pgdt-"),
-    (lambda t: t["units"].update({"pgdt-sample-wsl.service": "[Unit]\r\nDescription=x\r\n"}), "LF line ends"),
-])
-def test_a_malformed_wsl_timer_is_refused(tmp_path, change, message):
-    doc = yaml.safe_load(SAMPLE_DECLARED)
-    timer = {"schedule": "daily", "command": "a sample", "healthchecks": [], "enabled": True,
-             "units": {"pgdt-sample-wsl.service": "[Service]\nType=oneshot\n", "pgdt-sample-wsl.timer": "[Timer]\nOnCalendar=daily\n"}}
-    doc[ht.WSL_SECTION] = {"sample": timer}
-    p = tmp_path / "good.yaml"
-    p.write_text(yaml.safe_dump(doc), encoding="utf-8")
-    assert list(ht.load(p)[ht.WSL_SECTION]) == ["sample"]
-    change(timer)
-    p = tmp_path / "bad.yaml"
-    p.write_text(yaml.safe_dump(doc), encoding="utf-8")
-    with pytest.raises(ValueError, match=re.escape(message)):
-        ht.load(p)
-
-
-def test_the_transition_backups_are_exactly_the_backups_of_the_serving_stores_and_their_off_site_copy():
-    """The review of #1031: until #744's retirement of the Windows site, the WSL timers that back up the Windows host's pgdt_pub and
-    copy it off-site stay declared and enabled, and nothing else of the WSL runtime does (its warehouse backup and
-    liveness ping retired with #744, the `lan` Keycloak's backup on 2026-12-21). The retire condition is written where the section and the checks are."""
-    d = ht.load(DECLARED)
-    kept = d[ht.WSL_SECTION]
-    assert list(kept) == ["publication backup", "off-site copy"]
-    assert all(timer["enabled"] and timer["healthchecks"] == [] for timer in kept.values())
-    assert sorted(u for timer in kept.values() for u in timer["units"]) == sorted(
-        f"pgdt-{n}-wsl.{kind}" for n in ("pub-backup", "offsite-backup") for kind in ("service", "timer"))
-    text = DECLARED.read_text(encoding="utf-8")
-    assert "Retire condition: #744's retirement of the Windows site" in text
-
-
-def test_a_wsl_unit_may_name_only_host_settings(tmp_path):
-    doc = yaml.safe_load(SAMPLE_DECLARED)
-    doc[ht.WSL_SECTION] = {"sample": {"schedule": "daily", "command": "a sample", "healthchecks": [], "enabled": True, "units": {
-        "pgdt-sample-wsl.service": "[Service]\nEnvironment=DT_PUB_BACKUP_DIR=${DT_PUB_BACKUP_DIR}\n",
-        "pgdt-sample-wsl.timer": "[Timer]\nOnCalendar=daily\n"}}}
-    p = tmp_path / "good.yaml"
-    p.write_text(yaml.safe_dump(doc), encoding="utf-8")
-    assert list(ht.load(p)[ht.WSL_SECTION]) == ["sample"]
-    doc[ht.WSL_SECTION]["sample"]["units"]["pgdt-sample-wsl.service"] = "[Service]\nWorkingDirectory=${NOT_A_SETTING}\n"
-    p.write_text(yaml.safe_dump(doc), encoding="utf-8")
-    with pytest.raises(ValueError, match="which are not host settings"):
-        ht.load(p)
+def test_no_wsl_timer_and_no_session_runner_task_is_declared():
+    """#744's retirement of the Windows site: the transition backups' WSL timers and the session runner's task are gone from the file."""
+    doc = yaml.safe_load(DECLARED.read_text(encoding="utf-8"))
+    assert set(doc) == {"accounts", "scope", "not_pgdt", "tasks", "pending_checks", *ht.HOST_SERVICE_SECTIONS}
+    assert not any(n.startswith("GitHubActionsRunner_PGDT") for n in ht.load(DECLARED)["tasks"])
 
 
 def test_render_prints_a_service_account_unit_as_declared_and_the_role_svcs_timer_files_enable_the_backups(monkeypatch, capsys):
@@ -653,7 +607,6 @@ def test_render_prints_a_service_account_unit_as_declared_and_the_role_svcs_time
     for unit, (_, text) in svc.items():
         rc, out = _run(monkeypatch, capsys, ["render", unit])
         assert rc == 0 and out == text, unit
-    assert not set(svc) & {u for timer in d[ht.WSL_SECTION].values() for u in timer["units"]}   # no WSL unit of Airflow or MLflow
     assert {f.name for f in SVC_UNITS.glob("*.timer") if "[Install]" in f.read_text(encoding="utf-8")} == {
         "pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer"}
     assert set(ht.user_host_units(d, None)) == (set(ht.user_host_units(d, "user")) | set(ht.user_host_units(d, "stg")) | set(svc)
