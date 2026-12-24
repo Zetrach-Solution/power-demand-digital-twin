@@ -173,7 +173,7 @@ sources:
         description: "publication surface: served to sponsors via canonical"
   - name: public_data
     schema: public_data
-    description: "The tables after pv_capacity_commercial_cells but fit_area_pv carry catalogue_only in their own config meta: declared for the catalogue and contract C43 alone, dbt holds no grant on them and reads none of them."
+    description: "The tables after pv_capacity_commercial_cells but fit_area_pv and jepx_spot carry catalogue_only in their own config meta: declared for the catalogue and contract C43 alone, dbt holds no grant on them and reads none of them."
     tables:
       - name: flow_estimation_input
         # catalogue-facts:begin public_data.flow_estimation_input
@@ -623,8 +623,62 @@ sources:
           meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "yearly in April", source: "migrate_076", inventory: "jepx",
                  published_through: {fiscal_year: null, checked: null, page: "https://www.jepx.jp/electricpower/market-data/spot/",
                                      release: {pattern: 'spot_summary_(\d{4})\.csv', era: "western"}},
-                 ingested_by: "pgdt_load_jepx: dt.ingest.jepx_spot", held: "not recorded", no_freshness: "catalogue_only: needs a grant", catalogue_only: true}
-        description: "JEPX day-ahead spot market summary, per 30-minute slot and price area"
+                 ingested_by: "pgdt_load_jepx: dt.ingest.jepx_spot", held: "not recorded"}
+        # catalogue-facts:begin public_data.jepx_spot
+        meta:
+          key: "Key: delivery_date, slot and area. One row per delivery date, 30-minute slot and price area; the area system holds the system price."
+          inputs:
+            - {source: "JEPX day-ahead spot market summary, per 30-minute slot and price area", publisher: "Japan Electric Power Exchange (JEPX)", page: "https://www.jepx.jp/", year: "not recorded", terms: "https://www.jepx.jp/ (the site conditions, linked from the top page; deep links refused)", terms_read: "2026-10-27", consent: "Not needed: use is permitted with the source stated (Source: Japan Electric Power Exchange (JEPX))"}
+        # catalogue-facts:end
+        description: "JEPX day-ahead spot market summary, per 30-minute slot and price area, values as JEPX publishes them. pgdt_pub's area_price serves the area rows of a build's fiscal year (#2082).\n\n{{ doc('catalogue_inputs__public_data__jepx_spot') }}"
+        # Completeness (#2082, the rule of sources_inputs.yml): yearly, the fiscal year after the slowest area's newest. The system row is no area's.
+        loaded_at_query: >-
+          select make_timestamptz((min(newest) + 2)::int, 4, 1, 0, 0, 0, 'Asia/Tokyo')
+          from (select area as utility, max(extract(year from delivery_date - interval '3 months'))::int as newest
+                from {{ this }} group by utility) as areas where utility <> 'system'
+        freshness: {warn_after: {count: 732, period: day}, error_after: {count: 1098, period: day}}
+        data_tests:
+          - dbt_utils.unique_combination_of_columns:
+              arguments: {combination_of_columns: [delivery_date, slot, area]}
+        columns:
+          - name: delivery_date
+            description: "The delivery date of the slot, in Japan time."
+            data_tests: [not_null]
+          - name: slot
+            description: "The 30-minute slot of the delivery date, 1 to 48; slot 1 is 00:00 to 00:30."
+            data_tests:
+              - not_null
+              - dbt_utils.accepted_range:
+                  arguments: {min_value: 1, max_value: 48}
+          - name: area
+            description: "The JEPX price area, or system for the system price."
+            data_tests: [not_null]
+          - name: price_yen_per_kwh
+            description: "The price in yen per kWh, as published; always above zero."
+            data_tests:
+              - not_null
+              - dbt_utils.accepted_range:
+                  arguments: {min_value: 0, inclusive: false}
+          - name: sell_bid_kwh
+            description: "The market's sell-bid volume in kWh, on the system row only."
+          - name: buy_bid_kwh
+            description: "The market's buy-bid volume in kWh, on the system row only."
+          - name: cleared_kwh
+            description: "The market's cleared volume in kWh, on the system row only."
+          - name: block_sell_bid_kwh
+            description: "The sell block-bid volume in kWh, on the system row only."
+          - name: block_sell_cleared_kwh
+            description: "The cleared sell block-bid volume in kWh, system row only."
+          - name: block_buy_bid_kwh
+            description: "The buy block-bid volume in kWh, on the system row only."
+          - name: block_buy_cleared_kwh
+            description: "The cleared buy block-bid volume in kWh, system row only."
+          - name: source_file
+            description: "The name of the file the row was read from."
+          - name: source_sha256
+            description: "The checksum of that file, as 64 lower-case hexadecimal digits."
+          - name: load_batch_id
+            description: "The identifier of the intake batch that loaded the row."
       - name: landuse_mesh_1km
         config:
           meta: {sensitivity: "public", usage: "reference", owner: "platform", update_freq: null, source: "migrate_032", catalogue_only: true}

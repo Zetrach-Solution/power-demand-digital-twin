@@ -205,3 +205,14 @@ fit_regional_month: 2024年9月
 fit_facility_saved: 2026年6月9日
 fit_facility_retrieved: 2026年7月10日
 ```
+
+## Sources of the data products that are not register sources
+
+Written as a list, not a table: the register build reads exactly two tables from this file, and these sources are not
+in the register. The data catalogue names each with its own facts (`dbt/catalogue_facts.yml`).
+
+- JEPX day-ahead spot market summary, from the Japan Electric Power Exchange (JEPX), https://www.jepx.jp/: the price of
+  each price area per 30-minute slot, as published, in pgdt_pub's area prices (#2082). Terms: the site's conditions,
+  read 2026-10-27 and linked from the top page. Copyright is JEPX's; use is permitted with the source stated, "Source:
+  Japan Electric Power Exchange (JEPX)"; no warranty is given. Deep links other than to the top page are refused, so
+  only https://www.jepx.jp/ is linked.

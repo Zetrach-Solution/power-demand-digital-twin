@@ -98,6 +98,14 @@
 | FIT certified capacity by municipality, Tables A and B by quarter-end | Agency for Natural Resources and Energy (ANRE), Renewable Energy Electronic Application site | [www.fit-portal.go.jp (source page)](https://www.fit-portal.go.jp/PublicInfoSummary) | not recorded | [www.fit-portal.go.jp (terms)](https://www.fit-portal.go.jp/Terms) | 2026-10-16 | Not needed: open terms (Government of Japan Standard Terms of Use 2.0, compatible with CC BY 4.0) |
 {% enddocs %}
 
+{% docs catalogue_inputs__public_data__jepx_spot %}
+**Where the data in this table comes from**
+
+| Source | Publisher | Source page | Period covered | Terms | Terms read on | Consent |
+|---|---|---|---|---|---|---|
+| JEPX day-ahead spot market summary, per 30-minute slot and price area | Japan Electric Power Exchange (JEPX) | [www.jepx.jp (source page)](https://www.jepx.jp/) | not recorded | [www.jepx.jp (terms)](https://www.jepx.jp/) (the site conditions, linked from the top page; deep links refused) | 2026-10-27 | Not needed: use is permitted with the source stated (Source: Japan Electric Power Exchange (JEPX)) |
+{% enddocs %}
+
 {% docs catalogue_inputs__grid__cell_500m %}
 **Where the data in this table comes from**
 
@@ -335,7 +343,7 @@
 | the utilities' published capacity lists and rosters (public_data.chugoku_syscapa) | [www.energia.co.jp (source page)](https://www.energia.co.jp/nw/service/retailer/keitou/access/) | not read yet | CHUGOKU updated 26 June 2026; TEPCO created 30 April 2026; KANSAI as of 23 June 2026 | pgdt_load_registers: dt.ingest.ingest_chugoku_syscapa, dt.ingest.ingest_tepco_yosochoryu, dt.ingest.ingest_kansai_official_roster | catalogue_only: needs a grant |
 | ANRE's FIT/FIP area tables (public_data.fit_area_pv) | [www.fit-portal.go.jp (source page)](https://www.fit-portal.go.jp/PublicInfoSummary) | not read yet | not recorded | pgdt_load_fit_area: dt.ingest.fit_area_tables | warn after 184 days, error after 276 days |
 | ANRE's FIT per-facility certification lists (public_data.fit_setsubi_pv) | [www.fit-portal.go.jp (source page)](https://www.fit-portal.go.jp/publicinfo) | not read yet | file saved 9 June 2026, downloaded 10 July 2026 | pgdt_load_fit_facilities: dt.ingest.ingest_fit_setsubi_national | catalogue_only: needs a grant |
-| JEPX's spot market summary files (public_data.jepx_spot) | [www.jepx.jp (source page)](https://www.jepx.jp/electricpower/market-data/spot/) | not read yet | not recorded | pgdt_load_jepx: dt.ingest.jepx_spot | catalogue_only: needs a grant |
+| JEPX's spot market summary files (public_data.jepx_spot) | [www.jepx.jp (source page)](https://www.jepx.jp/electricpower/market-data/spot/) | not read yet | not recorded | pgdt_load_jepx: dt.ingest.jepx_spot | warn after 732 days, error after 1098 days |
 | METI's electric power survey statistics, tables 6-1 and 6-2 (public_data.meti_demand_stats) | not recorded | not read yet | FY2024 (as its notes record) | pgdt_load_meti: dt.ingest.ingest_meti_fy2024 | catalogue_only: needs a grant |
 | JMA MSM-GPV files held from the RISH archive (public_data.msm_weather) | [database.rish.kyoto-u.ac.jp (source page)](http://database.rish.kyoto-u.ac.jp/arch/jmadata/data/gpv/original) | not read yet | FY2024 (read by dt/foundation/compute_pv_regional_fy2024.py) | pgdt_load_msm: dt.ingest.etl_msm_gpv | catalogue_only: needs a grant |
 | the Cabinet Office's national-holiday list (public_data.national_holiday) | [www8.cao.go.jp (source page)](https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html) | not read yet | not recorded | pgdt_load_holidays: dt.ingest.national_holidays | catalogue_only: needs a grant |

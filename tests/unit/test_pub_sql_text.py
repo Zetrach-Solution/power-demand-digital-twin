@@ -42,11 +42,11 @@ def test_the_radius_count_in_build_values_counts_distinct_meshes():
         assert "count(*)" not in block, name                                                     # a row count would count an allocation twice
 
 
-EXTRACTS = ("build_values.sql", "service_area_input.sql", "station_primary_kv_input.sql", "station_roster_input.sql")
+EXTRACTS = ("area_price_input.sql", "build_values.sql", "service_area_input.sql", "station_primary_kv_input.sql", "station_roster_input.sql")
 
 
 def test_each_extract_runs_as_the_read_layers_login_never_the_superuser():
-    """#479 slice 3: the four extracts run as pgdt_ops_ro (db/migrate_202612181620) through docker exec, read-only, and none names the superuser."""
+    """#479 slice 3: the extracts (five since #2082) run as pgdt_ops_ro (db/migrate_202612181620) through docker exec, read-only, and none names the superuser."""
     assert sorted(p.name for p in [PUB / "build_values.sql", *PUB.glob("*_input.sql")]) == sorted(EXTRACTS)
     for name in EXTRACTS:
         text = (PUB / name).read_text(encoding="utf-8")
@@ -55,3 +55,11 @@ def test_each_extract_runs_as_the_read_layers_login_never_the_superuser():
         assert re.search(rf"^--\s+.*docker exec -i pgdt-db psql -U pgdt_ops_ro -d lab_database -X .*< {re.escape(name)}\b", header, re.M), name
         assert "pgdt_ops_ro (db/migrate_202612181620)" in header, name
         assert flat(name).lstrip().startswith("BEGIN READ ONLY;") and flat(name).rstrip().endswith("ROLLBACK;"), name
+
+
+def test_the_area_price_export_writes_the_area_rows_of_every_held_year_with_the_stored_price():
+    """#2082: never the system row, every year (the stage keeps the build's), and the price as stored, never cast."""
+    sql = flat("area_price_input.sql")
+    assert "json_build_object('area', s.area, 'date', s.delivery_date, 'slot', s.slot, 'price', s.price_yen_per_kwh)::text" in sql
+    assert "FROM public_data.jepx_spot s WHERE s.area <> 'system' ORDER BY" in sql
+    assert "price_yen_per_kwh::" not in sql and "fiscal" not in sql.lower() and "delivery_date >" not in sql
