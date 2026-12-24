@@ -135,15 +135,20 @@ def test_each_download_is_checked_before_anything_is_put_in_place():
     assert '--check --quiet --strict' in fetch and "exit 1" in fetch and "--proto '=https'" in fetch
     assert fetch.index("curl ") < fetch.index("--check --quiet --strict")
     tools = SCRIPT.split("install_tools() {", 1)[1].split("\n}\n", 1)[0]
-    for sum_name, placed in (("BUILDX_SHA256", 'run install -D -m 755 "$work/docker-buildx" "$PLUGIN"'),
-                             ("UV_SHA256", 'run install -D -m 755 "$work/uv-x86_64-unknown-linux-gnu/uv" "$LOCAL_BIN/uv"'),
-                             ("SOPS_SHA256", 'run install -D -m 755 "$work/sops" "$SOPS_BIN"'),
-                             ("AGE_SHA256", 'run install -D -m 755 "$work/age/$tool" "$LOCAL_BIN/$tool"'),
+    for sum_name, placed in (("UV_SHA256", 'run install -D -m 755 "$work/uv-x86_64-unknown-linux-gnu/uv" "$LOCAL_BIN/uv"'),
                              ("DEVCONTAINER_CLI_SHA512", 'run mv "$work/cli/package" "$CLI_DIR"')):
         assert tools.index(f'"${sum_name}"') < tools.index(placed), sum_name
+    # buildx and sops through release_file, age, 7zz and gh through archive_bin: each helper fetches, so checks, before it puts anything in place
+    for helper, placed in (("release_file", 'run install -D -m 755 "$work/$1" "$5"'), ("archive_bin", 'run install -D -m 755 "$dir/$inner$tool" "$LOCAL_BIN/$tool"')):
+        body = SCRIPT.split(f"{helper}() {{", 1)[1].split("\n}\n", 1)[0]
+        assert body.index("fetch ") < body.index(placed), helper
+    assert 'release_file buildx "v$BUILDX_VERSION" "$BUILDX_URL" "$BUILDX_SHA256" "$PLUGIN"' in tools
+    assert 'release_file sops "$SOPS_VERSION" "$SOPS_URL" "$SOPS_SHA256" "$SOPS_BIN"' in tools
+    assert 'archive_bin "$AGE_URL" "$AGE_SHA256" age.tar.gz age/ age age-keygen' in tools
+    assert 'archive_bin "$GH_URL" "$GH_SHA256" gh.tar.gz "gh_${GH_VERSION}_linux_amd64/bin/" gh' in SCRIPT.split("gh_tool() {", 1)[1].split("\n}\n", 1)[0]
     backups = SCRIPT.split("backup_tools() {", 1)[1].split("\n}\n", 1)[0]                # the role svc's two
-    for sum_name, placed in (("SEVEN_ZIP_SHA256", 'run install -D -m 755 "$work/7z/7zz" "$SEVEN_ZIP_BIN"'),
-                             ("RCLONE_SHA256", 'run install -D -m 755 "$work/rclone/usr/bin/rclone" "$RCLONE_BIN"'),
+    assert 'archive_bin "$SEVEN_ZIP_URL" "$SEVEN_ZIP_SHA256" 7z.tar.xz "" 7zz' in backups and 'SEVEN_ZIP_BIN="$LOCAL_BIN/7zz"' in SCRIPT
+    for sum_name, placed in (("RCLONE_SHA256", 'run install -D -m 755 "$work/rclone/usr/bin/rclone" "$RCLONE_BIN"'),
                              ("RESTIC_SHA256", 'run install -D -m 755 "$work/restic" "$RESTIC_BIN"')):
         assert backups.index(f'"${sum_name}"') < backups.index(placed), sum_name
 
@@ -172,7 +177,7 @@ def test_flyway_is_pinned_checked_before_it_is_unpacked_and_installed_for_the_ro
     assert m.group(1) == "f803cf630f721446877b0b8ad5cd15742cbc856560f8ec96e415abc3be53d97e"      # #761's Dockerfile stage, 13c6632b
     tool = SCRIPT.split("flyway_tool() {", 1)[1].split("\n}\n", 1)[0]
     assert 'unpack_tool flyway "$FLYWAY_VERSION" "$FLYWAY_URL" "$FLYWAY_SHA256" "$FLYWAY_DIR" 1 flyway' in tool   # checked, then unpacked
-    assert "REDGATE_DISABLE_TELEMETRY=true exec" in tool and 'put_file "$FLYWAY_BIN" 755' in tool
+    assert "REDGATE_DISABLE_TELEMETRY=true exec" in tool and 'put_wrapper flyway "$FLYWAY_BIN" "$wrapper"' in tool
     tools = SCRIPT.split("install_tools() {", 1)[1].split("\n}\n", 1)[0]
     assert 'if [ "$role" = svc ]; then flyway_tool; fi' in tools
 
@@ -227,7 +232,7 @@ def test_psql_is_pgdgs_16_client_pinned_from_its_packages_index_checked_before_i
     assert tool.index('fetch "$LIBPQ_URL" "$work/libpq.deb" sha256 "$LIBPQ_SHA256"') < tool.index('dpkg-deb -x "$work/libpq.deb"')
     assert tool.index("command -v dpkg-deb") < tool.index("fetch ")                                  # no unpacker, no download
     assert '"$(cat "$PSQL_DIR/.pgdt-sha256" 2> /dev/null)" = "$PSQL_SHA256 $LIBPQ_SHA256"' in tool   # the same pins again: nothing fetched
-    assert 'put_file "$PSQL_BIN" 755' in tool and 'export LD_LIBRARY_PATH' in tool
+    assert 'put_wrapper psql "$PSQL_BIN" "$wrapper"' in tool and 'export LD_LIBRARY_PATH' in tool
     assert 'PSQL_DIR="$HOME/.local/opt/psql-$PSQL_VERSION"' in SCRIPT and 'PSQL_BIN="$LOCAL_BIN/psql"' in SCRIPT
     tools = SCRIPT.split("install_tools() {", 1)[1].split("\n}\n", 1)[0]
     assert 'if [ "$role" = svc ]; then psql_tool; fi' in tools

@@ -839,8 +839,7 @@ def release_refs(tag, gh) -> dict:
 
 def user_images(stage, host, api=None, web=None, prober=None, now=_now, profile=STAGING, release=None, gh=None) -> dict:
     """`images`: the served API and web pins swapped for ghcr.io images by digest, staging's `api` and `web`, production's those its record of `release` names (release_refs;
-    `gh` reads the records). Provenance is verified before any pull, a pull must carry its digest in RepoDigests (in_store), the database stays; healthz_check probes.
-    Every refusal after the argument check is one `refused` line of the deploy log (the reason, the release, the refs), the served file untouched."""
+    `gh` reads the records). Provenance is verified before any pull, a pull must carry its digest in RepoDigests (in_store), the database stays; healthz_check probes."""
     stage, refs = pathlib.Path(stage), {}
     if (profile.name == "production") != bool(release) or (release and (api or web)):
         raise Stop("production takes --release TAG alone (the references its release record names), never --api or --web; staging takes --api and --web, never --release")
@@ -870,7 +869,7 @@ def user_images(stage, host, api=None, web=None, prober=None, now=_now, profile=
                 raise Stop(f"docker pull {ref} failed: nothing was switched")
             if not in_store(host, ref):
                 raise Stop(f"after docker pull, no RepoDigests entry of {ref} ends with @{ref.split('@', 1)[1]}: nothing was switched")
-    except Stop as e:                                                     # the audit trail of a denied admission; the running digest keeps serving
+    except Stop as e:       # every refusal after the argument check: one `refused` line (the reason, the release, the refs), the audit trail; the served file untouched
         append_log(stage, {"action": "images", "outcome": "refused", "detail": str(e), "at": now(), **({"release": release} if release else {}), **({"refs": refs} if refs else {})})
         raise
     entry = {"id": max(e.get("id", 0) for e in entries) + 1, "at": now(), "action": "images", "tag": images_tag(*refs.values()), "commit": rec["commit"],
@@ -888,9 +887,7 @@ def user_show(stage, host, profile=STAGING) -> list[str]:
     failed = [f"last {last['action']}: {last['tag']} failed at {last['at']}: {last.get('detail', '')}"] if last and last.get("outcome") == "failed" else []
     refused = [f"last refusal: {e['at']}: {e.get('detail', '')}" for e in [e for e in entries[entries.index(now_served) + 1 if now_served else 0:] if e.get("outcome") == "refused"][-1:]]
     if now_served is None:
-        if failed:
-            return [f"served: nothing; the {profile.name} units were stopped, as there was no release before the one that failed", *failed, *refused]
-        return ["served: nothing yet", *refused]
+        return [f"served: nothing; the {profile.name} units were stopped, as there was no release before the one that failed" if failed else "served: nothing yet", *failed, *refused]
     lines = [f"served: {now_served['tag']}{' of release ' + now_served['release'] if now_served.get('release') else ''} ({now_served['commit'][:10]}, run {now_served['run_id']}), {now_served['action']} at {now_served['at']}, "
              f"volumes {now_served['volume']} and {now_served['basemap']}", *failed, *refused]
     lines += [f"  {n}: {ref}" for n, ref in now_served["images"].items()]
