@@ -179,7 +179,13 @@ with DAG(
     )
     # C1, C33 and C34 (#1482), the tests that read labelled data, as the nightly test identity pgdt_verify_ro through pgdt_read, never as dbt_runner
     BashOperator(
-        **dbt_task("dbt_label_contracts", "test --select tag:label_tests", 30, read_only=True, target=VERIFY_READ_TARGET)
+        **dbt_task(
+            "dbt_label_contracts",
+            "test --select tag:label_tests",
+            30,
+            read_only=True,
+            target=VERIFY_READ_TARGET,
+        )
     )
     # every source's age against its freshness block (#1642), daily, read only; each errored partition is reported to the metrics store (#1816),
     # and the task is red only for a fault of the pipeline
