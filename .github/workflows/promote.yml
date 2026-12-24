@@ -3,26 +3,29 @@
 #
 # Run by hand, never by an event: Actions > promote > Run workflow.
 #   promote   tag + sha: checks the tag (grid-X.Y.Z or data-platform-X.Y.Z, the next version, never moved), that the sha is on main, has its changelog entry and
-#             has a successful staging deployment record (decision 0051, slice 3) that (grid) carries its digests, then cuts the annotated tag (or prints the as_app.py command when the token
-#             may not) and records a deployment, status in_progress, with its digests and the host steps of the deploy in the run's summary.
+#             (grid) has the GHCR publish record of build_images.yml's `publish` job, whose digests it promotes (build once, promote by digest), then cuts the
+#             annotated tag (or prints the as_app.py command when the token may not) and records a deployment, status in_progress, with its digests and the
+#             host steps of the deploy in the run's summary.
 #   rollback  no input: records a redeploy of the previous successful record of the current deployment's product, read from the records. A grid record carries the
-#             pgdt-api and pgdt-web digests it deployed (decision 0051, slice 5): the rollback copies them and prints the pins and the release_up.sh lan command.
+#             pgdt-api and pgdt-web digests and the GHCR references it deployed (decision 0051, slice 5; #1414): the rollback copies them and prints the ESI command.
 #             by_tag: the explicit fallback for a target recorded before digests (grid-0.6.0), redeployed by its tag from its release bundle; refused otherwise.
 #   finish    deployment_id + outcome: records success (only when the members' site answers the RUNBOOK probe) or failure. An ended deployment takes a
 #             new status only from a later attempt of the run that ended it: re-running a failed deploy job is the retry, and its status is appended.
 #   status    lists the recorded deployments (read-only).
 #
-# This job does not change the members' site (8443). That stack is started on this host by conf/gateway/release_up.sh with the operator's secrets file, which pins
-# the images by digest; the job holds no secrets file, and for grid the deploy is the Lead's step until the gated job of slice 4 (SO-10 B); a data-platform release is deployed by the job deploy below, on pgdt-svc (decision 0073). The summary prints the exact steps.
-# promote copies the digests from the commit's successful staging deployment record (environment `staging`, task `deploy:images`): what staging served, read
-# from GitHub with the job's token, never from a host folder. A grid commit whose record carries none is refused.
+# For grid this workflow does not change the members' site (8443 on ESI): the Lead serves the recorded GHCR references as pgdt-prd with
+# `staging_deploy.py images --environment production --release <tag>`; the job holds no secrets file. A data-platform release is deployed by the job deploy
+# below, on pgdt-svc (decision 0073). The summary prints the exact steps.
+# The deployment gate of a grid promotion is the registry record: promote takes the digests from the commit's GHCR publish record (the run artifact
+# image-digests of build_images.yml), read from GitHub with the job's token, never from a host folder. A grid commit with no such record is refused; no staging
+# deployment record is required.
 # One approval per release, GitHub's pattern: one protected environment, `production` (its required reviewer, deployment from main only), referenced by one
 # job, gate. GitHub asks for one approval per job that references a protected environment, and asks again when that job is re-run. The plan job before it
 # only checks (promote.py --check, read scopes): no tag, no record, no status. For a grid promotion it is also the release gate (#1414): it downloads the
 # commit's published GHCR record, verifies each image's build provenance (signed by build_images.yml on main) before anything is pulled, and scans the api
 # and web digests with grype (only findings with a fix, .grype.yaml less its expired acceptances): a critical finding with a fix ends the run before the
 # approval. Every write comes after the approval, with a least-privilege token per job:
-# gate (self-hosted; contents read, deployments write: finish's status) -> record (GitHub-hosted; contents write: the tag, then the record) -> deploy
+# gate (GitHub-hosted or pgdt-svc; contents read, deployments write: finish's status) -> record (GitHub-hosted; contents write: the tag, then the record) -> deploy
 # (pgdt-svc; contents read, deployments write: the outcome). record and deploy need the gate, so its one approval covers them. No job on a self-hosted
 # runner holds contents: write (tests/unit/test_promote.py). The environment and the deploy runner's group `pgdt-deploy` (this repository and this workflow
 # on main only) are declared in infra/terraform/github and applied with Terraform (RUNBOOK, "GitHub settings as code (Terraform)"). Actions also records its
@@ -46,7 +49,7 @@ on:
         type: string
         default: ""
       sha:
-        description: "promote: the full 40-character main commit that staging served and the Lead walked"
+        description: "promote: the full 40-character main commit whose published GHCR images are promoted"
         required: false
         type: string
         default: ""
@@ -118,9 +121,10 @@ jobs:
     outputs:
       product: ${{ steps.check.outputs.product }}
       tag: ${{ steps.check.outputs.tag }}
-      # The gate's runner: pgdt-svc for a data-platform promotion or rollback, which the deploy job then deploys there (decision 0073); the members' site's host
-      # otherwise: a grid promotion or rollback, whose deploy is the Lead's step, and every finish, since a grid success is probed on the site's LAN address.
-      runner: ${{ (steps.check.outputs.product == 'data-platform' && inputs.action != 'finish') && '["self-hosted", "linux", "pgdt-svc"]' || '["self-hosted", "deploy-staging"]' }}
+      # The gate's runner: pgdt-svc for a data-platform promotion or rollback, which the deploy job then deploys there (decision 0073), and for every finish,
+      # since a grid success is probed on the members' site's address on ESI; a GitHub-hosted runner for a grid promotion or rollback, whose gate holds the
+      # approval and runs no step that needs a host.
+      runner: ${{ (steps.check.outputs.product == 'data-platform' || inputs.action == 'finish') && '["self-hosted", "linux", "pgdt-svc"]' || '["ubuntu-latest"]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
@@ -233,12 +237,12 @@ jobs:
   gate:
     name: ${{ inputs.action }} (production approval)
     needs: plan
-    # The one job in the environment `production`: the approval is asked for here, once per run, and again on a re-run of this job. Least privilege on a
-    # self-hosted runner: its token reads the code and writes deployment statuses only (finish), never contents. For a promotion or rollback it holds the
-    # approval and writes nothing; the record job, which needs it, writes the tag and the record on a GitHub-hosted runner. `finish` runs here, on the
-    # members' site's host, because a grid success is probed on the site's LAN address.
+    # The one job in the environment `production`: the approval is asked for here, once per run, and again on a re-run of this job. Least privilege, also
+    # on a self-hosted runner: its token reads the code and writes deployment statuses only (finish), never contents. For a promotion or rollback it holds the
+    # approval and writes nothing; the record job, which needs it, writes the tag and the record on a GitHub-hosted runner. `finish` runs here, on pgdt-svc
+    # on ESI, because a grid success is probed on the members' site's address there (the host setting PGDT_MEMBERS_SITE_ADDRESS of that account).
     if: ${{ (github.ref == 'refs/heads/main' && inputs.action != 'status') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    # The plan job's choice of two runners, [self-hosted, linux, pgdt-svc] or [self-hosted, deploy-staging] (tests/unit/test_promote.py holds both). Only a
+    # The plan job's choice of two runners, [self-hosted, linux, pgdt-svc] or [ubuntu-latest] (tests/unit/test_promote.py holds both). Only a
     # dispatch from main reaches either, never a pull request (Zetrach-Solution/power-grid-dt-history#1809).
     runs-on: ${{ fromJSON(needs.plan.outputs.runner) }}
     timeout-minutes: 15
@@ -254,7 +258,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
-      # finish, on the members' site's host, in Windows PowerShell 5.1 (its execution policy refuses the runner's generated scripts).
+      # finish, on pgdt-svc: uv lives in the account's ~/.local/bin, which the runner's own PATH lacks (the deploy job's first step says why).
+      - name: the account's tools first on PATH
+        if: ${{ inputs.action == 'finish' }}
+        shell: bash
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: the Python environment from the lock file, the repository installed
         if: ${{ inputs.action == 'finish' }}
         uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
@@ -262,7 +270,7 @@ jobs:
         id: finish
         if: ${{ inputs.action == 'finish' }}
         timeout-minutes: 15
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
+        shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -270,9 +278,8 @@ jobs:
           PROMOTE_OUTCOME: ${{ inputs.outcome }}
           PYTHONIOENCODING: utf-8
         run: |
-          if (-not $env:PROMOTE_DEPLOYMENT) { throw "finish needs deployment_id" }
-          .venv/Scripts/python.exe conf/deploy/promote.py finish --deployment-id $env:PROMOTE_DEPLOYMENT --outcome $env:PROMOTE_OUTCOME
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if [ -z "$PROMOTE_DEPLOYMENT" ]; then echo "::error::finish needs deployment_id"; exit 1; fi
+          .venv/bin/python conf/deploy/promote.py finish --deployment-id "$PROMOTE_DEPLOYMENT" --outcome "$PROMOTE_OUTCOME"
 
   record:
     name: ${{ inputs.action }} (production record)
@@ -298,7 +305,7 @@ jobs:
       tag: ${{ steps.record.outputs.tag }}
     permissions:
       contents: write          # the annotated release tag
-      deployments: write       # the deployment and its status; also reads the staging deployment record of the sha
+      deployments: write       # the deployment and its status
       actions: read            # a grid promotion: gh run download of build_images.yml's artifact image-digests, checked again
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1

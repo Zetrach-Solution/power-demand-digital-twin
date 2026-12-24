@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The digest record of decision 0051, slice 2: what each merge to main built, named by content digest, kept on this host until the registry of slice 7.
+"""The digest records of decision 0051: the GHCR publish record of each merge to main (slice 7), and the host records of the retired Windows build (slice 2).
 
     python conf/deploy/image_digests.py build --sha SHA --source URL --syft EXE --grype EXE [--run URL] [--summary FILE]
-                                              [--artifacts DIR] [--glyph-cache DIR]   # the build workflow's one step
+                                              [--artifacts DIR] [--glyph-cache DIR]   # a host build; no workflow runs it
     python conf/deploy/image_digests.py show --sha SHA       # the record of one commit, as JSON
     python conf/deploy/image_digests.py pin --sha SHA        # the env-file lines that pin a stack to that commit's images by digest
     python conf/deploy/image_digests.py keep                 # every recorded digest, one per line: what no prune may remove
@@ -13,7 +13,8 @@
 The GHCR record (#497; decision 0051, slice 7). The workflow's hosted `publish` job pushes the PUBLISHED images to REGISTRY, tagged by the commit, attests
 their build provenance (GitHub artifact attestations) and writes `published`'s record, `image-digests.json`: the commit, and for each image its repository, its
 manifest digest and the reference `<repository>@<digest>` a stack pins. It is the run's artifact `image-digests`, which a later job downloads by run id with
-its own job token; `read_published` checks it. The host records below stay until the Windows staging and promotion retire (#803 and #799 slice 2).
+its own job token; `read_published` checks it. No workflow writes the host records below: the Windows build that wrote them is retired (#744), and
+build_bundle.py --from-record and pgdt-ops retention read the ones it wrote until #744 slice 6 retires them.
 
 Where. One JSON file per commit, `<sha>.json`, in the folder PGDT_IMAGE_RECORDS names: a folder of the host, outside the repository, set in the environment of the
 runner that builds and of whoever reads. There is no default, so a record never lands in a guessed place. A record is written once: a second write for the same commit that

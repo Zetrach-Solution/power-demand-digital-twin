@@ -1,6 +1,6 @@
 """No pull request reaches a deploy runner or a Docker host (Zetrach-Solution/power-grid-dt-history#1809, Zetrach-Solution/power-grid-dt-history#1851). The checks are governance/runner_labels.py; the declared labels are .github/runners.yaml.
 
-The first tests hold the repository as it is: no job a pull request reaches selects `deploy` or `deploy-staging` or runs Docker on a self-hosted runner, and no
+The first tests hold the repository as it is: no job a pull request reaches selects a deploy label or runs Docker on a self-hosted runner, and no
 declared runner with a deploy label can take one. The rest plant a violation (a workflow, a matrix, a reusable workflow, a workflow_run chain, a local
 action, the runner labels of 2026-11-26) and show that the check reports it. Read as text and YAML; nothing runs. It reads every YAML file under .github
 with rglob, so a new workflow file is held too.
@@ -63,20 +63,16 @@ def test_the_declared_runners_cover_every_selected_label_set_and_no_deploy_runne
 
 
 # The jobs that stay on self-hosted runners, and why (the project lead, 2026-12-09): every job that needs no database runs on GitHub-hosted runners. The jobs that
-# need the development database run on the runner pool on ESI, in bash, on the runners labelled esi-db (E10), the only ones that reach it; the jobs that need
-# the Windows host stay on its runners (to-do row E8).
+# need the development database run on the runner pool on ESI, in bash, on the runners labelled esi-db (E10), the only ones that reach it. The Windows host
+# runs no runner (#744).
 DATABASE_POOL = ["self-hosted", "linux", "x64", "esi-db"]
 DATABASE_JOBS = {("gates.yml", "gates"), ("claude_db.yml", "work")}      # the database agent job (decision 0066)
-# The deploy jobs of an ESI account, each on that account's own runner (decision 0073): neither the database pool nor the Windows host. promote.yml's
-# gate is not listed here: its plan job chooses pgdt-svc or the Windows host, an expression this test does not resolve; tests/unit/test_promote.py holds it.
+# The deploy jobs of an ESI account, each on that account's own runner (decision 0073), not on the database pool. promote.yml's gate is not listed here:
+# its plan job chooses pgdt-svc or a GitHub-hosted runner, an expression this test does not resolve; tests/unit/test_promote.py holds it.
 ESI_DEPLOY_JOBS = {("promote.yml", "deploy"): ["self-hosted", "linux", "pgdt-svc"]}
-WINDOWS_HOST_JOBS = {
-    ("build_images.yml", "build"): "builds into the host's Docker image store and writes the image records",
-    ("build_images.yml", "deploy"): "starts staging on the host (18443)",
-}
 
 
-def test_every_self_hosted_job_needs_the_database_or_the_windows_host_and_a_database_job_runs_on_the_pool_in_bash():
+def test_every_self_hosted_job_is_a_database_job_or_an_esi_deploy_job_and_runs_in_bash():
     seen, on_database, bad = set(), set(), []
     for f in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         wf = yaml.safe_load(f.read_text(encoding="utf-8"))
@@ -84,10 +80,6 @@ def test_every_self_hosted_job_needs_the_database_or_the_windows_host_and_a_data
         for name, job in (wf.get("jobs") or {}).items():
             labels = job.get("runs-on")
             if not isinstance(labels, list) or "self-hosted" not in labels:
-                continue
-            if (f.name, name) in WINDOWS_HOST_JOBS:
-                seen.add((f.name, name))
-                assert labels != DATABASE_POOL, f"{f.name}:{name} is listed as held by the Windows host but runs on the pool"
                 continue
             shell = ((job.get("defaults") or {}).get("run") or {}).get("shell", default_shell)
             runs = [s for s in job.get("steps", []) if "run" in s]
@@ -99,13 +91,13 @@ def test_every_self_hosted_job_needs_the_database_or_the_windows_host_and_a_data
             elif labels == DATABASE_POOL:
                 on_database.add((f.name, name))
             else:
-                bad.append(f"{f.name}:{name} runs on {labels}: a job that needs neither the database nor the Windows host runs on ubuntu-latest")
+                bad.append(f"{f.name}:{name} runs on {labels}: a job that needs neither the database nor an ESI account runs on ubuntu-latest")
             if runs and any(s.get("shell", shell) != "bash" for s in runs):
                 bad.append(f"{f.name}:{name} has a step whose shell is not bash")
             if ".venv/Scripts" in text or "$env:" in text or "$LASTEXITCODE" in text:
                 bad.append(f"{f.name}:{name} still holds Windows paths or PowerShell")
     assert not bad, bad
-    assert seen == set(WINDOWS_HOST_JOBS) | set(ESI_DEPLOY_JOBS), (set(WINDOWS_HOST_JOBS) | set(ESI_DEPLOY_JOBS)) - seen                              # a job that moved or went leaves this list in the same change
+    assert seen == set(ESI_DEPLOY_JOBS), set(ESI_DEPLOY_JOBS) - seen                              # a job that moved or went leaves this list in the same change
     assert on_database == DATABASE_JOBS, on_database                                                 # the database's runners take the database job alone
 
 
@@ -116,7 +108,7 @@ def test_every_self_hosted_job_needs_the_database_or_the_windows_host_and_a_data
 
 def test_every_self_hosted_job_runs_for_a_fork_s_event_only_when_its_head_is_this_repository():
     found, seen = rl.fork_findings(ROOT)
-    assert found == [] and seen >= 5, (found, seen)                                            # the database jobs and the Windows host's
+    assert found == [] and seen >= 4, (found, seen)                                            # the database jobs and promote.yml's gate and deploy
     review = yaml.safe_load((ROOT / ".github" / "workflows" / "reviewer.yml").read_text(encoding="utf-8"))["jobs"]["review"]
     assert rl.SAME_REPOSITORY["pull_request_target"] in rl.condition(review)                # a fork's pull request starts no review
     base_copy = {wf for wf, doc in rl.load_workflows(ROOT).items() if rl.triggers(doc) & rl.BASE_COPY_EVENTS}
@@ -255,18 +247,18 @@ def test_a_guarded_or_hosted_job_is_not_reported(tmp_path):
     assert rl.one_group("(a || (b && 'x)'))") and not rl.one_group("(a || (b && 'x)')") and not rl.one_group("(a) || (b)") and not rl.one_group("a")
 
 
-# The labels of the Windows CI runners retired in E8 (the `.\pgdt-ci` services and the first session runner): no runner holds them, so no job may select them.
-RETIRED_LABELS = {"unit", "contracts-ro"}
+# The labels of the retired Windows runners: the CI runners of E8 (the `.\pgdt-ci` services and the first session runner) and, with #744, the second session
+# runner (`deploy-staging`) and the services pgdt-ai-1 (`pgdt-ai`) and pgdt-deploy (`deploy`). No runner holds them, so no job may select them.
+RETIRED_LABELS = {"unit", "contracts-ro", "deploy-staging", "pgdt-ai", "deploy"}
 
 
 def test_no_job_selects_a_label_of_the_retired_windows_runners_and_none_is_declared():
-    """The second session runner still carries `unit` live beside `deploy-staging` until the Operator's step (RUNBOOK, "Runner labels"). No workflow selects
-    `unit` or `contracts-ro` any more, so that label takes nothing; and a job that selected one again would find no declared runner, which the check reports."""
+    """The Windows host runs no PGDT runner. No workflow selects a label of its runners, none is declared, and a job that selected one again would find no
+    declared runner, which the check reports."""
     assert not any(labels & RETIRED_LABELS for labels in rl.selected_label_sets(ROOT))
     runners = dict(rl.load_runners(ROOT / ".github" / "runners.yaml"))
     assert not any(labels & RETIRED_LABELS for labels in runners.values())
-    runners["session-runner-2"] = frozenset({"unit", "deploy-staging"})
-    assert rl.runner_findings(runners, ROOT) == []
+    assert set(runners) == {"pgdt-esi-db-pool", "pgdt-svc"}                                           # every self-hosted runner is on ESI
 
 
 # ---- a planted workflow fails the check

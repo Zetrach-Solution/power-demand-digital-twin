@@ -40,33 +40,33 @@ def dep(id_, ref, sha, created, states=(), task="promote", payload=None, environ
             "statuses": [{"id": id_ * 10 + i, "state": s[0], "created_at": s[1], **({"log_url": s[2]} if len(s) > 2 else {})} for i, s in enumerate(states)]}
 
 
+GHCR_REPO = "ghcr.io/zetrach-solution"          # conf/deploy/image_digests.py REGISTRY
+ENGINE = "sha256:" + hashlib.sha256(b"pgdt-substation-load").hexdigest()
+
+
+def refs(sha):
+    """The GHCR references of a commit's publish record, as ghcr_refs reads them: their pgdt-api and pgdt-web digests are digests(sha)."""
+    d = digests(sha)
+    return {"api": f"{GHCR_REPO}/pgdt-api@{d['pgdt-api']}", "web": f"{GHCR_REPO}/pgdt-web@{d['pgdt-web']}",
+            "engine": f"{GHCR_REPO}/pgdt-substation-load@{ENGINE}"}
+
+
 def gdep(id_, ref, sha, created, states=(), task="promote", payload=None):
-    """A grid record as promote.py writes it since slice 5: it carries the digests of its commit."""
-    return dep(id_, ref, sha, created, states, task, payload={"images": digests(sha), **(payload or {})})
-
-
-def sdep(sha, id_=70, payload=None):
-    """The staging deployment record of a commit that served (conf/deploy/staging_deploy.py deployment_body): it carries the digests the build recorded."""
-    return dep(id_, sha, sha, "2026-11-25T00:00:00Z", [("in_progress", "2026-11-25T00:00:00Z"), ("success", "2026-11-25T00:01:00Z")], task="deploy:images",
-               environment="staging", payload={"images": digests(sha)} if payload is None else payload)
-
-
-def served(*shas):
-    """GitHub.staging_served over these commits' served staging records (None for any other commit)."""
-    return lambda sha: sdep(sha) if sha in shas else None
+    """A grid record as promote.py writes it: the digests and the GHCR references of its commit's publish record."""
+    return dep(id_, ref, sha, created, states, task, payload={"images": digests(sha), "ghcr": refs(sha), **(payload or {})})
 
 
 @pytest.fixture
 def published(tmp_path):
     """The publish run's image-digests.json of commit A, which every grid promotion requires (--published, #1414)."""
     idg = pr.load(pr.HERE / "image_digests.py")
-    rec = idg.published_record(A, {n: "sha256:" + hashlib.sha256(n.encode()).hexdigest() for n in ("pgdt-api", "pgdt-web", "pgdt-substation-load")})
+    rec = idg.published_record(A, {**digests(A), "pgdt-substation-load": ENGINE})
     (path := tmp_path / "image-digests.json").write_text(json.dumps(rec), encoding="utf-8")
     return str(path)
 
 
 def plan(tag="grid-0.6.0", sha=A, **kw):
-    args = {"existing_tags": dict(TAGS), "on_main": True, "changelog_text": CHANGELOG, "staging": sdep(sha), "deployments": []}
+    args = {"existing_tags": dict(TAGS), "on_main": True, "changelog_text": CHANGELOG, "published": lambda: refs(sha), "deployments": []}
     args.update(kw)
     return pr.plan_promote(tag, sha, **args)
 
@@ -202,21 +202,27 @@ def test_a_short_or_upper_case_sha_is_refused():
 
 # ---- plan_promote ----
 
-def test_a_new_tag_on_a_walked_main_commit_with_its_changelog_entry_is_cut_with_the_digests_staging_served():
-    assert plan() == {"action": "promote", "tag": "grid-0.6.0", "sha": A, "product": "grid", "create_tag": True, "images": digests(A)}
+def test_a_new_tag_on_a_main_commit_with_its_changelog_entry_is_cut_with_the_digests_of_its_ghcr_publish_record():
+    """Build once, promote by digest: the deployment gate is the registry record, and no staging deployment record is asked for."""
+    assert plan() == {"action": "promote", "tag": "grid-0.6.0", "sha": A, "product": "grid", "create_tag": True, "images": digests(A), "ghcr": refs(A)}
 
 
-def test_a_grid_commit_whose_staging_record_carries_no_digests_or_bad_ones_is_refused():
-    with pytest.raises(pr.Refused, match="staging deployment record 70 of aaaaaaaaaa carries no image digests"):
-        plan(staging=sdep(A, payload={}))
-    with pytest.raises(pr.Refused, match="names its images as"):
-        plan(staging=sdep(A, payload={"images": {"pgdt-api": digests(A)["pgdt-api"]}}))
+def test_a_grid_commit_with_no_publish_record_or_one_not_by_digest_is_refused():
+    with pytest.raises(pr.Refused, match="there is no published GHCR record of aaaaaaaaaa"):
+        plan(published=None)
+    with pytest.raises(pr.Refused, match="there is no published GHCR record of aaaaaaaaaa"):
+        plan(published=lambda: None)
+    for bad in ({"api": refs(A)["api"]}, {**refs(A), "web": f"{GHCR_REPO}/pgdt-web:latest"}, {**refs(A), "api": "docker.io/x/pgdt-api@" + digests(A)["pgdt-api"]}):
+        with pytest.raises(pr.Refused, match="not as ghcr.io references pinned by @sha256:"):
+            plan(published=lambda b=bad: b)
 
 
-def test_a_data_platform_promotion_carries_no_digests_whatever_its_staging_record_carries():
-    for staging in (sdep(A), sdep(A, payload={})):
-        p = plan(tag="data-platform-0.2.2", changelog_text=DP_CHANGELOG, staging=staging)
-        assert p["product"] == "data-platform" and "images" not in p
+def test_a_data_platform_promotion_carries_no_digests_and_reads_no_publish_record():
+    def never():
+        raise AssertionError("a data-platform promotion read the GHCR record")
+    for published in (None, never):
+        p = plan(tag="data-platform-0.2.2", changelog_text=DP_CHANGELOG, published=published)
+        assert p["product"] == "data-platform" and "images" not in p and "ghcr" not in p
 
 
 def test_a_data_platform_record_names_its_deploy_job_and_hands_it_the_records_id(tmp_path, monkeypatch):
@@ -259,32 +265,6 @@ def test_a_missing_changelog_entry_is_refused():
         plan(changelog_text=None)
     with pytest.raises(pr.Refused, match="no entry"):                       # a mention is not an entry
         plan(changelog_text="See [grid-0.6.0] later.\n")
-
-
-def test_a_build_staging_never_served_is_refused():
-    with pytest.raises(pr.Refused, match="staging"):
-        plan(staging=None)
-    with pytest.raises(pr.Refused, match="staging"):
-        plan(tag="data-platform-0.2.2", changelog_text=DP_CHANGELOG, staging=None)
-
-
-def test_staging_served_a_commit_only_when_its_staging_deployment_record_ended_in_success():
-    """Decision 0051, slice 3: the staging deploy records environment `staging`, task `deploy:images`; Actions' own deployment (task `deploy`) and other commits do not count."""
-    ok = [("in_progress", "2026-11-25T00:00:00Z"), ("success", "2026-11-25T00:01:00Z")]
-    assert pr.staging_served([dep(1, A, A, "t", ok, task="deploy:images", environment="staging")], A)
-    assert not pr.staging_served([dep(1, A, A, "t", ok, task="deploy:images", environment="staging")], B)
-    assert not pr.staging_served([dep(1, A, A, "t", ok, task="deploy", environment="staging")], A)
-    assert not pr.staging_served([dep(1, A, A, "t", ok, task="deploy:images", environment="production")], A)
-    assert not pr.staging_served([dep(1, A, A, "t", [("in_progress", "2026-11-25T00:00:00Z")], task="deploy:images", environment="staging")], A)
-    assert not pr.staging_served([dep(1, A, A, "t", ok + [("failure", "2026-11-25T00:02:00Z")], task="deploy:images", environment="staging")], A)
-    assert pr.staging_served([dep(1, A, A, "t", [("failure", "2026-11-25T00:00:00Z")], task="deploy:images", environment="staging"),
-                              dep(2, A, A, "t", ok, task="deploy:images", environment="staging")], A)["id"] == 2  # a later deploy of the same commit that served
-
-
-def test_of_two_served_staging_records_of_a_commit_the_newest_is_the_one_promoted():
-    ds = [sdep(A, id_=1), sdep(A, id_=2), dep(3, A, A, "2026-11-26T00:00:00Z", [("failure", "2026-11-26T00:01:00Z")], task="deploy:images", environment="staging")]
-    ds[0]["created_at"] = "2026-11-24T00:00:00Z"
-    assert pr.staging_served(ds, A)["id"] == 2                       # the newest that served; a later failed deploy is not one
 
 
 # ---- outcome and records ----
@@ -336,26 +316,27 @@ def test_rollback_redeploys_the_digests_of_the_previous_successful_record_and_bu
     assert pr.release_env(p) == {"PGDT_IMAGE_TAG": "grid-0.6.0", "PGDT_API_IMAGE": "pgdt-api@" + digests(C)["pgdt-api"],
                                  "PGDT_WEB_IMAGE": "pgdt-web@" + digests(C)["pgdt-web"]}
     assert pr.release_checkout(p) == "grid-0.6.0"
+    assert p["ghcr"] == refs(C)
     steps = " ".join(pr.deploy_steps(p, 42))
     assert "Nothing is built" in steps and "build_bundle.py" not in steps and "load.sh" not in steps
-    assert "checkout of grid-0.6.0" in steps and "release_up.sh lan up" in steps and "deployment_id 42" in steps
+    assert "staging_deploy.py images --environment production --release grid-0.6.0" in steps and "deployment_id 42" in steps
+    assert "release_up.sh" not in steps and "lan.secrets.env" not in steps                       # the Windows members' site is retired
 
 
-def test_the_digests_are_checked_against_what_staging_served_of_the_targets_commit():
-    assert pr.plan_rollback(history(), served=served(C))["images"] == digests(C)
-    with pytest.raises(pr.Refused, match="staging has no successful deployment record of cccccccccc"):
-        pr.plan_rollback(history(), served=served(A))
-    other = sdep(C, payload={"images": {**digests(C), "pgdt-web": "sha256:" + "f" * 64}})
-    with pytest.raises(pr.Refused, match="pgdt-web sha256:c+0 of deployment 3 is not what staging served"):
-        pr.plan_rollback(history(), served=lambda sha: other)
+def test_a_grid_target_with_digests_but_no_ghcr_references_is_refused():
+    """Production on ESI serves only the GHCR references a record names, so a record made before the release gate (#1414) cannot be redeployed by digest."""
+    ds = history()
+    del ds[2]["payload"]["ghcr"]
+    with pytest.raises(pr.Refused, match="grid-0.6.0 \\(deployment 3\\) carries no GHCR references"):
+        pr.plan_rollback(ds)
 
 
 def test_a_target_recorded_without_digests_is_refused_unless_asked_by_tag():
     ds = [dep(1, "grid-0.6.0", A, "2026-11-24T14:42:16Z", [("success", "2026-11-24T15:00:00Z")]),      # as grid-0.6.0 was recorded
           gdep(2, "grid-0.6.1", B, "2026-11-26T00:00:00Z", [("success", "2026-11-26T01:00:00Z")])]
     with pytest.raises(pr.Refused, match="carries no image digests.*by_tag"):
-        pr.plan_rollback(ds, served=served(B))
-    p = pr.plan_rollback(ds, served=served(B), by_tag=True)
+        pr.plan_rollback(ds)
+    p = pr.plan_rollback(ds, by_tag=True)
     assert (p["tag"], p["by_tag"], "images" in p) == ("grid-0.6.0", True, False)
     assert pr.release_env(p) == {"PGDT_IMAGE_TAG": "grid-0.6.0", "PGDT_API_IMAGE": "", "PGDT_WEB_IMAGE": ""}
     assert pr.release_checkout(p) == "grid-0.6.1"                    # grid-0.6.0 carries no compose.lan.yaml
@@ -389,10 +370,10 @@ def test_what_promote_records_is_what_rollback_reads_back():
     assert body["payload"]["images"] == digests(C) and body["description"] == f"promote grid-0.6.0 ({C[:10]}) by digest"
     ds = [dep(3, body["ref"], C, "2026-11-02T00:00:00Z", [("success", "2026-11-02T01:00:00Z")], payload=body["payload"]),
           gdep(5, "grid-0.6.1", E, "2026-11-04T00:00:00Z", [("success", "2026-11-04T01:00:00Z")])]
-    r = pr.plan_rollback(ds, served=served(C, E))
-    assert r["images"] == digests(C)
+    r = pr.plan_rollback(ds)
+    assert r["images"] == digests(C) and r["ghcr"] == refs(C)
     back = pr.deployment_body(r, "")["payload"]
-    assert back["images"] == digests(C) and back["rolled_back_from_tag"] == "grid-0.6.1" and back["target_deployment"] == 3
+    assert back["images"] == digests(C) and back["ghcr"] == refs(C) and back["rolled_back_from_tag"] == "grid-0.6.1" and back["target_deployment"] == 3
 
 
 def test_rollback_of_the_other_product_reads_its_own_records():
@@ -569,10 +550,9 @@ def test_the_members_probe_takes_the_site_from_the_host_setting_and_fails_closed
 # ---- the commands against a fake GitHub ----
 
 class FakeGitHub:
-    def __init__(self, tags=None, deployments=None, tag_error=None, first=None, staging=None):
+    def __init__(self, tags=None, deployments=None, tag_error=None, first=None):
         self._tags = dict(TAGS if tags is None else tags)
         self._deployments = deployments or []
-        self._staging = staging or {}                    # sha -> its served staging record (None: never served); any other sha served as sdep(sha)
         self.tag_error = tag_error
         self.first = first or {}
         self.calls = []
@@ -591,9 +571,6 @@ class FakeGitHub:
 
     def first_file(self, path, sha):
         return self.first.get(path)
-
-    def staging_served(self, sha):
-        return self._staging[sha] if sha in self._staging else sdep(sha)
 
     def deployments(self):
         return self._deployments
@@ -635,20 +612,20 @@ def test_promote_cuts_the_tag_then_records_the_deployment_in_progress_and_prints
     gh = FakeGitHub()
     assert pr.cmd_promote(gh, "grid-0.6.0", A, "https://run", published=published) == 0
     assert gh.calls == [("tag", "grid-0.6.0", A), ("deployment", "promote", "grid-0.6.0", A), ("status", 42, "in_progress")]
-    assert gh.bodies[0]["payload"]["images"] == digests(A)
+    assert gh.bodies[0]["payload"]["images"] == digests(A) and gh.bodies[0]["payload"]["ghcr"] == refs(A)
     text = summary.read_text(encoding="utf-8")
-    assert "release_up.sh lan up" in text and "lan.secrets.env" in text and "checkout of grid-0.6.0" in text
-    assert "PGDT_IMAGE_TAG=grid-0.6.0" in text and "deployment_id 42" in text
-    assert f"PGDT_API_IMAGE=pgdt-api@{digests(A)['pgdt-api']}" in text and f"PGDT_WEB_IMAGE=pgdt-web@{digests(A)['pgdt-web']}" in text
+    assert "staging_deploy.py images --environment production --release grid-0.6.0" in text and "deployment_id 42" in text
+    assert f"api={refs(A)['api']}" in text and f"web={refs(A)['web']}" in text
+    assert "release_up.sh" not in text and "lan.secrets.env" not in text   # the Windows members' site is retired
     assert "build_bundle.py" not in text                # the merge built the images once; nothing is built for prod
     assert "release_up.sh members" not in text          # members is not the stack that serves 8443 (decision 0051, slice 1)
 
 
-def test_a_grid_promotion_of_a_commit_staging_never_served_by_digest_writes_nothing():
-    for staging, refusal in ((None, "staging has no successful deployment record"), (sdep(A, payload={}), "carries no image digests")):
-        gh = FakeGitHub(staging={A: staging})
-        with pytest.raises(pr.Refused, match=refusal):
-            pr.cmd_promote(gh, "grid-0.6.0", A, "")
+def test_a_grid_promotion_without_its_publish_record_writes_nothing(tmp_path):
+    for published in (None, str(tmp_path / "absent.json")):
+        gh = FakeGitHub()
+        with pytest.raises(pr.Refused, match="no published GHCR record of aaaaaaaaaa"):
+            pr.cmd_promote(gh, "grid-0.6.0", A, "", published=published)
         assert gh.calls == []
 
 
@@ -714,7 +691,7 @@ def test_a_resumed_promotion_does_not_tag_again(published):
 
 
 def test_a_refusal_writes_nothing_and_exits_2(monkeypatch, capsys):
-    gh = FakeGitHub(tags={**TAGS, "grid-0.6.0": B})                  # staging served A: the refusal is the moved tag's
+    gh = FakeGitHub(tags={**TAGS, "grid-0.6.0": B})                  # no publish record given either: the refusal is the moved tag's, checked first
     monkeypatch.setattr(pr, "GitHub", lambda repo, token: gh)
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
     monkeypatch.setenv("GITHUB_TOKEN", "t")
@@ -745,8 +722,8 @@ def test_rollback_records_a_redeploy_of_the_targets_digests_and_prints_the_pins(
     payload = gh.bodies[0]["payload"]
     assert payload["images"] == digests(C) and payload["rolled_back_from_tag"] == "grid-0.6.2" and payload["target_deployment"] == 3
     out = capsys.readouterr().out
-    assert f"PGDT_API_IMAGE=pgdt-api@{digests(C)['pgdt-api']}\nPGDT_WEB_IMAGE=pgdt-web@{digests(C)['pgdt-web']}" in out
-    assert "./conf/gateway/release_up.sh lan up" in out and "clean checkout of grid-0.6.0" in out
+    assert f"api={refs(C)['api']}\nweb={refs(C)['web']}" in out
+    assert "staging_deploy.py images --environment production --release grid-0.6.0" in out and "release_up.sh" not in out
 
 
 GHCR = {"api": "ghcr.io/zetrach-solution/pgdt-api@sha256:" + "1" * 64, "web": "ghcr.io/zetrach-solution/pgdt-web@sha256:" + "2" * 64,
@@ -760,7 +737,6 @@ def test_a_rollback_copies_its_targets_ghcr_references_and_names_the_release_com
     assert pr.cmd_rollback(gh, "") == 0
     assert gh.bodies[0]["payload"]["ghcr"] == GHCR
     assert "staging_deploy.py images --environment production --release grid-0.6.0" in capsys.readouterr().out
-    assert "ghcr" not in pr.deployment_body(pr.plan_rollback(history()), "")["payload"]      # a target recorded before the gate carries none, and gets none
 
 
 @pytest.mark.parametrize("ghcr", [{"api": GHCR["api"]}, {**GHCR, "web": "ghcr.io/zetrach-solution/pgdt-web:latest"},
@@ -794,8 +770,10 @@ def test_github_without_a_token_sends_no_authorization_header():
 
 
 def test_a_refused_rollback_records_nothing():
-    gh = FakeGitHub(deployments=history(), staging={C: None})          # the target's commit has no served staging record
-    with pytest.raises(pr.Refused, match="staging has no successful deployment record of cccccccccc"):
+    ds = history()
+    del ds[2]["payload"]["ghcr"]                                       # the target was recorded before the release gate
+    gh = FakeGitHub(deployments=ds)
+    with pytest.raises(pr.Refused, match="carries no GHCR references"):
         pr.cmd_rollback(gh, "")
     assert gh.calls == []
 
@@ -831,34 +809,6 @@ def test_an_annotated_tag_is_read_through_to_its_commit():
     gh = pr.GitHub("o/r", "t", opener=opener)
     assert gh.tag_commit("grid-0.6.0") == A
     assert gh.tag_commit("grid-9.9.9") is None
-
-
-def test_staging_served_reads_the_staging_deployment_records_of_the_commit_and_their_statuses():
-    urls = []
-    answers = {f"/deployments?environment=staging&task=deploy%3Aimages&sha={A}&per_page=100&page=1":
-               [{"id": 7, "sha": A, "ref": A, "task": "deploy:images", "environment": "staging", "created_at": "t"}],
-               "/deployments/7/statuses?per_page=100&page=1": [{"id": 1, "state": "success", "created_at": "2026-11-25T00:00:00Z"}]}
-
-    class R:
-        def __init__(self, body):
-            self.body = body
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-        def read(self):
-            return json.dumps(self.body).encode()
-
-    def opener(req):
-        path = req.full_url.split("/repos/o/r", 1)[1]
-        urls.append(path)
-        return R(answers.get(path, []))
-    assert pr.GitHub("o/r", "t", opener=opener).staging_served(A)["id"] == 7
-    assert pr.GitHub("o/r", "t", opener=opener).staging_served(B) is None
-    assert not any("actions/workflows" in u for u in urls)
 
 
 # ---- the plan job's check, and a re-run of the record job (#981) ----
@@ -898,7 +848,7 @@ def test_a_grid_check_hands_the_plan_the_ghcr_references_of_the_published_record
         pr.ghcr_refs(record, B)                                                                                  # never another commit's images
     assert pr.cmd_promote(gh, "grid-0.6.0", A, "https://run", published=str(record)) == 0                   # the record job prints the --release line
     assert line in summ.read_text(encoding="utf-8").rsplit("deployment_id 42", 1)[0].rsplit("Recorded deployment", 1)[1]
-    assert "--api" not in summ.read_text(encoding="utf-8") and "release_up.sh lan up" in summ.read_text(encoding="utf-8")
+    assert "--api" not in summ.read_text(encoding="utf-8") and "release_up.sh" not in summ.read_text(encoding="utf-8")
     assert gh.bodies[0]["payload"]["ghcr"] == refs and pr.ghcr_of(gh.bodies[0]) == refs                    # the record carries what the gate passed
 
 
@@ -1036,29 +986,29 @@ def test_no_job_on_a_self_hosted_runner_holds_contents_write_in_any_workflow():
     assert not bad, bad
 
 
-def test_the_plan_sends_a_data_platform_gate_to_pgdt_svc_and_everything_else_to_the_members_sites_host():
-    """The gate runs where production changes: pgdt-svc for a data-platform promotion or rollback (decision 0073), the members' site's host for a grid
-    promotion or rollback and every finish (its probe reaches the site's LAN address). Both label sets are declared runners; governance/runner_labels.py cannot
-    resolve an expression, so this test holds them."""
+def test_the_plan_sends_a_data_platform_gate_and_every_finish_to_pgdt_svc_and_a_grid_gate_to_a_github_hosted_runner():
+    """The gate runs where it needs a host: pgdt-svc for a data-platform promotion or rollback (decision 0073) and for every finish (a grid success is probed
+    on the members' site's address on ESI); a grid promotion or rollback holds only the approval, on a GitHub-hosted runner. The Windows host runs no runner
+    (#744). pgdt-svc is a declared runner; governance/runner_labels.py cannot resolve an expression, so this test holds both choices."""
     jobs = workflow()["jobs"]
     gate = jobs["gate"]
     assert gate["needs"] == "plan" and gate["runs-on"] == "${{ fromJSON(needs.plan.outputs.runner) }}"
     m = re.fullmatch(r"\$\{\{ \((.+)\) && '(\[.+?\])' \|\| '(\[.+?\])' \}\}", jobs["plan"]["outputs"]["runner"])
-    assert m and m.group(1) == "steps.check.outputs.product == 'data-platform' && inputs.action != 'finish'"
-    svc, host = json.loads(m.group(2)), json.loads(m.group(3))
-    assert svc == ["self-hosted", "linux", "pgdt-svc"] and host == ["self-hosted", "deploy-staging"]
+    assert m and m.group(1) == "steps.check.outputs.product == 'data-platform' || inputs.action == 'finish'"
+    svc, hosted = json.loads(m.group(2)), json.loads(m.group(3))
+    assert svc == ["self-hosted", "linux", "pgdt-svc"] and hosted == ["ubuntu-latest"]
     runners = rl.load_runners(ROOT / ".github" / "runners.yaml")
-    for labels in (svc, host):
-        assert any(rl.custom(frozenset(labels)) <= held for held in runners.values()), labels
+    assert any(rl.custom(frozenset(svc)) <= held for held in runners.values()), svc
     for name in ("gate", "deploy"):
         assert rl.SAME_REPOSITORY["pull_request"] in rl.condition(jobs[name]), name     # never a fork's event (#1809)
-    # After the checkout, the gate runs only finish, on the members' site's host, in Windows PowerShell; a promotion or rollback holds the approval only.
+    # After the checkout, the gate runs only finish, on pgdt-svc, in bash, with the account's uv on PATH; a promotion or rollback holds the approval only.
     steps = gate["steps"]
     assert steps[0]["uses"].startswith("actions/checkout@")
-    assert [s.get("uses", s.get("id")) for s in steps[1:]] == ["./.github/actions/setup-pgdt", "finish"]
+    assert [s.get("uses", s.get("id", s.get("name"))) for s in steps[1:]] == ["the account's tools first on PATH", "./.github/actions/setup-pgdt", "finish"]
     assert all(s["if"] == "${{ inputs.action == 'finish' }}" for s in steps[1:])
-    assert steps[2]["shell"].startswith("powershell") and steps[2]["timeout-minutes"] == 15
-    assert "promote.py finish" in steps[2]["run"]
+    assert steps[1]["run"] == 'echo "$HOME/.local/bin" >> "$GITHUB_PATH"'
+    assert steps[3]["shell"] == "bash" and steps[3]["timeout-minutes"] == 15 and ".venv/bin/python conf/deploy/promote.py finish" in steps[3]["run"]
+    assert "powershell" not in json.dumps(gate) and ".venv/Scripts" not in json.dumps(gate)
 
 
 def test_the_deploy_steps_on_pgdt_svc_take_their_target_from_the_record_job():

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-"""Staging runs the release images (decision 0051, slice 3): the digests the build workflow recorded for the merged commit, started as the committed `staging` identity on
-the members' site's own compose file, then probed and recorded.
+"""Staging and production on ESI run the release images: each environment on a user-space host, one release pinned by digest.
 
-    python conf/deploy/staging_deploy.py deploy --sha SHA [--record] [--summary FILE]
     python conf/deploy/staging_deploy.py bundle --dir RELEASE_BUNDLE      # staging on a user-space host (ESI): switch to a release bundle's digests
     python conf/deploy/staging_deploy.py rollback                         # ... back to the release served before, read from the deploy log
     python conf/deploy/staging_deploy.py show                             # ... what is served, what a rollback would serve, the volumes (read-only)
@@ -10,22 +8,6 @@ the members' site's own compose file, then probed and recorded.
     python conf/deploy/staging_deploy.py expire [--apply]                 # ... the quarantine volumes 14 days old or more removed (a dry run without --apply)
     python conf/deploy/staging_deploy.py images --api REF@sha256:D --web REF@sha256:D   # ... the API and web images from GHCR by digest, provenance verified first
     python conf/deploy/staging_deploy.py bundle --environment production --dir RELEASE_BUNDLE   # the same for production on ESI (PROFILES); its `images` takes --release TAG
-
-Run by the `deploy` job of .github/workflows/build_images.yml after its `build` job, on every push to main, with `--record`. Run by hand from a clean checkout of an
-earlier recorded commit to put that commit's images back on staging (the rollback: a redeploy of a recorded digest, never a build).
-
-What it does, in order; any check that fails stops it before anything is started:
-  1. the checkout is the commit (the compose file and the identity file come from the same commit as the images);
-  2. the record of that commit (conf/deploy/image_digests.py, the folder PGDT_IMAGE_RECORDS names) exists, and its pgdt-api and pgdt-web pins resolve in the local store;
-  3. conf/gateway/env/staging.env names the compose file env/lan.env names, binds 127.0.0.1 and port 18443;
-  4. no container of another compose project publishes 18443, and the staging Keycloak volume exists (the Operator makes it once: RUNBOOK, "Retire the dryrun staging stack");
-  5. with --record: a GitHub Deployment in the environment `staging`, task `deploy:images`, ref the commit, both digests in its payload, status in_progress;
-  6. `conf/gateway/release_up.sh staging up` with PGDT_API_IMAGE and PGDT_WEB_IMAGE set to the pins and PGDT_IMAGE_TAG to the commit (env_check.py refuses them in the
-     staging secrets file: compose takes them from the environment);
-  7. the availability probe of RUNBOOK "Service levels" against https://localhost:18443, retried while the proxy starts; then the status success, or failure.
-
-A failed deploy is not rolled back by itself (the record says failure, the run fails): the way back is this command for the previous recorded commit (RUNBOOK, "Staging
-deploys itself"). It holds no secret: release_up.sh reads the operator's secrets file, named by PGDT_ENV_DIR in the runner's environment.
 
 Staging on a user-space host (RUNBOOK, "Staging on ESI"), run by the Lead as the staging account of the ESI server: three user units of conf/deploy/host_tasks.yaml
 (stg_host_services, `staging`), the publication database, the API and the proxy, each a container of one release pinned by digest on rootless Docker, only the proxy
@@ -65,9 +47,7 @@ import os
 import pathlib
 import re
 import shlex
-import shutil
 import stat
-import subprocess
 import sys
 import time
 import urllib.error
@@ -79,12 +59,9 @@ ROOT = HERE.parents[1]
 GW = ROOT / "conf" / "gateway"
 NL = chr(10)
 
+ENVIRONMENT = "staging"                 # the default profile (PROFILES)
 PORT = "18443"
-BIND = "127.0.0.1"
 ORIGIN = f"https://localhost:{PORT}"
-SERVED = ("pgdt-api", "pgdt-web")      # what compose.lan.yaml runs of ours; it has no publication database, so no pgdt-pubdb
-GIT_BASH_RELATIVE = (("Git", "bin", "bash.exe"), ("Git", "usr", "bin", "bash.exe"))
-WSL_LAUNCHER_PARTS = ("system32", "sysnative", "windowsapps")
 
 
 class Stop(Exception):
@@ -106,117 +83,17 @@ def load(name, path):
 
 digests = load("image_digests", HERE / "image_digests.py")
 promote = load("promote", HERE / "promote.py")
-ENVIRONMENT, TASK = promote.STAGING_ENVIRONMENT, promote.STAGING_TASK   # the staging deployment record, the one promote.py reads (GitHub's `deploy:<what>` form)
-env_check = load("env_check", GW / "env_check.py")
 gateway_preflight = load("gateway_preflight", GW / "preflight.py")   # the bind rule (bind_ok, members_site_problem): production's bind address
 host_paths = load("pgdt_host_paths", ROOT / "dt" / "paths.py")      # host settings: the environment, else the account's host env file
 probes = promote.load(promote.PROBES)                 # orchestration/http_probe.py, the deploy-time HTTP probe module
-PROBE = tuple(ORIGIN + p for p in promote.PROBE_PATHS)   # the deploy-time probe's paths, on staging
 
 
-# ---- the rules (pure; the tests call these) --------------------------------------------------------------------------------------------------------------------------------
+# ---- the deploy-time probe ------------------------------------------------------------------------------------------------------------------------------------------------
 
-def identity(name) -> dict:
-    return env_check.parse((GW / "env" / f"{name}.env").read_text(encoding="utf-8"))
-
-
-def identity_problems(staging, lan) -> list[str]:
-    """Staging is the members' site's stack definition with its own identity: the same compose file, the loopback, port 18443."""
-    out = []
-    if not lan.get("GATEWAY_COMPOSE_FILE") or staging.get("GATEWAY_COMPOSE_FILE") != lan.get("GATEWAY_COMPOSE_FILE"):
-        out.append("env/staging.env does not name the compose file env/lan.env names: staging runs prod's stack definition")
-    if staging.get("GATEWAY_BIND") != BIND:
-        out.append(f"env/staging.env does not bind {BIND}")
-    if staging.get("GATEWAY_PORT") != PORT:
-        out.append(f"env/staging.env does not publish port {PORT}")
-    if staging.get("GATEWAY_PROJECT") == lan.get("GATEWAY_PROJECT") or staging.get("KEYCLOAK_VOLUME") == lan.get("KEYCLOAK_VOLUME"):
-        out.append("env/staging.env shares a project or a volume with env/lan.env")
-    return out
-
-
-def release_env(rec) -> dict:
-    """The values the deploy hands compose: the two pins, and the commit as the tag (the record keeps `<name>:<commit>` on the same images)."""
-    out = {digests.PIN_VARS[n]: digests.pin(n, rec["images"][n]["digest"]) for n in SERVED}
-    out["PGDT_IMAGE_TAG"] = rec["commit"]
-    return out
-
-
-def foreign_holders(projects, own) -> list[str]:
-    """The compose projects (or `(no project)`) of the containers that publish the port, other than this stack's own."""
-    return sorted({p or "(no project)" for p in projects} - {own})
-
-
-def deployment_body(rec, run_url) -> dict:
-    images = {n: rec["images"][n]["digest"] for n in SERVED}
-    return {"ref": rec["commit"], "task": TASK, "environment": ENVIRONMENT, "production_environment": False, "transient_environment": False,
-            "auto_merge": False, "required_contexts": [],
-            "payload": {"commit": rec["commit"], "images": images, "pins": {digests.PIN_VARS[n]: digests.pin(n, d) for n, d in images.items()},
-                        "record_run": rec.get("run", ""), "run_url": run_url},
-            "description": " ".join(f"{n} {d[:19]}" for n, d in images.items())}
-
-
-def summary(rec, state, detail) -> str:
-    lines = [f"### Staging (https://localhost:{PORT}) at {rec['commit'][:10]}: {state}", "", "| image | digest |", "|---|---|"]
-    lines += [f"| {n} | `{rec['images'][n]['digest']}` |" for n in SERVED]
-    lines += ["", detail, ""]
-    return NL.join(lines)
-
-
-def is_wsl_launcher(path) -> bool:
-    return bool({p.lower() for p in pathlib.PureWindowsPath(str(path)).parts} & set(WSL_LAUNCHER_PARTS))
-
-
-def git_bash(which=shutil.which, environ=None, windows=None, exists=os.path.isfile):
-    """Git Bash on Windows (never the WSL launcher, which cannot open Windows paths), else `bash`. None when there is none."""
-    environ = os.environ if environ is None else environ
-    windows = (os.name == "nt") if windows is None else windows
-    if not windows:
-        return which("bash")
-    for root in dict.fromkeys(r for r in (environ.get(k) for k in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)")) if r):
-        for rel in GIT_BASH_RELATIVE:
-            exe = str(pathlib.PureWindowsPath(root, *rel))
-            if exists(exe):
-                return exe
-    found = which("bash")
-    return None if found is None or is_wsl_launcher(found) else found
-
-
-# ---- the host (injected in tests) -----------------------------------------------------------------------------------------------------------------------------------------
-
-class Host:
-    """docker, git and release_up.sh. `run` returns an object with returncode, stdout and stderr, as subprocess.run does."""
-
-    def __init__(self, run=None):
-        self.run = run or digests._run
-
-    def head(self) -> str:
-        r = self.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"])
-        return r.stdout.strip() if r.returncode == 0 else ""
-
-    def image_id(self, ref):
-        return digests.Docker(self.run).image_id(ref)
-
-    def port_projects(self, port) -> list[str]:
-        r = self.run(["docker", "ps", "--filter", f"publish={port}", "--format", '{{.Label "com.docker.compose.project"}}'])
-        if r.returncode != 0:
-            raise Stop(f"docker could not list the containers that publish {port}: {(r.stderr or r.stdout).strip()[:200]}")
-        return [line.strip() for line in r.stdout.splitlines()]
-
-    def volume_exists(self, name) -> bool:
-        return self.run(["docker", "volume", "inspect", name]).returncode == 0
-
-    def release_up(self, env) -> int:
-        bash = git_bash()
-        if not bash:
-            raise Stop("no usable bash (Git Bash on Windows) to run release_up.sh")
-        venv = ROOT / ".venv" / ("Scripts" if os.name == "nt" else "bin")
-        full = {**os.environ, **env, "PATH": str(venv) + os.pathsep + os.environ.get("PATH", ""), "MSYS_NO_PATHCONV": "1"}
-        return subprocess.run([bash, str(GW / "release_up.sh"), ENVIRONMENT, "up"], env=full).returncode
-
-
-def probe(urls=PROBE, attempts=12, wait=10, check=None, sleep=time.sleep, connect=None):
+def probe(urls=None, attempts=12, wait=10, check=None, sleep=time.sleep, connect=None):
     """RUNBOOK's availability probe through the probe module's probe_urls, with the members' site's timeout and User-Agent, retried while the proxy
-    makes its certificate: (ok, detail). connect ({host: address}, Profile.probe_connect) is probe_urls' own."""
+    makes its certificate: (ok, detail). urls defaults to staging's (USER_PROBE); connect ({host: address}, Profile.probe_connect) is probe_urls' own."""
+    urls = USER_PROBE if urls is None else urls
     check = check or (lambda: probes.probe_urls(urls, promote.PROBE_TIMEOUT, promote.PROBE_AGENT, connect=connect))
     ok, detail = False, "not run"
     for i in range(attempts):
@@ -226,66 +103,6 @@ def probe(urls=PROBE, attempts=12, wait=10, check=None, sleep=time.sleep, connec
         if i + 1 < attempts:
             sleep(wait)
     return False, detail
-
-
-# ---- the command -----------------------------------------------------------------------------------------------------------------------------------------------------------
-
-def deploy(sha, folder, host, gh=None, run_url="", prober=probe) -> dict:
-    """Start staging at the recorded digests of `sha` and probe it. Returns the record. Raises Stop on any refusal or failure (with gh, the deployment says failure)."""
-    if not digests.COMMIT.fullmatch(sha or ""):
-        raise Stop(f"{sha!r} is not a full 40-character commit")
-    head = host.head()
-    if head != sha:
-        raise Stop(f"this checkout is {head[:10] or 'unreadable'}, not {sha[:10]}: the compose and identity files come from the commit that is deployed")
-    try:
-        rec = digests.read(folder, sha)
-    except digests.RecordError as e:
-        raise Stop(str(e)) from None
-    if rec is None:
-        raise Stop(f"there is no image record of {sha[:10]}: the build job did not build this commit")
-    staging = identity("staging")
-    bad = identity_problems(staging, identity("lan"))
-    if bad:
-        raise Stop("; ".join(bad))
-    for name in SERVED:
-        digest = rec["images"][name]["digest"]
-        if host.image_id(digests.pin(name, digest)) != digest:
-            raise Stop(f"{digests.pin(name, digest)} is not in the local image store: a recorded image is gone (no prune may remove it: `image_digests.py keep`)")
-    others = foreign_holders(host.port_projects(PORT), staging["GATEWAY_PROJECT"])
-    if others:
-        raise Stop(f"port {PORT} is published by another stack ({', '.join(others)}): the Operator retires it first (RUNBOOK, \"Retire the dryrun staging stack\")")
-    if not host.volume_exists(staging["KEYCLOAK_VOLUME"]):
-        raise Stop(f"the staging Keycloak volume {staging['KEYCLOAK_VOLUME']} does not exist: the Operator makes it once (RUNBOOK, \"Retire the dryrun staging stack\"), "
-                   "so that Keycloak never starts on an empty store by accident")
-    deployment_id = None
-    if gh is not None:
-        made = gh.call("POST", "/deployments", deployment_body(rec, run_url))
-        if "id" not in made:
-            raise Stop(f"the staging deployment was not recorded: {json.dumps(made)[:200]}")
-        deployment_id = made["id"]
-        set_status(gh, deployment_id, "in_progress", f"starting {sha[:10]} on {PORT}", run_url)
-
-    def fail(msg):
-        if deployment_id is not None:
-            set_status(gh, deployment_id, "failure", msg, run_url)
-        raise Stop(msg)
-
-    log(f"release_up.sh staging up at {sha[:10]}: " + ", ".join(f"{n} {rec['images'][n]['digest'][:19]}" for n in SERVED))
-    code = host.release_up(release_env(rec))
-    if code != 0:
-        fail(f"release_up.sh staging up exited {code}")
-    ok, detail = prober()
-    if not ok:
-        fail(f"the availability probe on {PORT} did not answer 200 on both URLs: {detail}")
-    if deployment_id is not None:
-        set_status(gh, deployment_id, "success", f"{sha[:10]} serves on {PORT}; probe {detail}", run_url)
-    log(f"{sha[:10]} is served on {ORIGIN}; probe {detail}")
-    return rec
-
-
-def set_status(gh, deployment_id, state, description, run_url):
-    gh.call("POST", f"/deployments/{deployment_id}/statuses",
-            {"state": state, "description": description[:140], "log_url": run_url, "environment": ENVIRONMENT, "environment_url": ORIGIN, "auto_inactive": True})
 
 
 # ---- staging on a user-space host (RUNBOOK, "Staging on ESI"): a release bundle, rootless Docker, the account's systemd, sops ----------------------------------------
@@ -1155,10 +972,6 @@ def user_expire(stage, host, apply=False, now=_now, profile=STAGING) -> list[dic
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split(NL)[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    d = sub.add_parser("deploy")
-    d.add_argument("--sha", required=True)
-    d.add_argument("--record", action="store_true", help="record a GitHub Deployment in `staging` (needs GITHUB_TOKEN and GITHUB_REPOSITORY)")
-    d.add_argument("--summary", default="", help="a file the result is appended to (the job summary)")
     b = sub.add_parser("bundle", help="an environment on a user-space host (--environment): switch to a release bundle's digests and data (RUNBOOK, \"Staging on ESI\", \"Production on ESI\")")
     b.add_argument("--dir", required=True, help="the release bundle's folder on this host, e.g. ~/pgdt/staging/releases/<tag>")
     b.add_argument("--reuse-volume", action="store_true", help="production only: restore into a database volume that already exists and is not the served one (a failed deploy left it)")
@@ -1177,47 +990,26 @@ def main(argv=None) -> int:
         p.add_argument("--stage-dir", default=None, help=f"the served file and the deploy log (default: the environment's, {STAGE_DIR} for staging)")
         p.add_argument("--docker", default=DOCKER, help=f"rootless Docker's client (default {DOCKER}, else docker on PATH)")
     a = ap.parse_args(argv)
-    if a.cmd in ("bundle", "rollback", "show", "rebuild", "expire", "images"):
-        profile = PROFILES[a.environment]
-        stage = expand(a.stage_dir or profile.stage_dir)
-        try:
-            host = UserHost(docker=a.docker, secrets=profile.secrets)
-            if a.cmd == "bundle":
-                user_deploy(expand(a.dir), stage, host, profile=profile, reuse_volume=a.reuse_volume)
-            elif a.cmd == "rollback":
-                user_rollback(stage, host, profile=profile)
-            elif a.cmd == "rebuild":
-                user_rebuild(stage, host, profile=profile)
-            elif a.cmd == "images":
-                user_images(stage, host, a.api, a.web, profile=profile, release=a.release)
-            elif a.cmd == "expire":
-                if any(e["outcome"] == "failed" for e in user_expire(stage, host, apply=a.apply, profile=profile) if "outcome" in e):
-                    return 1
-            else:
-                print(NL.join(user_show(stage, host, profile)))
-        except (Stop, digests.RecordError) as e:
-            print(f"[{profile.name}] STOP: {e}", file=sys.stderr, flush=True)
-            return 1
-        return 0
-    gh = None
-    if a.record:
-        repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_TOKEN")
-        if not repo or not token:
-            print("[staging] STOP: --record needs GITHUB_REPOSITORY and GITHUB_TOKEN (the workflow sets both)", file=sys.stderr)
-            return 1
-        gh = promote.GitHub(repo, token)
+    profile = PROFILES[a.environment]
+    stage = expand(a.stage_dir or profile.stage_dir)
     try:
-        rec = deploy(a.sha.strip().lower(), digests.records_dir(), Host(), gh, os.environ.get("RUN_URL", ""))
-        state, detail = "served", f"Recorded in the environment `{ENVIRONMENT}` (task `{TASK}`)." if gh else "Not recorded (no --record)."
+        host = UserHost(docker=a.docker, secrets=profile.secrets)
+        if a.cmd == "bundle":
+            user_deploy(expand(a.dir), stage, host, profile=profile, reuse_volume=a.reuse_volume)
+        elif a.cmd == "rollback":
+            user_rollback(stage, host, profile=profile)
+        elif a.cmd == "rebuild":
+            user_rebuild(stage, host, profile=profile)
+        elif a.cmd == "images":
+            user_images(stage, host, a.api, a.web, profile=profile, release=a.release)
+        elif a.cmd == "expire":
+            if any(e["outcome"] == "failed" for e in user_expire(stage, host, apply=a.apply, profile=profile) if "outcome" in e):
+                return 1
+        else:
+            print(NL.join(user_show(stage, host, profile)))
     except (Stop, digests.RecordError) as e:
-        print(f"[staging] STOP: {e}", file=sys.stderr, flush=True)
-        if a.summary:
-            with open(a.summary, "a", encoding="utf-8") as f:
-                f.write(f"### Staging at {a.sha[:10]}: not served{NL}{NL}{e}{NL}")
+        print(f"[{profile.name}] STOP: {e}", file=sys.stderr, flush=True)
         return 1
-    if a.summary:
-        with open(a.summary, "a", encoding="utf-8") as f:
-            f.write(summary(rec, state, detail))
     return 0
 
 

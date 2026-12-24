@@ -1467,8 +1467,6 @@ names:
        decide: project lead, note: "conf/deploy/host_tasks.yaml lists it as not PGDT's, ${PGDT_LEGACY_TASK_PREFIX}AutoStart"}
     - {name: lab-db, kind: Windows account, target: retire, stage: 3, decide: "project lead (deleting an account is a one-way door)",
        note: "owns the tools stack's folder on C:"}
-    - {name: "the CI runner of the logged-on session", kind: CI runner, target: retire, stage: 2, host_setting: PGDT_SESSION_RUNNER_2, ratchet: false,
-       note: "the first session runner was retired in E8; pgdt-deploy exists and deploy-staging moves to it first; .github/runners.yaml declares it by placeholder"}
     - {name: "the LAN demo's inbound firewall rule, by its first name", kind: firewall rule, target: "PGDT demo (LAN only)", stage: 2, ratchet: false,
        note: "conf/gateway/lan_firewall.ps1 adds the new name; the Operator passes the first name with -Name to remove that rule"}
     - {name: "the database lock file", kind: lock file, target: pgdt-db.lock, stage: 2, host_setting: PGDT_DB_CONTAINER_NAME, ratchet: false,
