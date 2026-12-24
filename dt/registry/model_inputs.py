@@ -97,7 +97,7 @@ ROWS_REQUIRED = frozenset(
     }
 )
 CHUNK_ROWS = 200_000
-# The one reader of the prod target's schema, the engine's login (decision 0089, proposed; the design note, "For the Lead", step 4): dbt grants it
+# The one reader of the prod target's schema, the engine's login (decision 0089; the design note, "For the Lead", step 4): dbt grants it
 # SELECT on the engine input models and USAGE on the schema, on the prod target only (dbt/dbt_project.yml, engine_inputs).
 READER_ROLE = "pgdt_engine"
 
