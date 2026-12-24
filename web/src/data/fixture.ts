@@ -910,6 +910,8 @@ export const FIXTURE_EXPORT_LIMIT = 40;
 /** Where the fixture keeps its scenario runs across a reload, as the database keeps them: a development build passes the tab's sessionStorage. */
 export type RunKeeper = Pick<Storage, "getItem" | "setItem">;
 const KEPT_RUNS = "pgdt-fixture-scenario-runs";
+/** A succeeded run of a colleague in the member's organisation (#2091): opened from its address, never in the member's list, never renamed by them. */
+export const FIXTURE_COLLEAGUE_RUN_ID = "00000000-0000-4000-8000-c011ea90e000";
 /** The fixture's page of a member's runs: two, so a page of the list follows its token. */
 const RUNS_PAGE = 2;
 /** The fixture's builds a run can be screened on (#1742): the newest sealed one, whose date `getBuild` serves, and an earlier one. Synthetic ids, never served. */
@@ -1022,7 +1024,10 @@ export function createFixtureData(
   // The organisation's scenario runs, as the write route keeps them: a second submit of the same spec answers its open run, or its succeeded one on the
   // newest build (#1742). `build` is the build the run was screened on; a run kept before it has none.
   type Kept = {
-    run: Omit<ScenarioRun, "modifications" | "base_case" | "display_name" | "base_case_current" | "base_built_on">;
+    run: Omit<
+      ScenarioRun,
+      "modifications" | "base_case" | "display_name" | "base_case_current" | "base_built_on" | "own"
+    >;
     spec: ScenarioSpec;
     polls: number;
     name?: string | null;
@@ -1038,7 +1043,7 @@ export function createFixtureData(
   }
   const builtOn = (build: string | undefined) => Object.values(BUILDS).find((b) => b.id === build)?.on ?? null;
   const runOf = (id: string) => {
-    const r = runs.get(id);
+    const r = runs.get(id) ?? colleagues.get(id);
     if (!r) throw new ApiError(404, { code: "not_found", message: "Not found" });
     return r;
   };
@@ -1056,6 +1061,7 @@ export function createFixtureData(
     display_name: r.name ?? null,
     base_case_current: r.build === undefined ? null : r.build === BUILDS.current.id,
     base_built_on: builtOn(r.build),
+    own: !colleagues.has(r.run.run_id),
   });
   // A synthetic model name, never a registered one; the weather year is the one the fixture's series start in, as a published build's FY.
   const baseCase = {
@@ -1063,6 +1069,30 @@ export function createFixtureData(
     alias: "champion" as const,
     weather_year: new Date(opening.asOf).getUTCFullYear(),
   };
+  // The colleague's run, at the first station with a load headroom value: the organisation's, read by its address alone and held apart from the list.
+  const colleagueAt = units.find((u, i) => headroomOf(u, years[i]!.net, "load"))?.key ?? units[0]!.key;
+  const colleagues = new Map<string, Kept>([
+    [
+      FIXTURE_COLLEAGUE_RUN_ID,
+      {
+        run: {
+          run_id: FIXTURE_COLLEAGUE_RUN_ID,
+          status: "succeeded",
+          spec_hash: hashOf(`colleague ${colleagueAt}`),
+          created_at: "2026-12-20T00:00:00.000Z",
+          updated_at: "2026-12-20T00:00:00.000Z",
+        },
+        spec: {
+          base_case: baseCase,
+          modifications: [
+            { type: "add_load", station_id: colleagueAt, size_kw: 3000, profile: "flat", connection: "firm" },
+          ],
+        },
+        polls: 0,
+        build: BUILDS.current.id,
+      },
+    ],
+  ]);
   // The run's own hourly delta at a station it names, in kW, from the fixture's series as `runKpisOf` reads them (storage moves no flow here), and the
   // margin the fixture's engine reads it against. A station the run does not name is the route's 404.
   const hourlyAt = async (id: string, key: string) => {
@@ -1164,6 +1194,7 @@ export function createFixtureData(
     // The rename route's rules (#1727): stripped, empty is null, 80 characters at most, no control character (422), the member's own run (404).
     renameScenarioRun: async (id, displayName) => {
       const r = runOf(id);
+      if (colleagues.has(id)) throw new ApiError(404, { code: "not_found", message: "Not found" }); // renamed by its member alone (#1951)
       const name = displayName?.trim() || null;
       // eslint-disable-next-line no-control-regex
       if (name && ([...name].length > 80 || /[\u0000-\u001f\u007f-\u009f]/.test(name)))

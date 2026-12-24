@@ -173,6 +173,7 @@ def test_the_status_of_a_run_reads_as_its_organisation_and_another_organisations
     # One representation of a run (#1726): the status reads the columns the list reads, its spec's modifications and base case among them.
     columns = store.SCENARIO_LIST_COLUMNS.partition(" FROM ")[0]
     assert store.SCENARIO_READ.partition(" FROM ")[0] == columns and "spec_json->'base_case' AS base_case" in columns
+    assert columns.endswith(", subject")                                     # whose run it is, which the route compares and never serves (#2091)
 
 
 def test_the_kpis_are_read_in_one_transaction_of_the_organisation_for_a_succeeded_run_only_and_rls_is_the_only_filter():
@@ -248,7 +249,7 @@ def test_the_list_is_one_bound_select_of_the_subject_as_the_organisation_newest_
                     (store.SCENARIO_SET_ORGANISATION, (ORG,)), (store.SCENARIO_LIST_AFTER, ("sub-1", *after, 3))]
     for sql in (store.SCENARIO_LIST_FIRST, store.SCENARIO_LIST_AFTER):
         assert sql.startswith("SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
-                              "spec_json->'base_case' AS base_case, display_name, base_build FROM")        # the base case beside the project (#1488), the name (#1727), the build (#1742)
+                              "spec_json->'base_case' AS base_case, display_name, base_build, subject FROM")  # the base case beside the project (#1488), the name (#1727), the build (#1742), the subject (#2091)
         assert "WHERE subject = %s" in sql and sql.endswith("ORDER BY created_at DESC, run_id DESC LIMIT %s")
         assert "organisation" not in sql and ORG not in sql and "sub-1" not in sql                       # bound; RLS bounds the organisation
         for column in ("subject,", "dag_run_id", "error", "organisation"):

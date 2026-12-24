@@ -569,6 +569,12 @@ export function WhatIfTab() {
           onOpen={(key) => key !== focus && select(key)}
         />
       )}
+      {/* A colleague's run of the organisation, opened from its link (#2091): readable here, not in My scenarios, renamed by its member alone. */}
+      {!comparing && run.data?.own === false && (
+        <p className="text-xs font-semibold" data-testid="whatif-colleague">
+          {t("What-if, link, colleague")}
+        </p>
+      )}
       {!comparing && status === "succeeded" && rows.length > 0 && run.data && (
         <ScopeLine runs={[run.data]} station={focus} served={base.data} lang={lang} />
       )}
@@ -1604,6 +1610,54 @@ function Download({
         <p role="alert" data-testid="whatif-download-failed">
           {t("Export, not created", { ns: "workbench-controls" })}
         </p>
+      )}
+      <CopyLink />
+    </div>
+  );
+}
+
+/**
+ * The run link (#2091): the page's address, which already names the run, the station and the language (#1719), copied with the async Clipboard API for a
+ * colleague in the organisation. The polite status line says so; where the browser refuses the clipboard, a read-only field holds the address, selected.
+ */
+function CopyLink() {
+  const { t } = useTranslation("headroom");
+  const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const [state, setState] = useState<{ copied: boolean; refused: string | null }>({ copied: false, refused: null });
+  useEffect(() => field.current?.select(), [state.refused]);
+  const copy = async () => {
+    const href = window.location.href;
+    try {
+      await navigator.clipboard.writeText(href);
+      setState({ copied: true, refused: null });
+    } catch {
+      setState({ copied: false, refused: href });
+    }
+  };
+  return (
+    <div className="space-y-1">
+      <button type="button" className={button()} onClick={() => void copy()} data-testid="whatif-link-copy">
+        {t("What-if, link, copy")}
+      </button>
+      <p role="status" className="text-xs text-mute" data-testid="whatif-link-status">
+        {state.copied && t("What-if, link, copied")}
+      </p>
+      {state.refused !== null && (
+        <>
+          <label className="block text-xs" htmlFor={`${id}-link`}>
+            {t("What-if, link, field")}
+          </label>
+          <input
+            id={`${id}-link`}
+            ref={field}
+            readOnly
+            value={state.refused}
+            onFocus={(e) => e.currentTarget.select()}
+            className="min-h-7 w-full rounded-ctl border border-line bg-surface px-2 max-desk:min-h-11"
+            data-testid="whatif-link-field"
+          />
+        </>
       )}
     </div>
   );
