@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { ApiError } from "./api";
-import type { GridData, ScenarioKpiRow, ScenarioRun, ScenarioScreenOrder } from "./types";
+import type { GridData, ScenarioKpiRow, ScenarioRun, ScenarioRunPage, ScenarioScreenOrder } from "./types";
 
 // The client half of the scenario routes' Async Request-Reply: poll the run's status route until a terminal status, then read its KPIs page by page.
 // The member's own runs are listed page by page, so a run is found again without its address. Nothing here calls any other route.
@@ -15,6 +15,10 @@ export const pollDelay = (polls: number) => Math.min(FIRST_POLL_MS * 2 ** Math.m
 export const SCENARIO_RUNS = ["scenario-runs"] as const;
 
 export const isTerminal = (status: ScenarioRun["status"] | undefined) => status === "succeeded" || status === "failed";
+
+/** Whether a run on any loaded page of the member's list is still queued or running. */
+export const anyInFlight = (pages: readonly ScenarioRunPage[] | undefined) =>
+  pages?.some((p) => p.runs.some((r) => !isTerminal(r.status))) ?? false;
 
 /** 409 not_ready: the KPIs are not served yet, which is a state to wait through and not a failure. */
 const notReady = (e: unknown) => e instanceof ApiError && e.status === 409;
@@ -61,7 +65,11 @@ export const scenarioRunQuery = (data: GridData, runId: string | null) =>
     refetchInterval: (q) => (isTerminal(q.state.data?.status) ? false : pollDelay(q.state.dataUpdateCount)),
   });
 
-/** The member's own runs, newest first, page by page through `next_page_token` (#1478). */
+/**
+ * The member's own runs, newest first, page by page through `next_page_token` (#1478). While a run on any loaded page is queued or running, the list is read
+ * again every 15 s, so a run left at another substation shows its terminal status without a reload; once none is, it stops. A hidden tab does not poll.
+ * A submit, and the run on screen reaching a terminal status (#1537), still read it again at once.
+ */
 export const scenarioRunsQuery = (data: GridData) =>
   infiniteQueryOptions({
     queryKey: SCENARIO_RUNS,
@@ -69,6 +77,7 @@ export const scenarioRunsQuery = (data: GridData) =>
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_page_token ?? undefined,
     retry: retryable,
+    refetchInterval: (q) => (anyInFlight(q.state.data?.pages) ? LAST_POLL_MS : false),
   });
 
 /** A succeeded run's hourly delta at one station (#1564), read once: a 404, a 404 not_served or a 409 is the answer, not a failure to retry. */
