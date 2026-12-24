@@ -110,6 +110,7 @@ import { ScenarioReport } from "./ScenarioReport";
 import { SensitivityCurve } from "./SensitivityCurve";
 import { ScreenedStations, SitesField } from "./Sites";
 import { StorageHint } from "./StorageHint";
+import { TEMPLATES, kwOf, sizeMissing, templateParts } from "./templates";
 import { Tornado } from "./Tornado";
 
 const FIELD_ROW: Record<Field, string> = {
@@ -195,6 +196,9 @@ export function WhatIfTab() {
   const [parts, setParts] = useState<Part[]>([NEW_PART]);
   // The substations the project is also screened at, in the order added (#1940).
   const [sites, setSites] = useState<string[]>([]);
+  // The template the parts were last started from (#2005), and whether it left a size to type; null when none was.
+  const [template, setTemplate] = useState<{ id: string; missing: boolean } | null>(null);
+  const kw = { load: kwOf(useHeadroom(focus, "load")), reverse: kwOf(useHeadroom(focus, "reverse")) };
   const [runId, setRunId] = useState(() => scenarioRunOf(params));
   // The modifications of the run shown, in the order entered: what its result and its headroom shares are read against.
   const [submitted, setSubmitted] = useState<Modification[] | null>(null);
@@ -226,6 +230,7 @@ export function WhatIfTab() {
     if (station) {
       setSubmitted(mods);
       setParts(projectsAt(r, station).map(partOf));
+      setTemplate(null);
       setSites(stationsOf(mods).slice(1));
       if (station !== focus) select(station);
     }
@@ -358,6 +363,37 @@ export function WhatIfTab() {
         <p className="mt-1 text-mute">{t("What-if, intro")}</p>
       </section>
       <form className="space-y-2" onSubmit={onSubmit} noValidate data-testid="whatif-form">
+        {/* A template replaces the parts and leaves the screened sites alone; "None" leaves the parts as they are (#2005). */}
+        <label className="block break-words" htmlFor={`${id}-template`}>
+          {t("What-if, template")}
+        </label>
+        <select
+          id={`${id}-template`}
+          className="min-h-7 w-full rounded-ctl border border-line bg-surface px-2 max-desk:min-h-11"
+          value={template?.id ?? ""}
+          onChange={(e) => {
+            const chosen = TEMPLATES.find((x) => x.id === e.target.value);
+            setTemplate(chosen ? { id: chosen.id, missing: sizeMissing(chosen, kw) } : null);
+            if (chosen) setParts(templateParts(chosen, focus, kw));
+          }}
+          aria-describedby={`${id}-template-applied`}
+          data-testid="whatif-template"
+        >
+          <option value="">{t("What-if, template, none")}</option>
+          {TEMPLATES.map((x) => (
+            <option key={x.id} value={x.id}>
+              {t(x.row)}
+            </option>
+          ))}
+        </select>
+        <p
+          id={`${id}-template-applied`}
+          role="status"
+          className="text-xs text-mute"
+          data-testid="whatif-template-applied"
+        >
+          {template && t(template.missing ? "What-if, template, applied, type" : "What-if, template, applied")}
+        </p>
         {parts.map((p, i) => (
           <PartFields
             key={i}

@@ -675,6 +675,11 @@ first. The rows live here, not in a file of their own, because the tab is part o
   succeeded run's result, read against that run's parts. A notice, never a blocker: Run still runs. It names no other
   substation and no size to choose (decision 0044). The printed report leaves it out. The rows are keyed by the side
   of the margin, "forward" and "reverse", as the month-hour rows are.
+- **Scenario templates** ([#2005](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2005), glossary):
+  a select labelled "What-if, template" above the parts offers "What-if, template, none" first, then one row per
+  template. Choosing one replaces the parts and leaves the screened sites alone; each size is the substation's served
+  indicative headroom on the side the part bears on, never a typed figure. A polite status line then reads "What-if,
+  template, applied", or "What-if, template, applied, type" where a side has no value and its size is left empty.
 - **Multi-site screening** ([#1940](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1940), glossary):
   "What-if, sites" labels a search over the substations that adds each as a removable chip ("What-if, sites, remove",
   `{name}`), "What-if, sites, hint" under it (`{more}`, the bound less the inspector's station, from the API) and
@@ -917,6 +922,17 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, scope, out of | Every count of hours is out of the {hours} hours of the weather year. |
 | What-if, capacity, forward | The project's total on the load side, {total}, is above this substation's operating capacity, {capacity}, the capacity its headroom is read against. |
 | What-if, capacity, reverse | The project's total on the reverse-flow side, {total}, is above this substation's operating capacity, {capacity}, the capacity its headroom is read against. |
+| What-if, template | Start from a scenario template, a typical project |
+| What-if, template, none | None |
+| What-if, template, data centre firm | Data centre, firm |
+| What-if, template, data centre flexible | Data centre, flexible |
+| What-if, template, commercial | Commercial load |
+| What-if, template, battery 2h | Grid battery, 2 h |
+| What-if, template, battery 4h | Grid battery, 4 h |
+| What-if, template, pv | PV |
+| What-if, template, pv storage | PV plus storage |
+| What-if, template, applied | Each size starts at this substation's indicative headroom. Check every field before Run. |
+| What-if, template, applied, type | Each size starts at this substation's indicative headroom; where it has no value, the size is left empty for you to type. Check every field before Run. |
 | What-if, sites | Also screen at |
 | What-if, sites, hint | Up to {more} more substations. The same parts run at each, on its own estimated year. |
 | What-if, sites, remove | Remove {name} |
@@ -1183,6 +1199,17 @@ JA UI copy:
 | What-if, scope, out of | 時間数はいずれも、気象年の{hours}時間に対する値です。 |
 | What-if, capacity, forward | 需要側の事業の合計{total}は、この配変の運用容量{capacity}を上回っています。接続余地の目安は、この運用容量をもとに求めています。 |
 | What-if, capacity, reverse | 逆潮流側の事業の合計{total}は、この配変の運用容量{capacity}を上回っています。接続余地の目安は、この運用容量をもとに求めています。 |
+| What-if, template | よくある事業のシナリオのひな形から始める |
+| What-if, template, none | 使わない |
+| What-if, template, data centre firm | データセンター(ファーム型) |
+| What-if, template, data centre flexible | データセンター(ノンファーム型) |
+| What-if, template, commercial | 業務用の需要 |
+| What-if, template, battery 2h | 系統用蓄電池(2時間) |
+| What-if, template, battery 4h | 系統用蓄電池(4時間) |
+| What-if, template, pv | 太陽光発電 |
+| What-if, template, pv storage | 太陽光発電と蓄電池 |
+| What-if, template, applied | 規模は、この配変の接続余地の目安を初期値にしています。試算の前に、すべての項目を確かめてください。 |
+| What-if, template, applied, type | 規模は、この配変の接続余地の目安を初期値にしています。目安の値がない側の規模は空欄のため、入力してください。試算の前に、すべての項目を確かめてください。 |
 | What-if, sites | ほかの配変でも試算 |
 | What-if, sites, hint | さらに{more}か所まで加えられます。同じ要素を、それぞれの配変の推計の1年間で試算します。 |
 | What-if, sites, remove | {name}を外す |
