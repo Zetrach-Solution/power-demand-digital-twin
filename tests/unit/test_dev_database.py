@@ -928,7 +928,7 @@ def test_restore_sh_analyses_the_restored_database_before_the_checks_in_both_pro
 
 RSTEM = f"{DB}_record_20261203_101500"
 RECORD_OK = ("pgdt-db record check passed: 14 row-security policies on substation_master and estimation_run; "
-             "TCP admits dbt_runner, pgdt_migrator, pgdt_engine and dbt_dev_runner alone, by scram-sha-256")
+             "TCP admits dbt_runner, pgdt_migrator, pgdt_engine, dbt_dev_runner and pgdt_verify_ro alone, by scram-sha-256")
 BOTH = f"{PASSED}\n{RECORD_OK}"
 
 
@@ -1125,14 +1125,16 @@ def test_record_hba_keeps_the_local_socket_and_admits_the_two_dbt_logins_pgdt_mi
     hba = (d.INIT / "record_hba.sh").read_text(encoding="utf-8")
     written = re.findall(r'^\s*echo "(host[^"]*)"', hba, re.M)
     # pgdt_migrator (#552, Flyway's), pgdt_engine (#807, the published estimate's login, db/migrate_080) and dbt_dev_runner (#808, dbt's dev
-    # target's login, db/migrate_081) each have dbt_runner's scope exactly (every database, every address, scram-sha-256), in that order, before
-    # the reject; `record admit-tcp-roles` inserts the same lines
+    # target's login, db/migrate_081) and pgdt_verify_ro (#1973, the nightly test identity, db/migrate_202612241900) each have dbt_runner's
+    # scope exactly (every database, every address, scram-sha-256), in that order, before the reject; `record admit-tcp-roles` inserts the same lines
     assert written == ["host all dbt_runner all scram-sha-256", "host all pgdt_migrator all scram-sha-256",
-                       "host all pgdt_engine all scram-sha-256", "host all dbt_dev_runner all scram-sha-256", "host all all all reject"]
+                       "host all pgdt_engine all scram-sha-256", "host all dbt_dev_runner all scram-sha-256",
+                       "host all pgdt_verify_ro all scram-sha-256", "host all all all reject"]
     assert written == [*d.TCP_ROLE_LINES, d.HBA_REJECT]
-    # Flyway's MIGRATOR_ROLE is held to its line in tests/unit/test_restore_drill.py; the dev target's login to dbt/profiles.yml and grants.yml
-    from dt.db import client
-    assert [line.split()[2] for line in d.TCP_ROLE_LINES] == [d.DBT_ROLE, "pgdt_migrator", client.ENGINE_ROLE, d.DBT_DEV_ROLE]
+    # Flyway's MIGRATOR_ROLE is held to its line in tests/unit/test_restore_drill.py; the dev target's login to dbt/profiles.yml and grants.yml;
+    # the nightly's login to dt/db/logins.py, which sets its password
+    from dt.db import client, logins
+    assert [line.split()[2] for line in d.TCP_ROLE_LINES] == [d.DBT_ROLE, "pgdt_migrator", client.ENGINE_ROLE, d.DBT_DEV_ROLE, *logins.MACHINE_LOGINS]
     dbt = REPO / "dbt"
     assert yaml.safe_load((dbt / "profiles.yml").read_text(encoding="utf-8"))["pgdt"]["outputs"]["dev"]["user"] == d.DBT_DEV_ROLE
     assert yaml.safe_load((dbt / "grants.yml").read_text(encoding="utf-8"))["dev_role"] == d.DBT_DEV_ROLE
@@ -1145,11 +1147,12 @@ def test_record_hba_keeps_the_local_socket_and_admits_the_two_dbt_logins_pgdt_mi
 # ---- pg_hba.conf's rule, record_check.sql's CTE hba, evaluated on pg_hba_file_rules rows faked in DuckDB
 
 LOCAL = "local all all trust"
-RUNNER_HBA, MIGRATOR_HBA, ENGINE_HBA, DEV_RUNNER_HBA = d.TCP_ROLE_LINES
+RUNNER_HBA, MIGRATOR_HBA, ENGINE_HBA, DEV_RUNNER_HBA, VERIFY_HBA = d.TCP_ROLE_LINES
 RECORD_HBA = [LOCAL, *d.TCP_ROLE_LINES, d.HBA_REJECT]            # what record_hba.sh writes
 OLD_RECORD_HBA = [LOCAL, RUNNER_HBA, d.HBA_REJECT]                # what it wrote before #552's line
 MIGRATOR_RECORD_HBA = [LOCAL, RUNNER_HBA, MIGRATOR_HBA, d.HBA_REJECT]   # what it wrote, or #552's step left, before #807's line
 ENGINE_RECORD_HBA = [LOCAL, RUNNER_HBA, MIGRATOR_HBA, ENGINE_HBA, d.HBA_REJECT]   # what it wrote, or #807's step left, before #808's line
+DEV_RECORD_HBA = [LOCAL, RUNNER_HBA, MIGRATOR_HBA, ENGINE_HBA, DEV_RUNNER_HBA, d.HBA_REJECT]   # what it wrote, or #808's step left, before #1973's line
 
 
 def hba_problems(lines, errors=()):
@@ -1175,19 +1178,23 @@ def test_the_hba_rule_accepts_what_record_hba_writes_and_still_refuses_any_other
     no_migrator = "pg_hba.conf has no scram-sha-256 line for pgdt_migrator before the reject"
     no_engine = "pg_hba.conf has no scram-sha-256 line for pgdt_engine before the reject"
     no_dev_runner = "pg_hba.conf has no scram-sha-256 line for dbt_dev_runner before the reject"
-    assert hba_problems(OLD_RECORD_HBA) == f"{no_migrator}; {no_engine}; {no_dev_runner}"
-    assert hba_problems(MIGRATOR_RECORD_HBA) == f"{no_engine}; {no_dev_runner}"
-    assert hba_problems(ENGINE_RECORD_HBA) == no_dev_runner
-    another = hba_problems([*RECORD_HBA[:5], "host all pgdt_ci_ro all scram-sha-256", d.HBA_REJECT])
+    no_verify = "pg_hba.conf has no scram-sha-256 line for pgdt_verify_ro before the reject"
+    assert hba_problems(OLD_RECORD_HBA) == f"{no_migrator}; {no_engine}; {no_dev_runner}; {no_verify}"
+    assert hba_problems(MIGRATOR_RECORD_HBA) == f"{no_engine}; {no_dev_runner}; {no_verify}"
+    assert hba_problems(ENGINE_RECORD_HBA) == f"{no_dev_runner}; {no_verify}"
+    assert hba_problems(DEV_RECORD_HBA) == no_verify
+    another = hba_problems([*RECORD_HBA[:6], "host all pgdt_ci_ro all scram-sha-256", d.HBA_REJECT])
     assert another == "pg_hba.conf admits TCP for another role or by another method in 1 lines"
-    assert "another role or by another method in 1 lines" in hba_problems([*RECORD_HBA[:2], "host all pgdt_migrator all trust", ENGINE_HBA, DEV_RUNNER_HBA, d.HBA_REJECT])
-    assert "another role or by another method in 1 lines" in hba_problems([*RECORD_HBA[:3], "host all pgdt_engine all trust", DEV_RUNNER_HBA, d.HBA_REJECT])
-    assert "another role or by another method in 1 lines" in hba_problems([*RECORD_HBA[:4], "host all dbt_dev_runner all trust", d.HBA_REJECT])
-    assert "another role or by another method in 1 lines" in hba_problems([*RECORD_HBA[:5], "host all postgres all scram-sha-256", d.HBA_REJECT])
-    assert hba_problems([*RECORD_HBA[:2], ENGINE_HBA, DEV_RUNNER_HBA, d.HBA_REJECT, MIGRATOR_HBA]) == no_migrator
-    assert hba_problems([*RECORD_HBA[:3], DEV_RUNNER_HBA, d.HBA_REJECT, ENGINE_HBA]) == no_engine
-    assert hba_problems([*RECORD_HBA[:4], d.HBA_REJECT, DEV_RUNNER_HBA]) == no_dev_runner
-    assert hba_problems(RECORD_HBA[:5]) == "pg_hba.conf has no line rejecting every other TCP connection"
+    assert "another role or by another method in 1 lines" in hba_problems([*RECORD_HBA[:2], "host all pgdt_migrator all trust", ENGINE_HBA, DEV_RUNNER_HBA, VERIFY_HBA, d.HBA_REJECT])
+    assert "another role or by another method in 1 lines" in hba_problems([*RECORD_HBA[:3], "host all pgdt_engine all trust", DEV_RUNNER_HBA, VERIFY_HBA, d.HBA_REJECT])
+    assert "another role or by another method in 1 lines" in hba_problems([*RECORD_HBA[:4], "host all dbt_dev_runner all trust", VERIFY_HBA, d.HBA_REJECT])
+    assert "another role or by another method in 1 lines" in hba_problems([*RECORD_HBA[:5], "host all pgdt_verify_ro all trust", d.HBA_REJECT])
+    assert "another role or by another method in 1 lines" in hba_problems([*RECORD_HBA[:6], "host all postgres all scram-sha-256", d.HBA_REJECT])
+    assert hba_problems([*RECORD_HBA[:2], ENGINE_HBA, DEV_RUNNER_HBA, VERIFY_HBA, d.HBA_REJECT, MIGRATOR_HBA]) == no_migrator
+    assert hba_problems([*RECORD_HBA[:3], DEV_RUNNER_HBA, VERIFY_HBA, d.HBA_REJECT, ENGINE_HBA]) == no_engine
+    assert hba_problems([*RECORD_HBA[:4], VERIFY_HBA, d.HBA_REJECT, DEV_RUNNER_HBA]) == no_dev_runner
+    assert hba_problems([*RECORD_HBA[:5], d.HBA_REJECT, VERIFY_HBA]) == no_verify
+    assert hba_problems(RECORD_HBA[:6]) == "pg_hba.conf has no line rejecting every other TCP connection"
     assert hba_problems(RECORD_HBA, errors=(3,)) == "pg_hba.conf has 1 lines in error"
 
 
@@ -1204,22 +1211,25 @@ def test_record_check_runs_the_hba_rule_as_one_part_of_its_problems():
 def test_the_tcp_role_lines_go_before_the_reject_in_record_hbas_order_and_a_second_pass_changes_nothing():
     old = "\n".join(OLD_RECORD_HBA) + "\n"
     new, inserted = d.with_tcp_role_lines(old)
-    assert inserted == (MIGRATOR_HBA, ENGINE_HBA, DEV_RUNNER_HBA) and new == "\n".join(RECORD_HBA) + "\n"
+    assert inserted == (MIGRATOR_HBA, ENGINE_HBA, DEV_RUNNER_HBA, VERIFY_HBA) and new == "\n".join(RECORD_HBA) + "\n"
     assert d.with_tcp_role_lines(new) == (new, ())
-    # a record that #552's step already gave pgdt_migrator's line: pgdt_engine's and dbt_dev_runner's are inserted, after it
+    # a record that #552's step already gave pgdt_migrator's line: the later three are inserted, after it
     new, inserted = d.with_tcp_role_lines("\n".join(MIGRATOR_RECORD_HBA) + "\n")
-    assert inserted == (ENGINE_HBA, DEV_RUNNER_HBA) and new == "\n".join(RECORD_HBA) + "\n"
-    # a record that #807's step already gave pgdt_engine's line: dbt_dev_runner's alone is inserted, after it
+    assert inserted == (ENGINE_HBA, DEV_RUNNER_HBA, VERIFY_HBA) and new == "\n".join(RECORD_HBA) + "\n"
+    # a record that #807's step already gave pgdt_engine's line: dbt_dev_runner's and pgdt_verify_ro's are inserted, after it
     new, inserted = d.with_tcp_role_lines("\n".join(ENGINE_RECORD_HBA) + "\n")
-    assert inserted == (DEV_RUNNER_HBA,) and new == "\n".join(RECORD_HBA) + "\n"
+    assert inserted == (DEV_RUNNER_HBA, VERIFY_HBA) and new == "\n".join(RECORD_HBA) + "\n"
+    # a record that #808's step already gave dbt_dev_runner's line: pgdt_verify_ro's alone is inserted, after it (#1973)
+    new, inserted = d.with_tcp_role_lines("\n".join(DEV_RECORD_HBA) + "\n")
+    assert inserted == (VERIFY_HBA,) and new == "\n".join(RECORD_HBA) + "\n"
     # pgdt_engine's line there without pgdt_migrator's: the migrator's goes before it, so the order stays record_hba.sh's
-    new, inserted = d.with_tcp_role_lines("\n".join([LOCAL, RUNNER_HBA, ENGINE_HBA, DEV_RUNNER_HBA, d.HBA_REJECT]) + "\n")
+    new, inserted = d.with_tcp_role_lines("\n".join([LOCAL, RUNNER_HBA, ENGINE_HBA, DEV_RUNNER_HBA, VERIFY_HBA, d.HBA_REJECT]) + "\n")
     assert inserted == (MIGRATOR_HBA,) and new == "\n".join(RECORD_HBA) + "\n"
     spaced = new.replace(MIGRATOR_HBA, "host   all\tpgdt_migrator  all  scram-sha-256")
     assert d.with_tcp_role_lines(spaced) == (spaced, ())
     with pytest.raises(w.Failure, match="no line `host all all all reject`"):
-        d.with_tcp_role_lines("\n".join(RECORD_HBA[:5]) + "\n")
-    for late in (MIGRATOR_HBA, ENGINE_HBA, DEV_RUNNER_HBA):
+        d.with_tcp_role_lines("\n".join(RECORD_HBA[:6]) + "\n")
+    for late in (MIGRATOR_HBA, ENGINE_HBA, DEV_RUNNER_HBA, VERIFY_HBA):
         with pytest.raises(w.Failure, match=f"`{late}` after the reject"):
             d.with_tcp_role_lines("\n".join([*OLD_RECORD_HBA, late]) + "\n")
 
@@ -1257,7 +1267,7 @@ class HbaDocker:
 
 def test_admit_tcp_roles_inserts_reloads_reads_back_and_is_idempotent():
     docker, said = HbaDocker("\n".join(OLD_RECORD_HBA) + "\n"), []
-    assert d.admit_tcp_roles(docker, "pgdt-db", said.append, docker.sql) == (MIGRATOR_HBA, ENGINE_HBA, DEV_RUNNER_HBA)
+    assert d.admit_tcp_roles(docker, "pgdt-db", said.append, docker.sql) == (MIGRATOR_HBA, ENGINE_HBA, DEV_RUNNER_HBA, VERIFY_HBA)
     assert docker.text == "\n".join(RECORD_HBA) + "\n" and len(docker.writes) == 1 and docker.reloads == 1
     assert {a[a.index("postgres") + 1] for a in docker.calls} == {"pgdt-db"}, "only the container named"
     assert docker.statements == ["SHOW hba_file;", "SELECT pg_reload_conf();", d.hba_rule_sql()], "reload, then the read-back"
@@ -1269,13 +1279,13 @@ def test_admit_tcp_roles_inserts_reloads_reads_back_and_is_idempotent():
 
 
 def test_admit_tcp_roles_puts_both_lines_before_the_reject_in_a_fixed_order_and_a_second_run_changes_nothing():
-    # one pass admits pgdt_migrator, pgdt_engine and dbt_dev_runner together, whichever of them the record lacks
-    for start in (OLD_RECORD_HBA, MIGRATOR_RECORD_HBA, ENGINE_RECORD_HBA):
+    # one pass admits pgdt_migrator, pgdt_engine, dbt_dev_runner and pgdt_verify_ro together, whichever of them the record lacks
+    for start in (OLD_RECORD_HBA, MIGRATOR_RECORD_HBA, ENGINE_RECORD_HBA, DEV_RECORD_HBA):
         docker = HbaDocker("\n".join(start) + "\n")
         d.admit_tcp_roles(docker, "pgdt-db", lambda line: None, docker.sql)
         lines = docker.text.splitlines()
         reject = lines.index(d.HBA_REJECT)
-        assert lines.index(RUNNER_HBA) < lines.index(MIGRATOR_HBA) < lines.index(ENGINE_HBA) < lines.index(DEV_RUNNER_HBA) < reject
+        assert lines.index(RUNNER_HBA) < lines.index(MIGRATOR_HBA) < lines.index(ENGINE_HBA) < lines.index(DEV_RUNNER_HBA) < lines.index(VERIFY_HBA) < reject
         assert lines == RECORD_HBA and len(docker.writes) == 1
         assert hba_problems(lines) == ""
         assert d.admit_tcp_roles(docker, "pgdt-db", lambda line: None, docker.sql) == ()

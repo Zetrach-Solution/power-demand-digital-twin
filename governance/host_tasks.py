@@ -76,7 +76,7 @@ migrate     The release's migration step (decision 0064), run by pgdt-svc after 
             this account owns). Each target's steps hold dt/db/lock.py's write lock over its own DSN, in PGDT_STATE_DIR or else the host setting
             PGDT_DAG_STATE_DIR (where the account's Airflow tasks take it). It refuses (exit 2), before any target is migrated, without the
             warehouse's setting or a state folder, or when a declared target's DSN is refused; a failed step exits 1 at once, naming its target,
-            no later target runs, and nothing retries.
+            no later target runs, and nothing retries. Then dt/db/logins.py sets each machine login's password (made once, owner-only; #1973).
 
 Placeholders. The file writes no path of this host. A path is `${NAME}` plus the rest: NAME is a host setting of conf/deploy/host.env.template
 (resolved by dt/paths.py: the environment, then the host env file), PGDT_STATE_DIR (an environment variable of the account, as the template
@@ -347,7 +347,6 @@ def placeholders(declared):
 
 def resolver(overrides=None, environ=None):
     """A function NAME -> value: --set first, then a Windows or account variable from the environment, then a host setting through dt/paths.py."""
-    import os
     environ = os.environ if environ is None else environ
     overrides = dict(overrides or {})
     paths = None
@@ -1210,7 +1209,8 @@ def migrate_main(a, lock=None, run=None):
         if run_migration(dsn, dsn_file, lock, run=run, say=say, target=target) != 0:
             say(f"failed: the release's migration stopped at {target}" + (f"; not run: {', '.join(names[i + 1:])}" if names[i + 1:] else ""))
             return 1
-    return 0
+    from dt.db import logins                                                      # every target passed: the machine logins' passwords
+    return logins.apply({target: dsn for target, dsn, _ in dsns}, say=say)
 
 
 # ---- the command line
