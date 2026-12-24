@@ -1,6 +1,7 @@
 """Registering a logged pyfunc as a model version at @challenger (#1177, decision 0080): a temporary SQLite store, a toy models-from-code
 pyfunc, nothing else."""
 
+import re
 import textwrap
 
 import pandas as pd
@@ -43,6 +44,8 @@ def store(tmp_path, monkeypatch):
     )  # set_registry_uri writes it too; monkeypatch removes it after the test
     mlflow.set_tracking_uri(uri)
     mlflow.set_registry_uri(uri)
+    monkeypatch.setattr(R, "CHANGELOG", tmp_path / "data-platform.md")
+    monkeypatch.setattr(R, "FRAGMENTS", tmp_path)
     exp = mlflow.create_experiment("toy", artifact_location=(tmp_path / "artifacts").as_uri())
     yield tmp_path, exp, MlflowClient(tracking_uri=uri, registry_uri=uri)
     # MLflow holds the registry URI in a module global. Left set, a later test on the same worker that sets only its tracking URI
@@ -101,7 +104,9 @@ def test_a_second_register_creates_no_version(store):
     client.set_model_version_tag("toy-candidates", first.version, R.VALIDATION_TAG, R.VALIDATED)
     R.register(info.model_uri, "toy", engine_class="R", image_digest=DIGEST, client=client)
     kept = client.get_model_version("toy-candidates", first.version)
-    assert kept.tags[R.VALIDATION_TAG] == R.VALIDATED  # a repeat registration never resets the status
+    assert (
+        kept.tags[R.VALIDATION_TAG] == R.VALIDATED
+    )  # a repeat registration never resets the status
     second = R.register(
         log_toy(tmp_path, exp).model_uri,
         "toy",
@@ -241,6 +246,13 @@ def shadow_run(client, exp, version, *, outputs=R.COMPLETE, areas=AREAS):
     return run.info.run_id
 
 
+EVALUATION_SET = {
+    "evaluation_set": "toy_set",
+    "evaluation_set_version": "3",
+    "evaluation_set_digest": "7c" * 32,
+}
+
+
 def gate_run(
     client,
     exp,
@@ -255,7 +267,11 @@ def gate_run(
     """The runs `challenger.compare --estimate-run` leaves: the challenger's evaluation run of `version`'s complete shadow run (none
     with `shadow` False, or the shadow run id given), the champion's run (an evaluation run of `champion`, toy's version, or the
     baseline run while it is None), and a finished gate run, its verdict tagged on `version`."""
-    tags = {R.MODEL_NAME_TAG: "toy-candidates", R.MODEL_VERSION_TAG: str(version.version)}
+    tags = {
+        R.MODEL_NAME_TAG: "toy-candidates",
+        R.MODEL_VERSION_TAG: str(version.version),
+        R.IN_SAMPLE_TAG: "true",
+    }
     if shadow:
         tags[R.ESTIMATE_RUN_TAG] = (
             shadow if isinstance(shadow, str) else shadow_run(client, exp, version.version)
@@ -273,6 +289,7 @@ def gate_run(
         R.CHAMPION_RUN_TAG: held.info.run_id,
         R.GATE_TAG: verdict,
         R.CHAMPION_SOURCE_TAG: R.BASELINE_RUN if champion is None else R.REGISTRY,
+        **EVALUATION_SET,
     }
     if baseline:
         tags[R.BASELINE_TAG] = baseline
@@ -301,16 +318,37 @@ def registry_state(client):
     return versions, aliases
 
 
+REL = "data-platform-1.0.0"
+
+
+def release_names(gate, release=REL):
+    """The store's changelog, its section `release` naming the gate run `gate`, as the release's entry does."""
+    text = R.CHANGELOG.read_text(encoding="utf-8") if R.CHANGELOG.is_file() else ""
+    head = f"## [{release}] - 2026-12-24\n"
+    if head not in text:
+        text = f"{head}\n{text}"
+    R.CHANGELOG.write_text(text.replace(head, f"{head}- gate run {gate}\n", 1), encoding="utf-8")
+
+
+def promote(client, gate, release=REL):
+    """`promote` in `release`, whose changelog section names `gate`."""
+    release_names(gate, release)
+    return R.promote("toy", gate_run_id=gate, release=release, client=client)
+
+
 def test_a_passed_matching_gate_promotes_the_challenger(store):
     tmp_path, exp, client = store
     v, info = candidate(tmp_path, exp, client)
     gate, _, _ = gate_run(client, exp, v)
-    promoted = R.promote("toy", gate_run_id=gate, client=client)
+    promoted = promote(client, gate)
     versions = client.search_model_versions("name = 'toy'")
     assert [x.version for x in versions] == [promoted.version]
     assert promoted.source == f"models:/toy-candidates/{v.version}"
     assert promoted.tags["git_sha"] == SHA and promoted.tags["image_digest"] == DIGEST
-    assert promoted.tags[R.INPUT_SNAPSHOT_TAG] == SNAPSHOT and promoted.tags[R.MANIFEST_TAG] == MANIFEST
+    assert (
+        promoted.tags[R.INPUT_SNAPSHOT_TAG] == SNAPSHOT
+        and promoted.tags[R.MANIFEST_TAG] == MANIFEST
+    )
     assert promoted.tags[R.VALIDATION_TAG] == R.VALIDATED and promoted.tags[R.GATE_RUN_TAG] == gate
     assert R.GATE_TAG not in promoted.tags
     found = client.search_model_versions(f"tags.{R.VALIDATION_TAG} = '{R.VALIDATED}'")
@@ -318,22 +356,24 @@ def test_a_passed_matching_gate_promotes_the_challenger(store):
         [("toy-candidates", v.version), ("toy", promoted.version)]
     )
     assert promoted.tags[R.PROMOTED_FROM] == f"toy-candidates/{v.version}"
+    assert promoted.tags[R.PROMOTION_RELEASE] == REL
     assert client.get_model_version_by_alias("toy", "champion").version == promoted.version
     assert R.resolve("toy", client=client) == (int(promoted.version), info.run_id, info.model_id)
     assert R.resolve("toy", "challenger", client=client)[0] == int(v.version)
     before = registry_state(client)
-    again = R.promote("toy", gate_run_id=gate, client=client)
+    again = promote(client, gate)
     assert again.version == promoted.version and registry_state(client) == before
+    with pytest.raises(ValueError, match=f"in '{REL}', not data-platform-1.0.1"):
+        promote(client, gate, "data-platform-1.0.1")  # the same gate under another release
+    assert registry_state(client) == before
 
 
 def test_a_challenger_is_promoted_over_the_champion_it_was_gated_against(store):
     tmp_path, exp, client = store
     first, _ = candidate(tmp_path, exp, client)
-    one = R.promote("toy", gate_run_id=gate_run(client, exp, first)[0], client=client)
+    one = promote(client, gate_run(client, exp, first)[0])
     second, info = candidate(tmp_path, exp, client)
-    two = R.promote(
-        "toy", gate_run_id=gate_run(client, exp, second, champion=one.version)[0], client=client
-    )
+    two = promote(client, gate_run(client, exp, second, champion=one.version)[0])
     assert int(two.version) == int(one.version) + 1
     assert R.resolve("toy", client=client) == (int(two.version), info.run_id, info.model_id)
 
@@ -341,7 +381,7 @@ def test_a_challenger_is_promoted_over_the_champion_it_was_gated_against(store):
 def _refused(client, gate, match):
     before = registry_state(client)
     with pytest.raises(ValueError, match=match):
-        R.promote("toy", gate_run_id=gate, client=client)
+        promote(client, gate)
     assert registry_state(client) == before
 
 
@@ -373,7 +413,9 @@ def test_promote_refuses_a_version_gated_before_validation_status(store):
     v, _ = candidate(tmp_path, exp, client)
     gate, _, _ = gate_run(client, exp, v, tag_version=False)
     client.delete_model_version_tag("toy-candidates", v.version, R.VALIDATION_TAG)
-    client.set_model_version_tag("toy-candidates", v.version, R.GATE_TAG, R.PASSED)  # the old tag only
+    client.set_model_version_tag(
+        "toy-candidates", v.version, R.GATE_TAG, R.PASSED
+    )  # the old tag only
     client.set_model_version_tag("toy-candidates", v.version, R.GATE_RUN_TAG, gate)
     _refused(client, gate, "validation_status=None.*gated again")
 
@@ -397,7 +439,7 @@ def test_promote_refuses_a_gate_against_another_champion(store):
     tmp_path, exp, client = store
     first, _ = candidate(tmp_path, exp, client)
     _refused(client, gate_run(client, exp, first, champion="1")[0], "not set")
-    one = R.promote("toy", gate_run_id=gate_run(client, exp, first)[0], client=client)
+    one = promote(client, gate_run(client, exp, first)[0])
     second, _ = candidate(tmp_path, exp, client)
     _refused(client, gate_run(client, exp, second)[0], f"is version {one.version}")
     _refused(
@@ -426,9 +468,109 @@ def test_promote_refuses_a_challenger_without_a_complete_shadow_run(store):
 def test_main_refuses_a_gate_predicted_in_the_evaluation_run(store, capsys):
     tmp_path, exp, client = store
     v, _ = candidate(tmp_path, exp, client)
-    assert R.main(["promote", "toy", "--gate-run", gate_run(client, exp, v, shadow=False)[0]]) == 2
+    gate = gate_run(client, exp, v, shadow=False)[0]
+    release_names(gate)
+    assert R.main(["promote", "toy", "--gate-run", gate, "--release", REL]) == 2
     assert R.ESTIMATE_RUN_TAG in capsys.readouterr().out
     assert R._by_alias(client, "toy", "champion") is None
+
+
+def test_the_fragment_names_the_gate_promote_accepts_against_the_baseline(store):
+    tmp_path, exp, client = store
+    v, _ = candidate(tmp_path, exp, client)
+    gate, scored, held = gate_run(client, exp, v)
+    text = R.release_fragment("toy", gate_run_id=gate, client=client)
+    shadow = client.get_run(scored).data.tags[R.ESTIMATE_RUN_TAG]
+    for part in (
+        f"`toy-candidates/{v.version}`",
+        SHA,
+        DIGEST,
+        f"no registered champion; the characterization baseline run `{held}`",
+        f"Gate run `{gate}`, verdict `{R.PASSED}`",
+        f"shadow run `{shadow}`",
+        "`toy_set@3`, digest `" + "7c" * 32 + "`",
+        "in-sample: `true`",
+        "promotion_gate/comparison.json",
+    ):
+        assert part in text
+    assert re.search(r"\d+\.\d+", text) is None  # no KPI figure, nor any other decimal
+
+
+def test_the_fragment_names_the_registry_champion_it_replaces(store):
+    tmp_path, exp, client = store
+    first, _ = candidate(tmp_path, exp, client)
+    one = promote(client, gate_run(client, exp, first)[0])
+    with pytest.raises(ValueError, match="already the copy"):
+        R.release_fragment(
+            "toy", gate_run_id=gate_run(client, exp, first, champion=one.version)[0], client=client
+        )
+    second, _ = candidate(tmp_path, exp, client)
+    gate = gate_run(client, exp, second, champion=one.version)[0]
+    text = R.release_fragment("toy", gate_run_id=gate, client=client)
+    assert (
+        f"It replaces `toy` version {one.version}." in text and re.search(r"\d+\.\d+", text) is None
+    )
+
+
+def test_the_fragment_and_promote_refuse_a_failed_or_stale_gate(store, capsys):
+    tmp_path, exp, client = store
+    v, _ = candidate(tmp_path, exp, client)
+    failed = gate_run(client, exp, v, passed=False)[0]
+    with pytest.raises(ValueError, match="not passed"):
+        R.release_fragment("toy", gate_run_id=failed, client=client)
+    gate = gate_run(client, exp, v)[0]
+    candidate(tmp_path, exp, client)  # @challenger moved on after the gate
+    assert R.main(["fragment", "toy", "--gate-run", gate, "--issue", "77"]) == 2
+    assert "not validated by" in capsys.readouterr().out
+    assert not (tmp_path / "77.changed.md").exists()
+    _refused(client, gate, "not validated by")
+
+
+def test_main_writes_the_fragment_once(store, capsys):
+    tmp_path, exp, client = store
+    v, _ = candidate(tmp_path, exp, client)
+    gate = gate_run(client, exp, v)[0]
+    assert R.main(["fragment", "toy", "--gate-run", gate, "--issue", "77"]) == 0
+    written = (tmp_path / "77.changed.md").read_text(encoding="utf-8")
+    assert written == R.release_fragment("toy", gate_run_id=gate, client=client)
+    assert R.main(["fragment", "toy", "--gate-run", gate, "--issue", "77"]) == 2
+    assert capsys.readouterr().out.splitlines()[-1] == "refused: 77.changed.md exists"
+    assert (tmp_path / "77.changed.md").read_text(encoding="utf-8") == written
+
+
+@pytest.mark.parametrize(
+    "release", ["", "data-platform-1.0", "platform-1.0.0", "data-platform-1.0.0-rc1"]
+)
+def test_promote_refuses_a_malformed_release(store, release):
+    tmp_path, exp, client = store
+    v, _ = candidate(tmp_path, exp, client)
+    gate = gate_run(client, exp, v)[0]
+    release_names(gate, release)
+    before = registry_state(client)
+    with pytest.raises(ValueError, match="data-platform-X.Y.Z"):
+        R.promote("toy", gate_run_id=gate, release=release, client=client)
+    assert registry_state(client) == before
+
+
+def test_promote_refuses_a_release_whose_entry_does_not_name_the_gate(store, capsys):
+    tmp_path, exp, client = store
+    v, _ = candidate(tmp_path, exp, client)
+    gate = gate_run(client, exp, v)[0]
+    before = registry_state(client)
+    assert R.main(["promote", "toy", "--gate-run", gate, "--release", REL]) == 2  # no changelog
+    release_names(gate, "data-platform-1.0.1")
+    release_names("another-gate")
+    assert (
+        R.main(["promote", "toy", "--gate-run", gate, "--release", REL]) == 2
+    )  # another release names it
+    assert f"[{REL}] of data-platform.md does not name gate run {gate}" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        R.main(["promote", "toy", "--gate-run", gate])  # no release
+    assert registry_state(client) == before
+    own = tmp_path / "own.md"
+    own.write_text(f"## [{REL}]\n\n- gate run {gate}\n", encoding="utf-8")
+    promoted = R.promote("toy", gate_run_id=gate, release=REL, changelog=own, client=client)
+    assert promoted.tags[R.PROMOTION_RELEASE] == REL and promoted.tags[R.PROMOTED_FROM]
 
 
 def test_the_shadow_run_tags_are_estimate_jobs_and_the_gates():
@@ -442,11 +584,9 @@ def test_the_shadow_run_tags_are_estimate_jobs_and_the_gates():
 def test_rollback_points_champion_back_at_an_earlier_promoted_version(store):
     tmp_path, exp, client = store
     first, _ = candidate(tmp_path, exp, client)
-    one = R.promote("toy", gate_run_id=gate_run(client, exp, first)[0], client=client)
+    one = promote(client, gate_run(client, exp, first)[0])
     second, _ = candidate(tmp_path, exp, client)
-    two = R.promote(
-        "toy", gate_run_id=gate_run(client, exp, second, champion=one.version)[0], client=client
-    )
+    two = promote(client, gate_run(client, exp, second, champion=one.version)[0])
     replaced = R.rollback("toy", one.version, client=client)
     assert replaced is not None and replaced.version == two.version
     assert R.resolve("toy", client=client)[0] == int(one.version)
@@ -456,7 +596,7 @@ def test_rollback_points_champion_back_at_an_earlier_promoted_version(store):
 def test_rollback_refuses_a_missing_unpromoted_or_current_version(store):
     tmp_path, exp, client = store
     first, _ = candidate(tmp_path, exp, client)
-    one = R.promote("toy", gate_run_id=gate_run(client, exp, first)[0], client=client)
+    one = promote(client, gate_run(client, exp, first)[0])
     hand = client.copy_model_version(f"models:/toy-candidates/{first.version}", "toy")
     before = registry_state(client)
     for version, match in (
@@ -471,13 +611,17 @@ def test_rollback_refuses_a_missing_unpromoted_or_current_version(store):
 
 def test_main_promotes_and_rolls_back(store, capsys):
     tmp_path, exp, client = store
+
+    def main_promote(gate):
+        release_names(gate)
+        return R.main(["promote", "toy", "--gate-run", gate, "--release", REL])
+
     first, _ = candidate(tmp_path, exp, client)
-    assert R.main(["promote", "toy", "--gate-run", gate_run(client, exp, first)[0]]) == 0
+    assert main_promote(gate_run(client, exp, first)[0]) == 0
     second, _ = candidate(tmp_path, exp, client)
-    assert R.main(["promote", "toy", "--gate-run", gate_run(client, exp, second)[0]]) == 2
+    assert main_promote(gate_run(client, exp, second)[0]) == 2
     assert capsys.readouterr().out.splitlines()[-1].startswith("refused: ")
-    gate = gate_run(client, exp, second, champion=1)[0]
-    assert R.main(["promote", "toy", "--gate-run", gate]) == 0
+    assert main_promote(gate_run(client, exp, second, champion=1)[0]) == 0
     assert R.main(["rollback", "toy", "--version", "1"]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "toy @champion: version 2 -> 1"
     assert R.main(["rollback", "toy", "--version", "1"]) == 2
@@ -491,7 +635,7 @@ def test_main_refuses_on_permission_denied(store, monkeypatch, capsys):
         raise MlflowException("Permission denied", error_code=PERMISSION_DENIED)
 
     monkeypatch.setattr(R, "promote", denied)
-    assert R.main(["promote", "toy", "--gate-run", "x"]) == 2
+    assert R.main(["promote", "toy", "--gate-run", "x", "--release", REL]) == 2
     assert capsys.readouterr().out.strip() == "refused: Permission denied"
 
 
