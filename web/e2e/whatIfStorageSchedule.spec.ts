@@ -85,7 +85,7 @@ for (const lang of ["en", "ja"] as const)
       await info.attach(`storage-schedule-${lang}.png`, { path: png, contentType: "image/png" });
     });
 
-    test("a plan of zeros names the schedule's own rule and blocks Run; a discharge-only plan is read", async ({ page }) => {
+    test("a plan of zeros names its own rule and blocks Run; a discharge-only plan is read", async ({ page }) => {
       const hours = fiscalYearHours((await data.getScenarioBaseCase()).weather_year);
       await openTab(page, lang);
       await storagePart(page);
