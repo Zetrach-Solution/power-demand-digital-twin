@@ -14,8 +14,8 @@ import pytest
 
 from dt.core import disclosure_rules
 from dt.core.fiscal_calendar import fiscal_year_hours
-from dt.publish import key_numbers as gen
 from dt.publish import headroom
+from dt.publish import key_numbers as gen
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 GEN = REPO / "dt" / "publish" / "key_numbers.py"  # the generator's code; dt/publish/gen_key_numbers.py runs its main()

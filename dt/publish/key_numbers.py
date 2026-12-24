@@ -6,7 +6,7 @@ Why (consistency audit, 2026-07-28): the slide deck, the docx files and the pape
   cover). Every published figure comes from this generated file and nowhere else; typing one by hand is forbidden
   ([[DATA_CONTRACT.md]]).
 
-SSOT: lab_data.estimated_demand, the year's published runs (stage2_pvaware_fy<Y>_*, dt/registry/run_record.py) → canonical.*
+SSOT: the estimate table (dt/registry/run_record.py TABLE), the year's published runs (stage2_pvaware_fy<Y>_*, dt/registry/run_record.py) → canonical.*
 
 The year is a key, never a path a consumer reads (decision 0026): docs/key_numbers.json is the current year, the one every consumer reads, and its year is
 its one hours_fy<YYYY> key. Any other year's figures are docs/key_numbers/fy<Y>.json, with the same keys; the current year is never there too.
@@ -33,23 +33,21 @@ import yaml
 from dt import db as _db
 from dt.core.fiscal_calendar import fiscal_year_hours as _fiscal_year_hours
 
-# 2026-08-01, Phase 9: moving this file from scripts/ to dt/publish/ put it one level deeper, and
-#   parent.parent came to point at dt/ (the third break of this kind caused by a move). A hard-coded depth
-#   breaks on every move, so the root is found by walking up to its marker. tests/unit/test_fixed_depth_roots.py watches for this pattern everywhere.
+# The root is found by walking up to its marker, never by a fixed depth (tests/unit/test_fixed_depth_roots.py).
 from dt.core.repo import repo_root as _repo_root
 
-# ── the keys the ESI phase-4 script quotes (Zetrach-Solution/power-grid-dt-history#799 item 10): each one is computed here, none is typed ──
+# The seal's name, for the keys the ESI phase-4 script quotes (Zetrach-Solution/power-grid-dt-history#799 item 10): each one is computed here, none is typed.
 from dt.core.seal import SEAL_NAME as _SEAL_NAME
+
+# The estimates schema, named once (its rename is the naming registry's, #1320).
+from dt.db.client import ESTIMATES_SCHEMA as E
 from dt.ingest import coverage_refresh as _cov
-from dt.publish import (
-    freshness_rows as _fresh,
-)  # what is loaded beside what each utility has published; nothing here is typed
-from dt.publish import (
-    headroom as _hr,
-)  # the share and the position of the map value are this module's constants
-from dt.publish import (
-    panel_key_numbers as _panel,
-)  # the accuracy panel's figures, copied from the Validator's artifact; nothing is computed
+
+# freshness_rows: what is loaded beside what each utility has published; headroom: the share and the position of the map value;
+# panel_key_numbers: the accuracy panel's figures, copied from the Validator's artifact. Nothing here is typed.
+from dt.publish import freshness_rows as _fresh
+from dt.publish import headroom as _hr
+from dt.publish import panel_key_numbers as _panel
 from dt.registry import run_record as _rr
 from dt.validate import tier_notes as _tn
 
@@ -64,8 +62,12 @@ SEALED = (
 NEWEST_FIRST = "ORDER BY i.fiscal_year DESC, i.built_at DESC, i.run_id DESC"
 # canonical.demand holds no year column: its year is the recorded year of the runs its rows name. 2024 is the only one so far.
 DEMAND_YEARS_SQL = (
-    "SELECT DISTINCT (e.persist_record->>'fiscal_year')::int FROM (SELECT DISTINCT run_id FROM canonical.demand) d "
-    "LEFT JOIN lab_data.estimation_run e ON e.run_id = d.run_id"
+    "SELECT DISTINCT (e.persist_record->>'fiscal_year')::int FROM (SELECT DISTINCT run_id FROM canonical.demand) d "  # noqa: S608 (E is dt.db's constant)
+    f"LEFT JOIN {E}.estimation_run e ON e.run_id = d.run_id"
+)
+REGISTER = f"{E}.substation_master"  # the register: the standing one, no year column
+CAPACITY_SQL = (
+    f"SELECT round((sum(opcap_mva)/1000)::numeric,1) FROM {REGISTER} WHERE node_type='haihen'"  # noqa: S608 (constant)
 )
 
 
@@ -169,9 +171,9 @@ def figures(year, check, pub_run=None, without_pub=False):
     pattern = _rr.published_run_pattern(year)
     left_out = {}
     # ── The station-count ladder (each rung counts a different set; defined in DATA_CONTRACT §2) ──
-    # The register (lab_data.substation_master) holds no year: it is the standing register, the same for every year, and its rung is kept in every year's file.
-    n_daicho = int(one("SELECT count(*) FROM lab_data.substation_master WHERE node_type='haihen'"))
-    # What the estimate's rows contain (stations, runs, source layers) is recorded by persist in the transaction that writes them (lab_data.estimation_run.persist_record,
+    # The register holds no year: it is the standing register, the same for every year, and its rung is kept in every year's file.
+    n_daicho = int(one(f"SELECT count(*) FROM {REGISTER} WHERE node_type='haihen'"))  # noqa: S608 (constant)
+    # What the estimate's rows contain (stations, runs, source layers) is recorded by persist in the transaction that writes them (estimation_run.persist_record,
     # migrate_056) and read here; scanning the ~55 million rows cost about 50 s of this check. The full tier compares the record with a fresh count (below).
     records = _rr.load(_db, year)
     no_record = _rr.problem(records, year)
@@ -185,14 +187,14 @@ def figures(year, check, pub_run=None, without_pub=False):
     n_covered, published_pairs = _rr.register_bridge(
         q(
             _db.bind(
-                """
+                f"""
     WITH est AS (SELECT DISTINCT e.run_id LIKE %s AS published, p->>0 AS utility, p->>1 AS station_id
-                   FROM lab_data.estimation_run e, jsonb_each(e.persist_record->'by_src') b, jsonb_array_elements(b.value) p
+                   FROM {E}.estimation_run e, jsonb_each(e.persist_record->'by_src') b, jsonb_array_elements(b.value) p
                   WHERE e.persist_record IS NOT NULL AND (e.persist_record->>'fiscal_year')::int = %s)
     SELECT DISTINCT e.published, e.utility, e.station_id, sm.station_id, coalesce(sm.station_name, sm.station_id), coalesce(sm.opcap_mva, 0)::text
     FROM est e
     JOIN validation.station_key_map k ON k.kind='master' AND k.utility=e.utility AND k.key=e.station_id
-    JOIN lab_data.substation_master sm ON sm.utility=e.utility AND sm.station_id=k.src_name AND sm.node_type='haihen'""",
+    JOIN {REGISTER} sm ON sm.utility=e.utility AND sm.station_id=k.src_name AND sm.node_type='haihen'""",  # noqa: S608 (constants; values bound)
                 [pattern, int(year)],
             )
         )
@@ -226,11 +228,7 @@ def figures(year, check, pub_run=None, without_pub=False):
         why = f"canonical.demand holds the runs of fiscal year {', '.join(sorted(demand_years)) or 'none'}, not {year}"
         del stations["decision_layer"]
         left_out.update({"stations.decision_layer": why, "valid_tiers": why, "tiers": why})
-    cap_gw = float(
-        one(
-            "SELECT round((sum(opcap_mva)/1000)::numeric,1) FROM lab_data.substation_master WHERE node_type='haihen'"
-        )
-    )
+    cap_gw = float(one(CAPACITY_SQL))
 
     # ── Validated stations: every entry with accuracy metrics, one row each ──
     # Read from the generated file (dt/validate/h0_rescore.py), not from artifacts/out/micro_accuracy_v62.csv, which has no generator in this repository
@@ -250,7 +248,7 @@ def figures(year, check, pub_run=None, without_pub=False):
     # load anchor was withdrawn (the C17a ruling). Every published statement of accuracy is taken from here: any text that states accuracy cites this section.
     cap_rows = q(
         _db.bind(
-            "SELECT utility, t2_capture_pct FROM lab_data.estimation_run WHERE run_id LIKE %s AND is_published ORDER BY utility",
+            f"SELECT utility, t2_capture_pct FROM {E}.estimation_run WHERE run_id LIKE %s AND is_published ORDER BY utility",  # noqa: S608 (constant; the pattern bound)
             [pattern],
         )
     )
@@ -297,7 +295,7 @@ def figures(year, check, pub_run=None, without_pub=False):
             f"STOP: headroom.n_no_value is read from the newest sealed FY{year} build of the publication database, and none could be read (is pgdt_pub up, and a run sealed?). "
             "Run again with --without-pub to write the file without that key; it is then absent, never a stale number."
         )
-    ssot = f"lab_data.estimated_demand_fy{int(year)}"
+    ssot = f"{E}.estimated_demand_fy{int(year)}"
     if one(_db.bind("SELECT to_regclass(%s) IS NOT NULL", [ssot])) != "t":
         ssot = f"{_rr.TABLE} (fiscal_year {year})"  # the relation actually read, when no relation of the year's own name exists
     data = {
