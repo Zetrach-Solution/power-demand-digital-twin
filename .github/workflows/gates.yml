@@ -1,10 +1,10 @@
 # The gates, in three tiers (the project lead's decisions of 2026-12-08 and 2026-12-09; RUNBOOK.md, "Tiered gates"). main merges through GitHub's merge queue
 # (epic #1392; the ruleset's merge_queue rule in infra/terraform/github/main.tf): the required check runs again on the queued merge result, so a pull request
 # that passes alone but breaks main together with the pull requests ahead of it never lands.
-#   T1, a pull request (`pull_request`): `changes`, the front end (`web`: types, lint, formatting, unit tests) and `unit`, the required check, which aggregates
-#       its legs: `unit_checks` (ruff and mypy, which also holds that every import resolves) and three `unit_pytest` shards (the unit tests the change reaches).
-#       `unit_checks` also refuses a pull request that grows the homegrown platform code (the step's comment; the project lead, 2026-12-11).
-#   T2, the merge queue (`merge_group`): `unit` and its legs alone, the required check, on the merge group's commit, with the group's base (merge_group.base_sha) in place of
+#   T1, a pull request (`pull_request`): `changes`, the front end (`web`: types, lint, formatting, unit tests) and `unit` (one job: ruff and mypy, which also
+#       holds that every import resolves, the unit tests the change reaches).
+#       `unit` also refuses a pull request that grows the homegrown platform code (the step's comment; the project lead, 2026-12-11).
+#   T2, the merge queue (`merge_group`): `unit` alone, the required check, on the merge group's commit, with the group's base (merge_group.base_sha) in place of
 #       the pull request's base. `changes` and `web` are pull-request checks and no required check, so they do not run in the queue.
 #   T3, a push to main: full_suite.yml, build_images.yml and the scans are their own workflows.
 #   The database job `gates` (every contract, the golden reference) runs on request only (workflow_dispatch; the project lead, 2026-12-09).
@@ -17,14 +17,14 @@
 # The contract runner (governance/check_contracts.py) runs in the database job only: every contract left in it reads the database, and the contracts that
 # read none are unit tests (#492).
 #
-# Why two jobs. The unit tests (`unit` and its legs) need no database; `gates` does. Splitting them means a database outage (there was a twenty-six day one) cannot
+# Why two jobs. The unit tests (`unit`, one job) need no database; `gates` does. Splitting them means a database outage (there was a twenty-six day one) cannot
 # hide a genuine code regression behind an infrastructure failure.
 #
-# Where they run (the project lead, 2026-12-09). `changes`, `web` and the unit legs need no database, so they run on GitHub-hosted runners (`ubuntu-latest`; the
+# Where they run (the project lead, 2026-12-09). `changes`, `web` and `unit` need no database, so they run on GitHub-hosted runners (`ubuntu-latest`; the
 # repository is public, so they cost nothing), each a new virtual machine. `gates` needs the development database on ESI (the warehouse's allowed schemas, all but
 # archive and exp_estimation; RUNBOOK, "Development database on ESI"), read as the read-only role pgdt_ci_ro over TCP, which a GitHub-hosted runner
 # cannot reach: it runs on a runner of the pool on ESI labelled esi-db (RUNBOOK, "Runner pool on ESI"), the only runners that join the database's network and
-# hold the read-only role's files. Only `web` waits for `changes`; the required check waits for its own legs only.
+# hold the read-only role's files. Only `web` waits for `changes`; the required check waits for nothing.
 
 name: gates
 
@@ -167,18 +167,18 @@ jobs:
       - name: unit tests
         run: npm test
 
-  # The unit tests, the required check, on GitHub-hosted runners: test sharding with a required-check aggregator (#1733). Four legs run at once, each on a new
-  # virtual machine with its own environment (setup-pgdt: uv, its cache keyed on the lock): `unit_checks` runs pre-commit's manual stage, and `unit_pytest` runs
-  # the suite in three shards (`--ci-shard I/3`, tests/conftest.py and tests/ci_shard.py: a stable hash of each test file's path; a shard's pytest-xdist workers
-  # import and rewrite only that shard's files). `unit`, named as the ruleset requires, passes only when every leg passed. The one job of 2026-12-09 ran
-  # pre-commit beside one pytest on the same four CPUs, and every worker collected every selected file before its first test (39-91 s of a 115-140 s p50).
-  # No leg reaches a database (DT_DB_CONTAINER and DT_DSN point nowhere, so a test that reaches for one fails rather than finding a database). No leg is skipped by
-  # any path condition: a skipped required check counts as passed.
-  unit_checks:
-    # Lint and types, declared once in .pre-commit-config.yaml (#869): its manual stage, less pytest (the shards) and the web checks (the web job), is ruff, mypy
-    # (which also holds that every import of dt/ and pipelines/ resolves: pyproject.toml, [tool.mypy]; #876), the database layer's pattern rules and the
-    # workflow linters zizmor and actionlint (on the changed workflow files). ruff and mypy cover the whole repository whatever the change.
-    name: "unit tests: pre-commit (ruff, mypy, the pattern rules, the workflow linters)"
+  # The unit tests, the required check, on a GitHub-hosted runner. The environment is set up once (setup-pgdt: uv, its cache keyed on the lock), and lint and types
+  # (mypy also holds that every import of dt/ and pipelines/ resolves) and the test files the change reaches run in it.
+  # It needs no database (DT_DB_CONTAINER and DT_DSN point nowhere, so a test that reaches for one fails rather than finding a database). A pull request runs the
+  # test files its change reaches (`--changed-from`, tests/conftest.py; governance/contract_scope.py `tests_needed`: the import graph, and the tests that read a
+  # changed file as text), or all of them when the rule cannot tell; in the merge queue the same rule runs from the group's parent commit
+  # (merge_group.base_sha: main, or the entry queued ahead), on a commit that holds every pull request ahead of it; a manual run, where BASE_SHA is empty, runs the whole suite. pytest-xdist sizes its workers to the runner's CPUs (nproc).
+  # pre-commit and pytest run side by side in one step (2026-12-09), and each is reported, so a
+  # failure of one does not hide the other. Lint and types are the manual stage of .pre-commit-config.yaml, declared there once
+  # (#869): `ruff check .`, `ruff format --check .` and `mypy`, configured in pyproject.toml, over the whole repository whatever the change. The job is not skipped
+  # by any path condition: a skipped required check counts as passed.
+  unit:
+    name: unit tests (no database)
     if: ${{ github.event_name != 'push' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}      # a draft runs nothing; a push runs nothing here (full_suite.yml tests main)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -194,7 +194,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0          # the pull request's range (--from-ref) and the homegrown sum below diff against the base
+          # Full history, not the default shallow clone: contract C21 asks whether each published run's provenance commit exists in this repository, and it answers
+          # with git cat-file, which finds nothing in a clone one commit deep; a test may read the history too.
+          fetch-depth: 0
 
       # Homegrown platform code only shrinks (the project lead, 2026-12-11; RUNBOOK, "Homegrown platform code only shrinks"). The Python and shell lines
       # in the folders below may not grow in a pull request: adopt a product or a platform feature, or delete as many lines in the same pull request.
@@ -216,89 +218,39 @@ jobs:
       - name: the Python environment from the lock file, the repository installed
         uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
 
-      # Its hooks call the `python` on PATH, so the venv's bin comes first. A pull request or a merge group gives pre-commit its range (--from-ref/--to-ref); a
-      # manual run, where BASE_SHA is empty, gives --all-files.
-      - name: pre-commit's manual stage (ruff, mypy, the pattern rules, the workflow linters)
-        env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || '' }}
-        run: |
-          range=(--all-files)
-          if [ -n "$BASE_SHA" ]; then range=(--from-ref "$BASE_SHA" --to-ref HEAD); fi
-          PATH="$PWD/.venv/bin:$PATH" SKIP=pytest-changed,web-checks .venv/bin/python -m pre_commit run --hook-stage manual "${range[@]}"
-
-  unit_pytest:
-    # The suite in shards, a partition by file, each with pytest-xdist over the runner's CPUs (nproc). To change the count, change the list: the step reads the
-    # total from `strategy.job-total`. Every shard reports (fail-fast off), so one failure does not hide another.
-    name: "unit tests: pytest, shard ${{ matrix.shard }} of ${{ strategy.job-total }}"
-    if: ${{ github.event_name != 'push' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}      # a draft runs nothing; a push runs nothing here (full_suite.yml tests main)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    defaults:
-      run:
-        shell: bash
-    env:
-      PYTHONIOENCODING: utf-8
-      PYTHONUTF8: "1"
-      DT_DB_CONTAINER: none-no-db
-      DT_DSN: ""
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
-        with:
-          persist-credentials: false
-          # Full history, not the default shallow clone: contract C21 asks whether each published run's provenance commit exists in this repository, and it answers
-          # with git cat-file, which finds nothing in a clone one commit deep; --changed-from diffs against the base; a test may read the history too.
-          fetch-depth: 0
-
-      - name: the Python environment from the lock file, the repository installed
-        uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
-
       # The alert rules' unit tests (promtool test rules) and the router's check (amtool) fail in CI without these tools, never skip.
       - name: promtool and amtool, cached by version
         uses: ./.github/actions/setup-prometheus-tools  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
 
-      # A pull request runs the test files of this shard its change reaches (`--changed-from`, tests/conftest.py; governance/contract_scope.py `tests_needed`: the
-      # import graph, and the tests that read a changed file as text), or all of the shard's files when the rule cannot tell; in the merge queue the same rule runs
-      # from the group's parent commit (merge_group.base_sha: main, or the entry queued ahead), on a commit that holds every pull request ahead of it. A shard the
-      # change does not reach collects nothing and passes. A manual run, where BASE_SHA is empty, runs the whole shard.
-      - name: pytest, this shard of the suite (the files the change reaches, on a pull request or a merge group)
+      # The fast checks are declared once, in .pre-commit-config.yaml (#869): its manual stage, less pytest (the foreground here) and the web checks (the web job),
+      # is ruff, mypy (which also holds that every import resolves: pyproject.toml, [tool.mypy]; #876), the database
+      # layer's pattern rules and the workflow linters zizmor and actionlint (on the changed workflow files). pre-commit runs in the background while pytest
+      # runs in the foreground (2026-12-09: in sequence they took about 60 s before the tests started). Its hooks call the `python` on PATH, so the venv's bin
+      # comes first. A pull request gives pre-commit its range (--from-ref/--to-ref); a manual run, where BASE_SHA is empty, gives --all-files. pre-commit's
+      # log is printed whole afterwards; the step fails when either failed.
+      - name: pre-commit's manual stage (ruff, mypy, the pattern rules, the workflow linters) and pytest (the files the change reaches, on a pull request), side by side
         env:
-          # The suite runs in these shards, and the required check passes only when every shard passed: contract C19 is judged here.
+          # The suite runs in this step, and this check passes only when it passed: contract C19 is judged here.
           DT_C19_JUDGED_BY: the unit tests job
-          SHARD: ${{ matrix.shard }}
-          SHARDS: ${{ strategy.job-total }}
+          # The base the change is measured from: the pull request's base, or in the merge queue the group's parent commit (main, or the queue entry ahead of
+          # it, which has passed this job with the pull requests before it; HEAD is the group's commit, merge_group.head_sha); empty for a manual run.
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || '' }}
         run: |
+          cpus="$(nproc)"
+          range=(--all-files)
+          if [ -n "$BASE_SHA" ]; then range=(--from-ref "$BASE_SHA" --to-ref HEAD); fi
+          PATH="$PWD/.venv/bin:$PATH" SKIP=pytest-changed,web-checks .venv/bin/python -m pre_commit run --hook-stage manual "${range[@]}" > "$RUNNER_TEMP/precommit.log" 2>&1 &
+          hpid=$!
           changed=()
           if [ -n "$BASE_SHA" ]; then changed=(--changed-from "$BASE_SHA"); fi
-          .venv/bin/python -m pytest tests -q -n "$(nproc)" -p no:cacheprovider --ci-shard "$SHARD/$SHARDS" "${changed[@]}"
-
-  unit:
-    name: unit tests (no database)
-    # The required check (the ruleset, infra/terraform/github/main.tf): the aggregate of the legs, GitHub's pattern for a required check over a matrix. It runs
-    # whatever they concluded (`always()`), so a failed, cancelled or skipped leg fails this check instead of skipping it: a skipped required check counts as passed.
-    # It checks out nothing and runs no code of the pull request; each leg's log holds its own result.
-    needs: [unit_checks, unit_pytest]
-    if: ${{ always() && github.event_name != 'push' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}      # a draft runs nothing; a push runs nothing here
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: every leg passed (pre-commit's manual stage and every pytest shard)
-        env:
-          CHECKS: ${{ needs.unit_checks.result }}
-          PYTEST: ${{ needs.unit_pytest.result }}
-        run: |
-          echo "pre-commit's manual stage (ruff, mypy, the pattern rules, the workflow linters): $CHECKS"
-          echo "pytest, every shard of the suite: $PYTEST"
-          if [ "$CHECKS" != success ]; then echo "::error::pre-commit's manual stage: $CHECKS"; fi
-          if [ "$PYTEST" != success ]; then echo "::error::pytest, a shard: $PYTEST"; fi
-          [ "$CHECKS" = success ] && [ "$PYTEST" = success ]
+          tests=0
+          .venv/bin/python -m pytest tests -q -n "$cpus" -p no:cacheprovider "${changed[@]}" || tests=$?
+          hooks=0
+          wait "$hpid" || hooks=$?
+          echo "==== pre-commit, manual stage: ruff check, ruff format --check, mypy, the pattern rules, zizmor, actionlint (exit $hooks)"; cat "$RUNNER_TEMP/precommit.log"
+          if [ "$hooks" != 0 ]; then echo "::error::pre-commit (ruff, mypy, a pattern rule or a workflow linter): exit $hooks"; fi
+          if [ "$tests" != 0 ]; then echo "::error::pytest: exit $tests"; fi
+          [ "$hooks" = 0 ] && [ "$tests" = 0 ]
 
   gates:
     name: contracts, golden, imports (needs the database)
