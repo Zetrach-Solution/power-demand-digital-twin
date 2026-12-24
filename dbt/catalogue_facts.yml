@@ -199,7 +199,8 @@ tables:
   canonical.substation_pv:             {built_from: [public_data.pv_mesh_1km, public_data.pv_com_mesh_1km, canonical.mesh_substation_allocation]}
   public_data.pv_mesh_1km:             {publishers: [fit_city, n03, census_2020]}
   public_data.pv_com_mesh_1km:         {publishers: [fit_facility, isj]}
-  public_data.fit_area_pv:             {publishers: [fit_area]}
+  public_data.pv_capacity_commercial_cells: {publishers: [fit_facility, isj]}
+  public_data.fit_area_pv:            {publishers: [fit_area]}
   grid.cell_500m:                     {built_from: [canonical.substation_voronoi, public_data.admin_boundaries], exists_since: "migrate_026 (window 1)"}
   grid.crosswalk_substation:           {built_from: [grid.cell_500m, canonical.substation_voronoi, validation.station_key_map], exists_since: "migrate_027 (window 1)"}
   grid.crosswalk_municipality:         {built_from: [grid.cell_500m, public_data.admin_boundaries], exists_since: "migrate_027 (window 1)"}
@@ -216,6 +217,7 @@ keys:
   canonical.substation_pv: "Key: utility and station_id. One row per substation; station_id is the project's internal substation id, not the register code members see."
   public_data.pv_mesh_1km: "Key: mesh_1km. One row per 1 km mesh cell."
   public_data.pv_com_mesh_1km: "Key: mesh_1km. One row per 1 km mesh cell."
+  public_data.pv_capacity_commercial_cells: "Key: fiscal_year and mesh_1km. One row per fiscal year and 1 km mesh cell."
   public_data.fit_area_pv: "Key: snapshot_end, table_code, area_label_ja, measure, quantity and size_band. One row per quarter-end, table, area, measure, quantity and size band."
   public_data.flow_estimation_input: "No declared key. It is a view, and the database declares no columns that identify its rows."
   grid.cell_500m: "Key: mesh_code. One row per 500 m cell."

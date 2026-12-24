@@ -11,10 +11,11 @@ guard (the entry-point hook of .pre-commit-config.yaml), so `main` is the callab
 
 One folder is one fiscal year. A model with the column `fiscal_year` is year-bearing: its query adds `fiscal_year = %s`, bound to N, and
 the column is left out of the file, so each file's columns are the engine's (and its key, without the year, its row order). The line
-flows must carry the year. An area with no line flows for the year is not exported ("no line flows for FY<N>"), nor is a PV potential
-or a set of PV size bands with no rows for the year ("no rows of <model> for FY<N>"): the engine would read it as zero PV, or the year
-has no 30 September snapshot of Table B. Only these three are `ROWS_REQUIRED`; any other year-bearing file is written as it is, empty
-included (an empty Tokyo duplicate-series list means no duplicate that year).
+flows must carry the year. An area with no line flows for the year is not exported ("no line flows for FY<N>"), nor is a PV potential,
+a set of PV size bands or a set of commercial PV cells with no rows for the year ("no rows of <model> for FY<N>"): the engine would read
+it as zero PV, the year has no 30 September snapshot of Table B, or its facility list is not geocoded yet (#1963). Only these four are
+`ROWS_REQUIRED`; any other year-bearing file is written as it is, empty included (an empty Tokyo duplicate-series list means no
+duplicate that year).
 
 `--areas A,B` (default: every area) exports the line flows of those areas only; the other areas' files are listed under `not_requested`,
 since the engine reads an area's flows only when it estimates that area.
@@ -88,7 +89,12 @@ AREA_COLUMN = "utility"
 YEAR_COLUMN = "fiscal_year"
 # the year-bearing inputs where no rows means "not computed for the year", never "none that year"
 ROWS_REQUIRED = frozenset(
-    {LINE_FLOWS, "area_pv_potential.parquet", "pv_registry_size_bands.parquet"}
+    {
+        LINE_FLOWS,
+        "area_pv_potential.parquet",
+        "pv_registry_size_bands.parquet",
+        "pv_capacity_commercial_cells.parquet",
+    }
 )
 CHUNK_ROWS = 200_000
 # The reader of the prod target's schema is a ruling of the project lead's (the design note, "For the Lead", step 4).

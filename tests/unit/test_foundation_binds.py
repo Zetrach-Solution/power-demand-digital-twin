@@ -562,8 +562,8 @@ PINS_6B = {
     "admin_sent": "f26bf5b74289a32e098a69237c410a09e87aa74409309a4579eeefad1e190e2d",
     "isj_inputs": "2045dc17b1c8b85306fcc402e2f3e6ca9df076d0f64b74ffbec128bc0e773a11",  # E-strings written back as main's literals
     "grid_statements": "68387a474393ef9431b7cbb507ed5c697a8d4157a62b6d2b793105c6a78d203a",
-    "pv_com_inputs": "7cccb1c51c6c26a45cbe218347870447278116c1c3b7b318b97129a729888f37",
-    "pv_com_sent": "5a2e635c3b923d67884a9fb11290eb50f635803ec48d824b44a3a7bcc43d4234",
+    # the two INSERT batches the whole-table script gave on the fixture, recorded before #1963 made it one year's pure function
+    "pv_com_inserts": "623a57e6716995cd240a85f734060cf98289b6643a3fb990e1f5c70310d4522b",
     "alloc_frames": "636ecf292742b02f877aa53fb2a5d01ee634a1dddb15f63a4728fa66669f1e47",
     "alloc_reads": "daef1d67e1521b7c72bb1c1f6f0d41fdcfb105e84c8166a93081f57d4f504d48",  # the quoted names written back as main's
     "alloc_main": "733045b44c945973adb49cb93013860497c5c1c51bcf85d44beb5f2947332d36",  # the quoted names written back as main's
@@ -780,31 +780,15 @@ def old_pv_com_inserts(items):
     return ["INSERT INTO public_data.pv_com_mesh_1km(mesh_1km,pv_com_kw,n_sites) VALUES " + ",".join(vals[i : i + 2000]) + " ON CONFLICT DO NOTHING;" for i in range(0, len(vals), 2000)]
 
 
-def test_pv_com_mesh_binds_its_rows_with_the_same_text():
-    from decimal import Decimal
-
-    items = [("53394611", 1234.5678, 3), ("53394612", 0.04999, 1), ("53394613", 10.25, 12), ("53394614", 99999.95, 2)]
-    template = (_statement(PV_COM, "pv_com_mesh_1km(mesh_1km", placeholder="{}"), _statement(PV_COM, "(%s,%s,%s)"))
-    params = [v for m, kw, n in items for v in (m, Decimal(f"{kw:.1f}"), n)]
-    assert bind(_rows(template, len(items)), params) == old_pv_com_inserts(items)[0]
-
-
-def test_pv_com_mesh_on_the_fixture_gives_what_main_gave(monkeypatch):
+def test_pv_com_mesh_on_the_fixture_gives_the_cells_main_gave(monkeypatch):
+    """#1963: the geocoding moved unchanged into cells(); on the fixture its cells are the ones the whole-table script inserted."""
+    bp = importlib.import_module("dt.foundation.build_pv_com_mesh")
     db = F.FakeDB(F.pv_com_serve).install(monkeypatch)
-    assert not isinstance(run_script(monkeypatch, PV_COM), SystemExit)
-    _pin("pv_com_inputs", F.sha("\n;;\n".join(db.inputs)))  # the table, the two INSERT batches and the correction_log row
-    assert "fiscal_year" in db.sent[0]                      # the one-year check (#1684) is read first; the rest is main's
-    _pin("pv_com_sent", F.sha("\n;;\n".join(db.sent[1:])))
-    inserts = [s for s in db.inputs if s.startswith("INSERT INTO public_data.pv_com_mesh_1km")]
-    assert len(inserts) == 2 and len(db.inputs) == 4
-
-
-def test_pv_com_mesh_refuses_a_table_of_two_fiscal_years_before_it_reads_anything_else(monkeypatch):
-    monkeypatch.setattr(F, "PV_COM_YEARS", ["2025", "NULL"])
-    db = F.FakeDB(F.pv_com_serve).install(monkeypatch)
-    got = run_script(monkeypatch, PV_COM)
-    assert isinstance(got, SystemExit) and "2025, NULL" in str(got.code)       # names the values; never picks one
-    assert len(db.sent) == 1 and "fiscal_year" in db.sent[0] and db.inputs == []
+    items, report = bp.build(2024, log=lambda s: None)
+    _pin("pv_com_inserts", F.sha("\n;;\n".join(old_pv_com_inserts(items))))
+    assert len(items) == 2012 and report["miss"] == 2 and [n for n, _ in report["levels"].values()] == [2010, 1, 2]
+    assert db.sent[0] == bind(bp.FACILITIES_SQL, [2024]) and db.sent[0].endswith("AND fiscal_year = 2024")   # the year's facilities alone
+    assert db.inputs == []                                                                                   # reads only: no psql script
 
 
 # ── dt/foundation/build_mesh_allocation_v2.py ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1045,7 +1029,6 @@ RUN_ON_IMPORT = (  # scripts without a __main__ guard (they query or download wh
     "dt.foundation.build_admin_simplified",
     "dt.foundation.build_isj_chomoku",
     "dt.foundation.build_mesh_grid_national",
-    "dt.foundation.build_pv_com_mesh",
 )
 VORONOI_NAMES = ("s", "master")  # build_substation_voronoi.names()
 ALLOC_NAMES = ("alloc", "un", "master")  # build_mesh_allocation_v2.write_sql's names
@@ -1058,8 +1041,10 @@ TEMPLATES_6B = {
     ("dt.foundation.build_mesh_allocation_v2", "_LOG_SQL"): None,
     ("dt.foundation.build_mesh_grid_national", "BAND_COUNT_SQL"): None,
     ("dt.foundation.build_mesh_grid_national", "BAND_INSERT_SQL"): None,
-    ("dt.foundation.build_pv_com_mesh", "MESH_SQL"): ("",),
-    ("dt.foundation.build_pv_com_mesh", "YEARS_SQL"): None,                # #1684: the one-year check, no name passed
+    ("dt.foundation.build_pv_com_mesh", "FACILITIES_SQL"): None,           # #1963: the year's facilities, bound
+    ("dt.foundation.build_pv_com_mesh", "CHOMOKU_SQL"): None,
+    ("dt.foundation.build_pv_com_mesh", "CITY_SQL"): None,
+    ("dt.foundation.build_pv_com_mesh", "STORED_SQL"): None,
     ("dt.foundation.build_substation_voronoi", "_CLASSES_SQL"): VORONOI_NAMES,
     ("dt.foundation.build_substation_voronoi", "_ELIGIBLE_SQL"): VORONOI_NAMES,
     ("dt.foundation.build_substation_voronoi", "_REGIONS_SQL"): VORONOI_NAMES,

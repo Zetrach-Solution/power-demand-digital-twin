@@ -109,7 +109,8 @@ def test_a_plan_with_no_year_resolves_the_newest_complete_year_once(env, capsys,
     schema = M.prod_schema()
     assert f'FROM "{schema}"."substation_load_line_flows"' in text and f'FROM "{schema}"."substation_load_area_pv_potential"' in text
     assert f'FROM "{schema}"."substation_load_pv_registry_size_bands"' in text                                      # #1641
-    assert text.count(" INTERSECT ") == 2 and text.count('"utility" = ANY(%(areas)s)') == 3 and text.startswith('SELECT max("fiscal_year")')
+    assert f'SELECT DISTINCT "fiscal_year" FROM "{schema}"."substation_load_pv_capacity_commercial_cells"' in text  # #1963, no area column
+    assert text.count(" INTERSECT ") == 3 and text.count('"utility" = ANY(%(areas)s)') == 3 and text.startswith('SELECT max("fiscal_year")')
     assert params == {"areas": ["KANSAI", "TEPCO"], "count": 2} and "TEPCO" not in text and "KANSAI" not in text
     assert exports["argv"][-1][-4:] == ["--fiscal-year", "2025", "--areas", "TEPCO,KANSAI"]  # the areas whose inputs it checked
     run = client.get_run(json.loads(line)["run_id"])
@@ -134,6 +135,9 @@ def test_a_year_with_flows_and_pv_potential_but_no_size_bands_is_not_the_newest(
     for name, held in years.items():
         con.execute(f'CREATE TABLE "{schema}"."{name}" (utility VARCHAR, fiscal_year INTEGER)')
         con.executemany(f'INSERT INTO "{schema}"."{name}" VALUES (?, ?)', [(a, y) for a in ("TEPCO", "KANSAI") for y in held])
+    cells = "substation_load_pv_capacity_commercial_cells"                     # #1963: national cells, no area column
+    con.execute(f'CREATE TABLE "{schema}"."{cells}" (fiscal_year INTEGER)')
+    con.executemany(f'INSERT INTO "{schema}"."{cells}" VALUES (?)', [(2024,), (2025,)])
 
     def text(statement, params=None):
         query = statement.as_string().replace("= ANY(%(areas)s)", "IN (SELECT unnest($areas))").replace("%(count)s", "$count")
@@ -164,8 +168,8 @@ def test_a_plan_with_no_year_refuses_and_opens_nothing(env, capsys, monkeypatch,
     code, line = plan(capsys, year=())
     assert code == 2 and runs(client) == []
     if case == "empty":
-        assert ("no fiscal year has rows of substation_load_line_flows, substation_load_area_pv_potential, "
-                "substation_load_pv_registry_size_bands in every area of TEPCO, KANSAI") in line
+        assert ("no fiscal year has rows of substation_load_pv_capacity_commercial_cells, substation_load_line_flows, "
+                "substation_load_area_pv_potential, substation_load_pv_registry_size_bands in every area of TEPCO, KANSAI") in line
     else:
         assert "substation_load_area_pv_potential has no column fiscal_year" in line
 

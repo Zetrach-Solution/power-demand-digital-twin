@@ -1559,11 +1559,12 @@ PACKAGE_KEYS = {
     "estimate_run_hourly": ["utility", "substation", "hour"], "estimate_run_area_totals": ["run_id", "utility"],
     "fit_pv_installed_capacity": ["fiscal_year", "area_label_ja"],                  # FIT capacity for every fiscal year (#1548)
     "substation_load_pv_registry_size_bands": ["fiscal_year", "utility"],           # the size bands of every fiscal year (#1641)
+    "substation_load_pv_capacity_commercial_cells": ["fiscal_year", "mesh_code"],   # the commercial cells of every fiscal year (#1963)
 }
 # The models whose key is one column, held by dbt's own unique test beside not_null (the scaffold's form for a key of one column).
 ONE_COLUMN_KEYS = {
     "pv_capacity_cell": "mesh_code", "substation_load_grid_cells": "mesh_code", "substation_load_population_census_cells": "mesh_code",
-    "substation_load_pv_capacity_residential_cells": "mesh_code", "substation_load_pv_capacity_commercial_cells": "mesh_code",
+    "substation_load_pv_capacity_residential_cells": "mesh_code",
     "substation_load_economic_census_cells": "mesh_code", "substation_load_tokyo_line_endpoints": "equipment_id",
     "substation_load_area_aggregates": "utility",
     "stg_ksj__railway_station": "station_group_code",

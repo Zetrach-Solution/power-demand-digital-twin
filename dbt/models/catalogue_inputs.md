@@ -81,6 +81,15 @@
 | Location reference information, oaza and chome level | Ministry of Land, Infrastructure, Transport and Tourism (MLIT) | [nlftp.mlit.go.jp (source page)](https://nlftp.mlit.go.jp/isj/) | not recorded | [nlftp.mlit.go.jp (terms)](https://nlftp.mlit.go.jp/isj/agreement.html) | 2026-10-18 | Not needed: free to use, with attribution |
 {% enddocs %}
 
+{% docs catalogue_inputs__public_data__pv_capacity_commercial_cells %}
+**Where the data in this table comes from**
+
+| Source | Publisher | Source page | Period covered | Terms | Terms read on | Consent |
+|---|---|---|---|---|---|---|
+| FIT per-facility records | Agency for Natural Resources and Energy (ANRE), Renewable Energy Electronic Application site | [www.fit-portal.go.jp (source page)](https://www.fit-portal.go.jp/publicinfo) | file saved 9 June 2026, downloaded 10 July 2026 | [www.fit-portal.go.jp (terms)](https://www.fit-portal.go.jp/Terms) | 2026-10-16 | Not needed: open terms (Government of Japan Standard Terms of Use 2.0, compatible with CC BY 4.0) |
+| Location reference information, oaza and chome level | Ministry of Land, Infrastructure, Transport and Tourism (MLIT) | [nlftp.mlit.go.jp (source page)](https://nlftp.mlit.go.jp/isj/) | not recorded | [nlftp.mlit.go.jp (terms)](https://nlftp.mlit.go.jp/isj/agreement.html) | 2026-10-18 | Not needed: free to use, with attribution |
+{% enddocs %}
+
 {% docs catalogue_inputs__public_data__fit_area_pv %}
 **Where the data in this table comes from**
 

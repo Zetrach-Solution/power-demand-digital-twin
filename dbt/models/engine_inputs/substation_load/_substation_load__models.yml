@@ -130,7 +130,7 @@ models:
         data_type: double precision
 
   - name: substation_load_pv_capacity_commercial_cells
-    description: "The substation load engine's input pv_capacity_commercial_cells: certified commercial PV (10 kW and above) of each 1 km grid cell, placed by each facility's geocoded address."
+    description: "The substation load engine's input pv_capacity_commercial_cells: certified commercial PV (10 kW and above) of each 1 km grid cell, placed by each facility's geocoded address, for every fiscal year the cells hold. The export binds the year."
     config:
       meta:
         sensitivity: null
@@ -139,18 +139,26 @@ models:
         update_freq: null
         source: null
         engine_input: pv_capacity_commercial_cells.parquet
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [fiscal_year, mesh_code]
+          description: "(fiscal_year, mesh_code) is the key: one value per cell and year. Any row returned is a key held by more than one row."
     columns:
       - name: mesh_code
-        description: "The cell's 1 km grid code, as an integer. The key."
+        description: "The cell's 1 km grid code, as an integer. The key within a year."
         data_type: bigint
-        data_tests:
-          - not_null
-          - unique
-          - dbt_utils.at_least_one:
-              description: "Fails when the model built no rows: an empty build passes every not_null test."
+        data_tests: [not_null]
       - name: pv_kw
         description: "Certified commercial PV capacity placed in the cell, in kW."
         data_type: double precision
+      - name: fiscal_year
+        description: "The fiscal year of the facility list the cell was geocoded from. Not in the engine's file: the export binds one year and leaves the column out."
+        data_type: integer
+        data_tests:
+          - not_null
+          - dbt_utils.at_least_one:
+              description: "Fails when the model built no rows: an empty build passes every not_null test."
 
   - name: substation_load_line_flows
     description: "The substation load engine's input line_flows: the published hourly flows of lines in every fiscal year the flow records hold, every area, from the estimating side's view of the flow records (no device with an answer key, no held device, no transformer series). The engine's files hold one area of one year each; here the area and the year are columns, and the export binds the year."

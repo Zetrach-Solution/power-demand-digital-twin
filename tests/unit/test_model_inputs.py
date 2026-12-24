@@ -160,7 +160,8 @@ def test_a_fy2024_export_writes_the_files_it_wrote_before_the_year_was_bound(tmp
     assert {e["file"]: e["sha256"] for e in manifest["exported"]} == json.loads(FY2024_HASHES.read_text(encoding="utf-8"))
     bound = {t.split(".", 1)[1].split('"')[1] for t, p in reader.calls if '"fiscal_year" = %s' in t and p[-1] == 2024}
     assert bound == {"substation_load_line_flows", "substation_load_area_pv_potential", "substation_load_area_pv_curtailment",
-                     "substation_load_tokyo_duplicate_line_series", "substation_load_pv_registry_size_bands"}
+                     "substation_load_tokyo_duplicate_line_series", "substation_load_pv_registry_size_bands",
+                     "substation_load_pv_capacity_commercial_cells"}                        # the commercial cells by year too, same hash (#1963)
     assert manifest["fiscal_year"] == 2024 and manifest["line_flow_rows"] == {a: 3 for a in AREAS}
     for e in manifest["exported"]:
         assert "fiscal_year" not in pd.read_parquet(tmp_path / "out" / e["file"]).columns
@@ -179,15 +180,18 @@ def test_an_area_with_no_line_flows_for_the_year_is_not_exported(tmp_path):
 
 
 def test_a_year_bearing_file_with_no_rows_for_the_year_is_not_exported(tmp_path):
-    """The PV potential of a year the generator has not computed, and the size bands of a year with no 30 September snapshot of Table B
-    (#1641): refused, not written empty (the engine would read it as zero PV)."""
+    """The PV potential of a year the generator has not computed, the size bands of a year with no 30 September snapshot of Table B
+    (#1641) and the commercial cells of a year whose facility list is not geocoded (#1963): refused, not written empty (the engine would
+    read it as zero PV)."""
+    required = (("substation_load_area_pv_potential", "area_pv_potential.parquet"),
+                ("substation_load_pv_registry_size_bands", "pv_registry_size_bands.parquet"),
+                ("substation_load_pv_capacity_commercial_cells", "pv_capacity_commercial_cells.parquet"))
     held = {}
-    for name in ("substation_load_area_pv_potential", "substation_load_pv_registry_size_bands"):
+    for name, _ in required:
         rows = _rows(next(m for m in M.models() if m.name == name))
         held[name] = rows[rows.fiscal_year == 2024]
     manifest, _ = _export(tmp_path, override=held, fiscal_year=2025)
-    for name, file in (("substation_load_area_pv_potential", "area_pv_potential.parquet"),
-                       ("substation_load_pv_registry_size_bands", "pv_registry_size_bands.parquet")):
+    for name, file in required:
         refused = _by_file(manifest, "not_exported")[file]
         assert refused == {"file": file, "model": name, "reason": f"no rows of {name} for FY2025"}
         assert file not in _by_file(manifest, "exported") and not (tmp_path / "out" / file).exists()
@@ -197,7 +201,7 @@ def test_a_year_bearing_file_with_no_rows_for_the_year_is_not_exported(tmp_path)
 
 def test_an_empty_duplicate_series_list_is_exported_not_refused(tmp_path):
     """No Tokyo duplicate series in a year is a valid answer, not a missing input: the file is written empty and the engine reads it."""
-    assert M.ROWS_REQUIRED == {M.LINE_FLOWS, "area_pv_potential.parquet", "pv_registry_size_bands.parquet"}
+    assert M.ROWS_REQUIRED == {M.LINE_FLOWS, "area_pv_potential.parquet", "pv_registry_size_bands.parquet", "pv_capacity_commercial_cells.parquet"}
     duplicates = next(m for m in M.models() if m.name == "substation_load_tokyo_duplicate_line_series")
     rows = _rows(duplicates)
     manifest, _ = _export(tmp_path, override={duplicates.name: rows[rows.fiscal_year == 2024]}, fiscal_year=2025)

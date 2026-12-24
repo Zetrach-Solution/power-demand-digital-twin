@@ -267,7 +267,7 @@ def test_the_flow_family_never_runs_the_kansai_apply_or_the_project_leads_syscap
     assert "dt.ingest.ingest_official_syscapa" not in runs
     assert all(t.startswith("public_data.") for f in loaders.FAMILIES.values() for t in f.source_tables)   # public data only
     derived = {t for f in loaders.FAMILIES.values() for loader in f.loaders if loader.derived for t in loader.writes}
-    assert derived == {"estimates.pv_regional_gen"}                                             # and the one partition built from it (#1522)
+    assert derived == {"estimates.pv_regional_gen", "public_data.pv_capacity_commercial_cells"}  # and the partitions built from them (#1522, #1963)
 
 
 def test_the_msm_family_builds_the_years_potential_pv_after_its_weather(loaders):
@@ -592,12 +592,19 @@ def test_the_egc_family_lands_first_with_no_outlets(loaders, monkeypatch):
 
 
 def test_the_fit_facilities_family_lands_first_with_no_outlets(loaders, monkeypatch):
-    land, load = loaders.FAMILIES["fit_facilities"].loaders
+    family = loaders.FAMILIES["fit_facilities"]
+    land, load, cells = family.loaders
     assert (land.task_id, land.run, land.args, land.writes, land.fiscal_year, land.gated) == (
         "fit_setsubi_land", "dt.ingest.ingest_fit_setsubi_national", "--fetch", (), False, False)
     assert (load.task_id, load.args, load.fiscal_year, load.gated) == ("fit_setsubi", "--load", True, True)
+    # the year's commercial PV cells, derived from the facility list (#1963): no task replaces a stored year
+    assert (cells.task_id, cells.run, cells.args, cells.gated, cells.fiscal_year, cells.derived) == (
+        "pv_com_mesh", "dt.foundation.build_pv_com_mesh:main", "--apply", True, True, True)
+    assert cells.writes == ("public_data.pv_capacity_commercial_cells",) and family.source_tables == ("public_data.fit_setsubi_pv",)
     _, tasks, edges, _ = _load(monkeypatch, DAGS / "pgdt_load_fit_facilities.py")
-    assert list(tasks) == ["due", "fit_setsubi_land", "fit_setsubi"] and ("due", "fit_setsubi_land") in edges and ("fit_setsubi_land", "fit_setsubi") in edges
+    assert list(tasks) == ["due", "fit_setsubi_land", "fit_setsubi", "pv_com_mesh"] and ("due", "fit_setsubi_land") in edges
+    assert ("fit_setsubi_land", "fit_setsubi") in edges and ("fit_setsubi", "pv_com_mesh") in edges
+    assert "ALLOW_DB_WRITE=1 " in tasks["pv_com_mesh"].kw["bash_command"]
     assert tasks["fit_setsubi_land"].kw["outlets"] == [] and "ALLOW_DB_WRITE=1" not in tasks["fit_setsubi_land"].kw["bash_command"]
     assert tasks["fit_setsubi_land"].kw["bash_command"].rstrip().endswith("-m dt.ingest.ingest_fit_setsubi_national --fetch")
 
