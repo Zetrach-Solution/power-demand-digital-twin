@@ -218,7 +218,8 @@ def test_the_audit_table_of_staged_flow_years_is_an_internal_input_never_a_catal
     (src,) = [s for s in inputs if any(t["name"] == "flow_measured_audit" for t in s.get("tables") or [])]
     assert src["name"] == "public_data_audit" and src["schema"] == "public_data" and not cf.catalogue_only(src, src["tables"][0])
     assert "inventory" not in src["tables"][0]["config"]["meta"] and "public_data.flow_measured_audit" not in {r for r, _ in cf.inventory()}
-    export = re.compile(r"audit_scorecard|export audit file|pgdt_audit_path|pgdt-prd-audit")      # the API's export file, a store of the retention schedule (#1974)
+    # the API's export file, a store of the retention schedule (#1974) and a sink of the log inventory (#2097), and the inventory's "audit trail"
+    export = re.compile(r"audit_scorecard|audit file|audit trail|pgdt_audit_path|pgdt-prd-audit")
     for path in (cf.REGISTER, cf.SOURCES, cf.DOCS):
         assert "audit" not in export.sub("", path.read_text(encoding="utf-8").lower()), path.name
 
