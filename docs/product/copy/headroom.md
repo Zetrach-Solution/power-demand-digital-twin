@@ -718,8 +718,9 @@ first. The rows live here, not in a file of their own, because the tab is part o
   and the run has more than one station, a toggle button "What-if, sites, colour by firm size" colours the headroom map by the first part's
   firm size at every substation of the run, not only the rows shown (`workbench-controls.md`, "Legend, firm size, demand"); pressed again,
   or once the run is left, the map is the headroom map again. Beside "What-if, sites, download", "What-if, sites, download, geojson" fetches
-  the same rows in the same order as GeoJSON for a GIS; its accessible name is "What-if, sites, download, geojson, name", which begins with the
-  button's own words (WCAG 2.5.3). No row says fits, suitable, best, recommended, candidate or passes.
+  the same rows in the same order as GeoJSON for a GIS, the CSV's columns as each feature's properties and its header rows (the order, the
+  scope line and the caveat included) as the file's `pgdt` member; its accessible name is "What-if, sites, download, geojson, name", which
+  begins with the button's own words (WCAG 2.5.3). No row says fits, suitable, best, recommended, candidate or passes.
 
 | Key | EN |
 |---|---|

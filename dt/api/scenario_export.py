@@ -743,7 +743,8 @@ def render_screening(
             ]
         )
     if fmt == "geojson":
-        return sle.write_geojson(block, built, SCREEN_COLUMNS, zip(shapes, rows)), len(rows)
+        features = zip(shapes, rows, strict=True)
+        return sle.write_geojson(block, built, SCREEN_COLUMNS, features), len(rows)
     return sle.write_csv(block, SCREEN_COLUMNS, rows), len(rows)
 
 
