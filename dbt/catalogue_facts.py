@@ -66,11 +66,15 @@ def load_published(declared=FLOW_SOURCES, catalogue=freshness_rows.CATALOGUE):
     """The record-level `checked` and one line per utility, each fact from its one record: the page from `config.meta.release.pages` and the
     published year (and its own `checked`, if it has one) from `config.meta.published_through` of the flow source in `catalogue`
     (dbt/models/sources.yml), and `terms` and `terms_read` (its date part) from `collection.<UTILITY>` of `declared` (data/flow_sources.yaml).
-    A utility that one of the three lists and another does not is refused."""
+    A utility with a ruled condition, in `config.meta.release.conditions`, carries it as `condition`.
+    A utility that one of the three lists and another does not is refused, and so is a condition for a utility with no year."""
     checked, years = freshness_rows.published_through(catalogue)        # strict: a missing or malformed year or date is refused there
     [flow] = [t for s in yaml.safe_load(pathlib.Path(catalogue).read_text(encoding="utf-8"))["sources"] if s["name"] == freshness_rows.FLOW_SOURCE[0]
               for t in s["tables"] if t["name"] == freshness_rows.FLOW_SOURCE[1]]
-    pages = ((flow["config"]["meta"].get("release") or {}).get("pages")) or {}
+    release = flow["config"]["meta"].get("release") or {}
+    pages, conditions = release.get("pages") or {}, release.get("conditions") or {}
+    if set(conditions) - set(years) or not all(isinstance(v, str) and v for v in conditions.values()):
+        raise ValueError(f"release.conditions of the flow source: every entry is a utility of published_through with a non-empty text: {conditions}")
     collection = yaml.safe_load(pathlib.Path(declared).read_text(encoding="utf-8")).get("collection") or {}
     for name, listed in (("release.pages of the flow source", pages), ("collection of data/flow_sources.yaml", collection)):
         if set(listed) != set(years):
@@ -82,6 +86,8 @@ def load_published(declared=FLOW_SOURCES, catalogue=freshness_rows.CATALOGUE):
         if not (c.get("terms") and c.get("terms_read")):
             raise ValueError(f"{u}: data/flow_sources.yaml collection.{u} needs both `terms` and `terms_read`")
         out[u] = {"page": pages[u], **years[u], "terms": c["terms"], "terms_read": str(c["terms_read"])[:10]}
+        if u in conditions:
+            out[u]["condition"] = conditions[u]
     return checked, out
 
 

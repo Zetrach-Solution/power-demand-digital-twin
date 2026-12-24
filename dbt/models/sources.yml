@@ -248,6 +248,13 @@ sources:
                 SHIKOKU: "https://www.yonden.co.jp/nw/line_access/data.html"
                 KYUSHU: "https://www.kyuden.co.jp/td/service/wheeling/disclosure.html"
                 OKINAWA: "https://www.okiden.co.jp/business-support/service/juyo-and-sohaiden/index.html"
+              # The one specific condition the Lead ruled on 2026-10-16 for a utility whose terms name one, in a few words; the clause it
+              # summarises is `collection.<UTILITY>.clause_en` of data/flow_sources.yaml. A utility with none has no line. load_published() returns it.
+              conditions:
+                TEPCO: "prior written consent required"
+                CHUBU: "derived works named as needing permission"
+                KANSAI: "licence obtained beforehand; the utility's copyright notice must be shown unchanged"
+                KYUSHU: "mechanical collection requires prior approval"
             # The source inventory (#1401): one row per public source, on the table its loader writes; dbt/catalogue_facts.py writes the doc block
             # source_inventory from these rows. The loaders' module names are not written in this served file (tests/unit/test_catalogue_facts.py).
             inventory: "flow"

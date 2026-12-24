@@ -450,6 +450,24 @@ def test_releases_gives_each_flow_row_the_page_release_pages_holds():
     assert all(r["page"] == pages[r["utility"]] for r in flow)
 
 
+def test_the_four_ruled_conditions_are_the_flow_source_release_conditions_and_a_stray_one_is_refused(tmp_path):
+    _, published = cf.load_published()
+    cond = {u: v["condition"] for u, v in published.items() if "condition" in v}
+    assert cond == _flow_meta()["release"]["conditions"] == {
+        "TEPCO": "prior written consent required",
+        "KANSAI": "licence obtained beforehand; the utility's copyright notice must be shown unchanged",
+        "CHUBU": "derived works named as needing permission",
+        "KYUSHU": "mechanical collection requires prior approval"}
+    one, d = {"TEPCO": {"fiscal_year": 2024}}, _collection(tmp_path, TEPCO_TERMS)
+    for bad in ({"KYUSHU": "x"}, {"TEPCO": ""}):                                                  # a utility with no year, or an empty text
+        f = _catalogue(tmp_path, one)
+        text = yaml.safe_load(f.read_text(encoding="utf-8"))
+        text["sources"][0]["tables"][0]["config"]["meta"]["release"]["conditions"] = bad
+        f.write_text(yaml.safe_dump(text), encoding="utf-8")
+        with pytest.raises(ValueError, match="release.conditions"):
+            cf.load_published(d, catalogue=f)
+
+
 def test_terms_and_terms_read_are_the_collection_record_and_its_date():
     _, published = cf.load_published()
     collection = yaml.safe_load(cf.FLOW_SOURCES.read_text(encoding="utf-8"))["collection"]
