@@ -162,16 +162,6 @@ for u, prefs in PREF.items():
         zero_fit_pv_mw=round(zero_fit_pv),
         pv_check_pct=(round(100 * zero_fit_pv / occp) if occp > 0 else None),
         capture_pct=cap,
-        # backward compatibility (the build contract, older consumers): the gold_capture fields alias capture; corrected is always False
-        gold_capture_pct=cap,
-        gold_capture_corr_pct=cap,
-        corrected=False,
-        dist_demand_mw=round(egc_hl),
-        our_net_corr_mw=round(ours),
-        meti_demand_mw=round(meti),
-        meti_pv_rev_mw=round(pvrev),
-        occto_demand_mw=round(occ),
-        coverage_gap_mw=round(egc_xh),
     )
 
 # monthly harmonised readings (examiner_harmonize.py's output, included when present; silently left out otherwise)
