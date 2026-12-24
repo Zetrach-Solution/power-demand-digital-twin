@@ -25,7 +25,7 @@ import {
 // Area screening (#2022): the same at every counted substation of one area, ordered by the first part's firm size.
 
 /** The constraint KPIs the API orders a screening by (the contract's ScenarioScreenKpi), the first the default of a run whose first part has no firm size. */
-const ORDERS: ScenarioScreenOrder[] = [
+const ORDERS: ScenarioScreenKpi[] = [
   "overload_hours",
   "overload_energy_kwh",
   "reverse_flow_hours",
@@ -33,6 +33,8 @@ const ORDERS: ScenarioScreenOrder[] = [
 ];
 /** The first part's own firm size, the largest first: the default where the first part is an added load or PV, the kinds that have one. */
 const FIRM = "firm_size_kw" satisfies ScenarioScreenOrder;
+/** The orders the table offers: a constraint KPI or the firm size; the API's revenue order (#2073) is not offered here. */
+type Order = ScenarioScreenKpi | typeof FIRM;
 /** The firm-size row of the first part's kind, as the result's connection table labels it. */
 const FIRM_ROW = { add_load: "What-if, flexible, firm size", add_pv: "What-if, pv, firm size" } as const;
 
@@ -218,8 +220,8 @@ export function ScreenedStations({
   const { t: tg, i18n } = useTranslation("grid-web");
   const heading = useId();
   const firmRow = first === "add_load" || first === "add_pv" ? FIRM_ROW[first] : null;
-  const orders: ScenarioScreenOrder[] = firmRow ? [FIRM, ...ORDERS] : ORDERS;
-  const [order, setOrder] = useState<ScenarioScreenOrder>(orders[0]!);
+  const orders: Order[] = firmRow ? [FIRM, ...ORDERS] : ORDERS;
+  const [order, setOrder] = useState<Order>(orders[0]!);
   const screened = useScenarioStations(runId, order, true);
   // The constraint KPI the table pairs, null by firm size: its one column is the first part's firm size.
   const kpi: ScenarioScreenKpi | null = order === FIRM ? null : order;
@@ -300,7 +302,7 @@ export function ScreenedStations({
         id={`${heading}-order`}
         className="min-h-7 w-full rounded-ctl border border-line bg-surface px-2 max-desk:min-h-11"
         value={order}
-        onChange={(e) => setOrder(e.target.value as ScenarioScreenOrder)}
+        onChange={(e) => setOrder(e.target.value as Order)}
         data-testid="whatif-screened-order"
       >
         {orders.map((k) => (

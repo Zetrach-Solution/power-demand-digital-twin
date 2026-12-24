@@ -707,11 +707,19 @@ function screenedOf(rows: ScenarioKpiRow[], units: Unit[], order: ScenarioScreen
       }),
     ) as ScenarioRunStations["stations"][number]["kpis"];
     const firm_size_kw = firstFirmSize(rows, key);
-    return { station_id: key, counted, reason: counted ? null : (u?.flagReason ?? null), kpis, firm_size_kw };
+    // The stand-in serves no arbitrage revenue (#2073): null, as for a run without an arbitrage store.
+    const revenue = { arbitrage_revenue_yen: null, arbitrage_revenue_lost_to_margin_yen: null };
+    return { station_id: key, counted, reason: counted ? null : (u?.flagReason ?? null), kpis, firm_size_kw, ...revenue };
   });
   const place = (s: (typeof stations)[number]) => {
-    const firm = order === "firm_size_kw";
-    const v = s.counted ? (firm ? s.firm_size_kw : s.kpis[order].scenario) : null;
+    const firm = order === "firm_size_kw" || order === "arbitrage_revenue_yen";
+    const v = s.counted
+      ? order === "firm_size_kw"
+        ? s.firm_size_kw
+        : order === "arbitrage_revenue_yen"
+          ? s.arbitrage_revenue_yen
+          : s.kpis[order].scenario
+      : null;
     return [s.counted ? 0 : 1, v === null ? 1 : 0, firm ? -(v ?? 0) : (v ?? 0)] as const;
   };
   return stations.sort((a, b) => {
@@ -1287,6 +1295,7 @@ export function createFixtureData(
           reverse_flow_hours: "reverse_h",
           curtailed_energy_kwh: "curtailed_kwh",
           firm_size_kw: "firm_kw",
+          arbitrage_revenue_yen: "revenue_yen",
         };
         const ordered = firm
           ? copy["What-if, file, order, firm"]!
