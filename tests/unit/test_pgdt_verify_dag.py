@@ -86,15 +86,16 @@ def dag(monkeypatch):
 
 
 def _scripts(tasks):
-    """The tasks that run a governance script; dbt_contracts and source_freshness run dbt's own environment, host_drift the installer's shell,
-    dag_states a callable of dt."""
-    return {k: t for k, t in tasks.items() if k not in ("dbt_contracts", "source_freshness", "host_drift", "dag_states")}
+    """The tasks that run a governance script; dbt_contracts, dbt_label_contracts and source_freshness run dbt's own environment, host_drift the
+    installer's shell, dag_states a callable of dt."""
+    return {k: t for k, t in tasks.items() if k not in ("dbt_contracts", "dbt_label_contracts", "source_freshness", "host_drift", "dag_states")}
 
 
-def test_seven_tasks_with_dbt_s_contract_tests_source_freshness_and_the_host_and_dag_drift_checks_beside_the_runner(dag):
+def test_eight_tasks_with_dbt_s_contract_and_label_tests_source_freshness_and_the_host_and_dag_drift_checks_beside_the_runner(dag):
     _, tasks = dag
-    assert list(tasks) == ["check_contracts", "golden_check", "verify", "dbt_contracts", "source_freshness", "host_drift", "dag_states"]
-    # dbt_contracts, source_freshness, host_drift and dag_states beside them; no task moves the clone (#1057)
+    assert list(tasks) == ["check_contracts", "golden_check", "verify", "dbt_contracts", "dbt_label_contracts", "source_freshness", "host_drift",
+                           "dag_states"]
+    # dbt_contracts, dbt_label_contracts, source_freshness, host_drift and dag_states beside them; no task moves the clone (#1057)
     assert _Task.edges == [("check_contracts", "golden_check"), ("golden_check", "verify")]
     assert not any("liveness_ping" in t.kw["bash_command"] for t in tasks.values())          # the run's state is the signal (decision 0086)
 
@@ -255,7 +256,7 @@ def test_dbt_contracts_is_read_only_and_takes_no_lock(dag):
     assert "dt.db.lock" not in t.kw["bash_command"]
     assert "--store-failures" not in t.kw["bash_command"]
     for name, other in tasks.items():
-        if name not in ("dbt_contracts", "source_freshness"):
+        if name not in ("dbt_contracts", "dbt_label_contracts", "source_freshness"):
             assert other.kw["env"].get("PGOPTIONS", "") == "", name                   # no other task gets a server option
 
 
@@ -270,6 +271,38 @@ def test_dbt_contracts_reads_the_dbt_runner_password_from_its_file_and_refuses_w
     _, tasks = _load(monkeypatch)
     cmd = tasks["dbt_contracts"].kw["bash_command"]
     assert "refusing to run" in cmd and "PGDT_DBT_PASSWORD_FILE" in cmd and cmd.rstrip().endswith("exit 1") and "dbt\" test" not in cmd
+
+
+# ---- dbt_label_contracts: C1, C33 and C34, the tests that read labelled data, as the nightly test identity (#1482) --------------------
+
+def test_dbt_label_contracts_runs_the_label_tests_on_verify_read_read_only_with_pgdt_verify_ro_s_password(monkeypatch, tmp_path):
+    """The tag's tests on the target verify_read (dbt/profiles.yml: pgdt_verify_ro, SET ROLE pgdt_read), read only, beside the runner; the password is
+    the file the release step makes (dt/db/logins.py), never dbt_runner's."""
+    for name in ("PGDT_REPO", "PGDT_PYTHON"):
+        monkeypatch.delenv(name, raising=False)
+    password = tmp_path / "verify_ro" / "password"
+    monkeypatch.setenv("PGDT_VERIFY_RO_PASSWORD_FILE", str(password))
+    _, tasks = _load(monkeypatch)
+    import pgdt_pins
+    t = tasks["dbt_label_contracts"]
+    cmd = t.kw["bash_command"]
+    assert cmd.endswith('/dbt/.venv/bin/dbt" test --select tag:label_tests --target verify_read')
+    assert {"task_id": t.task_id, **t.kw} == pgdt_pins.dbt_task("dbt_label_contracts", "test --select tag:label_tests", 30, read_only=True,
+                                                                  target="verify_read")
+    assert f'PWF="{password}"' in cmd and STAND_IN_PASSWORD_FILE not in cmd and cmd.index("PWF=") < cmd.index('dbt" deps')
+    assert "default_transaction_read_only=on" in t.kw["env"]["PGOPTIONS"] and "dt.db.lock" not in cmd and "--store-failures" not in cmd
+    assert t.kw["env"]["DBT_ENV_SECRET_PASSWORD"] == "" and t.kw["pool"] == "pgdt_warehouse_write" and t.kw["skip_on_exit_code"] is None
+    assert not any(t.task_id in edge for edge in _Task.edges)
+    monkeypatch.delenv("PGDT_VERIFY_RO_PASSWORD_FILE")
+    _, tasks = _load(monkeypatch)
+    assert f'PWF="{pathlib.Path("~/.config/pgdt/verify_ro/password").expanduser()}"' in tasks["dbt_label_contracts"].kw["bash_command"]   # logins.py's default
+
+
+def test_dbt_task_refuses_the_verify_read_target_unless_read_only(dag):
+    import pgdt_pins
+    with pytest.raises(ValueError, match="verify_read target runs read only"):
+        pgdt_pins.dbt_task("x", "test --select tag:label_tests", 30, target="verify_read")
+    assert pgdt_pins.dbt_task("x", "test", 30, read_only=True, target="verify_read")["task_id"] == "x"
 
 
 # ---- source_freshness: every source's age, daily, read only (#1642) ---------------------------------------------

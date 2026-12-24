@@ -1,9 +1,9 @@
--- Contract C1: the estimation input holds no device of the answer key and no year that is undecided or held. This test is to replace the runner's C1
--- (governance/check_contracts.py, #1230), which stays until a CI step and a nightly path run this one. The estimation input is the production model's own input definition (decision 0069): the view
+-- Contract C1: the estimation input holds no device of the answer key and no year that is undecided or held. This test is the contract's one form
+-- (#1230), run nightly by pgdt_verify's dbt_label_contracts (#1482). The estimation input is the production model's own input definition (decision 0069): the view
 -- public_data.flow_estimation_input, which leaves out every device of validation.flow_truth_membership (decision 0020, migrate_028), every device of
 -- public_data.flow_input_hold (migrate_029) and every year that validation.flow_truth_year does not declare, or declares held (migrate_041). This
 -- holds the view to that definition, against the ledger and not a flag. A year with no row in flow_truth_year is closed, not open.
--- It reads labelled data, so it runs as the read layer pgdt_read alone (the target ci_read, tag label_tests), never as pgdt_transform.
+-- It reads labelled data, so it runs as the read layer pgdt_read alone (the targets ci_read and verify_read, tag label_tests), never as pgdt_transform.
 -- The view is read once, into one hash aggregate of its devices; its fiscal_year is a CASE (Kyushu's spill rows), so no filter on it prunes a partition.
 -- Returns one row per answer-key device in the input, one per input year that no row declares, and one per held year that reaches the input.
 with input_device as materialized (

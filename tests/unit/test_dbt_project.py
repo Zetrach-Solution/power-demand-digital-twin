@@ -69,6 +69,7 @@ def test_the_profile_is_environment_only_and_has_a_dev_default_and_a_prod_target
     prof = yaml.safe_load(_text("profiles.yml"))["pgdt"]
     assert prof["target"] == "dev"                                      # an agent's manual run, with no --target, builds dbt_dev
     assert {name: out["schema"] for name, out in prof["outputs"].items()} == {"dev": "dbt_dev", "prod": "dbt_prod", "ci": "dbt_ci", "ci_read": "dbt_ci",
+                                                                              "verify_read": "dbt_verify",           # builds nothing (#1482)
                                                                               "lake": "scenario", "pub": "pub",    # lake, pub: pgdt_pub's schemas, through DuckDB (below)
                                                                               "estimate": "estimate_outputs"}   # a DuckDB file (test_estimate_outputs.py)
     pins = yaml.safe_load(_text("dbt_project.yml"))["vars"]
@@ -863,7 +864,8 @@ def _render_guard(port=15432, host="127.0.0.1", schema="dbt_dev", identity=None,
               "target_schemas": {"dev": "dbt_dev", "prod": "dbt_prod"}, "prod_dag_id": "pgdt_dbt", "prod_test_dag_id": "pgdt_verify",
               "prod_full_refresh_run_kinds": yaml.safe_load(_text("dbt_project.yml"))["vars"]["prod_full_refresh_run_kinds"],
               "ci_target": yaml.safe_load(_text("dbt_project.yml"))["vars"]["ci_target"],
-              "ci_read_target": yaml.safe_load(_text("dbt_project.yml"))["vars"]["ci_read_target"]}
+              "ci_read_target": yaml.safe_load(_text("dbt_project.yml"))["vars"]["ci_read_target"],
+              "verify_read_target": yaml.safe_load(_text("dbt_project.yml"))["vars"]["verify_read_target"]}
     pinned.update(pins or {})
 
     def raise_compiler_error(msg):
@@ -1175,13 +1177,74 @@ def test_the_ci_read_target_refuses_another_command_user_or_schema_and_stored_fa
     assert _schema_for("ci_read", resource_type="test") == "dbt_ci"
 
 
-def test_the_label_tests_are_tagged_and_enabled_for_the_ci_read_target_alone():
-    """No other target has them, so the production build, the nightly check and the ci target's selection never run them as a role that may not read
-    labels. The folder holds the three contracts, each naming the one it is to replace, and reads no ref(). Nothing automated runs the folder yet, so
-    the runner keeps the three contracts."""
+# --- the verify_read target: the same tests, nightly, on the warehouse of record as the nightly test identity pgdt_verify_ro (#1482) --------------------
+
+VERIFY_READ_SESSION = ("pgdt_read", "on", RECORD_ID)       # current_user after the profile's SET ROLE, transaction_read_only, the server's system_identifier
+
+
+def _render_verify_read(**kw):
+    return _render_guard(**{"name": "verify_read", "schema": "dbt_verify", "user": "pgdt_verify_ro", "which": "test", "environ": VERIFY,
+                            "session": VERIFY_READ_SESSION, **kw})
+
+
+def test_the_verify_read_target_is_ci_read_s_twin_on_the_warehouse_as_the_nightly_test_identity():
+    """The prod target's host, port and database with the login of migrate_202612241900, the role pgdt_read set on every connection, and the password
+    from DBT_ENV_SECRET_PASSWORD (pgdt_pins.DBT_SECRETS reads its file); never a login of pgdt_transform."""
+    outputs = yaml.safe_load(_text("profiles.yml"))["pgdt"]["outputs"]
+    prod, ci_read, verify = outputs["prod"], outputs["ci_read"], outputs["verify_read"]
+    assert {k: verify[k] for k in ("host", "port", "dbname", "password")} == {k: prod[k] for k in ("host", "port", "dbname", "password")}
+    assert verify["user"] == "pgdt_verify_ro" and verify["role"] == ci_read["role"] == "pgdt_read"
+    assert verify["threads"] == 1 and verify["retries"] == 5
+    v = yaml.safe_load(_text("dbt_project.yml"))["vars"]
+    pins = v["verify_read_target"]
+    assert pins == {"schema": verify["schema"], "login": verify["user"], "role": verify["role"], "command": "test", "dag_id": v["prod_test_dag_id"]}
+    grants = yaml.safe_load(_text("grants.yml"))
+    assert pins["role"] != grants["layer_role"] and pins["login"] not in (grants["role"], grants["dev_role"])
+    assert "pgdt_verify_ro" in (REPO / "db" / "migrate_202612241900_verify_ro_role.sql").read_text(encoding="utf-8")
+
+
+def test_the_verify_read_target_runs_dbt_test_as_pgdt_read_on_the_warehouse_inside_pgdt_verify():
+    _render_verify_read()
+    _render_verify_read(execute=False, session=None)               # a parse asks the server nothing
+
+
+@pytest.mark.parametrize("session, why", [(("pgdt_verify_ro", "on", RECORD_ID), "the verify_read session is pgdt_verify_ro, not pgdt_read"),
+                                          (("pgdt_transform", "on", RECORD_ID), "the verify_read session is pgdt_transform, not pgdt_read"),
+                                          (("pgdt_read", "off", RECORD_ID), "the verify_read session is not read only"),
+                                          (("pgdt_read", "on", WINDOWS_ID), "is not the warehouse of record's pinned value"),
+                                          (("pgdt_read", "on", None), "is not the warehouse of record's pinned value"),
+                                          (None, "the verify_read session did not say who it is; unknown means refuse")])
+def test_the_verify_read_target_refuses_a_session_that_is_not_the_read_layer_read_only_on_the_warehouse(session, why):
+    with pytest.raises(_Refused, match=re.escape(why)):
+        _render_verify_read(session=session)
+
+
+def test_the_verify_read_target_refuses_another_command_dag_user_or_schema_and_stored_failures():
+    for which in ("build", "run", "seed", "compile", "freshness"):
+        with pytest.raises(_Refused, match=re.escape(f"the verify_read target runs `dbt test` alone, never storing failures, not `dbt {which}`")):
+            _render_verify_read(which=which, execute=False)
+    for environ in (None, {"AIRFLOW_CTX_DAG_ID": ""}, AIRFLOW):                       # by hand, an empty id, pgdt_dbt
+        with pytest.raises(_Refused, match="the verify_read target runs only in the Airflow DAG pgdt_verify"):
+            _render_verify_read(environ=environ, execute=False)
+    for user in ("dbt_runner", "pgdt_ci_ro", "dbt_dev_runner"):
+        with pytest.raises(_Refused, match=f"the verify_read target connects as pgdt_verify_ro alone, not {user}"):
+            _render_verify_read(user=user, execute=False)
+    with pytest.raises(_Refused, match="the target verify_read names only dbt_verify"):
+        _render_verify_read(schema="dbt_prod", execute=False)
+    with pytest.raises(_Refused, match="not `dbt test` --store-failures"):
+        _render_verify_read(store_failures=True, execute=False)
+    with pytest.raises(_Refused, match="store_failures on substation_pv: the verify_read target never stores failures"):
+        _schema_for("verify_read", resource_type="test", store_failures=True)
+    assert _schema_for("verify_read", resource_type="test") == "dbt_verify" and _schema_for("ci_read", resource_type="test") == "dbt_ci"
+
+
+def test_the_label_tests_are_tagged_and_enabled_for_the_ci_read_and_verify_read_targets_alone():
+    """No other target has them, so the production build, the prod target's nightly test and the ci target's selection never run them as a role that
+    may not read labels. The folder holds the three contracts, each naming its contract, and reads no ref(). pgdt_verify runs them nightly (#1482), so
+    the runner holds none of the three."""
     runner = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
     cfg = yaml.safe_load(_text("dbt_project.yml"))["data_tests"]["pgdt"]["label_contracts"]
-    assert cfg == {"+tags": ["label_tests"], "+enabled": "{{ (target.name == 'ci_read') | as_bool }}"}
+    assert cfg == {"+tags": ["label_tests"], "+enabled": "{{ (target.name in ('ci_read', 'verify_read')) | as_bool }}"}
     folder = DBT / "tests" / "label_contracts"
     tests = sorted(folder.glob("*.sql"))
     assert [p.stem.split("_", 1)[0] for p in tests] == ["c01", "c33", "c34"]
@@ -1190,10 +1253,10 @@ def test_the_label_tests_are_tagged_and_enabled_for_the_ci_read_target_alone():
     for p, cid in zip(tests, ("C1", "C33", "C34"), strict=True):
         text = p.read_text(encoding="utf-8")
         assert text.startswith(f"-- Contract {cid}:") and "ref(" not in re.sub(r"--[^\n]*", "", text), p.name
-        assert described[p.stem].startswith(f"Contract {cid}, also in governance/check_contracts.py"), p.name
-        assert f"\n# {cid} " in runner, cid                        # the runner keeps it until a CI step and a nightly path run the test
+        assert described[p.stem].startswith(f"Contract {cid}:"), p.name
+        assert f"\n# {cid} " not in runner and "governance/check_contracts.py" not in described[p.stem], cid      # the dbt test is the contract's one form
         assert f"| {cid} | `{p.name}` |" in readme, p.name
-    assert "dbt test --target ci_read --select tag:label_tests" in readme
+    assert "dbt test --target ci_read --select tag:label_tests" in readme and "dbt test --target verify_read --select tag:label_tests" in readme
     contracts = DBT / "tests" / "contracts"
     assert not [p for cid in ("c01", "c33", "c34") for p in contracts.glob(f"{cid}_*.sql")]   # not in the folder the ci and prod targets select
 
@@ -2792,18 +2855,34 @@ def test_no_other_dbt_deps_can_run_while_the_packages_are_in_use(tmp_path, monke
     assert not _lock_path(REPO).is_relative_to(tmp_path)                           # not this test's own temporary folder: other workers see it (#1733)
 
 
-def _ci_selected(tmp_path):
-    """The nodes of `path:tests/contracts`, the selector the gates workflow runs, through dbt itself (`dbt ls` reads no database), with the bundle's
-    parse placeholders, the locked packages installed and held in place while it runs (_packages_installed)."""
+def _ci_selected(tmp_path, select="path:tests/contracts", command="ls", target=(), env=None):
+    """The nodes of `select` (by default `path:tests/contracts`, the selector the gates workflow runs), through dbt itself (`dbt ls` reads no database),
+    with the bundle's parse placeholders, the locked packages installed and held in place while it runs (_packages_installed). `target` and `env` are
+    extra arguments and environment for a target other than the default."""
     import json
     import os
     import subprocess
     with _packages_installed(REPO) as exe:
-        p = subprocess.run([str(exe), "ls", "--no-partial-parse", "--select", "path:tests/contracts", "--output", "json",
+        p = subprocess.run([str(exe), command, "--no-partial-parse", "--select", select, "--output", "json", *target,
                             "--output-keys", "name resource_type depends_on", "--target-path", str(tmp_path), "--log-path", str(tmp_path), "--quiet"],
-                           cwd=str(DBT), env={**os.environ, **_parse_env()}, capture_output=True, text=True, encoding="utf-8", timeout=600)
+                           cwd=str(DBT), env={**os.environ, **_parse_env(), **(env or {})}, capture_output=True, text=True, encoding="utf-8", timeout=600)
     assert p.returncode == 0, (p.stdout + p.stderr)[-800:]
     return [json.loads(line) for line in p.stdout.splitlines() if line.startswith("{")]
+
+
+@NEEDS_DBT
+def test_parsed_with_verify_read_the_label_tag_selects_the_three_contracts_and_the_retirement_check_and_prod_selects_none(tmp_path):
+    """#1482: what pgdt_verify's dbt_label_contracts runs. The guard admits verify_read for `dbt test` alone, so this parse lists with `dbt list` and the
+    target's pins as given but the command; the enablement under test is dbt_project.yml's, which the override does not touch."""
+    import json
+    pins = {**yaml.safe_load(_text("dbt_project.yml"))["vars"]["verify_read_target"], "command": "list"}
+    verify = _ci_selected(tmp_path / "verify", "tag:label_tests", "list", ("--target", "verify_read", "--vars", json.dumps({"verify_read_target": pins})),
+                          {"AIRFLOW_CTX_DAG_ID": "pgdt_verify"})
+    folder = DBT / "tests" / "label_contracts"
+    assert sorted(n["name"] for n in verify) == sorted(p.stem for p in [*folder.glob("c*.sql"), *(folder / "retirement").glob("*.sql")])
+    assert len(verify) == 4 and all(n["resource_type"] == "test" for n in verify)
+    prod = _ci_selected(tmp_path / "prod", "tag:label_tests", "list", ("--target", "prod"), {"AIRFLOW_CTX_DAG_ID": "pgdt_dbt"})
+    assert prod == []
 
 
 @NEEDS_DBT

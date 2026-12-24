@@ -1,6 +1,6 @@
 """pgdt_verify: PGDT's verification chain, read-only, run daily at 05:00 Tokyo time (IWA-120).
 
-Seven tasks. Three run in order, and a red task skips the ones after it; dbt_contracts, source_freshness, host_drift and dag_states run beside them. They run the clone
+Eight tasks. Three run in order, and a red task skips the ones after it; dbt_contracts, dbt_label_contracts, source_freshness, host_drift and dag_states run beside them. They run the clone
 at the release tag the deploy put it at (RUNBOOK, "The clone of an ESI account"), whose `orchestration/dags` is Airflow's DAG bundle;
 no task moves the clone.
 
@@ -10,6 +10,11 @@ no task moves the clone.
    read only (`default_transaction_read_only`, from PGOPTIONS), and `dbt/macros/guards.sql` admits the prod target here for `dbt test`,
    never storing failures, and `dbt source freshness` alone, on a read-only session. It logs in as the prod target's dbt_runner with pgdt_dbt's password file
    (`PGDT_DBT_PASSWORD_FILE`). A failed test fails the task, and the run.
+   **dbt_label_contracts**, beside it: `dbt test --target verify_read --select tag:label_tests`, contracts C1, C33 and C34 and the retirement checks,
+   the tests that read labelled data (dbt/tests/label_contracts/, #1482). The target logs in as the nightly test identity `pgdt_verify_ro` with the
+   password file the release step makes (`PGDT_VERIFY_RO_PASSWORD_FILE`, dt/db/logins.py) and sets the role `pgdt_read`, so the transform role never
+   reads labels; `dbt/macros/guards.sql` admits it inside this DAG alone, for `dbt test`, never storing failures, on a read-only session of the
+   warehouse of record. A failed test fails the task, and the run.
    **source_freshness**, beside it the same way: `dbt source freshness --target prod --output $PGDT_DAG_STATE_DIR/dbt/sources.json`, over
    every source with a `freshness` block (the rule is in dbt/models/sources_inputs.yml), which the guard admits here too, read only. It is
    on this clock, not after a load, because a source that stops loading starts no load-triggered run (#1642). One file, overwritten each
@@ -100,6 +105,7 @@ from pgdt_pins import (  # noqa: E402,F401
     REFUSED,
     REPO,
     STATE_DIR,
+    VERIFY_READ_TARGET,
     _interop,
     call,
     dbt_task,
@@ -153,7 +159,7 @@ HEARTBEAT = "0 5 * * *"
 
 with DAG(
     dag_id="pgdt_verify",
-    description="Contracts (the runner's and dbt's tests), source freshness, golden --check and verify.py, daily at 05:00 JST (IWA-120)",
+    description="Contracts (the runner's and dbt's tests, the label tests among them), source freshness, golden --check and verify.py, daily at 05:00 JST (IWA-120)",
     schedule=HEARTBEAT,
     start_date=pendulum.datetime(2026, 9, 13, tz="Asia/Tokyo"),
     catchup=False,
@@ -170,6 +176,10 @@ with DAG(
     # the contracts dbt's tests hold (#492), read only, beside the runner's; each query is bounded by dbt_runner's statement_timeout (15 min)
     dbt_contracts = BashOperator(
         **dbt_task("dbt_contracts", "test --select path:tests/contracts", 30, read_only=True)
+    )
+    # C1, C33 and C34 (#1482), the tests that read labelled data, as the nightly test identity pgdt_verify_ro through pgdt_read, never as dbt_runner
+    BashOperator(
+        **dbt_task("dbt_label_contracts", "test --select tag:label_tests", 30, read_only=True, target=VERIFY_READ_TARGET)
     )
     # every source's age against its freshness block (#1642), daily, read only; each errored partition is reported to the metrics store (#1816),
     # and the task is red only for a fault of the pipeline

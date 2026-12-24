@@ -1,10 +1,10 @@
 version: 2
 
 # Checks that a legacy relation of validation is covered by its successor before a migration drops it (#1249). They read labelled data, so they sit
-# under label_contracts/ and inherit its tag label_tests and its ci_read-only enablement (dbt_project.yml). They are not contracts and replace none.
+# under label_contracts/ and inherit its tag label_tests and its enablement for ci_read and verify_read alone (dbt_project.yml). They are not contracts and replace none.
 data_tests:
   - name: legacy_lt_truth_ts_is_covered_by_flow_measured
     description: >-
       Retirement check for the legacy series validation.lt_truth_ts (#1249): every device and hour it holds is in public_data.flow_measured (TEPCO)
       with a flow equal within 0.001 MW. Must pass on the warehouse of record before the migration that drops the legacy table is approved. Reads
-      labelled data as pgdt_read (target ci_read).
+      labelled data as pgdt_read (targets ci_read and verify_read).

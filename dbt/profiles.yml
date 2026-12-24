@@ -15,8 +15,8 @@
 # macros/guards.sql lets the ci target run `dbt test` alone, never storing failures.
 # A fourth target, ci_read, is the test identity of the tests that read labelled data (dbt/tests/label_contracts/, tag label_tests; #1230): the
 # same login and connection as ci, and the role pgdt_read set on every connection (dbt-postgres's `role`, SET ROLE), so its tests run with the
-# read layer's privileges and never the transform role's. `dbt test --target ci_read --select tag:label_tests`; no other target has those tests
-# (dbt_project.yml enables them for ci_read alone). macros/guards.sql holds it to `dbt test`, never storing failures, as pgdt_read on the copy.
+# read layer's privileges and never the transform role's. `dbt test --target ci_read --select tag:label_tests`; only it and verify_read, its twin on the
+# warehouse of record (below), have those tests (dbt_project.yml). macros/guards.sql holds it to `dbt test`, never storing failures, as pgdt_read on the copy.
 # A fifth target, lake (#1400, decision 0081 point 2), is dbt-duckdb, not Postgres: an in-memory DuckDB that attaches the Iceberg REST catalog
 # (Polaris, the catalog `pgdt`) read-only as `lakehouse`, with the endpoint and the credential of PyIceberg's own settings (the default catalog's
 # PYICEBERG_CATALOG__DEFAULT__URI and __CREDENTIAL, client_id:client_secret, which the scenario job reads too), and attaches the publication database
@@ -70,6 +70,22 @@ pgdt:
       password: ""
       dbname: "{{ env_var('DBT_DBNAME') }}"
       schema: dbt_ci
+      threads: 1
+      retries: 5
+    # verify_read is ci_read's twin on the warehouse of record (#1482): the nightly pgdt_verify's dbt_label_contracts runs `dbt test --target verify_read
+    # --select tag:label_tests` as the nightly test identity pgdt_verify_ro (migrate_202612241900), with pgdt_read set as the session's role. The host,
+    # port and database are the prod target's variables; the password is that login's, which the task reads from its file into DBT_ENV_SECRET_PASSWORD
+    # (orchestration/pgdt_pins.py, DBT_SECRETS). macros/guards.sql holds it to `dbt test`, never storing failures, as pgdt_read on a read-only session of
+    # the pinned warehouse, inside pgdt_verify.
+    verify_read:
+      type: postgres
+      host: "{{ env_var('DBT_HOST', '127.0.0.1') }}"
+      port: "{{ env_var('DBT_PORT') | as_number }}"
+      user: pgdt_verify_ro
+      role: pgdt_read
+      password: "{{ env_var('DBT_ENV_SECRET_PASSWORD') }}"
+      dbname: "{{ env_var('DBT_DBNAME') }}"
+      schema: dbt_verify
       threads: 1
       retries: 5
     lake:

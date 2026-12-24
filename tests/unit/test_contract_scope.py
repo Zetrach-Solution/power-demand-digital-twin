@@ -119,11 +119,11 @@ def test_the_modules_a_state_contract_calls_are_found_in_its_source_and_the_ones
     assert not inputs & {"web/", "dt/api/app.py"}
 
 
-def test_a_new_import_in_a_state_section_widens_the_inputs_without_anyone_editing_a_list(tmp_path):
+def test_a_new_import_in_a_state_section_widens_the_inputs_without_anyone_editing_a_list(state, tmp_path):
     (tmp_path / "governance").mkdir()
     (tmp_path / "governance" / "m1.py").write_text("import m2" + chr(10), encoding="utf-8")
     (tmp_path / "governance" / "m2.py").write_text("x = 1" + chr(10), encoding="utf-8")
-    src = chr(10).join(["# C1 a", "import m1 as _m", "check('C1', True)", "# C16 b", "import other", "check('C16', True)", "# end of contracts", ""])
+    src = chr(10).join(["# C14 a", "import m1 as _m", "check('C14', True)", "# C16 b", "import other", "check('C16', True)", "# end of contracts", ""])
     assert cs.state_inputs(src, tmp_path) == {"governance/m1.py", "governance/m2.py"}
 
 
