@@ -582,6 +582,36 @@ Marquez; one DAG alone to that DAG's `pgdt_pins.enable(dag)`. A red `dag_states`
 Fix the provider's config, transport or namespace in git, then deploy; never a hand edit on the host. The next morning's run that
 reaches Marquez sends no gauge, and the series expires a day after the last one.
 
+## PgdtMigrationDrift
+
+### Meaning
+
+A migration target's Flyway schema history (`warehouse`, or `pub` for pgdt_pub) holds a migration in a state other than `Success`,
+`Baseline` or `Below Baseline`, measured against the migration files of the release tag the clone is at. `pending` is a file the
+database has not applied, `failed` one whose run stopped, `missing` an applied version with no file, `future` a database ahead of the
+release. `pgdt_verify`'s task `migration_state` runs `db/flyway/migrate.py --target <t> --report info` each morning, on a read-only
+session, and sends one gauge per target and state (`pgdt.migration_drift.<target>.<state>`). The usual cause is a failed `Flyway migrate`
+step of `promote.yml`'s `deploy` job: the clone has moved to the new tag, and the schema has not.
+
+### Impact
+
+A `ticket` of `data-platform`, one issue per target and state. The DAGs run the new tag's code against the old schema, so tonight's
+tasks may fail or write against tables they do not expect. The task stays green, so a failure of `pgdt_verify` itself still opens its
+own issue.
+
+### Diagnosis
+
+The log of the task `migration_state` names each drifted version (`drift: warehouse <version> Pending`). As `pgdt-svc`, from the clone,
+`db/flyway/migrate.py --target <t> info` prints Flyway's table of every version and its state (the launcher is the module docstring's).
+The failed `deploy` job's log in GitHub Actions shows the step that stopped and Flyway's error.
+
+### Mitigation
+
+Fix the migration through a pull request, then re-run the failed jobs of the release (RUNBOOK, "Deploying to an ESI account"), or run
+`promote.yml rollback` to the previous tag. A change already applied is changed by a new expand-only migration, never by editing the
+old file. Never edit `flyway_schema_history` by hand. The next morning's check that finds no drift sends no gauge, and the series
+expires a day after the last one.
+
 ## PgdtSourceStale
 
 ### Meaning

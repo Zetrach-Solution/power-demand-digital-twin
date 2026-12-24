@@ -439,6 +439,14 @@ groups:
         annotations:
           summary: "Marquez on pgdt-svc holds no run of the Airflow DAG {{ $labels.dag_id }}'s newest finished run: check the OpenLineage provider's config, transport and namespace in git, then deploy; never a hand edit on the host"
           runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtlineagenotreceived"
+      # #2061: a migration target whose Flyway history is not the release's (a migration pending, failed, missing...), a gauge each morning
+      # (db/flyway/migrate.py --report info, pgdt_verify's task migration_state; ttl 26h). One issue per target and state; the task stays green.
+      - alert: PgdtMigrationDrift
+        expr: max by (target, state) (pgdt_migration_drift) == 1
+        labels: {severity: ticket, team: data-platform, service: "{{ $labels.target }}"}
+        annotations:
+          summary: "the {{ $labels.target }} database on pgdt-svc holds a Flyway migration in the state {{ $labels.state }}, not as its release declares: re-run the failed deploy job, or add a new expand-only migration; never a hand edit of flyway_schema_history"
+          runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmigrationdrift"
 
   # Every partition dbt source freshness holds past its error threshold (#1816; data-observability alerting per partition, apart from the
   # job-failure alerts above): pgdt_verify's task source_freshness sends one gauge per source, utility and period each night

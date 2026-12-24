@@ -1,6 +1,7 @@
 """pgdt_verify: PGDT's verification chain, read-only, run daily at 05:00 Tokyo time (IWA-120).
 
-Eight tasks. Three run in order, and a red task skips the ones after it; dbt_contracts, dbt_label_contracts, source_freshness, host_drift and dag_states run beside them. They run the clone
+Nine tasks. Three run in order, and a red task skips the ones after it; dbt_contracts, dbt_label_contracts, source_freshness, host_drift, dag_states and
+migration_state run beside them. They run the clone
 at the release tag the deploy put it at (RUNBOOK, "The clone of an ESI account"), whose `orchestration/dags` is Airflow's DAG bundle;
 no task moves the clone.
 
@@ -40,6 +41,12 @@ each DAG whose newest finished run of the last 26 hours left no run in Marquez's
 own transport URL) is `no_lineage`, and PgdtLineageNotReceived opens one issue per DAG; with PGDT_LINEAGE=off nothing is judged. It is red
 only when Airflow's API, Marquez or git cannot be read. It never pauses, unpauses or triggers a DAG (a new DAG starts paused and a person
 unpauses it), and writes nothing to Marquez.
+**migration_state**, beside them: `db/flyway/migrate.py --target <t> --report info` (#2061), for the warehouse, then pgdt_pub (skipped when
+its setting has no value), through the launcher the release step uses. It reads Flyway's `info -outputType=json` on a read-only session and
+compares the database's schema history with the clone's migration files. Each target and state other than Success, Baseline or Below
+Baseline (a migration pending, failed, missing and the like) is one StatsD gauge, and the store's PgdtMigrationDrift opens one issue per
+target and state; the task stays green. It is red only when Flyway fails, its JSON cannot be read or the sender cannot be built. The fix is a
+deploy (re-run the failed `deploy` job) or a new expand-only migration; never a hand edit of `flyway_schema_history`.
 
 **How a night is judged.** By the run's state alone: Airflow's StatsD metrics carry it to the metrics store, whose `pgdt-airflow` rules open an
 issue for a failed run or for no success within the DAG's window (decision 0086, conf/observability/rules.yaml). The DAG sends nothing itself.
@@ -156,6 +163,9 @@ def step(task_id, script, minutes, role=None, shell=False):
 # nightly backup (02:00) and of working hours, when the gate runs. It reads and checks only; the digest
 # of the queue, the sessions and their contexts is the lead assistant's, not this DAG's.
 HEARTBEAT = "0 5 * * *"
+# governance/host_tasks.py's MIGRATE_LAUNCHER, copied: db/flyway/migrate.py has no __main__ guard (the entry-point hook), and a DAG file
+# imports nothing of governance/.
+MIGRATE_LAUNCHER = "import sys; sys.path.insert(0, sys.argv.pop(1)); import migrate; sys.exit(migrate.main(sys.argv[1:]))"
 
 with DAG(
     dag_id="pgdt_verify",
@@ -201,5 +211,12 @@ with DAG(
     # the live DAGs against git (#1892): each one missing, extra, paused or with no lineage in Marquez (#1960) is a gauge, and the task is
     # red only when Airflow, Marquez or git cannot be read
     step("dag_states", call("dt.publish.dag_states:main"), 5, shell=True)
+    # each migration target's Flyway history against the clone's files (#2061): each drifted state is a gauge, and the task is red only when
+    # Flyway, its JSON or the sender fails. Both targets run; the task's exit is the warehouse's unless pub's failed.
+    wh, pub = (
+        f'"{PYTHON}" -I -c "{MIGRATE_LAUNCHER}" db/flyway --target {t} --report info'
+        for t in ("warehouse", "pub")
+    )
+    step("migration_state", f"{{ {wh}; w=$?; {pub} && exit $w; }}", 5, shell=True)
     contracts >> golden >> verify
     enable(dag)
