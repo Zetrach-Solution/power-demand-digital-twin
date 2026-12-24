@@ -13,7 +13,7 @@
     "gen:api": "openapi-typescript ../dt/api/openapi.yaml -o src/data/schema.d.ts && node scripts/scenario-bounds.mjs",
     "dev": "vite --host 127.0.0.1 --port 18950 --strictPort",
     "fetch:glyphs": "node scripts/fetch-glyphs.mjs",
-    "build": "node scripts/fetch-glyphs.mjs && tsc --noEmit && vite build",
+    "build": "node scripts/fetch-glyphs.mjs && tsc -p tsconfig.build.json --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
