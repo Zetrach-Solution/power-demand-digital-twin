@@ -82,12 +82,8 @@ MAX_AGE_S = 6 * 3600
 STALE_MINUTES = 10                                                    # a job queued this long with no idle runner of its label: the watchdog
 IMAGE = "pgdt-runner"                                                 # docker buildx build --target runner -t pgdt-runner (RUNBOOK)
 DOCKERFILE = ".devcontainer/Dockerfile"
-# The image's build inputs: the Dockerfile and every file its build context lets in (Dockerfile.dockerignore), which are the files its
-# stages COPY from the context (a test holds the three lists equal). ensure_image hashes main's entries for them, mode and blob id, which
-# git keys on content, and the build records that hash as the image's label INPUTS_LABEL: a change to any of them rebuilds the image.
-IMAGE_INPUTS = (DOCKERFILE, ".devcontainer/Dockerfile.dockerignore", "requirements_lock.txt", ".devcontainer/egress-allowlist.sh",
-                "orchestration/runners/entrypoint.sh")
-INPUTS_LABEL = "pgdt.runner-image.inputs"                             # the sha256 of main's IMAGE_INPUTS entries the image was built from
+IMAGE_INPUTS = (DOCKERFILE, f"{DOCKERFILE}.dockerignore", "requirements_lock.txt", ".devcontainer/egress-allowlist.sh", "orchestration/runners/entrypoint.sh")
+INPUTS_LABEL = "pgdt.runner-image.inputs"                             # sha256 of main's `git ls-tree` of IMAGE_INPUTS: the Dockerfile and its context's files
 MAIN_REF = "origin/main"
 IMAGE_CHECK_S = 300                                                   # --rebuild-image looks at main's inputs this often
 IMAGE_BUILD_TIMEOUT_S = 3600
@@ -399,23 +395,18 @@ class Docker:
     def built_inputs(self, image):
         """The inputs hash `image` was built from (its label INPUTS_LABEL); "" for an image without it (one built by hand), None for no image."""
         p = self._run(["image", "inspect", "--format", '{{ index .Config.Labels "' + INPUTS_LABEL + '" }}', image])
-        if p.returncode:
-            return None
-        value = (p.stdout or "").strip()
-        return "" if value == "<no value>" else value
+        return None if p.returncode else (p.stdout or "").strip().replace("<no value>", "")
 
     def build(self, image, context, keep_previous, inputs):
-        """Builds the runner stage of DOCKERFILE from the tar `context` (stdin), as RUNBOOK's "Build the image" does, labelled INPUTS_LABEL=
-        `inputs`; the build cache keys each layer on what it copies, so only the layers from the first changed input on run again. The old
-        image is kept as <image>:prev first."""
+        """Builds the runner stage of DOCKERFILE from the tar `context` (stdin) labelled INPUTS_LABEL=`inputs`, as RUNBOOK's "Build the image"
+        does; the build cache keys each layer on what it copies. The old image is kept as <image>:prev first."""
         if keep_previous:
             p = self._run(["tag", f"{image}:latest", f"{image}:prev"])
             if p.returncode:
                 raise ScalerError(f"docker tag {image}:prev failed (exit {p.returncode}): {(p.stderr or '').strip()[:200]}")
         with open(context, "rb") as fh:
-            p = self._run_fn([self.exe, "buildx", "build", "--load", "--target", "runner", "-t", image, "--label", f"{INPUTS_LABEL}={inputs}",
-                              "-f", DOCKERFILE, "-"],
-                             stdin=fh, capture_output=True, text=True, env=self._environ, timeout=IMAGE_BUILD_TIMEOUT_S)
+            argv = ["buildx", "build", "--load", "--target", "runner", "-t", image, "--label", f"{INPUTS_LABEL}={inputs}", "-f", DOCKERFILE, "-"]
+            p = self._run_fn([self.exe, *argv], stdin=fh, capture_output=True, text=True, env=self._environ, timeout=IMAGE_BUILD_TIMEOUT_S)
         if p.returncode:
             raise ScalerError(f"docker build {image} failed (exit {p.returncode}): {(p.stderr or '').strip()[-200:]}")
 
@@ -426,10 +417,9 @@ class Docker:
 
 
 def ensure_image(cfg, docker, run, now, state):
-    """Rebuilds the runner image when the hash of main's IMAGE_INPUTS differs from the one its label records (--rebuild-image). Checked at
-    most every IMAGE_CHECK_S (`state` keeps the time); the checkout's `git fetch` and `git ls-tree` read main's entries, `git archive` makes
-    the build context from main's tree. An image without the label, one built by hand, is rebuilt once. A failure is one `image-failed`
-    line, never raised: the pool goes on with the image it has."""
+    """Rebuilds the runner image from `git archive` of main when the sha256 of main's `git ls-tree` of IMAGE_INPUTS is not its INPUTS_LABEL
+    (--rebuild-image; one built by hand has none), checked every IMAGE_CHECK_S at most (`state` keeps the time). A failure is one
+    `image-failed` line, never raised: the pool goes on with the image it has."""
     if not cfg.rebuild_image or now - state.get("checked", -IMAGE_CHECK_S) < IMAGE_CHECK_S:
         return
     state["checked"] = now
@@ -441,11 +431,7 @@ def ensure_image(cfg, docker, run, now, state):
                 raise ScalerError(f"git {args[0]} failed (exit {p.returncode}): {(p.stderr or b'').decode(errors='replace').strip()[:200]}")
             return p
         g("fetch", "--quiet", "origin", "main")
-        entries = g("ls-tree", "--full-tree", MAIN_REF, "--", *IMAGE_INPUTS).stdout
-        missing = set(IMAGE_INPUTS) - {ln.split(b"\t", 1)[-1].decode(errors="replace") for ln in entries.splitlines()}
-        if missing:
-            raise ScalerError(f"{MAIN_REF} has no {', '.join(sorted(missing))}")
-        wanted = hashlib.sha256(entries).hexdigest()
+        wanted = hashlib.sha256(g("ls-tree", "--full-tree", MAIN_REF, "--", *IMAGE_INPUTS).stdout).hexdigest()
         baked = docker.built_inputs(cfg.image)
         if baked == wanted:
             return

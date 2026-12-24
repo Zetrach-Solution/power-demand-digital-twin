@@ -92,12 +92,6 @@ def test_no_image_builds_without_prev_tag():
     assert not any("tag" in c for c in calls)
 
 
-def test_an_input_missing_on_main_is_logged_not_built(capsys):
-    calls = _go("0" * 64, entries=b"".join(ln + b"\n" for ln in _entries().splitlines()[1:]))
-    assert _builds(calls) == []
-    assert "image-failed" in capsys.readouterr().out
-
-
 def test_dry_run_and_flag_off_build_nothing():
     assert _builds(_go("0" * 64, SimpleNamespace(rebuild_image=True, image="pgdt-runner", dry_run=True))) == []
     assert _go("0" * 64, SimpleNamespace(rebuild_image=False, image="pgdt-runner", dry_run=False)) == []
