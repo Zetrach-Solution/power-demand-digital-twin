@@ -1,4 +1,4 @@
-"""dt/publish/retention.py, the DAG pgdt_record_retention and migrate_pub_202612242000 (#1974): record retention of the publication database.
+"""dt/publish/retention.py, the DAG pgdt_record_retention and migrate_pub_202612242100 (#1974): record retention of the publication database.
 
 On fixtures, through a fake dt/db session that keeps the access log in memory and answers the task's statements: the batching, the cutoff,
 idempotence, the period read from the table's meta, and the refusal of another role. The DAG's task, its environment and its failure without
@@ -178,7 +178,7 @@ def test_the_task_takes_dt_dbs_dsn_route_for_pub_retention_and_a_dsn_of_another_
 
 # ---- the migration, as text ------------------------------------------------------------------------------------------------------------------
 
-MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612242000_retention_role.sql"
+MIGRATION = REPO / "db" / "pub" / "migrate_pub_202612242100_retention_role.sql"
 SQL = MIGRATION.read_text(encoding="utf-8")
 FLAT = " ".join("\n".join(line.split("--")[0] for line in SQL.splitlines()).split())
 
@@ -187,9 +187,9 @@ def test_the_migration_is_the_newest_of_both_databases_and_grants_exactly_what_g
     sys.path.insert(0, str(REPO / "db" / "pub"))
     import apply_pub
 
-    assert apply_pub.version_of(MIGRATION) == "pub_202612242000" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
+    assert apply_pub.version_of(MIGRATION) == "pub_202612242100" == [apply_pub.version_of(p) for p in apply_pub.files()][-1]
     versions = [int(v) for p in REPO.joinpath("db").rglob("migrate_*.sql") for v in re.findall(r"(?<!\d)(2026\d{8})(?!\d)", p.name)]
-    assert versions.count(202612242000) == 1 and max(v for v in versions if v < 202612242000) == 202612241900
+    assert versions.count(202612242100) == 1 and max(v for v in versions if v < 202612242100) == 202612242000   # migrate_202612242000 (#1965)
     assert FLAT.index("current_database() <> 'pgdt_pub'") < FLAT.index("CREATE ROLE pub_retention LOGIN NOINHERIT;")
     assert re.findall(r"(?<=; )GRANT ([^;]+);", FLAT[FLAT.index("SET ROLE pub_owner;"):FLAT.index("RESET ROLE;")]) == [
         "CONNECT ON DATABASE pgdt_pub TO pub_retention", "USAGE ON SCHEMA metadata TO pub_retention",

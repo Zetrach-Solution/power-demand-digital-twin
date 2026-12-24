@@ -1,4 +1,4 @@
--- migrate_pub_202612242000: the retention task's role (issue #1974, parent #1314; the project lead's ruling of 2026-12-24 on #1314, decision 0055)
+-- migrate_pub_202612242100: the retention task's role (issue #1974, parent #1314; the project lead's ruling of 2026-12-24 on #1314, decision 0055)
 --
 -- Hand-written. The DAG pgdt_record_retention runs dt/publish/retention.py daily: it deletes the access log's rows older than the period of
 -- metadata.access_log (the table's `retention` meta in dbt/models/published/metadata.yml). It logs in as this role, and refuses any other current_user.
@@ -23,16 +23,16 @@
 DO $$
 BEGIN
   IF current_database() <> 'pgdt_pub' THEN
-    RAISE EXCEPTION 'migrate_pub_202612242000 refuses to run in database %: it runs only in pgdt_pub', current_database();
+    RAISE EXCEPTION 'migrate_pub_202612242100 refuses to run in database %: it runs only in pgdt_pub', current_database();
   END IF;
   IF to_regclass('metadata.access_log') IS NULL THEN
-    RAISE EXCEPTION 'migrate_pub_202612242000: metadata.access_log does not exist';
+    RAISE EXCEPTION 'migrate_pub_202612242100: metadata.access_log does not exist';
   END IF;
   IF to_regclass('metadata.access_log_at') IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_pub_202612242000: the index metadata.access_log_at already exists';
+    RAISE EXCEPTION 'migrate_pub_202612242100: the index metadata.access_log_at already exists';
   END IF;
   IF NOT has_database_privilege('pub_owner', current_database(), 'CONNECT WITH GRANT OPTION') THEN
-    RAISE EXCEPTION 'migrate_pub_202612242000: pub_owner cannot grant CONNECT; the database owner runs GRANT CONNECT ON DATABASE pgdt_pub TO pub_owner WITH GRANT OPTION first';
+    RAISE EXCEPTION 'migrate_pub_202612242100: pub_owner cannot grant CONNECT; the database owner runs GRANT CONNECT ON DATABASE pgdt_pub TO pub_owner WITH GRANT OPTION first';
   END IF;
 END $$;
 
@@ -44,7 +44,7 @@ BEGIN
   END IF;
 END $$;
 COMMENT ON ROLE pub_retention IS
-  'The DAG pgdt_record_retention (dt/publish/retention.py): deletes metadata.access_log rows past their period. No password in the repository. migrate_pub_202612242000.';
+  'The DAG pgdt_record_retention (dt/publish/retention.py): deletes metadata.access_log rows past their period. No password in the repository. migrate_pub_202612242100.';
 
 SET ROLE pub_owner;
 SET LOCAL lock_timeout = '10s';
@@ -65,49 +65,49 @@ DECLARE
   bad text;
 BEGIN
   IF (SELECT pg_get_indexdef('metadata.access_log_at'::regclass)) NOT LIKE '%ON metadata.access_log USING btree (at)' THEN
-    RAISE EXCEPTION 'migrate_pub_202612242000: the index metadata.access_log_at is not on (at)';
+    RAISE EXCEPTION 'migrate_pub_202612242100: the index metadata.access_log_at is not on (at)';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pub_retention' AND rolcanlogin AND NOT rolinherit AND NOT rolsuper AND NOT rolcreatedb
                    AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls) THEN
-    RAISE EXCEPTION 'migrate_pub_202612242000: pub_retention is not a plain LOGIN NOINHERIT role';
+    RAISE EXCEPTION 'migrate_pub_202612242100: pub_retention is not a plain LOGIN NOINHERIT role';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_policies WHERE 'pub_retention' = ANY (roles)) THEN
-    RAISE EXCEPTION 'migrate_pub_202612242000: a policy names pub_retention';
+    RAISE EXCEPTION 'migrate_pub_202612242100: a policy names pub_retention';
   END IF;
   IF NOT (has_database_privilege('pub_retention', current_database(), 'CONNECT') AND has_schema_privilege('pub_retention', 'metadata', 'USAGE')
           AND has_table_privilege('pub_retention', 'metadata.access_log', 'DELETE')) THEN
-    RAISE EXCEPTION 'migrate_pub_202612242000: pub_retention cannot connect, use metadata or delete from the access log';
+    RAISE EXCEPTION 'migrate_pub_202612242100: pub_retention cannot connect, use metadata or delete from the access log';
   END IF;
   -- the exact columns it reads
   IF (SELECT string_agg(column_name::text, ',' ORDER BY column_name::text) FROM information_schema.columns
        WHERE table_schema = 'metadata' AND table_name = 'access_log' AND has_column_privilege('pub_retention', 'metadata.access_log', column_name::text, 'SELECT'))
        IS DISTINCT FROM 'at,entry_id' THEN
-    RAISE EXCEPTION 'migrate_pub_202612242000: pub_retention does not read exactly the columns this migration grants';
+    RAISE EXCEPTION 'migrate_pub_202612242100: pub_retention does not read exactly the columns this migration grants';
   END IF;
   -- nothing else: no other table-wide privilege, no INSERT or UPDATE, no CREATE, no other schema
   SELECT string_agg(p, ',') INTO bad FROM unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) p
    WHERE has_table_privilege('pub_retention', 'metadata.access_log', p);
   IF bad IS NOT NULL OR has_any_column_privilege('pub_retention', 'metadata.access_log', 'INSERT,UPDATE,REFERENCES')
      OR has_schema_privilege('pub_retention', 'metadata', 'CREATE') OR has_database_privilege('pub_retention', current_database(), 'CREATE,TEMPORARY') THEN
-    RAISE EXCEPTION 'migrate_pub_202612242000: pub_retention holds more than this migration grants (%)', coalesce(bad, 'a column, schema or database privilege');
+    RAISE EXCEPTION 'migrate_pub_202612242100: pub_retention holds more than this migration grants (%)', coalesce(bad, 'a column, schema or database privilege');
   END IF;
   SELECT string_agg(s, ',') INTO bad FROM unnest(ARRAY['pub', 'pub_internal', 'scenario', 'tenancy']) s WHERE has_schema_privilege('pub_retention', s, 'USAGE');
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_pub_202612242000: pub_retention may use another schema (%)', bad;
+    RAISE EXCEPTION 'migrate_pub_202612242100: pub_retention may use another schema (%)', bad;
   END IF;
   -- migrate_pub_007's: the gate's log role still inserts only, and no API role reaches the log
   IF NOT has_table_privilege('pub_log_w', 'metadata.access_log', 'INSERT') THEN
-    RAISE EXCEPTION 'migrate_pub_202612242000: pub_log_w lost INSERT on metadata.access_log';
+    RAISE EXCEPTION 'migrate_pub_202612242100: pub_log_w lost INSERT on metadata.access_log';
   END IF;
   SELECT string_agg(p, ',') INTO bad FROM unnest(ARRAY['SELECT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) p
    WHERE has_table_privilege('pub_log_w', 'metadata.access_log', p);
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_pub_202612242000: pub_log_w holds % on metadata.access_log', bad;
+    RAISE EXCEPTION 'migrate_pub_202612242100: pub_log_w holds % on metadata.access_log', bad;
   END IF;
   SELECT string_agg(r || ':' || p, ',') INTO bad FROM unnest(ARRAY['pub_api_ro', 'pub_api_internal', 'pub_scenario_w', 'pub_scenario_runner']) r,
          unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
    WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) AND has_table_privilege(r, 'metadata.access_log', p);
   IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_pub_202612242000: an API role can reach metadata.access_log: %', bad;
+    RAISE EXCEPTION 'migrate_pub_202612242100: an API role can reach metadata.access_log: %', bad;
   END IF;
 END $$;

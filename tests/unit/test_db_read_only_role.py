@@ -152,7 +152,7 @@ def test_the_dsn_file_roles_are_the_read_only_role_the_engine_and_retention_and_
     assert not set(client.DSN_FILE_ROLES) & set(client.ROLES)
     sql = (REPO / "db" / "migrate_080_engine_role.sql").read_text(encoding="utf-8")
     assert f"CREATE ROLE {client.ENGINE_ROLE} LOGIN" in sql
-    pub = (REPO / "db" / "pub" / "migrate_pub_202612242000_retention_role.sql").read_text(encoding="utf-8")
+    pub = (REPO / "db" / "pub" / "migrate_pub_202612242100_retention_role.sql").read_text(encoding="utf-8")
     assert f"CREATE ROLE {client.RETENTION_ROLE} LOGIN NOINHERIT;" in pub
 
 

@@ -95,7 +95,7 @@ roles:
              scenario.scenario_result_kpi, scenario.scenario_result_hourly]
     insert: [scenario.scenario_result_kpi, scenario.scenario_result_hourly]
     update: {scenario.scenario_run: [status, updated_at, dag_run_id, error, base_build]}   # column-level UPDATE, and only these five (base_build: migrate_pub_202612231900)
-  pub_retention:       # the DAG pgdt_record_retention (dt/publish/retention.py, migrate_pub_202612242000): deletes the access log's rows past their period;
+  pub_retention:       # the DAG pgdt_record_retention (dt/publish/retention.py, migrate_pub_202612242100): deletes the access log's rows past their period;
     login: true        # nothing else
     usage: [metadata]
     select: [{metadata.access_log: [entry_id, at]}]   # column-level SELECT

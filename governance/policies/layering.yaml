@@ -185,6 +185,12 @@ schemas:
           not lab_database, and the connection is the insert-only role pub_log_w (no SELECT, UPDATE or DELETE; the module
           refuses any other role by asking current_user before it writes). The write is the API's own audit trail; nothing
           else in dt.api writes.
+      - who: dt.publish.retention
+        writes: metadata.access_log
+        why: >
+          #1974 (decision 0055): record retention deletes the access log's rows past the period of the table's retention
+          meta, in the pgdt_pub database, as the login pub_retention (SELECT of entry_id and at, and DELETE, on this one
+          table; the module refuses any other role by asking current_user first). It inserts and updates nothing.
 
   scenario:
     role: registry

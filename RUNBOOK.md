@@ -4866,7 +4866,7 @@ refuses, before it writes, a missing or malformed definition, a roster the rule 
 a map scale the rule refuses. The lake is the one store of the result: dbt's step 6 of the publication build serves it into `pub.station_headroom`,
 `pub.headroom_load`, `pub.headroom_flags` and the map's two build definitions ("Building pub.key_number, ... with dbt", #1671).
 
-### Record retention (pub_retention, migrate_pub_202612242000)
+### Record retention (pub_retention, migrate_pub_202612242100)
 
 The daily DAG `pgdt_record_retention` (04:20 Asia/Tokyo, outside the warehouse writers' pool) enforces the project lead's ruling of 2026-12-24 on #1314
 for the publication database's access log. Its one task, `pub_retention` (`dt.publish.retention.main`), runs as the login `pub_retention`,

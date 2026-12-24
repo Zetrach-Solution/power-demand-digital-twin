@@ -2,11 +2,11 @@
 
 One task, **pub_retention**, daily: dt/publish/retention.py deletes the access log's rows older than the period of metadata.access_log, read from
 the table's `retention` meta (dbt/models/published/metadata.yml), in batches that each commit on their own. It runs as pub_retention
-(db/pub/migrate_pub_202612242000_retention_role.sql), over the DSN in the file the host setting PGDT_PUB_RETENTION_DSN_FILE names, which dt/db
+(db/pub/migrate_pub_202612242100_retention_role.sql), over the DSN in the file the host setting PGDT_PUB_RETENTION_DSN_FILE names, which dt/db
 reads in the task's own process (dt/db/client.py, DSN_FILE_ROLES): with the setting unset the task fails, naming it. It writes no warehouse
 table, so it runs outside the warehouse writers' pool.
 
-Retire condition: when pgdt_pub runs on a managed PostgreSQL service whose scheduled jobs (pg_cron, or the platform's own) run the batched
+Retire condition: when the publication database runs on a managed PostgreSQL service whose scheduled jobs (pg_cron, or the platform's own) run the batched
 deletion as pub_retention, the job moves there and this DAG goes.
 """
 

@@ -24,12 +24,12 @@ FLAT = " ".join(CODE.split())
 
 
 def test_the_version_is_the_newest_of_both_databases_and_flyway_takes_it():
-    # a later migration's pull request bounds this to the versions below its own: pub_202612242000 (#1974) came after it
-    assert apply_pub.version_of(FILE) == "pub_202612241700" == [v for v in (apply_pub.version_of(p) for p in apply_pub.files()) if v < "pub_202612242000"][-1]
+    # a later migration's pull request bounds this to the versions below its own: pub_202612242100 (#1974) came after it
+    assert apply_pub.version_of(FILE) == "pub_202612241700" == [v for v in (apply_pub.version_of(p) for p in apply_pub.files()) if v < "pub_202612242100"][-1]
     versions = [int(v) for p in REPO.joinpath("db").rglob("migrate_*.sql") for v in re.findall(r"(?<!\d)(2026\d{8})(?!\d)", p.name)]
     assert versions.count(202612241700) == 1 and max(v for v in versions if v < 202612241700) == 202612241600   # migrate_202612241600, the newest on main when written
     above = [p.name for p in migrate.files_above_baseline("pub")]
-    assert above[above.index(FILE.name) + 1] == "migrate_pub_202612242000_retention_role.sql" and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
+    assert above[above.index(FILE.name) + 1] == "migrate_pub_202612242100_retention_role.sql" and migrate.TARGETS["pub"]["pattern"].match(FILE.name)
 
 
 def test_it_runs_only_in_pgdt_pub_once_and_refuses_a_backfill_the_stored_series_contradict():

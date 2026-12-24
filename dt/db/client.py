@@ -114,7 +114,7 @@ READ_ONLY_DSN_SETTING = "PGDT_CI_RO_DSN_FILE"
 # The estimate's writer (db/migrate_080_engine_role.sql): pipelines/persist_stage2_fy2024.py as pgdt_pipeline's estimate task runs it.
 ENGINE_ROLE = "pgdt_engine"
 ENGINE_DSN_SETTING = "PGDT_ENGINE_DSN_FILE"
-# The publication database's record retention (db/pub/migrate_pub_202612242000_retention_role.sql): dt/publish/retention.py as the DAG
+# The publication database's record retention (db/pub/migrate_pub_202612242100_retention_role.sql): dt/publish/retention.py as the DAG
 # pgdt_record_retention runs it.
 RETENTION_ROLE = "pub_retention"
 RETENTION_DSN_SETTING = "PGDT_PUB_RETENTION_DSN_FILE"

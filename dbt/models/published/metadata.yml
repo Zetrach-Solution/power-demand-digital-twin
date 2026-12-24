@@ -60,7 +60,7 @@ sources:
           - {name: producer, data_type: text, description: "The script that produced the row, and its git sha."}
           - {name: duration_ms, data_type: integer, description: "How long the check ran, in milliseconds."}
       - name: access_log
-        description: "One row per request to the API, written by the gate through the insert-only role pub_log_w and never updated (migrate_pub_001, migrate_pub_007). No role of the API reads it; record retention deletes a row past its period (migrate_pub_202612242000). The release snapshot leaves its rows out (db/pub/make_snapshot.py)."
+        description: "One row per request to the API, written by the gate through the insert-only role pub_log_w and never updated (migrate_pub_001, migrate_pub_007). No role of the API reads it; record retention deletes a row past its period (migrate_pub_202612242100). The release snapshot leaves its rows out (db/pub/make_snapshot.py)."
         config:    # pgdt_pub's catalogue holds its row
           meta:
             sensitivity: null

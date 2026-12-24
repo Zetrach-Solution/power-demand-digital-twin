@@ -9,7 +9,7 @@ A member's scenario runs are not touched here: the ruling starts their period wh
 and no trigger pgdt_pub can read has been approved (docs/security/retention_schedule.md, follow-up (f)).
 
 The period is the table's `retention` meta in dbt/models/published/metadata.yml, the one source of a period: nothing is typed here. The cutoff is
-the database's now(), read once, less that period. The task reaches pgdt_pub only through dt/db, as `pub_retention` (migrate_pub_202612242000)
+the database's now(), read once, less that period. The task reaches pgdt_pub only through dt/db, as `pub_retention` (migrate_pub_202612242100)
 over the DSN in the file the host setting PGDT_PUB_RETENTION_DSN_FILE names (dt/db/client.py, DSN_FILE_ROLES), and refuses a session that is
 any other role.
 """

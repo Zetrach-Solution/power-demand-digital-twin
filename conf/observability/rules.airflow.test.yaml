@@ -119,7 +119,7 @@ tests:
         eval_time: 5m
         exp_samples:
           - labels: '{}'
-            value: 22
+            value: 23
       - expr: 'pgdt:airflow_dag_success_window:seconds{dag_id=~"pgdt_verify|pgdt_check_results"}'
         eval_time: 5m
         exp_samples:

@@ -60,11 +60,11 @@ def end_state(g=GRANTS):
     for role, spec in g["roles"].items():
         # column-level UPDATE is the scenario runner's, of a run's progress (migrate_pub_202612152230), the scenario writer's, of a run's name
         # (migrate_pub_202612231700), and the build role's, of the station roster's columns (migrate_pub_202612221500 and 202612222000); DELETE is the
-        # build role's and retention's alone (migrate_pub_202612242000)
+        # build role's and retention's alone (migrate_pub_202612242100)
         allowed = ({"login", "usage", "select", "insert"} | ({"update"} if role in ("pub_scenario_runner", "pub_scenario_w", "pub_build_w") else set())
                    | ({"delete"} if role in ("pub_build_w", "pub_retention") else set()))
         assert not set(spec) - allowed, role
-        # column-level SELECT, {table: [columns]} as `update` takes it, is the scenario runner's (migrate_pub_202612211300) and retention's (202612242000)
+        # column-level SELECT, {table: [columns]} as `update` takes it, is the scenario runner's (migrate_pub_202612211300) and retention's (202612242100)
         # alone: the table is listed, its columns kept apart
         columns = {t: cs for rel in spec.get("select", []) if isinstance(rel, dict) for t, cs in rel.items()}
         assert not columns or role in ("pub_scenario_runner", "pub_retention"), role
@@ -93,7 +93,7 @@ def end_state(g=GRANTS):
     assert not {"validation_tier", "rank_eligible_strict"} & set(out["pub_scenario_runner"]["columns"]["pub_internal.station_internal"])
     assert g["roles"]["pub_scenario_runner"]["update"] == {"scenario.scenario_run": ["status", "updated_at", "dag_run_id", "error", "base_build"]}   # base_build: 202612231900
     assert all("scenario" not in out[r]["usage"] for r in out if r not in ("pub_scenario_w", "pub_scenario_runner"))
-    # retention (migrate_pub_202612242000): reads the two columns its rule needs and deletes the log's rows; inserts and updates nothing
+    # retention (migrate_pub_202612242100): reads the two columns its rule needs and deletes the log's rows; inserts and updates nothing
     assert out["pub_retention"] == {"usage": ["metadata"], "select": ["metadata.access_log"], "insert": [],
                                     "columns": {"metadata.access_log": ["entry_id", "at"]}}
     assert "update" not in g["roles"]["pub_retention"] and g["roles"]["pub_retention"]["delete"] == ["metadata.access_log"]
@@ -365,7 +365,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
                                                                       "pub_202612230300", "pub_202612230400", "pub_202612230500", "pub_202612230600",
                                                                       "pub_202612230800", "pub_202612230900", "pub_202612231301", "pub_202612231500",
                                                                       "pub_202612231700", "pub_202612231900", "pub_202612232100", "pub_202612232330",
-                                                                      "pub_202612241500", "pub_202612241700", "pub_202612242000"]
+                                                                      "pub_202612241500", "pub_202612241700", "pub_202612242100"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():
