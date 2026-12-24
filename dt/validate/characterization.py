@@ -30,7 +30,12 @@ What the baseline run records (`pin`):
   detail in `invariants/<name>.json`;
 - the tags `characterization_baseline=true`, `known_failure_<name>=<issue>` for each invariant the champion already fails, `git_sha`,
   `dbt_manifest_sha256`, the harness's `kpi_set`, `evaluation_protocol` and `evaluation_set_digest`, and the evaluation set's
-  `evaluation_set`, `evaluation_set_version` and `evaluation_set_run_id` (`evaluation_set.tags`).
+  `evaluation_set`, `evaluation_set_version` and `evaluation_set_run_id` (`evaluation_set.tags`);
+- the evaluation files a later scoring reads from the run id alone (`log_evaluation_files`): the truth, the substations and the key map
+  under `evaluation/`, dbt's manifest and run results under `dbt/`, the truth and the substations also as input datasets with full-content
+  digests, and the tags `dbt_run_results_sha256` and `key_map_sha256`. `python -m dt baseline attach RUN --truth T --substations S
+  [--key-map M] --manifest F --run-results R` logs them to a baseline pinned without them, only when they are its own (`attach`);
+  `evaluation_files` downloads them and checks every digest again.
 
 A candidate records the invariants and the golden samples in its own run with `characterize`. `compare` finds the regressions: an invariant
 that passed on the baseline and fails, and, for a change claimed byte-identical, any difference from the golden samples, exactly. A known
@@ -85,6 +90,21 @@ KNOWN_FAILURE = "known_failure_"
 SAMPLES = "golden_samples"
 AGGREGATES_FILE = "golden/aggregates.json"
 FIELDS = ("net", "gross", "pv")
+# the evaluation files (`log_evaluation_files`): artifact folder -> {argument: file}; EVALUATION is also the input datasets' context
+EVALUATION, DBT = "evaluation", "dbt"
+FILES = {
+    EVALUATION: {
+        "truth": "truth.parquet",
+        "substations": "substations.parquet",
+        "key_map": "key_map.parquet",
+    },
+    DBT: {"manifest": "manifest.json", "run_results": "run_results.json"},
+}
+MANIFEST_TAG, RUN_RESULTS_TAG, KEY_MAP_TAG = (
+    "dbt_manifest_sha256",
+    "dbt_run_results_sha256",
+    "key_map_sha256",
+)
 
 
 def _governance(name):
@@ -258,7 +278,7 @@ def _log(net, gross, pv, substations, found, manifest_digest):
             {f"invariant_{inv.name}": float(inv.passed), f"invariant_{inv.name}_value": inv.value}
         )
         mlflow.log_dict(dataclasses.asdict(inv), f"invariants/{inv.name}.json")
-    mlflow.set_tag("dbt_manifest_sha256", manifest_digest)
+    mlflow.set_tag(MANIFEST_TAG, manifest_digest)
     with tempfile.TemporaryDirectory(prefix="golden_samples_") as tmp:
         for area, fields in samples(net, gross, pv, golden_sample(substations)).items():
             np.savez(pathlib.Path(tmp) / f"{area}.npz", **fields)
@@ -322,7 +342,188 @@ def pin(
         )
         mlflow.log_dict(aggregates, AGGREGATES_FILE)
         _log(net, gross, pv, substations, found, digest)
+        log_evaluation_files(
+            run.info.run_id,
+            truth,
+            substations,
+            key_map=key_map,
+            manifest_path=manifest_path,
+            run_results_path=run_results_path,
+        )
         return run.info.run_id
+
+
+# ---------------------------------------------------------------- the baseline's evaluation files
+
+
+def frame_digest(frame):
+    """A frame's full-content hash (its index, its column names and every value, `evaluation_mlflow._content_hash`), cut to
+    DIGEST_CHARS as `evaluation_set.digest` is: the digest of its input dataset."""
+    columns = (frame[c] for c in frame.columns)
+    return M._content_hash(frame.index.astype(str), frame.columns.astype(str), *columns)[
+        : M.DIGEST_CHARS
+    ]
+
+
+def _sha256(path):
+    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+
+
+def _logged_frames(run):
+    """{name: digest} of the run's input datasets of the context EVALUATION."""
+    from mlflow.utils.mlflow_tags import MLFLOW_DATASET_CONTEXT
+
+    inputs = run.inputs.dataset_inputs if run.inputs else []
+    return {
+        d.dataset.name: d.dataset.digest
+        for d in inputs
+        if any(t.key == MLFLOW_DATASET_CONTEXT and t.value == EVALUATION for t in d.tags)
+    }
+
+
+def log_evaluation_files(
+    run_id, truth, substations, *, key_map, manifest_path, run_results_path, client=None
+):
+    """Log what a scoring needs to the run `run_id`, which may be finished: the artifacts `evaluation/truth.parquet`,
+    `evaluation/substations.parquet` and, with a key map, `evaluation/key_map.parquet` (its columns utility, substation, key), and
+    `dbt/manifest.json` and `dbt/run_results.json`; the truth and the substations as input datasets of the context EVALUATION with their
+    full-content digests (`frame_digest`); the tags `dbt_manifest_sha256`, `dbt_run_results_sha256` and `key_map_sha256`."""
+    from mlflow import MlflowClient
+    from mlflow.data.pandas_dataset import from_pandas
+    from mlflow.entities import DatasetInput, InputTag
+    from mlflow.utils.mlflow_tags import MLFLOW_DATASET_CONTEXT
+
+    client = client or MlflowClient()
+    frames = {"truth": truth, "substations": substations}
+    with tempfile.TemporaryDirectory(prefix="evaluation_files_") as tmp:
+        root = pathlib.Path(tmp)
+        for folder in FILES:
+            (root / folder).mkdir()
+        for name, frame in frames.items():
+            frame.to_parquet(root / EVALUATION / FILES[EVALUATION][name])
+        if key_map is not None:
+            pd.DataFrame(
+                [(u, s, k) for (u, s), k in sorted(key_map.items())],
+                columns=["utility", "substation", "key"],
+            ).to_parquet(root / EVALUATION / FILES[EVALUATION]["key_map"], index=False)
+        for name, path in (("manifest", manifest_path), ("run_results", run_results_path)):
+            (root / DBT / FILES[DBT][name]).write_bytes(pathlib.Path(path).read_bytes())
+        client.log_artifacts(run_id, tmp)
+    context = [InputTag(key=MLFLOW_DATASET_CONTEXT, value=EVALUATION)]
+    datasets = [
+        DatasetInput(from_pandas(f, name=n, digest=frame_digest(f))._to_mlflow_entity(), context)
+        for n, f in frames.items()
+    ]
+    client.log_inputs(run_id, datasets=datasets)
+    client.set_tag(run_id, MANIFEST_TAG, _sha256(manifest_path))
+    client.set_tag(run_id, RUN_RESULTS_TAG, _sha256(run_results_path))
+    client.set_tag(run_id, KEY_MAP_TAG, ES.key_map_digest(key_map))
+
+
+def attach(
+    run_id, truth, substations, *, key_map=None, manifest_path, run_results_path, client=None
+):
+    """Log the evaluation files to a baseline pinned without them (`log_evaluation_files`), only when they are the run's: the
+    evaluation set's digest recomputed from the truth and `capacity_mw`, the dbt manifest's sha256 and the capacity test's verdict in the
+    run results must be the run's, and the truth must be its registered set's (`evaluation_set.check`, with the key map). True when
+    written; False, writing nothing, when the same files are attached already. ValueError when refused, before anything is written."""
+    from mlflow import MlflowClient
+
+    client = client or MlflowClient()
+    run = client.get_run(run_id)
+    tags, metrics = run.data.tags, run.data.metrics
+    if tags.get(BASELINE_TAG) != "true":
+        raise ValueError(f"run {run_id} is not a characterization baseline (tag {BASELINE_TAG})")
+    capacity = substations["capacity_mw"].astype(float)
+    if M.evaluation_set_digest(truth, capacity) != tags.get("evaluation_set_digest"):
+        raise ValueError("the truth and capacities are not the ones the baseline was scored on")
+    if _sha256(manifest_path) != tags.get(MANIFEST_TAG):
+        raise ValueError("the dbt manifest is not the one the baseline was pinned with")
+    verdict = capacity_columns_described(json.loads(pathlib.Path(run_results_path).read_bytes()))
+    if float(verdict.passed) != metrics.get(f"invariant_{verdict.name}"):
+        raise ValueError(f"the run results' verdict of {CAPACITY_TEST} is not the baseline's")
+    the_set = ES.load(f"{tags.get(ES.NAME_TAG)}@{tags.get(ES.VERSION_TAG)}", client=client)
+    ES.check(truth, the_set, key_map)
+    want = {
+        RUN_RESULTS_TAG: _sha256(run_results_path),
+        KEY_MAP_TAG: ES.key_map_digest(key_map),
+        **{
+            f"dataset {n}": frame_digest(f)
+            for n, f in (("truth", truth), ("substations", substations))
+        },
+    }
+    held = {**tags, **{f"dataset {n}": d for n, d in _logged_frames(run).items()}}
+    if all(held.get(k) == v for k, v in want.items()):
+        return False
+    if RUN_RESULTS_TAG in tags or _logged_frames(run):
+        raise ValueError(
+            f"baseline run {run_id} carries other evaluation files: they are never replaced"
+        )
+    log_evaluation_files(
+        run_id,
+        truth,
+        substations,
+        key_map=key_map,
+        manifest_path=manifest_path,
+        run_results_path=run_results_path,
+        client=client,
+    )
+    return True
+
+
+@dataclasses.dataclass
+class EvaluationFiles:
+    """A baseline's evaluation files, downloaded and checked (`evaluation_files`): local paths (`key_map` None when it has none), the
+    registered set as `<name>@<version>` and the evaluation protocol. The fields are `challenger shadow`'s argument names."""
+
+    truth: str
+    substations: str
+    key_map: str | None
+    manifest: str
+    run_results: str
+    evaluation_set: str
+    protocol: str
+
+
+def evaluation_files(baseline_run_id, dest, client=None):
+    """The baseline run's evaluation files, downloaded into `dest`, every digest checked again against the run's tags and input datasets.
+    ValueError when the run carries none (`python -m dt baseline attach` logs them) or a file does not have its digest."""
+    from mlflow import MlflowClient
+
+    client = client or MlflowClient()
+    run = client.get_run(baseline_run_id)
+    tags = run.data.tags
+    if tags.get(BASELINE_TAG) != "true":
+        raise ValueError(f"run {baseline_run_id} is not a characterization baseline")
+    logged = _logged_frames(run)
+    if RUN_RESULTS_TAG not in tags or set(logged) != {"truth", "substations"}:
+        raise ValueError(
+            f"baseline run {baseline_run_id} carries no evaluation files: run `python -m dt baseline attach` on it"
+        )
+    paths = {}
+    for folder, files in FILES.items():
+        local = pathlib.Path(client.download_artifacts(baseline_run_id, folder, str(dest)))
+        paths.update({name: local / file for name, file in files.items()})
+    frames = {n: pd.read_parquet(paths[n]) for n in ("truth", "substations")}
+    key_map = ES.read_key_map(paths["key_map"]) if paths["key_map"].is_file() else None
+    found = {
+        MANIFEST_TAG: _sha256(paths["manifest"]),
+        RUN_RESULTS_TAG: _sha256(paths["run_results"]),
+        KEY_MAP_TAG: ES.key_map_digest(key_map),
+        "evaluation_set_digest": M.evaluation_set_digest(
+            frames["truth"], frames["substations"]["capacity_mw"].astype(float)
+        ),
+    }
+    wrong = [k for k, v in found.items() if tags.get(k) != v]
+    wrong += [f"the dataset {n}" for n, f in frames.items() if frame_digest(f) != logged[n]]
+    if wrong:
+        raise ValueError(f"baseline run {baseline_run_id}'s evaluation files do not match: {wrong}")
+    return EvaluationFiles(
+        **{n: str(paths[n]) for n in ("truth", "substations", "manifest", "run_results")},
+        key_map=str(paths["key_map"]) if key_map is not None else None,
+        evaluation_set=f"{tags[ES.NAME_TAG]}@{tags[ES.VERSION_TAG]}",
+        protocol=tags["evaluation_protocol"],
+    )
 
 
 # ---------------------------------------------------------------- comparing a candidate with the baseline
@@ -387,7 +588,8 @@ def compare(candidate, baseline, byte_identical=False, *, client=None):
 
 
 def main(argv=None):
-    """`pin` (prints the run id) and `compare` (0 no regression, 1 a regression, 2 refused)."""
+    """`pin` (prints the run id), `attach` (0 attached or already attached, 2 refused) and `compare` (0 no regression, 1 a regression,
+    2 refused)."""
     ap = argparse.ArgumentParser(
         prog="python -m dt baseline",
         description="The characterization baseline (decision 0082 point 1).",
@@ -419,12 +621,29 @@ def main(argv=None):
     )
     p.add_argument("--git-sha", required=True)
     p.add_argument("--known-failure", action="append", default=[], metavar="INVARIANT=ISSUE")
+    t = sub.add_parser("attach", help="log the evaluation files to a baseline pinned without them")
+    t.add_argument("run", help="the baseline run id")
+    for flag in ("--truth", "--substations", "--manifest", "--run-results"):
+        t.add_argument(flag, required=True, help="the file the baseline was pinned with")
+    t.add_argument("--key-map", help="the key map the baseline was pinned with, if any")
     c = sub.add_parser("compare", help="compare a candidate run with the baseline run")
     c.add_argument("candidate")
     c.add_argument("baseline")
     c.add_argument("--byte-identical", action="store_true")
     a = ap.parse_args(argv)
     try:
+        if a.verb == "attach":
+            written = attach(
+                a.run,
+                pd.read_parquet(a.truth),
+                pd.read_parquet(a.substations),
+                key_map=ES.read_key_map(a.key_map) if a.key_map else None,
+                manifest_path=a.manifest,
+                run_results_path=a.run_results,
+            )
+            done = "attached to" if written else "already attached, nothing written:"
+            print(f"evaluation files {done} baseline run {a.run}")
+            return 0
         if a.verb == "pin":
             known = dict(item.split("=", 1) for item in a.known_failure)
             registered = ES.load(a.evaluation_set)

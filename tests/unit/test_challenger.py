@@ -3,9 +3,11 @@ the characterization baseline in a gate run, on a SQLite MLflow in a temporary f
 signature, which returns synthetic rows from the input folder it is configured with; `golden.collect` is replaced. No database, network
 or real data."""
 
+import contextlib
 import hashlib
 import json
 import pathlib
+import shutil
 import sys
 
 import numpy as np
@@ -373,9 +375,8 @@ def test_the_verb_registers_with_the_records_digest_of_its_git_sha(tmp_path, mon
 # copies that version to `substation-load@champion`, as a promotion would, and registers a stub 5 % over at `@challenger`.
 
 
-@pytest.fixture(scope="module")
-def arena(tmp_path_factory):
-    folder = tmp_path_factory.mktemp("arena")
+@contextlib.contextmanager
+def store_in(folder):
     before = mlflow.get_tracking_uri()
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("MLFLOW_DISABLE_TELEMETRY", "true")
@@ -452,15 +453,41 @@ def arena(tmp_path_factory):
             mlflow.set_tracking_uri(before)
 
 
-@pytest.fixture
-def ring(arena):
-    """The arena's store as the tracking store for one test, and its client."""
+@pytest.fixture(scope="module")
+def arena(tmp_path_factory):
+    with store_in(tmp_path_factory.mktemp("arena")) as made:
+        yield made
+
+
+@pytest.fixture(scope="module")
+def bare(tmp_path_factory):
+    """A store as the arena's, whose `@champion` stays unset: nothing here promotes in it (#1979)."""
+    with store_in(tmp_path_factory.mktemp("bare")) as made:
+        yield made
+
+
+@contextlib.contextmanager
+def tracking(uri):
+    """`uri` as the tracking store, and its client."""
     before = mlflow.get_tracking_uri()
-    mlflow.set_tracking_uri(arena["uri"])
+    mlflow.set_tracking_uri(uri)
     try:
         yield mlflow.MlflowClient()
     finally:
         mlflow.set_tracking_uri(before)
+
+
+@pytest.fixture
+def ring(arena):
+    """The arena's store as the tracking store for one test, and its client."""
+    with tracking(arena["uri"]) as client:
+        yield client
+
+
+@pytest.fixture
+def bare_ring(bare):
+    with tracking(bare["uri"]) as client:
+        yield client
 
 
 def compare(arena, loc=None, version="1", **kwargs):
@@ -618,7 +645,7 @@ def test_other_run_results_key_map_or_areas_are_scored_again(arena, promoted, ri
     tags = ring.get_run(first.challenger_run_id).data.tags
     results = arena["paths"]["run_results_path"]
     assert tags[CH.RUN_RESULTS_TAG] == hashlib.sha256(results.read_bytes()).hexdigest()
-    assert tags[CH.KEY_MAP_TAG] == CH.key_map_digest(None) and tags[CH.AREAS_TAG] == "KANSAI,TEPCO"
+    assert tags[CH.KEY_MAP_TAG] == ES.key_map_digest(None) and tags[CH.AREAS_TAG] == "KANSAI,TEPCO"
     assert compare(arena, promoted["second"], areas=("KANSAI", "TEPCO")).challenger_run_id == first.challenger_run_id
     scored = len(evaluations(ring))
 
@@ -637,8 +664,8 @@ def test_other_run_results_key_map_or_areas_are_scored_again(arena, promoted, ri
 def test_the_key_map_digest_follows_the_map_not_its_order():
     """The arena's set members carry no `utility:id` node id, so a key map is checked by its digest, the reuse key's entry."""
     one = {("TEPCO", "1"): "a", ("KANSAI", "1"): "b"}
-    assert CH.key_map_digest(one) == CH.key_map_digest(dict(reversed(one.items())))
-    assert len({CH.key_map_digest(m) for m in (None, {}, one, {**one, ("KANSAI", "1"): "c"})}) == 4
+    assert ES.key_map_digest(one) == ES.key_map_digest(dict(reversed(one.items())))
+    assert len({ES.key_map_digest(m) for m in (None, {}, one, {**one, ("KANSAI", "1"): "c"})}) == 4
 
 
 def test_an_empty_input_folder_is_refused(tmp_path):
@@ -838,6 +865,48 @@ def test_the_shadow_task_skips_the_champion(arena, promoted, ring, tmp_path, cap
     every = len(runs(ring, ""))
     assert shadow_verb(arena, promoted, tmp_path, "no-such-run", "--alias", R.CHAMPION) == 99
     assert "skipped" in capsys.readouterr().out and len(runs(ring, "")) == every
+
+
+# ---------------------------------------------------------------- `challenger shadow` from two run ids (#1979)
+
+
+def two_ids(store, run_id):
+    """The task as #1431 schedules it: the shadow run and the baseline run, nothing else."""
+    return CH.main(["shadow", "--estimate-run", run_id, "--baseline", store["baseline"]])
+
+
+@pytest.mark.parametrize(("long", "verdict"), [(None, G.PASSED), (rows(*outputs(1.05, pv_peak=4.0)), G.FAILED)])
+def test_the_shadow_task_needs_only_two_run_ids_while_champion_is_unset(bare, bare_ring, tmp_path, long, verdict):
+    from substation_load.config import AREAS
+
+    scratch = location(tmp_path / "scratch", *outputs(1.08))  # the shadow run's scratch folder
+    assert CH.resolved(R.CHAMPION) is None
+    before = bare_ring.get_registered_model(R.candidates(CH.NAME)).aliases
+    run_id = shadow({"challenger": "1", "second": scratch}, tmp_path / "out", areas=AREAS, long=long)
+    shutil.rmtree(scratch.inputs)  # `record` empties it
+    assert two_ids(bare, run_id) == 0
+    tags = bare_ring.get_run(run_id).data.tags
+    assert tags[CH.GATE_VERDICT_TAG] == verdict
+    scored = bare_ring.get_run(tags[CH.SHADOW_SCORED_TAG]).data
+    assert set(H.NAMES) <= set(scored.metrics) and scored.tags[CH.ESTIMATE_RUN_TAG] == run_id
+    assert scored.tags[CH.INPUT_SNAPSHOT_TAG] == tags[CH.INPUT_SNAPSHOT_TAG]
+    gate = bare_ring.get_run(tags[R.GATE_RUN_TAG]).data.tags
+    assert gate[R.GATE_TAG] == verdict and gate[CH.CHAMPION_SOURCE_TAG] == CH.BASELINE_RUN
+    assert gate["champion_run_id"] == gate["baseline_run_id"] == bare["baseline"]
+    assert bare_ring.get_registered_model(R.candidates(CH.NAME)).aliases == before
+    assert CH.resolved(R.CHAMPION) is None
+
+
+def test_two_run_ids_are_refused_while_champion_is_set(arena, promoted, ring, tmp_path):
+    """A set `@champion` predicts from the input folders, which the two-id form does not have."""
+    from substation_load.config import AREAS
+
+    before = aliases(ring)
+    run_id = shadow(promoted, tmp_path / "out", areas=AREAS)
+    scored, gated = len(evaluations(ring)), len(gates(ring))
+    assert two_ids(arena, run_id) == 2
+    assert (len(evaluations(ring)), len(gates(ring))) == (scored, gated)
+    assert CH.SHADOW_SCORED_TAG not in ring.get_run(run_id).data.tags and aliases(ring) == before
 
 
 def test_the_challenger_module_moves_no_alias():

@@ -269,3 +269,73 @@ def test_compare_refuses_a_run_that_is_not_a_baseline(store):
     with pytest.raises(ValueError, match="not a characterization baseline"):
         C.compare(run, run)
     assert C.main(["compare", run, run]) == 2
+
+
+# ---------------------------------------------------------------- the baseline's evaluation files (#1979)
+
+
+def written(client, run_id):
+    """What a run holds that `log_evaluation_files` writes: its tags, its evaluation and dbt artifacts and its input datasets."""
+    run = client.get_run(run_id)
+    files = [f.path for folder in (C.EVALUATION, C.DBT) for f in client.list_artifacts(run_id, folder)]
+    return run.data.tags, sorted(files), len(run.inputs.dataset_inputs)
+
+
+def attach_argv(store, tmp_path, run_id, truth, manifest=None):
+    _, path = store
+    truth.to_parquet(tmp_path / "truth.parquet")
+    population(12).to_parquet(tmp_path / "substations.parquet")
+    return C.main([
+        "attach", run_id, "--truth", str(tmp_path / "truth.parquet"), "--substations", str(tmp_path / "substations.parquet"),
+        "--manifest", str(manifest or path), "--run-results", str(path.with_name("run_results.json")),
+    ])  # fmt: skip
+
+
+def test_pin_logs_the_evaluation_files_and_attaching_them_again_writes_nothing(store, tmp_path):
+    client, path = store
+    subs = population(12)
+    run_id = _pin(store, subs)
+    before = written(client, run_id)
+    assert before[1] == [
+        "dbt/manifest.json", "dbt/run_results.json", "evaluation/substations.parquet", "evaluation/truth.parquet"
+    ]  # fmt: skip
+    assert before[2] == 2 and before[0][C.KEY_MAP_TAG] == ES.key_map_digest(None)
+    files = C.evaluation_files(run_id, tmp_path / "files")
+    assert (files.evaluation_set, files.protocol, files.key_map) == ("evaluation_set@1", "synthetic", None)
+    assert pathlib.Path(files.manifest).read_bytes() == path.read_bytes()
+    truth = outputs(subs, alike=True)[3]
+    pd.testing.assert_frame_equal(pd.read_parquet(files.truth), truth, check_freq=False)
+    assert attach_argv(store, tmp_path, run_id, truth) == 0
+    assert written(client, run_id) == before
+
+
+def test_attach_refuses_other_truth_or_another_manifest(store, tmp_path):
+    client, path = store
+    run_id = _pin(store)
+    before = written(client, run_id)
+    truth = outputs(population(12), alike=True)[3]
+    manifest = tmp_path / "manifest.json"
+    manifest.write_bytes(path.read_bytes() + b"\n")
+    assert attach_argv(store, tmp_path, run_id, truth * 1.01) == 2
+    assert attach_argv(store, tmp_path, run_id, truth, manifest=manifest) == 2
+    assert written(client, run_id) == before
+
+
+def test_attach_logs_the_files_to_a_baseline_pinned_without_them(store, tmp_path, monkeypatch):
+    client, path = store
+    subs = population(12)
+    with monkeypatch.context() as mp:
+        mp.setattr(C, "log_evaluation_files", lambda *a, **k: None)  # a baseline pinned before #1979
+        run_id = _pin(store, subs)
+    with pytest.raises(ValueError, match="baseline attach"):
+        C.evaluation_files(run_id, tmp_path / "none")
+    truth = outputs(subs, alike=True)[3]
+    files = dict(manifest_path=path, run_results_path=path.with_name("run_results.json"))
+    assert C.attach(run_id, truth, subs, **files) is True
+    after = written(client, run_id)
+    assert C.attach(run_id, truth, subs, **files) is False and written(client, run_id) == after
+    assert C.evaluation_files(run_id, tmp_path / "files").evaluation_set == "evaluation_set@1"
+    rerun = tmp_path / "run_results.json"
+    rerun.write_text(json.dumps(run_results(), indent=1), encoding="utf-8")  # the same verdict, other bytes
+    with pytest.raises(ValueError, match="never replaced"):
+        C.attach(run_id, truth, subs, manifest_path=path, run_results_path=rerun)

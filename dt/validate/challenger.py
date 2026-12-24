@@ -55,7 +55,9 @@ the promotion recommendation the release names; nothing here writes `@champion`.
 
 `python -m dt challenger shadow ... --estimate-run <run>` (`shadow_main`, the task callable `dt.validate.challenger:shadow_main`) is that
 comparison as a scheduled task: it records the verdict on the shadow run (`shadow_scored`, `gate_verdict`, `promotion_gate_run_id`) and
-exits 0 on either verdict, 2 when refused and 99 (skipped) for `--alias champion`.
+exits 0 on either verdict, 2 when refused and 99 (skipped) for `--alias champion`. `--estimate-run` and `--baseline` are enough: the
+other files are the baseline run's (`characterization.evaluation_files`), the shadow run's tag is the input snapshot, and while
+`@champion` is unset the baseline run is the champion's run.
 """
 
 from __future__ import annotations
@@ -66,8 +68,9 @@ import hashlib
 import json
 import pathlib
 import sys
+import tempfile
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pandas as pd
 
@@ -88,8 +91,7 @@ IN_SAMPLE_TAG, ESTIMATE_RUN_TAG = G.IN_SAMPLE_TAG, G.ESTIMATE_RUN_TAG
 MODEL_NAME_TAG, MODEL_VERSION_TAG = G.MODEL_NAME_TAG, G.MODEL_VERSION_TAG
 CHAMPION_SOURCE_TAG = "champion_source"
 INPUT_SNAPSHOT_TAG, MANIFEST_TAG = R.INPUT_SNAPSHOT_TAG, R.MANIFEST_TAG
-RUN_RESULTS_TAG = "dbt_run_results_sha256"
-KEY_MAP_TAG = "key_map_sha256"
+RUN_RESULTS_TAG, KEY_MAP_TAG = C.RUN_RESULTS_TAG, C.KEY_MAP_TAG
 AREAS_TAG = "areas"
 DATA_TAGS = (INPUT_SNAPSHOT_TAG, MANIFEST_TAG, RUN_RESULTS_TAG, KEY_MAP_TAG, AREAS_TAG)
 INPUT_SNAPSHOT_FILE = "input_snapshot.json"
@@ -267,12 +269,6 @@ def manifest_digest(manifest_path) -> str:
     return hashlib.sha256(pathlib.Path(manifest_path).read_bytes()).hexdigest()
 
 
-def key_map_digest(key_map: Mapping[tuple[str, str], str] | None) -> str:
-    """The key map's tag: the sha256 of its (utility, substation, key) triples in order, or of `null` without a map."""
-    triples = None if key_map is None else sorted([*pair, key] for pair, key in key_map.items())
-    return hashlib.sha256(json.dumps(triples).encode("utf-8")).hexdigest()
-
-
 def reusable(client, filters: Mapping[str, str | None]) -> str | None:
     """The latest FINISHED evaluation run in EXPERIMENT whose tags are `filters`, by `search_runs`, or None. A tag whose filter is None
     must be absent from the run (`IS NULL`)."""
@@ -342,7 +338,7 @@ def score(
     substations: pd.DataFrame,
     *,
     evaluation_set: ES.EvaluationSet,
-    input_location: InputLocation,
+    input_location: InputLocation | None,
     protocol: str,
     manifest_path,
     run_results_path,
@@ -359,8 +355,9 @@ def score(
     run is tagged `in_sample`, the set's tags, `model_name`, `model_version`, `input_snapshot_sha256`, `dbt_manifest_sha256`,
     `dbt_run_results_sha256`, `key_map_sha256` and `areas`, and logs each input's hash (`input_snapshot.json`). A FINISHED run of the same
     version on the same set name, version and digest, `kpi_set`, protocol, input snapshot, dbt manifest and run results, key map and
-    areas, and the same shadow run or (predicting) none, is returned instead of a new one, unless `rescore`. ValueError for truth that is
-    not the set's, an alias that is not set, or an empty input folder."""
+    areas, and the same shadow run or (predicting) none, is returned instead of a new one, unless `rescore`. A shadow run is scored with
+    no `input_location` too: its tag `input_snapshot_sha256` is the snapshot, and `input_snapshot.json` names the run. ValueError for truth
+    that is not the set's, an alias that is not set, an empty input folder, or no folder to predict from."""
     import mlflow
 
     from substation_load.config import AREAS
@@ -375,7 +372,17 @@ def score(
         raise ValueError(f"{R.alias_uri(NAME, alias)} is not set")
     version, model_id = found
     capacity = substations["capacity_mw"].astype(float)
-    hashes = input_hashes(input_location)
+    if input_location is not None:
+        hashes = input_hashes(input_location)
+        snapshot = snapshot_digest(hashes)
+    elif estimate_run_id:
+        # the folders are gone (`record` empties them): the shadow run's own tag names its inputs
+        snapshot = client.get_run(estimate_run_id).data.tags.get(INPUT_SNAPSHOT_TAG, "")
+        if not snapshot:
+            raise ValueError(f"shadow run {estimate_run_id} carries no {INPUT_SNAPSHOT_TAG}")
+        hashes = {ESTIMATE_RUN_TAG: estimate_run_id, INPUT_SNAPSHOT_TAG: snapshot}
+    else:
+        raise ValueError(f"@{alias} predicts: give its input folders")
     scored_areas = tuple(areas or AREAS)
     key = {
         MODEL_NAME_TAG: R.holder(NAME, alias),
@@ -384,10 +391,10 @@ def score(
         "evaluation_set_digest": M.evaluation_set_digest(truth, capacity),
         "kpi_set": M.kpi_set(),
         "evaluation_protocol": protocol,
-        INPUT_SNAPSHOT_TAG: snapshot_digest(hashes),
+        INPUT_SNAPSHOT_TAG: snapshot,
         MANIFEST_TAG: manifest_digest(manifest_path),
         RUN_RESULTS_TAG: hashlib.sha256(pathlib.Path(run_results_path).read_bytes()).hexdigest(),
-        KEY_MAP_TAG: key_map_digest(key_map),
+        KEY_MAP_TAG: ES.key_map_digest(key_map),
         AREAS_TAG: ",".join(sorted(scored_areas)),
     }
     if estimate_run_id:
@@ -414,7 +421,7 @@ def score(
             shadow
             if shadow is not None
             else predict(
-                input_location,
+                cast("InputLocation", input_location),  # given: refused above without a shadow run
                 scored_areas,
                 fiscal_year=fiscal_year_of(truth.index),  # the evaluation set's year
                 alias=alias,
@@ -516,7 +523,7 @@ def compare(
     substations: pd.DataFrame,
     *,
     evaluation_set: ES.EvaluationSet,
-    input_location: InputLocation,
+    input_location: InputLocation | None,
     protocol: str,
     manifest_path,
     run_results_path,
@@ -532,7 +539,8 @@ def compare(
     """Score `@challenger` and `@champion` on one registered evaluation set (`score`, which reuses a run of an unchanged version) and
     hold the one to the other and to the baseline in one gate run, tagged `champion_source`; its report is the comparison report. While
     `@champion` is unset, the champion's run is `champion_run_id`, the baseline run; while it is set, `champion_run_id` is refused, so the
-    report cannot hold the challenger to anything but the registry's champion. Nothing here moves an alias. ValueError when refused."""
+    report cannot hold the challenger to anything but the registry's champion. With no `input_location`, only a shadow run's output is
+    scored: a set `@champion` would predict, so it is refused. Nothing here moves an alias. ValueError when refused."""
     client = _client(client)
     champion = resolved(R.CHAMPION, client=client)
     if champion is None and not champion_run_id:
@@ -542,6 +550,10 @@ def compare(
     if champion is not None and champion_run_id:
         raise ValueError(
             f"{R.alias_uri(NAME, R.CHAMPION)} is version {champion[0]}: it is scored, not a champion_run_id"
+        )
+    if champion is not None and input_location is None:
+        raise ValueError(
+            f"{R.alias_uri(NAME, R.CHAMPION)} is version {champion[0]}: it predicts, give the input folders"
         )
     common = dict(
         evaluation_set=evaluation_set,
@@ -588,46 +600,63 @@ def published(location: InputLocation) -> SubstationLoadEstimator:
 # ---------------------------------------------------------------- the verb `python -m dt challenger`
 
 
-def _arguments(ap: argparse.ArgumentParser) -> None:
+FROM_BASELINE = ("truth", "substations", "evaluation_set", "protocol", "manifest", "run_results")
+
+
+def _arguments(ap: argparse.ArgumentParser, required: bool = True) -> None:
     """The arguments the onboarding and `compare` share: the engine's folders, the evaluation set and its truth, the protocol, dbt's
-    artifacts and the baseline run."""
+    artifacts and the baseline run. With `required=False`, every one but `--baseline` may be left out."""
     ap.add_argument(
-        "--inputs", required=True, help="the engine's input folder (dt model-inputs export)"
+        "--inputs", required=required, help="the engine's input folder (dt model-inputs export)"
     )
-    ap.add_argument("--truth-folder", required=True, help="the engine's ground-truth folder")
+    ap.add_argument("--truth-folder", required=required, help="the engine's ground-truth folder")
     ap.add_argument(
         "--truth",
-        required=True,
+        required=required,
         help="a Parquet file: hours x substations, in MW, as the baseline was pinned with",
     )
     ap.add_argument(
         "--substations",
-        required=True,
+        required=required,
         help="a Parquet file indexed by substation: area, layer, capacity_mw, as the baseline was pinned with",
     )
     ap.add_argument("--key-map", help="a Parquet file with the columns utility, substation, key")
     ap.add_argument(
         "--evaluation-set",
-        required=True,
+        required=required,
         help="the registered evaluation set, <name>@<version>, as the baseline was pinned with",
     )
-    ap.add_argument("--protocol", required=True)
-    ap.add_argument("--manifest", required=True, help="the dbt manifest (dbt/target/manifest.json)")
+    ap.add_argument("--protocol", required=required)
     ap.add_argument(
-        "--run-results", required=True, help="dbt's run results (dbt/target/run_results.json)"
+        "--manifest", required=required, help="the dbt manifest (dbt/target/manifest.json)"
+    )
+    ap.add_argument(
+        "--run-results", required=required, help="dbt's run results (dbt/target/run_results.json)"
     )
     ap.add_argument("--baseline", required=True, help="the characterization baseline's run id")
 
 
+def _from_baseline(a, dest, client) -> None:
+    """Fill each of FROM_BASELINE's arguments left out, and then `--key-map` too, from the baseline run's evaluation files
+    (`characterization.evaluation_files`, downloaded into `dest`). Nothing is read when every one is given."""
+    if all(getattr(a, name) is not None for name in FROM_BASELINE):
+        return
+    files = C.evaluation_files(a.baseline, dest, client=client)
+    for name in (*FROM_BASELINE, "key_map"):
+        if getattr(a, name) is None:
+            setattr(a, name, getattr(files, name))
+
+
 def _common(a):
-    """The keyword arguments `onboard` and `compare` share, from the parsed arguments."""
+    """The keyword arguments `onboard` and `compare` share, from the parsed arguments; no input location without `--inputs`."""
     from substation_load.inputs import InputLocation
 
+    truth = pathlib.Path(a.truth_folder) if a.truth_folder else None
     return dict(
         evaluation_set=ES.load(a.evaluation_set),
-        input_location=InputLocation(
-            inputs=pathlib.Path(a.inputs), truth=pathlib.Path(a.truth_folder)
-        ),
+        input_location=InputLocation(inputs=pathlib.Path(a.inputs), truth=truth)
+        if a.inputs
+        else None,
         protocol=a.protocol,
         manifest_path=a.manifest,
         run_results_path=a.run_results,
@@ -693,9 +722,12 @@ def shadow_main(argv=None):
     """`python -m dt challenger shadow`, the task callable `dt.validate.challenger:shadow_main` (#1431): score a complete shadow run of
     @challenger on the evaluation set and record the verdict on the shadow run (MLflow tags), never acting on it.
 
-    Arguments: `compare`'s (`--inputs`, `--truth-folder`, `--truth`, `--substations`, `--key-map`, `--evaluation-set`, `--protocol`,
-    `--manifest`, `--run-results`, `--baseline`), `--estimate-run` (the shadow run, required) and `--alias` (the alias the shadow run
-    served, `challenger` by default).
+    Arguments: `--estimate-run` (the shadow run) and `--baseline` (the characterization baseline's run), both required; `--alias` (the
+    alias the shadow run served, `challenger` by default); and, each optional, `compare`'s others. The truth, the substations, the key
+    map, the set, the protocol and dbt's artifacts left out are the baseline run's evaluation files (`characterization.evaluation_files`,
+    which `pin` or `baseline attach` logged); one given is used as it is. Without `--inputs` and `--truth-folder` the shadow run's own
+    input snapshot tag is scored, which only an unset `@champion` allows. While `@champion` is unset, the champion's run is the baseline
+    run (`champion_source=baseline_run`).
 
     Exit codes: 0 when the gate run is written, whatever its verdict; the shadow run is tagged `shadow_scored` (the challenger's
     evaluation run), `gate_verdict` (`passed` or `failed`, the gate's words) and `promotion_gate_run_id`. A shadow run that already
@@ -706,7 +738,7 @@ def shadow_main(argv=None):
         prog="python -m dt challenger shadow",
         description="A shadow run of @challenger scored on the evaluation set; the gate's verdict is recorded on the shadow run.",
     )
-    _arguments(ap)
+    _arguments(ap, required=False)
     ap.add_argument("--estimate-run", required=True, help="the shadow run (estimate_run) to score")
     ap.add_argument("--alias", default=R.CHALLENGER, choices=(R.CHALLENGER, R.CHAMPION))
     a = ap.parse_args(argv)
@@ -724,14 +756,18 @@ def shadow_main(argv=None):
                 f"gate run {tags.get(R.GATE_RUN_TAG)}: {tags[GATE_VERDICT_TAG]}"
             )
             return 0
-        kwargs = _common(a)
-        result = compare(
-            pd.read_parquet(a.truth),
-            pd.read_parquet(a.substations),
-            estimate_run_id=a.estimate_run,
-            client=client,
-            **kwargs,
-        )
+        with tempfile.TemporaryDirectory(prefix="shadow_evaluation_") as tmp:
+            _from_baseline(a, tmp, client)
+            kwargs = _common(a)
+            unset = resolved(R.CHAMPION, client=client) is None
+            result = compare(
+                pd.read_parquet(a.truth),
+                pd.read_parquet(a.substations),
+                estimate_run_id=a.estimate_run,
+                champion_run_id=a.baseline if unset else None,
+                client=client,
+                **kwargs,
+            )
     except (ValueError, MlflowException) as exc:
         print(f"challenger shadow refused: {exc}", file=sys.stderr)
         return 2
