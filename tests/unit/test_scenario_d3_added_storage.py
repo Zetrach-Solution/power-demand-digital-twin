@@ -15,12 +15,14 @@ from pddt_scenarios.d2_added_load import AddLoad
 from pddt_scenarios.d3_added_storage import (
     AddStorage,
     apply,
+    arbitrage,
+    arbitrage_plan,
     capture,
     dispatch,
     peak_shave,
     schedule,
 )
-from pddt_scenarios.limits import SIZE_KW_MAX
+from pddt_scenarios.limits import PRICE_YEN_PER_KWH_MAX, SIZE_KW_MAX
 from tests.unit.scenario_strategies import DAYS, base_cases, tile_day
 
 _power = st.floats(min_value=0, max_value=50_000, allow_nan=False, allow_infinity=False)
@@ -333,6 +335,139 @@ def test_a_schedule_is_refused_without_its_mode_and_its_mode_without_it(fields, 
         AddStorage.model_validate({"station_id": "S1", "power_kw": 1.0, "duration_h": 2.0} | fields)
     # a store of no power may follow a plan of zeros: it does nothing
     AddStorage(station_id="S1", power_kw=0, duration_h=2, dispatch="schedule", schedule_kw=[0.0])
+
+
+REVENUE = (
+    "arbitrage_revenue_yen",
+    "arbitrage_revenue_unconstrained_yen",
+    "arbitrage_revenue_lost_to_margin_yen",
+    "arbitrage_hours_limited",
+)
+
+
+def _arbitrage(price, power: float = 30, duration: float = 2, efficiency: float = 1.0) -> AddStorage:
+    return AddStorage(
+        station_id="S1",
+        power_kw=power,
+        duration_h=duration,
+        round_trip_efficiency=efficiency,
+        dispatch="arbitrage",
+        price_yen_per_kwh=list(price),
+    )
+
+
+# Cheap in hours 0 and 1, dear in hours 18 and 19, middling in the rest.
+_DAY = [5.0, 5.0] + [15.0] * 16 + [30.0, 30.0] + [15.0] * 4
+
+
+def _far_below() -> BaseCase:
+    """Demand 10 kW in every hour, no PV, capacity 1,000 kVA: the margin is 900 kW, far above anything a 30 kW store does."""
+    demand = np.full(DAYS * 24, 10.0)
+    return BaseCase("S1", demand.copy(), demand, np.zeros_like(demand), 1000)
+
+
+def test_a_flat_curve_plans_nothing_and_earns_zero():
+    delta = apply(_far_below(), _arbitrage(np.full(DAYS * 24, 12.5)))
+    assert delta.is_empty()
+    assert [delta.kpis[k] for k in REVENUE] == [0, 0, 0, 0]
+    assert str(delta.kpis["arbitrage_revenue_yen"]) == "0.0"  # never -0
+
+
+def test_a_round_trip_that_loses_money_is_not_planned():
+    # The dearest hour, 11 yen, is cheaper than the cheapest over the efficiency, 10 / 0.8: no pair earns.
+    price = tile_day([10.0] * 12 + [11.0] * 12)
+    assert not arbitrage_plan(_far_below(), _arbitrage(price, efficiency=0.8)).any()
+    # At an efficiency of 1 each pair earns 1 yen per kWh: two hours a day at 30 kW.
+    delta = apply(_far_below(), _arbitrage(price, efficiency=1.0))
+    assert delta.kpis["arbitrage_revenue_yen"] == pytest.approx(2 * 30 * 1 * DAYS)
+
+
+@pytest.mark.parametrize("duration, pairs", [(0.5, 1), (1.5, 2), (2, 2), (11.2, 12), (24, 12)])
+def test_the_plan_trades_ceil_duration_hours_a_day_and_never_charges_and_discharges_in_one_hour(duration: float, pairs: int):
+    price = tile_day([float(h) for h in range(24)])
+    plan = arbitrage_plan(_far_below(), _arbitrage(price, duration=duration)).reshape(-1, 24)
+    assert np.all(plan[:, :pairs] == 30) and np.all(plan[:, 24 - pairs :] == -30)
+    assert np.all(plan[:, pairs : 24 - pairs] == 0)
+
+
+def test_far_below_the_margin_the_revenue_is_the_unconstrained_one():
+    delta = apply(_far_below(), _arbitrage(tile_day(_DAY)))
+    kpis = delta.kpis
+    # 60 kWh a day charged at 5 yen and discharged at 30.
+    assert kpis["arbitrage_revenue_yen"] == pytest.approx((30 - 5) * 60 * DAYS)
+    assert kpis["arbitrage_revenue_yen"] == kpis["arbitrage_revenue_unconstrained_yen"]
+    assert kpis["arbitrage_revenue_lost_to_margin_yen"] == 0 and kpis["arbitrage_hours_limited"] == 0
+
+
+@given(st.floats(min_value=1e-3, max_value=30, allow_nan=False, allow_infinity=False))
+def test_scaling_the_curve_scales_the_revenue_and_leaves_the_delta_unchanged(scale: float):
+    base = _loaded()
+    one, scaled = apply(base, _arbitrage(tile_day(_DAY))), apply(base, _arbitrage(tile_day(_DAY) * scale))
+    np.testing.assert_array_equal(scaled.net_flow_kw, one.net_flow_kw)
+    for k in REVENUE[:3]:
+        assert scaled.kpis[k] == pytest.approx(one.kpis[k] * scale, rel=1e-9)
+    assert scaled.kpis["arbitrage_hours_limited"] == one.kpis["arbitrage_hours_limited"]
+
+
+def test_at_the_margin_the_store_loses_revenue_and_never_overloads():
+    # Net flow 80 kW under a margin of 90: each cheap hour charges 10 kW, not 30, so the store holds 20 kWh, not 60, for the dear hours.
+    base = _loaded()
+    delta = apply(base, _arbitrage(tile_day(_DAY)))
+    kpis = delta.kpis
+    assert kpis["arbitrage_revenue_unconstrained_yen"] == pytest.approx((30 - 5) * 60 * DAYS)
+    assert kpis["arbitrage_revenue_yen"] == pytest.approx((30 * 20 - 5 * 20) * DAYS)
+    assert kpis["arbitrage_revenue_lost_to_margin_yen"] == pytest.approx(1000 * DAYS)
+    assert kpis["arbitrage_revenue_lost_to_margin_yen"] >= 0
+    assert kpis["arbitrage_hours_limited"] == 2 * DAYS
+    assert kpis["overload_hours"] == kpis["overload_hours_base"] == 0
+
+
+_prices = st.lists(
+    st.floats(min_value=-50, max_value=100, allow_nan=False, allow_infinity=False), min_size=24, max_size=24
+)
+
+
+@given(base_cases(), _power, _duration, _efficiency, _prices)
+def test_an_arbitrage_store_stays_within_its_limits_and_both_margins(
+    base: BaseCase, power: float, duration: float, efficiency: float, day: list[float]
+):
+    spec = _arbitrage(tile_day(day), power, duration, efficiency)
+    flow, soc, free, cut = arbitrage(base, spec)
+    net, limit = base.net_flow_kw, base.limit_kw
+    assert np.all(np.abs(flow) <= power) and np.all(np.abs(free) <= power)
+    assert np.all(soc >= 0) and np.all(soc <= spec.energy_capacity_kwh * (1 + 1e-12))
+    # A charge never lifts the flow past +limit, a discharge never pushes it past -limit; an hour already past stays where it was.
+    assert np.all((flow <= 0) | (net + flow <= np.maximum(limit, net)))
+    assert np.all((flow >= 0) | (net + flow >= np.minimum(-limit, net)))
+    plan = arbitrage_plan(base, spec)
+    assert np.all(flow * plan >= 0) and not np.any(cut & (plan == 0))
+    kpis = apply(base, spec).kpis
+    assert kpis["arbitrage_revenue_lost_to_margin_yen"] == pytest.approx(
+        kpis["arbitrage_revenue_unconstrained_yen"] - kpis["arbitrage_revenue_yen"]
+    )
+
+
+def test_a_price_curve_of_another_length_than_the_base_case_is_refused():
+    with pytest.raises(ValueError, match="price curve has 24 hours"):
+        apply(_station(), _arbitrage([1.0] * 24))
+
+
+@pytest.mark.parametrize(
+    "fields, match",
+    [
+        ({"dispatch": "arbitrage"}, "needs price_yen_per_kwh"),
+        ({"price_yen_per_kwh": [1.0, 2.0]}, "reverse_flow dispatch takes none"),
+        ({"dispatch": "schedule", "schedule_kw": [1.0], "price_yen_per_kwh": [1.0]}, "takes none"),
+        ({"dispatch": "arbitrage", "price_yen_per_kwh": [1.0, float("inf")]}, "finite"),
+        ({"dispatch": "arbitrage", "price_yen_per_kwh": [1.0, -PRICE_YEN_PER_KWH_MAX - 1]}, "greater than or equal"),
+        ({"dispatch": "arbitrage", "price_yen_per_kwh": [1.0, PRICE_YEN_PER_KWH_MAX + 1]}, "less than or equal"),
+    ],
+)
+def test_a_price_curve_is_refused_without_its_mode_and_its_mode_without_it(fields, match):
+    with pytest.raises(ValueError, match=match):
+        AddStorage.model_validate({"station_id": "S1", "power_kw": 1.0, "duration_h": 2.0} | fields)
+    # a negative price is a price, and a store of no power trades nothing
+    AddStorage(station_id="S1", power_kw=0, duration_h=2, dispatch="arbitrage", price_yen_per_kwh=[-PRICE_YEN_PER_KWH_MAX])
 
 
 def test_a_modification_for_another_station_is_refused():

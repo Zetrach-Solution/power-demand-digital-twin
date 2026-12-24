@@ -107,7 +107,7 @@ export interface ProfileUpload {
 export type Profile = "flat" | "demand" | "custom";
 /** Added storage's dispatch modes, as the API names them; the first is its default. */
 export type Dispatch = Extract<Modification, { type: "add_storage" }>["dispatch"];
-export const DISPATCHES: [Dispatch, ...Dispatch[]] = ["reverse_flow", "peak_shave", "capture", "schedule"];
+export const DISPATCHES: [Dispatch, ...Dispatch[]] = ["reverse_flow", "peak_shave", "capture", "schedule", "arbitrage"];
 /**
  * The dispatch modes the form offers the storage part at `index`: `capture` (#1846) only where an added PV comes before it, as the spec refuses a capture
  * store with no add_pv before it.
@@ -137,8 +137,10 @@ export interface Part {
   shape_kw?: number[];
   /** A store's storage operating schedule (#1968), charge positive: from the member's file, or as a re-opened run carries it. */
   schedule_kw?: number[];
+  /** An arbitrage store's price curve (#2048), in yen per kWh: from the member's file, or as a re-opened run carries it. */
+  price_yen_per_kwh?: number[];
   /**
-   * The member's file for the custom profile or the schedule as read (#1930): its name, whether its first line was a header, its rows, and its problems or
+   * The member's file for the custom profile, the schedule or the price curve as read (#1930): its name, whether its first line was a header, its rows, and its problems or
    * peak hour.
    */
   upload?: ProfileUpload;
@@ -207,6 +209,7 @@ export function partOf(m: Modification): Part {
       // A run listed by the API carries no dispatch when it is the default.
       dispatch: (m.dispatch as Dispatch | undefined) ?? NEW_PART.dispatch,
       ...(m.schedule_kw ? { schedule_kw: m.schedule_kw } : {}),
+      ...(m.price_yen_per_kwh ? { price_yen_per_kwh: m.price_yen_per_kwh } : {}),
     };
   return {
     ...NEW_PART,
@@ -231,7 +234,7 @@ export function partOf(m: Modification): Part {
  */
 function modificationOf(
   station_id: string,
-  { kind, values: v, profile, shape_kw, schedule_kw, dispatch, connection }: Part,
+  { kind, values: v, profile, shape_kw, schedule_kw, price_yen_per_kwh, dispatch, connection }: Part,
 ): Modification {
   if (kind === "add_load") {
     // The shape goes only with the custom profile, which the API refuses without it and the other profiles refuse with it.
@@ -257,6 +260,8 @@ function modificationOf(
   };
   // The schedule goes only with its dispatch, which the API refuses without it and every other dispatch refuses with it (#1968).
   if (dispatch === "schedule") return { ...store, dispatch, schedule_kw } as Modification;
+  // The price curve likewise goes only with the arbitrage dispatch (#2048).
+  if (dispatch === "arbitrage") return { ...store, dispatch, price_yen_per_kwh } as Modification;
   return (dispatch === NEW_PART.dispatch ? store : { ...store, dispatch }) as Modification;
 }
 
@@ -280,15 +285,22 @@ export const CUSTOM_PROFILES_MAX = BOUNDS.screening.custom_profiles_max;
 export const PROFILE_FILE = "shape_kw" as const;
 /** A storage operating schedule's file input (#1968), named alike. */
 export const SCHEDULE_FILE = "schedule_kw" as const;
-export type HourlyFile = typeof PROFILE_FILE | typeof SCHEDULE_FILE;
+/** An arbitrage store's price curve file input (#2048), named alike. */
+export const PRICE_FILE = "price_yen_per_kwh" as const;
+export type HourlyFile = typeof PROFILE_FILE | typeof SCHEDULE_FILE | typeof PRICE_FILE;
 
-/** The hourly series a part sends from a file: a custom-profile load's `shape_kw`, a schedule store's `schedule_kw`; null for any other part. */
+/**
+ * The hourly series a part sends from a file: a custom-profile load's `shape_kw`, a schedule store's `schedule_kw`, an arbitrage store's `price_yen_per_kwh`;
+ * null for any other part.
+ */
 export const hourlyFileOf = (p: Pick<Part, "kind" | "profile" | "dispatch">): HourlyFile | null =>
   p.kind === "add_load" && p.profile === "custom"
     ? PROFILE_FILE
     : p.kind === "add_storage" && p.dispatch === "schedule"
       ? SCHEDULE_FILE
-      : null;
+      : p.kind === "add_storage" && p.dispatch === "arbitrage"
+        ? PRICE_FILE
+        : null;
 
 /** The hourly series the spec carries, which the API's CUSTOM_PROFILES_MAX bounds together: one per part with a file at each station. */
 const profilesOf = (parts: Part[], stations: number) => parts.filter((p) => hourlyFileOf(p) !== null).length * stations;
@@ -993,6 +1005,7 @@ export const DISPATCH_ROW: Record<Dispatch, string> = {
   peak_shave: "What-if, dispatch, peak shave",
   capture: "What-if, dispatch, capture",
   schedule: "What-if, dispatch, schedule",
+  arbitrage: "What-if, dispatch, arbitrage",
 };
 export const CONNECTION_ROW: Record<Connection, string> = {
   firm: "What-if, connection, firm",
@@ -1044,6 +1057,8 @@ export function assumptionsOf(
           "",
           entered,
         ),
+        // An arbitrage store's prices are the member's own (#2048), never a market price the project serves.
+        ...(m.dispatch === "arbitrage" ? [row(t("What-if, price, file"), t("What-if, price, own"), "", entered)] : []),
       ];
     const size = row(t("What-if, assumptions, size"), nf(m.size_kw, lang, 0), kw, entered);
     if (m.type === "add_load")
@@ -1098,11 +1113,16 @@ export const assumptionsText = (rows: Assumption[]) =>
   rows.map((r) => `${r.label}: ${r.value}${r.unit ? ` ${r.unit}` : ""}${r.source ? ` (${r.source})` : ""}`).join("\n");
 
 const ENERGY = /_kwh$/;
+const YEN = /_yen$/;
 const SHARE_KPI = /_share$/;
 
-/** A KPI's value with its unit, and a change with its sign; a share (a capture store's `captured_share`, #1846) in percent. */
+/**
+ * A KPI's value with its unit, and a change with its sign; a share (a capture store's `captured_share`, #1846) in percent; an arbitrage store's revenue
+ * (#2048) in yen.
+ */
 export function figuresOf(t: TFunction, lang: Lang) {
-  const unit = (kpi: string) => t(ENERGY.test(kpi) ? "What-if, unit, energy" : "What-if, unit, hours");
+  const unit = (kpi: string) =>
+    t(ENERGY.test(kpi) ? "What-if, unit, energy" : YEN.test(kpi) ? "What-if, unit, yen" : "What-if, unit, hours");
   const figure = (v: number, kpi: string) =>
     SHARE_KPI.test(kpi) ? `${nf(v * 100, lang, 1)}%` : `${nf(v, lang, 0)} ${unit(kpi)}`;
   const change = (v: number, kpi: string) =>

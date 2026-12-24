@@ -825,6 +825,7 @@ EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {bu
                "What-if, connection": "Connection", "What-if, connection, firm": "Firm", "What-if, connection, flexible": "Flexible",
                "What-if, connection, share": "Non-firm share (%)", scenario_export.FIRST_RUN: "First run {hash}.", scenario_export.SECOND_RUN: "Second run {hash}.",
                "What-if, dispatch": "Dispatch", **{row: f"dispatch {mode}" for mode, row in scenario_export.DISPATCH_ROW.items()},
+               scenario_export.PRICE_CURVE: "Price curve: the member's own.",
                **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.PART_ORDER},
                **{row: f"label pv {k}" for k, row in scenario_export.PV_ROWS.items()}, **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()},
                scenario_export.ORDER_ROW: "In the table's order, by {kpi}.", scenario_export.SCOPE: "{counted} of {n} counted.",
@@ -1498,7 +1499,9 @@ def test_the_file_pairs_the_kpis_as_the_tab_does_on_the_shared_cases():
                                                ("two loads, firm then flexible", ("half", "half flexible")), ("a PV alone", ("pv",)),
                                                ("a PV with storage", ("pv", "storage")), ("a load with storage", ("load", "storage")),
                                                ("a PV then a capture store", ("pv", "capture")), ("a schedule store alone", ("schedule",)),
-                                               ("a PV then the same schedule store", ("pv", "schedule"))])
+                                               ("a PV then the same schedule store", ("pv", "schedule")),
+                                               ("an arbitrage store alone", ("arbitrage",)),
+                                               ("a load then the same arbitrage store", ("near", "arbitrage"))])
 def test_the_combined_cases_are_the_engines_own_figures_on_its_hand_built_station(name_start, kinds):
     from test_scenario_engine import _spec, _station
 
@@ -1506,10 +1509,14 @@ def test_the_combined_cases_are_the_engines_own_figures_on_its_hand_built_statio
     from pddt_scenarios.d2_added_load import AddLoad
     from pddt_scenarios.d3_added_storage import AddStorage
     from pddt_scenarios.engine import run
+    from tests.unit.scenario_fixture_specs import ARBITRAGE_DAY
     from tests.unit.scenario_strategies import tile_day
 
     plan = tile_day([0.0] * 11 + [1.0] * 3 + [0.0] * 4 + [-1.0] * 3 + [0.0] * 3).tolist()   # the schedule cases' plan, as their names give it
+    price = tile_day(ARBITRAGE_DAY).tolist()   # the arbitrage cases' price curve, as the fixture's readers give it
     part = {"pv": AddPV(station_id="S1", size_kw=150), "storage": AddStorage(station_id="S1", power_kw=30, duration_h=2),
+            "arbitrage": AddStorage(station_id="S1", power_kw=30, duration_h=2, dispatch="arbitrage", price_yen_per_kwh=price),
+            "near": AddLoad(station_id="S1", size_kw=45),
             "capture": AddStorage(station_id="S1", power_kw=30, duration_h=2, dispatch="capture"),
             "schedule": AddStorage(station_id="S1", power_kw=30, duration_h=2, dispatch="schedule", schedule_kw=plan),
             "load": AddLoad(station_id="S1", size_kw=60), "flexible": AddLoad(station_id="S1", size_kw=60, connection="flexible"),
@@ -1985,6 +1992,41 @@ def test_a_schedules_refused_hour_is_named_by_its_pointer(tmp_path, audit):
     assert len(found) == 1 and "storage operating schedule" in found[0][1]
 
 
+PRICE = (np.random.default_rng(2048).uniform(-5, 60, HOURS_FY2024)).tolist()   # a whole year's price curve, in yen per kWh
+
+
+def test_a_store_with_a_price_curve_of_a_whole_year_is_accepted_and_stored_with_it(tmp_path, audit):
+    store, airflow = FakeStore(), FakeAirflow()
+    body = {**SPEC, "modifications": [{**STORE, "dispatch": "arbitrage", "price_yen_per_kwh": PRICE}]}
+    got = post(write_app(tmp_path, store, airflow), body)
+    assert got["status"] == 202 and json.loads(got["body"])["spec_hash"] == spec_hash(ScenarioSpec.model_validate(body))
+    assert store.calls[0][3]["modifications"][0]["price_yen_per_kwh"] == PRICE
+
+
+def test_a_price_curves_refused_hour_is_named_by_its_pointer(tmp_path, audit):
+    price = [*PRICE[:17], 1e9, *PRICE[18:]]
+    found, _ = problem(tmp_path, {**SPEC, "modifications": [{**STORE, "dispatch": "arbitrage", "price_yen_per_kwh": price}]})
+    assert [p for p, _ in found] == ["/modifications/0/price_yen_per_kwh/17"]
+    found, _ = problem(tmp_path, {**SPEC, "modifications": [{**STORE, "dispatch": "arbitrage", "price_yen_per_kwh": PRICE[:-24]}]})
+    assert len(found) == 1 and "price curve" in found[0][1]
+
+
+def test_an_arbitrage_runs_files_carry_its_revenue_rows_and_say_the_price_curve_is_the_members_own():
+    """#2048: an arbitrage store's four rows are the last station rows of a run of one part and its last part rows in a combined one; the header names
+    the dispatch and the member's own price curve; a run without an arbitrage store has no such row and no such line."""
+    notes, lines = _connection_file("an arbitrage store alone", "csv")
+    assert notes[1:4] == ["# Project as entered: Storage at S1, 30 kW.", "# Dispatch: dispatch arbitrage", "# Price curve: the member's own."]
+    assert [r[3] for r in lines[-4:]] == list(scenario_export.ARBITRAGE_KPIS)
+    assert lines[-4][3:] == ["arbitrage_revenue_yen", "label arbitrage_revenue_yen", "", "547500", ""]
+    props = _connection_file("an arbitrage store alone", "geojson")
+    assert props["arbitrage_revenue_lost_to_margin_yen.with_project"] == 0
+    _, combined = _connection_file("a load then the same arbitrage store", "csv")
+    assert [r[3] for r in combined if r[3].startswith("part2.arbitrage")] == [f"part2.{k}" for k in scenario_export.ARBITRAGE_KPIS]
+    assert next(r[6] for r in combined if r[3] == "part2.arbitrage_revenue_lost_to_margin_yen") == "456250"
+    notes, plain = _connection_file("a schedule store alone", "csv")
+    assert not any("Price curve" in n for n in notes) and not any("arbitrage" in r[3] for r in plain)
+
+
 def test_the_same_spec_again_and_with_a_default_written_out_is_the_same_run_and_the_trigger_is_idempotent(tmp_path, audit):
     store, airflow = FakeStore(), FakeAirflow()
     app = write_app(tmp_path, store, airflow)
@@ -2069,6 +2111,11 @@ def _over_the_cost_cap():
     {**SPEC, "modifications": [{**STORE, "schedule_kw": PLAN}]},
     {**SPEC, "modifications": [{**STORE, "dispatch": "schedule", "schedule_kw": [0.0] * HOURS_FY2024}]},
     {**SPEC, "modifications": [{**STORE, "dispatch": "schedule", "schedule_kw": PLAN + PLAN[:24]}]},
+    # a price curve (#2048): without it, with another dispatch, past the bound, or of another length
+    {**SPEC, "modifications": [{**STORE, "dispatch": "arbitrage"}]},
+    {**SPEC, "modifications": [{**STORE, "price_yen_per_kwh": PRICE}]},
+    {**SPEC, "modifications": [{**STORE, "dispatch": "arbitrage", "price_yen_per_kwh": [1e4] * HOURS_FY2024}]},
+    {**SPEC, "modifications": [{**STORE, "dispatch": "arbitrage", "price_yen_per_kwh": PRICE + PRICE[:24]}]},
     # a repeated member name (I-JSON, RFC 7493 §2.3), nested and at the top
     b'{"base_case": {"model_name": "estimate", "weather_year": 2024}, "modifications": '
     b'[{"type": "add_pv", "station_id": "A/1", "size_kw": 0, "size_kw": 500}]}',

@@ -31,6 +31,10 @@ A store in D3's `schedule` mode follows the developer's storage operating schedu
 rule: its charge is load and its discharge generation to every part listed after it. `sweep` scales its power, the plan's size; the
 duration and efficiency rows move its state of charge, and so the energy the plan has clipped.
 
+A store in D3's `arbitrage` mode trades the developer's price curve and reads the frame's flow only to clip its plan at the margin. It
+discharges in a day's dearest hours, PV hours included, so it takes the peak-shaving store's order rule: every `add_pv` is listed before
+it. `sweep` scales its power; the duration row moves how many hours a day it trades, and the efficiency row which round trips earn.
+
 So a store listed after a part cannot lift that part's own firm size. When a spec holds added storage, each added PV and added load also
 reports its storage-backed firm size (`sizing.storage_backed_firm_size`) on the frame it is given: the largest size of its shape that a
 co-located store of the spec's storage parts' summed power and energy, at their lowest round-trip efficiency, keeps uncurtailed and under

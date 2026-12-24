@@ -14,13 +14,14 @@ const part = (kind: Part["kind"]): Part => ({ ...NEW_PART, kind });
 
 describe("curtailment capture", () => {
   it("is offered only on a storage part an added PV comes before", () => {
-    // The storage operating schedule (#1968) reads no flow, so it is offered at every place.
-    expect(DISPATCHES).toEqual(["reverse_flow", "peak_shave", "capture", "schedule"]);
+    // The storage operating schedule (#1968) reads no flow, so it is offered at every place; so is arbitrage (#2048), whose order rule is peak shaving's.
+    expect(DISPATCHES).toEqual(["reverse_flow", "peak_shave", "capture", "schedule", "arbitrage"]);
     expect(DISPATCH_ROW.capture).toBe("What-if, dispatch, capture");
     expect(dispatchesOf([part("add_pv"), part("add_storage")], 1)).toEqual(DISPATCHES);
     expect(dispatchesOf([part("add_load"), part("add_pv"), part("add_storage")], 2)).toEqual(DISPATCHES);
-    expect(dispatchesOf([part("add_storage")], 0)).toEqual(["reverse_flow", "peak_shave", "schedule"]);
-    expect(dispatchesOf([part("add_storage"), part("add_pv")], 0)).toEqual(["reverse_flow", "peak_shave", "schedule"]);
+    const unpaired = ["reverse_flow", "peak_shave", "schedule", "arbitrage"];
+    expect(dispatchesOf([part("add_storage")], 0)).toEqual(unpaired);
+    expect(dispatchesOf([part("add_storage"), part("add_pv")], 0)).toEqual(unpaired);
   });
 
   it("gives the store's captured energy and share as part rows after its storage rows, and a run without them none", () => {

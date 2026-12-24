@@ -14,6 +14,7 @@ from pddt_scenarios import spec as spec_module
 from pddt_scenarios.d1_added_pv import AddPV
 from pddt_scenarios.spec import (
     CUSTOM_PROFILES_MAX,
+    PRICE_YEN_PER_KWH_MAX,
     SHAPE_HOURS_MAX,
     SIZE_KW_MAX,
     BaseCaseRef,
@@ -167,12 +168,18 @@ def test_a_load_spec_without_a_shape_keeps_its_hash():
     )
 
 
+ARBITRAGE_FIXTURES = 3
+"""The fixtures' accepted specs with an arbitrage store (#2048): one order case and the two compare cases."""
+
+
 def test_every_spec_of_the_shared_fixtures_keeps_its_hash():
     # The digest of the hashes of every accepted spec in tests/fixtures/scenario_*_cases.json, computed before the custom profile existed;
-    # the cases of a storage operating schedule (#1968), named so, came after it and are the only ones left out.
-    specs = fixture_specs(without="schedule")
+    # the cases of a storage operating schedule (#1968) and of an arbitrage store (#2048), named so, came after it and are the only ones
+    # left out.
+    specs = fixture_specs(without=("schedule", "arbitrage"))
     assert len(specs) == 27 and len(fixture_specs()) > len(specs)
     assert sum(b"schedule_kw" in canonical_json(s) for s in fixture_specs()) == 4
+    assert sum(b"price_yen_per_kwh" in canonical_json(s) for s in fixture_specs()) == ARBITRAGE_FIXTURES
     assert not any(b"shape_kw" in canonical_json(s) for s in specs)
     digest = hashlib.sha256(" ".join(spec_hash(s) for s in specs).encode()).hexdigest()
     assert digest == "94c3572e71b864aa2bc009081f8ce7d768ad2ee526774dcc7492efa7f28ff2ff"
@@ -313,6 +320,63 @@ def test_a_schedule_store_adds_no_order_rule():
         ScenarioSpec.model_validate({"base_case": ref, "modifications": order})
     with pytest.raises(ValidationError, match="capture store with no add_pv before it"):
         ScenarioSpec.model_validate({"base_case": ref, "modifications": [store, capture]})
+
+
+def test_a_storage_spec_without_a_price_curve_keeps_its_hash_and_one_with_it_round_trips():
+    # price_yen_per_kwh is left out when it is None, so every store without it hashes as before the price curve existed.
+    assert canonical_json(_storage(price_yen_per_kwh=None)) == canonical_json(_storage())
+    assert spec_hash(_storage(price_yen_per_kwh=None)) == (
+        "4b8537584fb6e10b33c883b85b82f2bd87cbe02b801e23db13c835ba742ab6f8"
+    )
+    for mode in ("peak_shave", "reverse_flow"):
+        assert b"price_yen_per_kwh" not in canonical_json(_storage(dispatch=mode))
+    price = [12.5, -3.0] + [10.0] * (fiscal_year_hours(2024) - 2)
+    spec = _storage(dispatch="arbitrage", price_yen_per_kwh=price)
+    assert b'"dispatch":"arbitrage","duration_h":2,"power_kw":30,"price_yen_per_kwh":[12.5,-3,10,' in canonical_json(spec)
+    _assert_strict_round_trip(spec)
+    assert spec_hash(_storage(dispatch="arbitrage", price_yen_per_kwh=[2 * v for v in price])) != spec_hash(spec)
+
+
+def test_a_price_curve_is_refused_without_its_mode_out_of_bounds_or_of_another_length():
+    hours = fiscal_year_hours(2024)
+    price = [10.0] * hours
+    for refused, match in (
+        ({"dispatch": "arbitrage"}, "needs price_yen_per_kwh"),
+        ({"price_yen_per_kwh": price}, "takes none"),
+        ({"dispatch": "peak_shave", "price_yen_per_kwh": price}, "takes none"),
+        ({"dispatch": "schedule", "schedule_kw": price, "price_yen_per_kwh": price}, "takes none"),
+        ({"dispatch": "arbitrage", "price_yen_per_kwh": price[:-1] + [float("nan")]}, "finite"),
+        ({"dispatch": "arbitrage", "price_yen_per_kwh": price[:-1] + [-PRICE_YEN_PER_KWH_MAX - 1]}, "greater than"),
+        ({"dispatch": "arbitrage", "price_yen_per_kwh": price[:-1] + [PRICE_YEN_PER_KWH_MAX + 1]}, "less than"),
+        ({"dispatch": "arbitrage", "price_yen_per_kwh": price[:-24]}, "price curve has"),
+        ({"dispatch": "arbitrage", "price_yen_per_kwh": price * 2}, "at most"),
+    ):
+        with pytest.raises(ValidationError, match=match):
+            _storage(**refused)
+    # a negative price is a price, at the bound either way
+    _storage(dispatch="arbitrage", price_yen_per_kwh=[-PRICE_YEN_PER_KWH_MAX] * (hours - 1) + [PRICE_YEN_PER_KWH_MAX])
+
+
+def test_price_curves_share_the_bound_of_hourly_series():
+    hours = fiscal_year_hours(2024)
+    store = {"type": "add_storage", "station_id": "s1", "power_kw": 1, "duration_h": 1, "dispatch": "arbitrage",
+             "price_yen_per_kwh": [1.0] * hours}
+    base = {"model_name": "m", "weather_year": 2024}
+    ScenarioSpec.model_validate({"base_case": base, "modifications": [store] * CUSTOM_PROFILES_MAX})
+    with pytest.raises(ValidationError, match="price curves, over the"):
+        ScenarioSpec.model_validate({"base_case": base, "modifications": [store] * (CUSTOM_PROFILES_MAX + 1)})
+
+
+def test_an_added_pv_after_an_arbitrage_store_is_refused_and_before_it_is_taken():
+    # It reads the flow to clip its plan and discharges in PV hours: it takes the peak-shaving store's rule.
+    pv = {"type": "add_pv", "station_id": "s1", "size_kw": 1}
+    store = {"type": "add_storage", "station_id": "s1", "power_kw": 30, "duration_h": 2, "dispatch": "arbitrage",
+             "price_yen_per_kwh": [10.0] * fiscal_year_hours(2024)}
+    ref = {"model_name": "m", "weather_year": 2024}
+    with pytest.raises(ValidationError, match="adds PV after the arbitrage store at 0"):
+        ScenarioSpec.model_validate({"base_case": ref, "modifications": [store, pv]})
+    for order in ([pv, store], [pv, store, store]):
+        ScenarioSpec.model_validate({"base_case": ref, "modifications": order})
 
 
 def test_an_added_pv_after_a_peak_shaving_store_is_refused_and_before_it_is_taken():

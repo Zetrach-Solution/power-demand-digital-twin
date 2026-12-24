@@ -1,5 +1,5 @@
 {
-  "about": "How a scenario run's KPI rows pair into the What-if compare rows and part rows: read by web/src/regions/whatif/whatIf.test.ts (compareRows, partRows) and tests/unit/test_api_scenario_runs.py (dt/api/scenario_export.compare_rows, part_rows), so the tab and the file cannot drift (#1467, #1493). Each row is [station_id, kpi, value], a KPI row's fields in order: kept as a list so that C16b's sniff (governance/data_files.py) reads no station key object. `parts` is empty for a run of one part. `modifications` (the spec's, in the order entered, each at the case's station: the readers add its station_id, for the same sniff) and `connections` are optional, absent meaning []: `connections` is each added load's and added PV's connection rows (an added PV's connection null, #1801), read by whatIf.test.ts (loadConnectionsOf) and test_api_scenario_runs.py (scenario_export.connection_rows) alike (#1694). The two-part cases, the flexible case, the firm-load cases, the PV case, the two cases with storage (a storage-backed firm size, #1809), the capture case (#1846) and the two schedule cases (#1968, whose plan the reader gives) carry the engine's own figures for the hand-built station of tests/unit/test_scenario_engine.py, which test_api_scenario_runs.py checks against pddt_scenarios.engine.run.",
+  "about": "How a scenario run's KPI rows pair into the What-if compare rows and part rows: read by web/src/regions/whatif/whatIf.test.ts (compareRows, partRows) and tests/unit/test_api_scenario_runs.py (dt/api/scenario_export.compare_rows, part_rows), so the tab and the file cannot drift (#1467, #1493). Each row is [station_id, kpi, value], a KPI row's fields in order: kept as a list so that C16b's sniff (governance/data_files.py) reads no station key object. `parts` is empty for a run of one part. `modifications` (the spec's, in the order entered, each at the case's station: the readers add its station_id, for the same sniff) and `connections` are optional, absent meaning []: `connections` is each added load's and added PV's connection rows (an added PV's connection null, #1801), read by whatIf.test.ts (loadConnectionsOf) and test_api_scenario_runs.py (scenario_export.connection_rows) alike (#1694). The two-part cases, the flexible case, the firm-load cases, the PV case, the two cases with storage (a storage-backed firm size, #1809), the capture case (#1846) the two schedule cases (#1968, whose plan the reader gives) and the two arbitrage cases (#2048, whose price curve the reader gives: tests/unit/scenario_fixture_specs.py ARBITRAGE_DAY every day) carry the engine's own figures for the hand-built station of tests/unit/test_scenario_engine.py, which test_api_scenario_runs.py checks against pddt_scenarios.engine.run.",
   "cases": [
     {
       "name": "a KPI with its base, one without a base alone, a modification's own KPI by its bare name, and the station's rows only",
@@ -301,6 +301,63 @@
         { "position": 1, "type": "add_storage", "kpi": "schedule_clipped_energy_kwh", "scenario": 21900 }
       ],
       "modifications": [{ "type": "add_pv", "size_kw": 150 }, { "type": "add_storage", "power_kw": 30, "duration_h": 2, "dispatch": "schedule" }]
+    },
+    {
+      "name": "an arbitrage store alone, far under the margin: its revenue rows are compare rows after its storage rows, with no base, and the margin takes nothing",
+      "station": "S1",
+      "rows": [
+        ["S1", "reverse_flow_hours_base", 1095],
+        ["S1", "reverse_flow_hours", 1095],
+        ["S1", "curtailed_energy_kwh", 0],
+        ["S1", "0.add_storage.arbitrage_revenue_yen", 547500],
+        ["S1", "0.add_storage.arbitrage_revenue_unconstrained_yen", 547500],
+        ["S1", "0.add_storage.arbitrage_revenue_lost_to_margin_yen", 0],
+        ["S1", "0.add_storage.arbitrage_hours_limited", 0],
+        ["S1", "0.add_storage.charged_energy_kwh", 21900],
+        ["S1", "0.add_storage.discharged_energy_kwh", 21900]
+      ],
+      "want": [
+        { "kpi": "reverse_flow_hours", "base": 1095, "scenario": 1095 },
+        { "kpi": "curtailed_energy_kwh", "base": null, "scenario": 0 },
+        { "kpi": "charged_energy_kwh", "base": null, "scenario": 21900 },
+        { "kpi": "discharged_energy_kwh", "base": null, "scenario": 21900 },
+        { "kpi": "arbitrage_revenue_yen", "base": null, "scenario": 547500 },
+        { "kpi": "arbitrage_revenue_unconstrained_yen", "base": null, "scenario": 547500 },
+        { "kpi": "arbitrage_revenue_lost_to_margin_yen", "base": null, "scenario": 0 },
+        { "kpi": "arbitrage_hours_limited", "base": null, "scenario": 0 }
+      ],
+      "parts": [],
+      "modifications": [{ "type": "add_storage", "power_kw": 30, "duration_h": 2, "dispatch": "arbitrage" }]
+    },
+    {
+      "name": "a load then the same arbitrage store, near the margin: the margin cuts its charge, and the revenue it takes away is a part row",
+      "station": "S1",
+      "rows": [
+        ["S1", "reverse_flow_hours_base", 1095],
+        ["S1", "reverse_flow_hours", 365],
+        ["S1", "curtailed_energy_kwh", 0],
+        ["S1", "0.add_load.added_energy_kwh", 394200],
+        ["S1", "1.add_storage.arbitrage_revenue_yen", 91250],
+        ["S1", "1.add_storage.arbitrage_revenue_unconstrained_yen", 547500],
+        ["S1", "1.add_storage.arbitrage_revenue_lost_to_margin_yen", 456250],
+        ["S1", "1.add_storage.arbitrage_hours_limited", 730],
+        ["S1", "1.add_storage.charged_energy_kwh", 3650],
+        ["S1", "1.add_storage.discharged_energy_kwh", 3650]
+      ],
+      "want": [
+        { "kpi": "reverse_flow_hours", "base": 1095, "scenario": 365 },
+        { "kpi": "curtailed_energy_kwh", "base": null, "scenario": 0 }
+      ],
+      "parts": [
+        { "position": 0, "type": "add_load", "kpi": "added_energy_kwh", "scenario": 394200 },
+        { "position": 1, "type": "add_storage", "kpi": "charged_energy_kwh", "scenario": 3650 },
+        { "position": 1, "type": "add_storage", "kpi": "discharged_energy_kwh", "scenario": 3650 },
+        { "position": 1, "type": "add_storage", "kpi": "arbitrage_revenue_yen", "scenario": 91250 },
+        { "position": 1, "type": "add_storage", "kpi": "arbitrage_revenue_unconstrained_yen", "scenario": 547500 },
+        { "position": 1, "type": "add_storage", "kpi": "arbitrage_revenue_lost_to_margin_yen", "scenario": 456250 },
+        { "position": 1, "type": "add_storage", "kpi": "arbitrage_hours_limited", "scenario": 730 }
+      ],
+      "modifications": [{ "type": "add_load", "size_kw": 45 }, { "type": "add_storage", "power_kw": 30, "duration_h": 2, "dispatch": "arbitrage" }]
     },
     {
       "name": "a load with storage: its storage-backed firm size follows its firm size, and stays at it where five hours of room a day cannot recharge the store",

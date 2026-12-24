@@ -43,6 +43,7 @@ import {
   NEW_PART,
   ORDER_ROW,
   PARTS_MAX,
+  PRICE_FILE,
   PROFILE_FILE,
   SCHEDULE_FILE,
   SHARE,
@@ -99,6 +100,7 @@ import {
   type Profile,
 } from "./whatIf";
 import {
+  PRICE_BOUNDS,
   SCHEDULE_BOUNDS,
   SHAPE_BOUNDS,
   fileBytesMax,
@@ -108,6 +110,7 @@ import {
   tooLarge,
   type ProfileProblem,
   type ProfileRule,
+  type ShapeBounds,
 } from "./customProfile";
 import { ScenarioHourly } from "./ScenarioHourly";
 import { CompareReport, type ComparedRunHead } from "./CompareReport";
@@ -139,7 +142,10 @@ const PROBLEM_ROW: Record<ProfileRule, string> = {
   refused: "What-if, profile, file, refused",
 };
 
-/** The copy rows of each hourly file's own words: a custom load profile's (#1930) and a storage operating schedule's (#1968); the rest are shared. */
+/**
+ * The copy rows of each hourly file's own words: a custom load profile's (#1930), a storage operating schedule's (#1968) and a price curve's (#2048); the rest
+ * are shared.
+ */
 const FILE_ROW: Record<HourlyFile, { label: string; hint: string; read: string; carried: string; zero: string }> = {
   shape_kw: {
     label: "What-if, profile, file",
@@ -155,6 +161,19 @@ const FILE_ROW: Record<HourlyFile, { label: string; hint: string; read: string; 
     carried: "What-if, schedule, file, carried",
     zero: "What-if, schedule, file, zero",
   },
+  price_yen_per_kwh: {
+    label: "What-if, price, file",
+    hint: "What-if, price, file, hint",
+    read: "What-if, price, file, read",
+    carried: "What-if, price, file, carried",
+    zero: "What-if, price, file, zero",
+  },
+};
+/** Each hourly file's bounds, the API's own; a schedule and a price curve are read `signed`. */
+const FILE_BOUNDS: Record<HourlyFile, ShapeBounds> = {
+  shape_kw: SHAPE_BOUNDS,
+  schedule_kw: SCHEDULE_BOUNDS,
+  price_yen_per_kwh: PRICE_BOUNDS,
 };
 
 /** The two runs the address names for a comparison, in the order ticked; none when it does not name two. */
@@ -716,7 +735,8 @@ function PartFields({
             id={`${id}-dispatch`}
             className={select}
             value={dispatch}
-            onChange={(e) => onChange({ dispatch: e.target.value as Dispatch })}
+            // A file read is the dispatch's own: a schedule is no price curve (#2048).
+            onChange={(e) => onChange({ dispatch: e.target.value as Dispatch, upload: undefined })}
             data-testid="whatif-dispatch"
             {...flagged("dispatch")}
           >
@@ -727,6 +747,7 @@ function PartFields({
             ))}
           </select>
           {dispatch === "schedule" && year !== undefined && profileFile(year, SCHEDULE_FILE)}
+          {dispatch === "arbitrage" && year !== undefined && profileFile(year, PRICE_FILE)}
         </>
       )}
       {combined && (
@@ -738,7 +759,8 @@ function PartFields({
   );
 
   /**
-   * The custom profile's file (#1930), or a store's storage operating schedule (#1968, `signed`): a CSV read in the browser against the fiscal year's hours,
+   * The custom profile's file (#1930), or a store's storage operating schedule (#1968) or price curve (#2048), both `signed`, each within its own bounds: a
+   * CSV read in the browser against the fiscal year's hours,
    * then one line naming the file read, or its problems under the input with the API's refused rows, an alert the input is described by. A re-opened run's
    * series is kept, and says how many hours it carries.
    */
@@ -746,8 +768,8 @@ function PartFields({
     const hours = fiscalYearHours(fy);
     const fileId = `${id}-${field}`;
     const rows = FILE_ROW[field];
-    const signed = field === SCHEDULE_FILE;
-    const bounds = signed ? SCHEDULE_BOUNDS : SHAPE_BOUNDS;
+    const signed = field !== PROFILE_FILE;
+    const bounds = FILE_BOUNDS[field];
     const { upload } = part;
     const carried = part[field];
     const problems = [...(upload?.problems ?? []), ...refusedRows];
@@ -756,7 +778,7 @@ function PartFields({
       const reading = { name: file.name, header: false, rows: 0, peakHour: null };
       const big = tooLarge(file.size, bounds);
       if (big) return onChange({ [field]: undefined, upload: { ...reading, problems: big } });
-      const got = parseLoadProfile(await file.text(), hours, { signed });
+      const got = parseLoadProfile(await file.text(), hours, { signed, bounds });
       onChange(
         "shape_kw" in got
           ? {

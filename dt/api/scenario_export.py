@@ -12,8 +12,9 @@ it and the change, as CSV or GeoJSON. The downloadable screening result of a hos
     "What-if, file, part" row, with `with_project` alone; in GeoJSON they are the properties `part<n>.<kpi>`. A run of one part has none, so its
     file is as it was. A capture store's (#1846) are its storage rows, then the curtailed PV energy it captured and that energy's share of the
     curtailed PV (a fraction, as every share in the file), `CAPTURE_KPIS`; a run without them has no such row. A schedule store's (#1968) is the
-    energy its plan asked that its state of charge refused, `schedule_clipped_energy_kwh`, the last of KPIS: a station row of a run of one part, a
-    part row of a combined one, and no row in a run without it.
+    energy its plan asked that its state of charge refused, `schedule_clipped_energy_kwh`, after the storage KPIs: a station row of a run of one
+    part, a part row of a combined one, and no row in a run without it. An arbitrage store's (#2048) are its revenue, the revenue with no margin
+    clip, the revenue the margin takes away and the hours it cut the plan, `ARBITRAGE_KPIS`, the last of KPIS, read alike.
   * Each added load's connection rows (#1694) come last, as the tab's `loadConnectionsOf` reads them (`connection_rows`): its firm size and, when
     flexible, the hours, energy and share curtailed, named and labelled as part rows with a "What-if, flexible" row for the KPI's. An added
     PV's are its firm size (#1801), labelled "What-if, pv, firm size", then the hours it is curtailed and the share of its annual energy
@@ -63,6 +64,13 @@ COLUMNS = (
     "with_project",
     "change",
 )
+# An arbitrage store's own KPIs (#2048), in yen at the member's own price curve and in hours: the last of KPIS.
+ARBITRAGE_KPIS = (
+    "arbitrage_revenue_yen",
+    "arbitrage_revenue_unconstrained_yen",
+    "arbitrage_revenue_lost_to_margin_yen",
+    "arbitrage_hours_limited",
+)
 KPIS = (
     "reverse_flow_hours",
     "overload_hours",
@@ -72,7 +80,8 @@ KPIS = (
     "charged_energy_kwh",
     "discharged_energy_kwh",
     "schedule_clipped_energy_kwh",
-)  # the tab's KPIS, in its order; a schedule store's clipped energy (#1968) only where the run has it, as every row
+    *ARBITRAGE_KPIS,
+)  # the tab's KPIS, in its order; a schedule store's clipped energy (#1968) and an arbitrage store's revenue (#2048) only where the run has them
 # A capture store's own KPIs (#1846), the tab's CAPTURE_KPIS: part rows only, after the storage KPIs; a run without them has no row, never a zero.
 CAPTURE_KPIS = ("captured_energy_kwh", "captured_share")
 PART_ORDER = (*KPIS, *CAPTURE_KPIS)
@@ -108,7 +117,10 @@ DISPATCH_ROW = {
     "peak_shave": "What-if, dispatch, peak shave",
     "capture": "What-if, dispatch, capture",
     "schedule": "What-if, dispatch, schedule",
+    "arbitrage": "What-if, dispatch, arbitrage",
 }
+# An arbitrage store's price curve (#2048) is the member's own: the header says so after its dispatch.
+PRICE_CURVE = "What-if, price, own"
 # An added PV's firm size (#1801) and storage-backed firm size (#1809) are labelled by their own rows: the largest PV of its shape never curtailed.
 # Its curtailed hours and share of its annual energy (#1840) follow; its curtailed energy is the run's own "curtailed_energy_kwh" row, never repeated.
 PV_FIRM_SIZE = "What-if, pv, firm size"
@@ -144,6 +156,7 @@ HEADROOM_ROWS = (
     "What-if, connection, share",
     "What-if, dispatch",
     *DISPATCH_ROW.values(),
+    PRICE_CURVE,
     *CONNECTION_KPIS.values(),
     *(r for r in PV_ROWS.values() if r not in CONNECTION_KPIS.values()),
     *ASSUMPTION_ROWS,
@@ -534,7 +547,7 @@ def _closing(copy: Mapping[str, str]) -> list[tuple[str, str]]:
 
 
 def _projects(copy: Mapping[str, str], spec: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """Each modification as entered and an added load's connection, as `header` lists them."""
+    """Each modification as entered, an added load's connection, a store's dispatch and an arbitrage store's price curve, as `header` lists them."""
     projects: list[tuple[str, str]] = []
     for i, m in enumerate(spec.get("modifications") or []):
         line = sle.fill(
@@ -557,6 +570,9 @@ def _projects(copy: Mapping[str, str], spec: Mapping[str, Any]) -> list[tuple[st
             projects.append(
                 (f"dispatch{i}", f"{sle.fill(copy['What-if, dispatch'])}: {sle.fill(copy[mode])}")
             )
+            # The price curve is the member's own (#2048), never one the project serves.
+            if m.get("dispatch") == "arbitrage":
+                projects.append((f"price{i}", sle.fill(copy[PRICE_CURVE])))
     return projects
 
 

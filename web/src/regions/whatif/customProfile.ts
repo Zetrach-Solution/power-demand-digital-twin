@@ -14,6 +14,8 @@ export interface ShapeBounds {
 export const SHAPE_BOUNDS: ShapeBounds = BOUNDS.add_load.shape_kw;
 /** A storage operating schedule's bounds (#1968): a discharge is below zero, so its values are signed. */
 export const SCHEDULE_BOUNDS: ShapeBounds = BOUNDS.add_storage.schedule_kw;
+/** A price curve's bounds (#2048), in yen per kWh: a price may be below zero, so it is read `signed`, within these bounds. */
+export const PRICE_BOUNDS: ShapeBounds = BOUNDS.add_storage.price_yen_per_kwh;
 
 /** The largest file the form reads, in bytes: 32 bytes per hour of the API's longest profile. A reversible bound of the form, derived from the API's. */
 export const fileBytesMax = (b: ShapeBounds = SHAPE_BOUNDS) => b.maxItems * 32;
@@ -95,7 +97,7 @@ export function parseLoadProfile(
 export const tooLarge = (bytes: number, b: ShapeBounds = SHAPE_BOUNDS): ProfileProblem[] | null =>
   bytes > fileBytesMax(b) ? [{ row: null, rule: "size" }] : null;
 
-const POINTER = /^\/modifications\/(\d+)\/(?:shape_kw|schedule_kw)(?:\/(\d+))?$/;
+const POINTER = /^\/modifications\/(\d+)\/(?:shape_kw|schedule_kw|price_yen_per_kwh)(?:\/(\d+))?$/;
 
 /** The API's refusal of a submit as each part's profile rows: by part (in `specOf`'s order), and whether any error is not a profile's. */
 export interface ProfileRefusal {
@@ -106,7 +108,7 @@ export interface ProfileRefusal {
 /**
  * A submit's 422 (RFC 9457, one RFC 6901 pointer per error, #1911) as rows of the parts' files: `/modifications/{i}/shape_kw/{h}` is part i's row h + 1, plus
  * one when its file had a header; `/modifications/{i}/shape_kw`, and `""` for each custom part, is that part's whole profile. A storage operating schedule's
- * `/modifications/{i}/schedule_kw/{h}` (#1968) is read alike. `custom` is each part, in order, as null when it sends no hourly file. Null for any other refusal, and for a 422 none of whose pointers names a profile. The API's `detail` is
+ * `/modifications/{i}/schedule_kw/{h}` (#1968) and a price curve's `/modifications/{i}/price_yen_per_kwh/{h}` (#2048) are read alike. `custom` is each part, in order, as null when it sends no hourly file. Null for any other refusal, and for a 422 none of whose pointers names a profile. The API's `detail` is
  * never kept.
  */
 export function profileRefusal(e: unknown, custom: (null | { header: boolean })[]): ProfileRefusal | null {

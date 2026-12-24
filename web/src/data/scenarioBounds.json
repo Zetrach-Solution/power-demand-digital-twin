@@ -39,6 +39,11 @@
       "minimum": -300000,
       "maximum": 300000,
       "maxItems": 8784
+    },
+    "price_yen_per_kwh": {
+      "minimum": -1000,
+      "maximum": 1000,
+      "maxItems": 8784
     }
   },
   "screening": {

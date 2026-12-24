@@ -38,6 +38,9 @@ def test_the_cases_cover_every_rule_and_the_accepted_orders_the_brief_names():
     assert {"PV, peak shave", "PV, capture", "load, PV, capture", "PV, reverse flow, PV", "a single PV"} <= {c["name"] for c in CASES}
     # a schedule store adds no rule of its own (#1968): before a PV, and before a capture store that has its PV
     assert {"schedule, PV", "PV, schedule, capture"} <= {c["name"] for c in CASES if c["accepted"]}
+    # an arbitrage store takes the peak-shaving rule (#2048): after its PV, never before one
+    assert "PV, arbitrage" in {c["name"] for c in CASES if c["accepted"]}
+    assert "arbitrage, PV" in {c["name"] for c in CASES if not c["accepted"]}
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
