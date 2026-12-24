@@ -4,7 +4,7 @@ published (no estimation, no interpolation): `--fiscal-year N` names the year, w
 follow it. FY2024 is read from the directories in REGIONS; any other year from its declaration in data/flow_sources.yaml.
 (1) apply the migrate_002 DDL (a partitioned table); (2) turn each utility's raw files of the year from wide to long, values
 unchanged; (3) record a batch in metadata.raw_ingestion per (utility, fiscal year); (4) create the utility x fiscal-year
-leaf partitions; (5) register table_doc and column_catalog; (6) check: sha256 against the manifest, rows = devices x
+leaf partitions; (5) register table_catalog and column_catalog; (6) check: sha256 against the manifest, rows = devices x
 hours, the share of missing (NULL) values.
 CSV in the Tohoku layout: row 1 = number, row 2 = voltage (line) / primary voltage (transformer), row 3 = line name
 (line) / secondary voltage (transformer), row 4 = positive direction (line) / substation name (transformer), data from
@@ -973,7 +973,7 @@ def main():
             f"  [{util}] batch#{bid} devices {n_eq} x rows {int(n_row):,} ({len(files)} files) missing NULL={n_null}"
         )
 
-    # -- catalogue registration (table_doc / column_catalog) --
+    # -- catalogue registration (table_catalog / column_catalog) --
     cols = [
         ("utility", "text", "place dimension (TSO)"),
         ("fiscal_year", "int", "fiscal-year dimension (2024 = FY2024)"),
@@ -997,7 +997,7 @@ def main():
         ("load_batch_id", "bigint", "raw_ingestion.ingestion_id"),
         ("ingested_at", "timestamptz", "load time (transaction time)"),
     ]
-    # metadata.table_doc is a view (over table_catalog and column_catalog), so the rows go to the base column_catalog
+    # the column rows go to metadata.column_catalog and the relation's row to metadata.table_catalog, the data catalogue
     psql(
         "DELETE FROM metadata.column_catalog WHERE schema_name='public_data' AND table_name='flow_measured'"
     )
