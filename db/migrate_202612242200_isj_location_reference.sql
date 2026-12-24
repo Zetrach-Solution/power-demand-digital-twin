@@ -1,7 +1,7 @@
 -- migrate_202612242200: the two tables of MLIT's location reference information, public_data.isj_chomoku and public_data.isj_city, made by a
 -- migration, with the grants public_data.fit_setsubi_pv's loader role holds on that table (#2075, epic #1397)
 --
--- Why. dt/foundation/build_isj_chomoku.py dropped and created both tables when it was imported, so no migration made them and a target built from
+-- Why. The script that built them by hand, deleted with this change, dropped and created both tables when it was imported, so no migration made them and a target built from
 -- migrations had no geocoder for dt/foundation/build_pv_com_mesh.py. dt/ingest/isj_location_reference.py now loads them in pgdt_load_fit_facilities
 -- (task isj): it replaces both tables' rows in one transaction and sets each table's comment to name the edition it loaded.
 --
