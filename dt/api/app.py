@@ -1,7 +1,7 @@
 """The API application: GET and HEAD only but the write routes, one disclosure middleware in front of every route, one declared grain on every route.
 
 The middleware runs on every request, before and after the handler, so nothing depends on a route remembering to ask:
-  1. any method but GET or HEAD is 405, but the methods and paths of WRITE_ROUTES;
+  1. any method but GET or HEAD is 405, but the methods and paths of WRITE_ROUTES, each of which takes only its WRITE_MEDIA_TYPES media type (dt/api/body.py);
   2. the audience comes from the verified token (`resolve`, injected; the default refuses everything), never from a header on its own;
   3. a request on a headroom path is answered with one fixed 404 before any handler or lookup runs unless its `kind` is exactly one of the two values
      `reverse` or `load` (an allow-list: any other spelling, a repeat or a missing kind is the same 404; decision 0038 lets a signed-in member ask for both);
@@ -65,13 +65,13 @@ ALLOWED_METHODS = ("GET", "HEAD")
 # BACKCHANNEL_LOGOUT_PATH (OpenID Connect Back-Channel Logout 1.0, dt/api/sessions.py): it carries no bearer token, so the middleware asks no audience of it,
 # and the route trusts nothing but the logout token's own signature.
 BACKCHANNEL_LOGOUT_PATH = "/v1/session/backchannel-logout"
-WRITE_ROUTES = frozenset(
-    {
-        ("POST", "/v1/scenarios/runs"),
-        ("PATCH", "/v1/scenarios/runs/{run_id}"),
-        ("POST", BACKCHANNEL_LOGOUT_PATH),
-    }
-)
+# Each write route's one request media type, as its contract's requestBody declares it; `read_bounded` (dt/api/body.py) refuses any other.
+WRITE_MEDIA_TYPES: dict[tuple[str, str], str] = {
+    ("POST", "/v1/scenarios/runs"): "application/json",
+    ("PATCH", "/v1/scenarios/runs/{run_id}"): "application/json",
+    ("POST", BACKCHANNEL_LOGOUT_PATH): "application/x-www-form-urlencoded",
+}
+WRITE_ROUTES = frozenset(WRITE_MEDIA_TYPES)
 WRITE_ROUTE_PATTERNS = tuple(
     (m, re.compile(re.sub(r"\\\{\w+\\\}", "[^/]+", re.escape(p)))) for m, p in sorted(WRITE_ROUTES)
 )
@@ -236,6 +236,7 @@ REFUSALS: dict[str, str] = {
     "run-not-found": "a scenario run id the caller's organisation does not hold: unknown, malformed or another organisation's, which read alike, never a colleague's (404)",
     "run-not-owned": "a scenario run of the caller's organisation that another member submitted: an object-level authorisation failure (OWASP authz_fail), answered as the one 404",
     "body-invalid": "a write body the route refused: over its byte bound, not strict JSON of its schema, a repeated member name, or outside its bounds or cost cap (422)",
+    "unsupported-media-type": "a write whose Content-Type is missing, repeated or not its route's media type (415)",
     "request-invalid": "a request the framework or a route could not read, where no more specific word applies (400)",
     "not-found": "a path no route matches, or a key the route does not hold (the fixed 404)",
     "request-refused": "any other 4xx no route named and STATUS_REFUSALS has no row for (a framework 413 or 415, say)",
