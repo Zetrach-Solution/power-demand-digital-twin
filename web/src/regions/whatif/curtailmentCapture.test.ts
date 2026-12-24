@@ -40,11 +40,10 @@ describe("curtailment capture", () => {
     expect(partRows(plain, "S1").some((p) => p.kpi.startsWith("captured"))).toBe(false);
     // Two runs side by side: a run without the rows is empty on its side, never a zero.
     const base = { model_name: "estimate", alias: "champion", weather_year: 2024 };
-    const parts = compareRunParts({ kpis: plain, base_case: base }, { kpis: rows, base_case: base }, "S1")!;
+    const parts = compareRunParts({ kpis: plain, base_case: base }, [{ kpis: rows, base_case: base }], "S1")!;
     expect(parts.find((p) => p.kpi === "captured_share")).toMatchObject({
-      first: null,
-      second: 0.25,
-      difference: null,
+      values: [null, 0.25],
+      differences: [null],
     });
   });
 

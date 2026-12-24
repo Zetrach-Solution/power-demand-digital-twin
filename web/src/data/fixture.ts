@@ -1339,10 +1339,10 @@ export function createFixtureData(
         const keys = [...new Set([...a.kpis, ...b.kpis].map((k) => k.station_id))].sort((p, q) => at(p) - at(q));
         const lines = keys.flatMap((s) => {
           const u = units[at(s)]!;
-          const kpis = (compareRuns(a, b, s) ?? []).map(
+          const kpis = (compareRuns(a, [b], s) ?? []).map(
             (c) => [c.kpi, copy[`What-if, kpi, ${c.kpi}`]!, c.base, c] as const,
           );
-          const parts = (compareRunParts(a, b, s) ?? []).map((p) => {
+          const parts = (compareRunParts(a, [b], s) ?? []).map((p) => {
             const label = copy["What-if, file, part"]!.replace("{n}", String(p.position + 1))
               .replace("{kind}", copy[kind[p.type]!]!)
               .replace("{kpi}", copy[`What-if, kpi, ${p.kpi}`]!);
@@ -1355,9 +1355,9 @@ export function createFixtureData(
             kpi,
             label,
             base,
-            v.first,
-            v.second,
-            v.difference,
+            v.values[0] ?? null,
+            v.values[1] ?? null,
+            v.differences[0] ?? null,
           ]);
         });
         const runRow = (row: string, x: typeof r) => `# ${copy[row]!.replace("{hash}", x.run.spec_hash)}`;

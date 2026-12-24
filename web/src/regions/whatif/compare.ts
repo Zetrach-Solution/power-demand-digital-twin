@@ -225,23 +225,24 @@ export interface ComparedRun {
   base_case: BaseCase;
 }
 
-/** One KPI of a scenario comparison (#1488). A side the run lacks is null, and so is the difference: never zero. */
+/**
+ * One KPI of a scenario comparison (#1488): `values` holds the first run's, then each other run's; `differences` each other run's less the first's, in the
+ * same order. A side a run lacks is null, and so is its difference: never zero.
+ */
 export interface CompareRunsRow {
   kpi: (typeof KPIS)[number];
   base: number | null;
-  first: number | null;
-  second: number | null;
-  difference: number | null;
+  values: (number | null)[];
+  differences: (number | null)[];
 }
 
-/** One part's own KPI of a scenario comparison (#1493), the parts paired by position, kind and KPI. A part one run lacks is null on that side, never zero. */
+/** One part's own KPI of a scenario comparison (#1493), the parts paired by position, kind and KPI. A part a run lacks is null on that side, never zero. */
 export interface CompareRunsPartRow {
   position: number;
   type: Kind;
   kpi: Kpi;
-  first: number | null;
-  second: number | null;
-  difference: number | null;
+  values: (number | null)[];
+  differences: (number | null)[];
 }
 
 /** True when two runs name one base case: the same model, alias (the spec's default when none is written) and weather year. A missing one is not the same. */
@@ -254,32 +255,39 @@ export function sameBaseCase(a: BaseCase, b: BaseCase): boolean {
   );
 }
 
+/** Each other run's value less the first's; null where either is. */
+const differencesOf = ([x, ...rest]: (number | null)[]) =>
+  rest.map((y) => (x === undefined || x === null || y === null ? null : y - x));
+
+/** True when every other run names the first's base case. */
+const oneBaseCase = (first: ComparedRun, others: ComparedRun[]) =>
+  others.length > 0 && others.every((o) => sameBaseCase(first.base_case, o.base_case));
+
 /**
- * Two runs at one station side by side (a scenario comparison, #1488): per KPI of `KPIS` either run serves, the year without the project (the first run's
- * `<kpi>_base`), each run's value and the second's difference from the first. Null when the runs name different base cases: their years without the project
- * are not one, so nothing is set side by side. A station neither run names has no rows.
+ * The first run and one or two others at one station side by side (a scenario comparison, #1488): per KPI of `KPIS` any run serves, the year without the
+ * project (the first run's `<kpi>_base`), each run's value and each other run's difference from the first. Null unless every run names the first's base
+ * case: their years without the project are not one, so nothing is set side by side. A station no run names has no rows.
  */
-export function compareRuns(first: ComparedRun, second: ComparedRun, station: string): CompareRunsRow[] | null {
-  if (!sameBaseCase(first.base_case, second.base_case)) return null;
-  const a = new Map(compareRows(first.kpis, station).map((r) => [r.kpi, r]));
-  const b = new Map(compareRows(second.kpis, station).map((r) => [r.kpi, r]));
+export function compareRuns(first: ComparedRun, others: ComparedRun[], station: string): CompareRunsRow[] | null {
+  if (!oneBaseCase(first, others)) return null;
+  const [a, ...rest] = [first, ...others].map((r) => new Map(compareRows(r.kpis, station).map((c) => [c.kpi, c])));
   return KPIS.flatMap((kpi) => {
-    const x = a.get(kpi)?.scenario ?? null;
-    const y = b.get(kpi)?.scenario ?? null;
-    if (x === null && y === null) return [];
-    return [
-      { kpi, base: a.get(kpi)?.base ?? null, first: x, second: y, difference: x === null || y === null ? null : y - x },
-    ];
+    const values = [a!, ...rest].map((m) => m.get(kpi)?.scenario ?? null);
+    if (values.every((v) => v === null)) return [];
+    return [{ kpi, base: a!.get(kpi)?.base ?? null, values, differences: differencesOf(values) }];
   });
 }
 
-/** The part rows of two runs at one station side by side, by position, kind and the KPI order; null on different base cases, as `compareRuns`. */
-export function compareRunParts(first: ComparedRun, second: ComparedRun, station: string): CompareRunsPartRow[] | null {
-  if (!sameBaseCase(first.base_case, second.base_case)) return null;
+/** The part rows of the first run and one or two others at one station side by side, by position, kind and the KPI order; null as `compareRuns` is. */
+export function compareRunParts(
+  first: ComparedRun,
+  others: ComparedRun[],
+  station: string,
+): CompareRunsPartRow[] | null {
+  if (!oneBaseCase(first, others)) return null;
   const key = (p: Omit<PartRow, "scenario">) => `${p.position}\u0000${p.type}\u0000${p.kpi}`;
-  const a = new Map(partRows(first.kpis, station).map((p) => [key(p), p]));
-  const b = new Map(partRows(second.kpis, station).map((p) => [key(p), p]));
-  return [...new Map([...a, ...b]).values()]
+  const maps = [first, ...others].map((r) => new Map(partRows(r.kpis, station).map((p) => [key(p), p])));
+  return [...new Map(maps.flatMap((m) => [...m])).values()]
     .sort(
       (p, q) =>
         p.position - q.position ||
@@ -287,8 +295,7 @@ export function compareRunParts(first: ComparedRun, second: ComparedRun, station
         PART_ORDER.indexOf(p.kpi) - PART_ORDER.indexOf(q.kpi),
     )
     .map(({ position, type, kpi }) => {
-      const x = a.get(key({ position, type, kpi }))?.scenario ?? null;
-      const y = b.get(key({ position, type, kpi }))?.scenario ?? null;
-      return { position, type, kpi, first: x, second: y, difference: x === null || y === null ? null : y - x };
+      const values = maps.map((m) => m.get(key({ position, type, kpi }))?.scenario ?? null);
+      return { position, type, kpi, values, differences: differencesOf(values) };
     });
 }

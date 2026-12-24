@@ -548,21 +548,26 @@ first. The rows live here, not in a file of their own, because the tab is part o
   Escape cancels and focus returns to "What-if, rename". An empty name clears it. A refused name reads "What-if,
   rename, refused". The scenario report's header starts with "What-if, report, name" when the run has one. The name
   is the member's own words, shown as text: never a verdict, and the list is never ordered by it.
-- **Scenario comparison** ([#1488](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1488)): a
-  succeeded run of the list that names the selected substation has a "What-if, compare, select" box; ticking two
-  opens "What-if, compare", the two runs side by side, never a ranking. The headroom shows once, with "What-if, share"
-  under each project's "What-if, my scenarios, project" row; the table is "What-if, column, base", the two runs, each
-  headed by its project row in the order ticked, and "What-if, compare, difference", the second less the first. A KPI
-  one run lacks is empty on that side and in the difference, never zero. No mark picks the smaller value. Two runs on
-  different base cases read "What-if, compare, different base case" and no table. "What-if, compare, end" closes it.
+- **Scenario comparison** ([#1488](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1488),
+  [#2062](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2062)): a succeeded run of the list that
+  names the selected substation has a "What-if, compare, select" box; ticking two or three opens "What-if, compare", the
+  runs side by side in the order ticked, never a ranking, and a fourth tick drops the oldest. The headroom shows once,
+  with "What-if, share" under each project's "What-if, my scenarios, project" row; the table is "What-if, column, base",
+  one column per run, each headed by its project row, then one difference column per other run: "What-if, compare,
+  difference", the second less the first, and with three runs "What-if, compare, difference, third", the third less the
+  first. A KPI a run lacks is empty on that side and in its difference, never zero. No mark picks the smaller value.
+  Runs on different base cases read "What-if, compare, different base case" and no table. "What-if, compare, end"
+  closes it.
 - **The comparison as a file and a page** ([#1767](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1767)):
-  under the comparison's table, "What-if, compare, download" fetches GET /v1/scenarios/runs/{run_id}/export with
+  under a two-run comparison's table, "What-if, compare, download" fetches GET /v1/scenarios/runs/{run_id}/export with
   `compare`, the second run: one row per station and KPI, without the project, each run and the difference, second less
   first. Its `#` header block is the result file's with "What-if, file, first run" and "What-if, file, second run"
-  (`{hash}`, the run's spec hash), each followed by that run's "What-if, file, project" rows. "What-if, compare, print"
-  prints one A4 page titled "What-if, compare, report": the substation, the data date, each run's project rows, the
-  table at the substation, the headroom once, "What-if, report, caveat" and "What-if, report, footer". Never a ranking:
-  no mark picks a value and no row is ordered by one.
+  (`{hash}`, the run's spec hash), each followed by that run's "What-if, file, project" rows. The file names one other
+  run, so a three-run comparison offers no download and reads "What-if, compare, download, two runs" instead.
+  "What-if, compare, print" prints one A4 page titled "What-if, compare, report" for two or three runs: the substation,
+  the data date, each run's project rows under its "What-if, file, first run", "second run" or "What-if, file, third
+  run" row, the table at the substation with the screen's columns, the headroom once, "What-if, report, caveat" and
+  "What-if, report, footer". Never a ranking: no mark picks a value and no row is ordered by one.
 - **Combined project** ([#1493](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1493)): "What-if,
   add part" appends a part and "What-if, remove part" drops one; each part is headed "What-if, part" (`{n}`, its place
   in the order). "What-if, order" states the composition rule in one line. The result keeps the scenario's KPIs in the
@@ -846,16 +851,19 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, my scenarios, project | {kind} at {station}, {size} {unit} |
 | What-if, my scenarios, more | Show earlier runs |
 | What-if, my scenarios, none | You have not run a project yet. |
-| What-if, compare | Two of my runs side by side |
+| What-if, compare | My runs side by side, each against the first ticked |
 | What-if, compare, select | Compare |
 | What-if, compare, difference | Difference, second run less first |
+| What-if, compare, difference, third | Difference, third run less first |
 | What-if, compare, different base case | These runs were screened on different published estimates, so they are not set side by side. Run both projects again to compare them. |
 | What-if, compare, end | Stop comparing |
 | What-if, compare, download | Download the comparison (CSV) |
+| What-if, compare, download, two runs | The comparison file sets two runs side by side: untick one run to download it. |
 | What-if, compare, print | Print the comparison |
-| What-if, compare, report | Comparison report, indicative: two runs at one substation side by side, neither a pre-application report nor a connection study |
+| What-if, compare, report | Comparison report, indicative: two or three runs at one substation side by side, each against the first, neither a pre-application report nor a connection study |
 | What-if, file, first run | First run: scenario spec {hash}. |
 | What-if, file, second run | Second run: scenario spec {hash}. |
+| What-if, file, third run | Third run: scenario spec {hash}. |
 | What-if, part | Part {n} |
 | What-if, add part | Add a part |
 | What-if, remove part | Remove part {n} |
@@ -1155,16 +1163,19 @@ JA UI copy:
 | What-if, my scenarios, project | {station}の{kind}、{size} {unit} |
 | What-if, my scenarios, more | それより前の試算を表示 |
 | What-if, my scenarios, none | まだ試算した事業はありません。 |
-| What-if, compare | 試算の比較 |
+| What-if, compare | 試算の比較(最初に選んだ試算が基準) |
 | What-if, compare, select | 比較する |
-| What-if, compare, difference | 差(後の試算から先の試算を引いた値) |
+| What-if, compare, difference | 差(2件目の試算から1件目を引いた値) |
+| What-if, compare, difference, third | 差(3件目の試算から1件目を引いた値) |
 | What-if, compare, different base case | もとにした推計が異なる試算どうしのため、並べて示しません。比べるには、両方の事業をもう一度試算してください。 |
 | What-if, compare, end | 比較を終える |
 | What-if, compare, download | 比較をダウンロード(CSV) |
+| What-if, compare, download, two runs | 比較のファイルは2件の試算を並べるものです。ダウンロードするには、選んだ試算を1件外してください。 |
 | What-if, compare, print | 比較を印刷 |
-| What-if, compare, report | 比較レポート(目安):1つの配変での2件の試算を並べたものです。事前相談の回答でも接続検討でもありません |
+| What-if, compare, report | 比較レポート(目安):1つの配変での2件または3件の試算を、最初の試算を基準に並べたものです。事前相談の回答でも接続検討でもありません |
 | What-if, file, first run | 先の試算:試算の条件 {hash}。 |
 | What-if, file, second run | 後の試算:試算の条件 {hash}。 |
+| What-if, file, third run | 3件目の試算:試算の条件 {hash}。 |
 | What-if, part | 要素{n} |
 | What-if, add part | 要素を追加 |
 | What-if, remove part | 要素{n}を除く |

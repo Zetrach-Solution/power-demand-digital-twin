@@ -27,6 +27,7 @@ import {
   compareRuns,
   focusAfterCompare,
   focusAfterParts,
+  nextPicks,
   outOfRange,
   partOf,
   partRows,
@@ -787,6 +788,19 @@ describe("the storage sizing hint (#1585)", () => {
   });
 });
 
+/** A comparison row of one other run in the shared cases' shape (tests/fixtures/scenario_compare_cases.json): first, second and their difference. */
+type Paired<R> = Omit<R, "values" | "differences"> & {
+  first: number | null;
+  second: number | null;
+  difference: number | null;
+};
+const paired = <R extends CompareRunsRow | CompareRunsPartRow>({ values, differences, ...rest }: R) => ({
+  ...rest,
+  first: values[0] ?? null,
+  second: values[1] ?? null,
+  difference: differences[0] ?? null,
+});
+
 describe("a scenario comparison's rows (#1488)", () => {
   const base = { model_name: "m", alias: "champion" as const, weather_year: 2024 };
   const kpis = (pairs: [string, number][], station = "A/1"): ScenarioKpiRow[] =>
@@ -806,33 +820,61 @@ describe("a scenario comparison's rows (#1488)", () => {
   ]);
 
   it("set the second's difference from the first, signed, beside the first run's year without the project", () => {
-    const rows = compareRuns({ kpis: pv, base_case: base }, { kpis: bigger, base_case: { ...base } }, "A/1")!;
+    const rows = compareRuns({ kpis: pv, base_case: base }, [{ kpis: bigger, base_case: { ...base } }], "A/1")!;
     expect(rows.find((r) => r.kpi === "reverse_flow_hours")).toEqual({
       kpi: "reverse_flow_hours",
       base: 100,
-      first: 300,
-      second: 250,
-      difference: -50,
+      values: [300, 250],
+      differences: [-50],
     });
-    expect(rows.find((r) => r.kpi === "overload_hours")!.difference).toBe(25);
-    const swapped = compareRuns({ kpis: bigger, base_case: base }, { kpis: pv, base_case: base }, "A/1")!;
-    expect(swapped.find((r) => r.kpi === "reverse_flow_hours")!.difference).toBe(50);
+    expect(rows.find((r) => r.kpi === "overload_hours")!.differences).toEqual([25]);
+    const swapped = compareRuns({ kpis: bigger, base_case: base }, [{ kpis: pv, base_case: base }], "A/1")!;
+    expect(swapped.find((r) => r.kpi === "reverse_flow_hours")!.differences).toEqual([50]);
   });
   it("leave a KPI one run lacks empty on that side and in the difference, never zero", () => {
     for (const [a, b, side] of [
-      [pv, bigger, "first"],
-      [bigger, pv, "second"],
+      [pv, bigger, 0],
+      [bigger, pv, 1],
     ] as const) {
-      const row = compareRuns({ kpis: a, base_case: base }, { kpis: b, base_case: base }, "A/1")!.find(
+      const row = compareRuns({ kpis: a, base_case: base }, [{ kpis: b, base_case: base }], "A/1")!.find(
         (r) => r.kpi === "charged_energy_kwh",
       )!;
-      expect(row[side]).toBeNull();
-      expect(row.difference).toBeNull();
-      expect(row[side === "first" ? "second" : "first"]).toBe(900);
+      expect(row.values[side]).toBeNull();
+      expect(row.differences).toEqual([null]);
+      expect(row.values[1 - side]).toBe(900);
     }
   });
+  it("set a third run beside them, each other run less the first, a side the first lacks null in every difference (#2062)", () => {
+    const third = kpis([
+      ["reverse_flow_hours_base", 100],
+      ["reverse_flow_hours", 320],
+      ["0.add_storage.charged_energy_kwh", 400],
+    ]);
+    const runs = [pv, bigger, third].map((k) => ({ kpis: k, base_case: base }));
+    const rows = compareRuns(runs[0]!, runs.slice(1), "A/1")!;
+    expect(rows.find((r) => r.kpi === "reverse_flow_hours")).toEqual({
+      kpi: "reverse_flow_hours",
+      base: 100,
+      values: [300, 250, 320],
+      differences: [-50, 20],
+    });
+    expect(rows.find((r) => r.kpi === "overload_hours")).toMatchObject({
+      values: [20, 45, null],
+      differences: [25, null],
+    });
+    expect(rows.find((r) => r.kpi === "charged_energy_kwh")).toMatchObject({
+      values: [null, 900, 400],
+      differences: [null, null],
+    });
+    // Every run must name the first's base case: one other on another is no table.
+    expect(
+      compareRuns(runs[0]!, [runs[1]!, { kpis: third, base_case: { ...base, weather_year: 2023 } }], "A/1"),
+    ).toBeNull();
+    expect(compareRunParts(runs[0]!, [runs[1]!, { kpis: third, base_case: null }], "A/1")).toBeNull();
+    expect(compareRuns(runs[0]!, [], "A/1")).toBeNull();
+  });
   it("have no rows at a station neither run names", () => {
-    expect(compareRuns({ kpis: pv, base_case: base }, { kpis: bigger, base_case: base }, "B/2")).toEqual([]);
+    expect(compareRuns({ kpis: pv, base_case: base }, [{ kpis: bigger, base_case: base }], "B/2")).toEqual([]);
   });
   it("pair a combined project's parts by position, kind and KPI, a part one run lacks null on that side, never zero", () => {
     const combined = kpis([
@@ -847,14 +889,30 @@ describe("a scenario comparison's rows (#1488)", () => {
       ["0.add_pv.added_energy_kwh", 6000],
       ["1.add_load.added_energy_kwh", 900],
     ]);
-    expect(compareRunParts({ kpis: combined, base_case: base }, { kpis: other, base_case: base }, "A/1")).toEqual([
-      { position: 0, type: "add_pv", kpi: "added_energy_kwh", first: 5000, second: 6000, difference: 1000 },
-      { position: 1, type: "add_load", kpi: "added_energy_kwh", first: null, second: 900, difference: null },
-      { position: 1, type: "add_storage", kpi: "charged_energy_kwh", first: 700, second: null, difference: null },
+    expect(compareRunParts({ kpis: combined, base_case: base }, [{ kpis: other, base_case: base }], "A/1")).toEqual([
+      { position: 0, type: "add_pv", kpi: "added_energy_kwh", values: [5000, 6000], differences: [1000] },
+      { position: 1, type: "add_load", kpi: "added_energy_kwh", values: [null, 900], differences: [null] },
+      { position: 1, type: "add_storage", kpi: "charged_energy_kwh", values: [700, null], differences: [null] },
+    ]);
+    // A third run's part pairs by position, kind and KPI alike.
+    const runs = [combined, other, combined].map((k) => ({ kpis: k, base_case: base }));
+    expect(compareRunParts(runs[0]!, runs.slice(1), "A/1")!.map((p) => [p.values, p.differences])).toEqual([
+      [
+        [5000, 6000, 5000],
+        [1000, 0],
+      ],
+      [
+        [null, 900, null],
+        [null, null],
+      ],
+      [
+        [700, null, 700],
+        [null, 0],
+      ],
     ]);
     // A run of one part has no part rows: its own KPIs are its compare rows.
-    expect(compareRunParts({ kpis: pv, base_case: base }, { kpis: bigger, base_case: base }, "A/1")).toEqual([]);
-    expect(compareRunParts({ kpis: combined, base_case: base }, { kpis: other, base_case: null }, "A/1")).toBeNull();
+    expect(compareRunParts({ kpis: pv, base_case: base }, [{ kpis: bigger, base_case: base }], "A/1")).toEqual([]);
+    expect(compareRunParts({ kpis: combined, base_case: base }, [{ kpis: other, base_case: null }], "A/1")).toBeNull();
   });
   it("are no table on different base cases, or when a run names none", () => {
     const other = [
@@ -864,7 +922,7 @@ describe("a scenario comparison's rows (#1488)", () => {
       null,
     ];
     for (const b of other)
-      expect(compareRuns({ kpis: pv, base_case: base }, { kpis: bigger, base_case: b }, "A/1")).toBeNull();
+      expect(compareRuns({ kpis: pv, base_case: base }, [{ kpis: bigger, base_case: b }], "A/1")).toBeNull();
   });
 });
 
@@ -900,6 +958,11 @@ describe("the focus when a comparison ends", () => {
   it("goes to the second pick's tick while the list draws it", () => {
     expect(focusAfterCompare(["a", "b"], [listed("a"), listed("b")], "A/1")).toBe("b");
   });
+  it("goes to the last pick's tick of three, else the one before it (#2062)", () => {
+    expect(focusAfterCompare(["a", "b", "c"], [listed("a"), listed("b"), listed("c")], "A/1")).toBe("c");
+    expect(focusAfterCompare(["a", "b", "c"], [listed("a"), listed("b"), listed("c", "failed")], "A/1")).toBe("b");
+    expect(focusAfterCompare(["a", "b", "c"], [listed("a")], "A/1")).toBe("a");
+  });
   it("goes to the first pick's tick when the second has none: gone, not succeeded, or at another station", () => {
     for (const second of [[], [listed("b", "failed")], [listed("b", "succeeded", "B/2")]])
       expect(focusAfterCompare(["a", "b"], [listed("a"), ...second], "A/1")).toBe("a");
@@ -907,6 +970,17 @@ describe("the focus when a comparison ends", () => {
   it("is the heading, null, when neither pick has a tick, or there are no picks", () => {
     expect(focusAfterCompare(["a", "b"], [listed("a"), listed("b")], "B/2")).toBeNull();
     expect(focusAfterCompare([], [listed("a")], "A/1")).toBeNull();
+  });
+});
+
+describe("the comparison's ticks (#2062)", () => {
+  it("keep up to three in the order ticked, a fourth dropping the oldest, and a second tick unticks", () => {
+    const ticked = ["a", "b", "c", "d"].reduce<string[][]>(
+      (all, id) => [...all, nextPicks(all[all.length - 1] ?? [], id)],
+      [],
+    );
+    expect(ticked).toEqual([["a"], ["a", "b"], ["a", "b", "c"], ["b", "c", "d"]]);
+    expect(nextPicks(["a", "b", "c"], "b")).toEqual(["a", "c"]);
   });
 });
 
@@ -1081,7 +1155,7 @@ describe("the compare view's rows", () => {
       expect(partRows(rowsOf(c), c.station), c.name).toEqual(c.parts);
     }
   });
-  it("pair two runs as the comparison file's compare_runs and compare_run_parts do (#1767)", () => {
+  it("pair two runs as the comparison file's compare_runs and compare_run_parts do (#1767), one other run's row today's first, second and difference", () => {
     const { pairs } = JSON.parse(
       readFileSync(join(__dirname, "../../../../tests/fixtures/scenario_compare_cases.json"), "utf8"),
     ) as {
@@ -1090,8 +1164,8 @@ describe("the compare view's rows", () => {
         station: string;
         first: { base_case: BaseCase; rows: [string, string, number][] };
         second: { base_case: BaseCase; rows: [string, string, number][] };
-        want: CompareRunsRow[] | null;
-        parts: CompareRunsPartRow[] | null;
+        want: Paired<CompareRunsRow>[] | null;
+        parts: Paired<CompareRunsPartRow>[] | null;
       }[];
     };
     expect(pairs.length).toBeGreaterThanOrEqual(4);
@@ -1100,8 +1174,11 @@ describe("the compare view's rows", () => {
         kpis: s.rows.map(([station_id, kpi, value]) => ({ station_id, kpi, value })),
         base_case: s.base_case,
       })) as [ComparedRun, ComparedRun];
-      expect(compareRuns(a, b, p.station), p.name).toEqual(p.want);
-      expect(compareRunParts(a, b, p.station), p.name).toEqual(p.parts);
+      expect(compareRuns(a, [b], p.station)?.map(paired) ?? null, p.name).toEqual(p.want);
+      expect(compareRunParts(a, [b], p.station)?.map(paired) ?? null, p.name).toEqual(p.parts);
+      // Every row of one other run has exactly two values and one difference.
+      for (const r of [...(compareRuns(a, [b], p.station) ?? []), ...(compareRunParts(a, [b], p.station) ?? [])])
+        expect([r.values.length, r.differences.length], p.name).toEqual([2, 1]);
     }
   });
   it("read each added load's connection rows as the result file's connection_rows does (#1694)", () => {
