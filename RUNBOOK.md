@@ -4639,6 +4639,10 @@ refused (exit 1, permission denied), the superuser runs, once, through the logge
 `GRANT pgdt_verify_ro TO pgdt_migrator WITH ADMIN TRUE, INHERIT FALSE, SET FALSE`, and the release is run again. Never route the
 password through the superuser, `docker exec`, an environment variable, Airflow or a GitHub secret.
 
+Why not a product: PGDT has no secret store yet (docs/ARCHITECTURE.md, the Secrets row). HashiCorp Vault's or OpenBao's PostgreSQL
+database secrets engine would need that store first, and systemd-creds stores a secret but does not make one or set it on a role.
+`dt/db/logins.py`'s docstring gives the full search. When the store exists, its static-role rotation replaces `dt/db/logins.py`.
+
 **Undo.** The reversal in migrate_202612241900's header, the login's entry in `dt/db/logins.py` and its line in `record_hba.sh`, in
 one change; then delete the password file through `retention.py`.
 

@@ -13,6 +13,17 @@ migrated it:
      is a warning naming the superuser's one-time step, not a failure.
 
 It prints one line per login and never the password, the verifier or the file's contents.
+
+Product: PostgreSQL's SCRAM-SHA-256 and CREATEROLE's ADMIN on the roles it creates, libpq's PQencryptPasswordConn (psycopg), Python secrets;
+for the store, none fits (searched HashiCorp Vault and OpenBao's PostgreSQL database secrets engine, systemd-creds, SOPS with age):
+  - Vault or OpenBao is a secret store, and PGDT has none on any account yet (docs/ARCHITECTURE.md, the Secrets row: one store for every
+    account is the target). Adopting one is that platform decision: a server to run, unseal, back up and monitor beside the one warehouse
+    host. Its database engine would also make the roles itself, which needs CREATEROLE for its connection, outside decision 0064's Flyway
+    route. When the store exists, this module is replaced by its static-role rotation, and the login and its migration stay;
+  - systemd-creds encrypts a secret for a unit's LoadCredentialEncrypted. It neither makes a password nor sets one on a role, and the
+    consumer is an Airflow task's dbt run, which reads a file, as PGDT_DBT_PASSWORD_FILE already does;
+  - SOPS with age keeps a secret that a person wrote, in git. This one is made on the host and is never shown to a person.
+Pattern: automated machine-identity credentials, the pipeline making the secret next to its one consumer and re-applying it each release.
 """
 
 from __future__ import annotations
