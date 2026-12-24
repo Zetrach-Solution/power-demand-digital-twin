@@ -25,7 +25,8 @@ published, on 127.0.0.1:18443. The units read what they run from the served file
   expire    removes the quarantine volumes old enough by their name's stamp (decision 0055; user_expire), a dry run unless --apply; pgdt-prd-quarantine-expiry runs it.
   images    (#497, slice 3) serves the API and web images from GHCR by digest in place of the served release's (user_images): staging's two typed by --api and
             --web; production's, by --release TAG, the two the newest grid production record names (release_refs; the gate verified and scanned them, #1414). Each
-            digest's build provenance is verified (verify_command) before anything is pulled; a failed probe serves the previous pins again (switch).
+            digest's build provenance is verified (verify_command, by the gh install_user_env.sh pins: GH) before anything is pulled; a failed probe serves the
+            previous pins again (switch). A refusal (no gh, the record, a pin, the verifier, the pull) appends a `refused` line and leaves the served file alone.
   show      prints the served release (or that none is, and why), the rollback target and the staging volumes that neither of them uses; it changes nothing.
 Each of these appends one line to the deploy log: the time, the action, the outcome, the release's tag, commit, run, pins and volumes, and the line it would roll back
 to. The passwords never reach this script: the database steps run under `sops exec-env` (secrets_problems: the secrets file and the age key, encrypted and this
@@ -47,6 +48,7 @@ import os
 import pathlib
 import re
 import shlex
+import shutil
 import stat
 import sys
 import time
@@ -114,6 +116,7 @@ DEPLOY_LOG = "deploys.jsonl"                                       # one line pe
 SECRETS_FILE = "~/.config/pgdt/staging.sops.env"                   # the four passwords, encrypted to the account's age key (dotenv, made by the Lead)
 AGE_KEY = "~/.config/sops/age/keys.txt"                            # the account's age key, mode 0600, made by the Lead on the host; never in the repository
 SOPS = "~/.local/bin/sops"                                         # installed by orchestration/host/install_user_env.sh, checksum pinned
+GH = "~/.local/bin/gh"                                             # the verifier of `images`: installed by install_user_env.sh --role stg|prd, checksum pinned
 DOCKER = "~/bin/docker"                                            # rootless Docker's client
 USER_UNITS = ("pgdt-stg-pubdb.service", "pgdt-stg-api.service", "pgdt-stg-web.service")   # host_tasks.yaml stg_host_services `staging`
 SECRET_NAMES = ("PUB_DB_PASSWORD", "PUB_API_RO_PASSWORD", "PUB_API_INTERNAL_PASSWORD", "PUB_LOG_W_PASSWORD")   # pub-restore.sh's and the units' names
@@ -335,8 +338,8 @@ def read_log(path) -> list[dict]:
 
 
 def tagged(entries) -> list[dict]:
-    """The entries that name a release: every line of the deploy log but the `expire` lines, which carry no tag."""
-    return [e for e in entries if e.get("action") != "expire"]
+    """The entries that name a release: every line of the deploy log but the `expire` lines and the `refused` ones of `images`, which carry no tag."""
+    return [e for e in entries if e.get("action") != "expire" and e.get("outcome") != "refused"]
 
 
 def served_entry(entries) -> dict | None:
@@ -414,10 +417,10 @@ def restore_command(docker, pin, snapshot, basemap, profile=STAGING) -> str:
 
 
 class UserHost:
-    """Rootless Docker, the account's systemd and sops on a user-space host. `run(argv, env=None)` returns returncode, stdout and stderr, as subprocess.run does."""
+    """Rootless Docker, the account's systemd, sops and gh on a user-space host (gh: GH, else on PATH, else None). `run(argv, env=None)` returns returncode, stdout and stderr, as subprocess.run does."""
 
-    def __init__(self, docker=DOCKER, sops=SOPS, secrets=SECRETS_FILE, key=AGE_KEY, run=None):
-        self.docker_bin = str(expand(docker)) if expand(docker).is_file() else "docker"
+    def __init__(self, docker=DOCKER, sops=SOPS, secrets=SECRETS_FILE, key=AGE_KEY, run=None, gh=GH):
+        self.docker_bin, self.gh = (str(expand(docker)) if expand(docker).is_file() else "docker"), (str(expand(gh)) if expand(gh).is_file() else shutil.which("gh"))
         self.sops, self.secrets, self.key = str(expand(sops)), str(expand(secrets)), str(expand(key))
         self.run = run or digests._run
         runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid() if hasattr(os, 'getuid') else 0}"
@@ -456,7 +459,7 @@ class UserHost:
 
     def verify(self, ref) -> tuple[bool, str]:
         """The build provenance of `ref` (verify_command): (ok, the verifier's last words)."""
-        r = self.run(verify_command(ref), env=self.env)
+        r = self.run(verify_command(ref, self.gh or "gh"), env=self.env)
         return r.returncode == 0, (r.stderr or r.stdout or "").strip()[-300:]
 
     def pull(self, ref) -> bool:
@@ -482,6 +485,7 @@ def write_served(stage, entry, profile=STAGING, host=None):
 
 
 def append_log(stage, entry):
+    pathlib.Path(stage).mkdir(parents=True, exist_ok=True)               # an `images` refusal may come before anything was served here
     with open(pathlib.Path(stage) / DEPLOY_LOG, "a", encoding="utf-8", newline=NL) as f:
         f.write(json.dumps(entry, sort_keys=True) + NL)
 
@@ -769,10 +773,10 @@ def user_rollback(stage, host, prober=None, now=_now, profile=STAGING, values=No
     return switch(stage, host, entry, current, prober, profile, values)
 
 
-def verify_command(ref) -> list[str]:
-    """The provenance verifier of `images`: GitHub's build attestation of the digest, signed by this repository's build_images.yml on main and by no
+def verify_command(ref, gh="gh") -> list[str]:
+    """The provenance verifier of `images`, by `gh` (UserHost's): GitHub's build attestation of the digest, signed by this repository's build_images.yml on main and by no
     other workflow or ref (#1414). The one place to change for `cosign verify-attestation`."""
-    return ["gh", "attestation", "verify", f"oci://{ref}", "--repo", ATTESTATION_REPO, "--signer-workflow", f"{ATTESTATION_REPO}/.github/workflows/build_images.yml", "--source-ref", "refs/heads/main"]
+    return [gh, "attestation", "verify", f"oci://{ref}", "--repo", ATTESTATION_REPO, "--signer-workflow", f"{ATTESTATION_REPO}/.github/workflows/build_images.yml", "--source-ref", "refs/heads/main"]
 
 
 def healthz_check(origin=ORIGIN, fetch=None) -> tuple[bool, str]:
@@ -836,32 +840,38 @@ def release_refs(tag, gh) -> dict:
 def user_images(stage, host, api=None, web=None, prober=None, now=_now, profile=STAGING, release=None, gh=None) -> dict:
     """`images`: the served API and web pins swapped for ghcr.io images by digest, staging's `api` and `web`, production's those its record of `release` names (release_refs;
     `gh` reads the records). Provenance is verified before any pull, a pull must carry its digest in RepoDigests (in_store), the database stays; healthz_check probes."""
-    stage = pathlib.Path(stage)
+    stage, refs = pathlib.Path(stage), {}
     if (profile.name == "production") != bool(release) or (release and (api or web)):
         raise Stop("production takes --release TAG alone (the references its release record names), never --api or --web; staging takes --api and --web, never --release")
-    rec = release_refs(release, gh or promote.GitHub(ATTESTATION_REPO, os.environ.get("GITHUB_TOKEN"))) if release else {"commit": "", "run_id": ""}
-    refs = {"pgdt-api": rec.get("api", api), "pgdt-web": rec.get("web", web)}
-    bad = [f"--{n[5:]} {r!r}" for n, r in refs.items() if not REGISTRY_REF.fullmatch(r or "")]
-    if bad:
-        raise Stop(f"{', '.join(bad)} is not a ghcr.io image pinned by @sha256:<digest>: a tag is never deployed")
-    entries = read_log(stage / DEPLOY_LOG)
-    current = served_entry(entries)
-    if current is None:
-        raise Stop("nothing has been served from the deploy log yet: `bundle` serves a release first; `images` keeps its database")
-    if all(current["images"][n] == r for n, r in refs.items()):
-        raise Stop("these two digests are already served: nothing to do")
-    values = host_served(profile)
-    prober = prober or (lambda: probe(attempts=18, check=lambda: healthz_check(profile.origin_in(values))))
-    for n, ref in refs.items():
-        ok, detail = host.verify(ref)
-        if not ok:
-            raise Stop(f"the build provenance of {ref} does not verify ({' '.join(verify_command(ref)[:3])}): nothing was pulled; {detail}")
-        log(f"{n}: provenance verified for {ref}", profile.name)
-    for ref in refs.values():
-        if not host.pull(ref):
-            raise Stop(f"docker pull {ref} failed: nothing was switched")
-        if not in_store(host, ref):
-            raise Stop(f"after docker pull, no RepoDigests entry of {ref} ends with @{ref.split('@', 1)[1]}: nothing was switched")
+    try:
+        if host.gh is None:
+            raise Stop(f"no gh at {GH} or on PATH: run orchestration/host/install_user_env.sh --role {'prd' if profile.name == 'production' else 'stg'}")
+        rec = release_refs(release, gh or promote.GitHub(ATTESTATION_REPO, os.environ.get("GITHUB_TOKEN"))) if release else {"commit": "", "run_id": ""}
+        refs = {"pgdt-api": rec.get("api", api), "pgdt-web": rec.get("web", web)}
+        bad = [f"--{n[5:]} {r!r}" for n, r in refs.items() if not REGISTRY_REF.fullmatch(r or "")]
+        if bad:
+            raise Stop(f"{', '.join(bad)} is not a ghcr.io image pinned by @sha256:<digest>: a tag is never deployed")
+        entries = read_log(stage / DEPLOY_LOG)
+        current = served_entry(entries)
+        if current is None:
+            raise Stop("nothing has been served from the deploy log yet: `bundle` serves a release first; `images` keeps its database")
+        if all(current["images"][n] == r for n, r in refs.items()):
+            raise Stop("these two digests are already served: nothing to do")
+        values = host_served(profile)
+        prober = prober or (lambda: probe(attempts=18, check=lambda: healthz_check(profile.origin_in(values))))
+        for n, ref in refs.items():
+            ok, detail = host.verify(ref)
+            if not ok:
+                raise Stop(f"the build provenance of {ref} does not verify ({' '.join(verify_command(ref, host.gh)[:3])}): nothing was pulled; {detail}")
+            log(f"{n}: provenance verified for {ref}", profile.name)
+        for ref in refs.values():
+            if not host.pull(ref):
+                raise Stop(f"docker pull {ref} failed: nothing was switched")
+            if not in_store(host, ref):
+                raise Stop(f"after docker pull, no RepoDigests entry of {ref} ends with @{ref.split('@', 1)[1]}: nothing was switched")
+    except Stop as e:       # every refusal after the argument check: one `refused` line (the reason, the release, the refs), the audit trail; the served file untouched
+        append_log(stage, {"action": "images", "outcome": "refused", "detail": str(e), "at": now(), **({"release": release} if release else {}), **({"refs": refs} if refs else {})})
+        raise
     entry = {"id": max(e.get("id", 0) for e in entries) + 1, "at": now(), "action": "images", "tag": images_tag(*refs.values()), "commit": rec["commit"],
              "run_id": rec["run_id"], "images": {**current["images"], **refs}, "volume": current["volume"], "basemap": current["basemap"],
              "bundle": current.get("bundle", ""), "previous": current["id"], "replaced": current["tag"], **({"release": release, "deployment": rec["deployment"]} if release else {})}
@@ -869,18 +879,17 @@ def user_images(stage, host, api=None, web=None, prober=None, now=_now, profile=
 
 
 def user_show(stage, host, profile=STAGING) -> list[str]:
-    """What is served (or that nothing is, and why), what a rollback would serve, and the profile's volumes neither uses (a deploy never removes
-    one). Changes nothing."""
+    """What is served (or that nothing is, and why), the newest `images` refusal since, what a rollback would serve, and the profile's volumes neither
+    uses (a deploy never removes one). Changes nothing."""
     entries = read_log(pathlib.Path(stage) / DEPLOY_LOG)
     now_served = served_entry(entries)
     last = tagged(entries)[-1] if tagged(entries) else None
     failed = [f"last {last['action']}: {last['tag']} failed at {last['at']}: {last.get('detail', '')}"] if last and last.get("outcome") == "failed" else []
+    refused = [f"last refusal: {e['at']}: {e.get('detail', '')}" for e in [e for e in entries[entries.index(now_served) + 1 if now_served else 0:] if e.get("outcome") == "refused"][-1:]]
     if now_served is None:
-        if failed:
-            return [f"served: nothing; the {profile.name} units were stopped, as there was no release before the one that failed", *failed]
-        return ["served: nothing yet"]
+        return [f"served: nothing; the {profile.name} units were stopped, as there was no release before the one that failed" if failed else "served: nothing yet", *failed, *refused]
     lines = [f"served: {now_served['tag']}{' of release ' + now_served['release'] if now_served.get('release') else ''} ({now_served['commit'][:10]}, run {now_served['run_id']}), {now_served['action']} at {now_served['at']}, "
-             f"volumes {now_served['volume']} and {now_served['basemap']}", *failed]
+             f"volumes {now_served['volume']} and {now_served['basemap']}", *failed, *refused]
     lines += [f"  {n}: {ref}" for n, ref in now_served["images"].items()]
     keep = {now_served["volume"], now_served["basemap"]}
     try:

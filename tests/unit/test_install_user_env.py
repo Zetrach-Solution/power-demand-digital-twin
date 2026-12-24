@@ -135,15 +135,20 @@ def test_each_download_is_checked_before_anything_is_put_in_place():
     assert '--check --quiet --strict' in fetch and "exit 1" in fetch and "--proto '=https'" in fetch
     assert fetch.index("curl ") < fetch.index("--check --quiet --strict")
     tools = SCRIPT.split("install_tools() {", 1)[1].split("\n}\n", 1)[0]
-    for sum_name, placed in (("BUILDX_SHA256", 'run install -D -m 755 "$work/docker-buildx" "$PLUGIN"'),
-                             ("UV_SHA256", 'run install -D -m 755 "$work/uv-x86_64-unknown-linux-gnu/uv" "$LOCAL_BIN/uv"'),
-                             ("SOPS_SHA256", 'run install -D -m 755 "$work/sops" "$SOPS_BIN"'),
-                             ("AGE_SHA256", 'run install -D -m 755 "$work/age/$tool" "$LOCAL_BIN/$tool"'),
+    for sum_name, placed in (("UV_SHA256", 'run install -D -m 755 "$work/uv-x86_64-unknown-linux-gnu/uv" "$LOCAL_BIN/uv"'),
                              ("DEVCONTAINER_CLI_SHA512", 'run mv "$work/cli/package" "$CLI_DIR"')):
         assert tools.index(f'"${sum_name}"') < tools.index(placed), sum_name
+    # buildx and sops through release_file, age, 7zz and gh through archive_bin: each helper fetches, so checks, before it puts anything in place
+    for helper, placed in (("release_file", 'run install -D -m 755 "$work/$1" "$5"'), ("archive_bin", 'run install -D -m 755 "$dir/$inner$tool" "$LOCAL_BIN/$tool"')):
+        body = SCRIPT.split(f"{helper}() {{", 1)[1].split("\n}\n", 1)[0]
+        assert body.index("fetch ") < body.index(placed), helper
+    assert 'release_file buildx "v$BUILDX_VERSION" "$BUILDX_URL" "$BUILDX_SHA256" "$PLUGIN"' in tools
+    assert 'release_file sops "$SOPS_VERSION" "$SOPS_URL" "$SOPS_SHA256" "$SOPS_BIN"' in tools
+    assert 'archive_bin "$AGE_URL" "$AGE_SHA256" age.tar.gz age/ age age-keygen' in tools
+    assert 'archive_bin "$GH_URL" "$GH_SHA256" gh.tar.gz "gh_${GH_VERSION}_linux_amd64/bin/" gh' in SCRIPT.split("gh_tool() {", 1)[1].split("\n}\n", 1)[0]
     backups = SCRIPT.split("backup_tools() {", 1)[1].split("\n}\n", 1)[0]                # the role svc's two
-    for sum_name, placed in (("SEVEN_ZIP_SHA256", 'run install -D -m 755 "$work/7z/7zz" "$SEVEN_ZIP_BIN"'),
-                             ("RCLONE_SHA256", 'run install -D -m 755 "$work/rclone/usr/bin/rclone" "$RCLONE_BIN"'),
+    assert 'archive_bin "$SEVEN_ZIP_URL" "$SEVEN_ZIP_SHA256" 7z.tar.xz "" 7zz' in backups and 'SEVEN_ZIP_BIN="$LOCAL_BIN/7zz"' in SCRIPT
+    for sum_name, placed in (("RCLONE_SHA256", 'run install -D -m 755 "$work/rclone/usr/bin/rclone" "$RCLONE_BIN"'),
                              ("RESTIC_SHA256", 'run install -D -m 755 "$work/restic" "$RESTIC_BIN"')):
         assert backups.index(f'"${sum_name}"') < backups.index(placed), sum_name
 
@@ -172,7 +177,7 @@ def test_flyway_is_pinned_checked_before_it_is_unpacked_and_installed_for_the_ro
     assert m.group(1) == "f803cf630f721446877b0b8ad5cd15742cbc856560f8ec96e415abc3be53d97e"      # #761's Dockerfile stage, 13c6632b
     tool = SCRIPT.split("flyway_tool() {", 1)[1].split("\n}\n", 1)[0]
     assert 'unpack_tool flyway "$FLYWAY_VERSION" "$FLYWAY_URL" "$FLYWAY_SHA256" "$FLYWAY_DIR" 1 flyway' in tool   # checked, then unpacked
-    assert "REDGATE_DISABLE_TELEMETRY=true exec" in tool and 'put_file "$FLYWAY_BIN" 755' in tool
+    assert "REDGATE_DISABLE_TELEMETRY=true exec" in tool and 'put_wrapper flyway "$FLYWAY_BIN" "$wrapper"' in tool
     tools = SCRIPT.split("install_tools() {", 1)[1].split("\n}\n", 1)[0]
     assert 'if [ "$role" = svc ]; then flyway_tool; fi' in tools
 
@@ -227,7 +232,7 @@ def test_psql_is_pgdgs_16_client_pinned_from_its_packages_index_checked_before_i
     assert tool.index('fetch "$LIBPQ_URL" "$work/libpq.deb" sha256 "$LIBPQ_SHA256"') < tool.index('dpkg-deb -x "$work/libpq.deb"')
     assert tool.index("command -v dpkg-deb") < tool.index("fetch ")                                  # no unpacker, no download
     assert '"$(cat "$PSQL_DIR/.pgdt-sha256" 2> /dev/null)" = "$PSQL_SHA256 $LIBPQ_SHA256"' in tool   # the same pins again: nothing fetched
-    assert 'put_file "$PSQL_BIN" 755' in tool and 'export LD_LIBRARY_PATH' in tool
+    assert 'put_wrapper psql "$PSQL_BIN" "$wrapper"' in tool and 'export LD_LIBRARY_PATH' in tool
     assert 'PSQL_DIR="$HOME/.local/opt/psql-$PSQL_VERSION"' in SCRIPT and 'PSQL_BIN="$LOCAL_BIN/psql"' in SCRIPT
     tools = SCRIPT.split("install_tools() {", 1)[1].split("\n}\n", 1)[0]
     assert 'if [ "$role" = svc ]; then psql_tool; fi' in tools
@@ -1304,6 +1309,7 @@ def test_check_with_role_svc_reports_its_units_and_tools_and_enables_no_svc_time
         else:
             assert re.search(rf"^\+ mv \S+/{name} \S+/home/\.local/lib/pgdt/{name}$", out, re.M), name
     assert "registry.npmjs.org" not in out and "devcontainer" not in out and "an administrator must run" not in out
+    assert "cli/cli" not in out and "  gh: " not in out                          # gh is the deploying accounts' (stg, prd)
     for unit in SVC_UNITS:
         assert re.search(rf"^\+ install -D -m 644 \S+ \S+/home/\.config/systemd/user/{re.escape(unit)}$", out, re.M), unit
     for unit in set(HOST_UNITS) - set(SVC_UNITS):
@@ -1617,6 +1623,56 @@ def test_a_handoff_path_that_is_not_a_folder_is_not_done_and_left_alone(tmp_path
     assert (tmp_path / "srv" / "pgdt-devdb-handoff").read_text(encoding="utf-8") == "a file\n"
 
 
+@needs_bash
+@pytest.mark.parametrize("role, gh", [("user", False), ("stg", True), ("svc", False), ("prd", True)])
+def test_gh_tool_runs_for_the_accounts_that_deploy_alone(tmp_path, role, gh):
+    """#2004: gh, the verifier of staging_deploy.py images, is installed for pgdt-stg and pgdt-prd only. install_tools, sourced, with fetch, run,
+    gh_tool and backup_tools as functions that do nothing or say they ran."""
+    home = tmp_path / "home"
+    home.mkdir()
+    script = (f'source "{SCRIPT_PATH.as_posix()}"\nmode=check\nrole={role}\nwork="$(mktemp -d)"\n'
+              'fetch() { :; }\nrun() { :; }\nnvm_node() { :; }\ngh_tool() { echo "gh_tool ran"; }\nbackup_tools() { :; }\n'
+              'flyway_tool() { :; }\npsql_tool() { :; }\nobservability_tools() { :; }\ninstall_tools\n')
+    r = subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=dict(os.environ, HOME=home.as_posix()), timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert ("gh_tool ran" in r.stdout) is gh
+
+
+def _gh_tool(home, payload, pin):
+    """gh_tool, sourced, in a temporary HOME: curl, a function, copies the payload; tar, a function, unpacks a stand-in gh that prints the pin's version."""
+    script = (f'source "{SCRIPT_PATH.as_posix()}"\nmode=install\nrole=prd\nstamp=T\nwork="$(mktemp -d)"\nGH_SHA256={pin}\n'
+              f'curl() {{ while [ "$1" != -o ]; do shift; done; cp "{payload.as_posix()}" "$2"; echo "$2" >> "$HOME/fetched"; }}\n'
+              'tar() { mkdir -p "$4/gh_${GH_VERSION}_linux_amd64/bin"; printf \'#!/bin/sh\\necho "gh version %s (2026-12-01)"\\necho "https://x"\\n\' '
+              '"$GH_VERSION" > "$4/gh_${GH_VERSION}_linux_amd64/bin/gh"; }\n'
+              'gh_tool\nprintf "%s\\n" "${summary[@]}"\n')
+    return subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=dict(os.environ, HOME=home.as_posix()), timeout=60)
+
+
+@needs_bash
+def test_gh_is_put_in_place_only_with_its_pinned_checksum_the_old_file_kept_and_then_left_alone(tmp_path):
+    home, payload = tmp_path / "home", tmp_path / "gh.tar.gz"
+    gh = home / ".local" / "bin" / "gh"
+    payload.write_bytes(b"a stand-in for the GitHub CLI's archive\n")
+    pin = hashlib.sha256(payload.read_bytes()).hexdigest()
+    gh.parent.mkdir(parents=True)
+    gh.write_text("#!/bin/sh\necho 'gh version 2.0.0 (2021-08-23)'\n", encoding="utf-8")
+    gh.chmod(0o755)
+    r = _gh_tool(home, payload, "0" * 64)
+    assert r.returncode == 1 and "gh.tar.gz: its sha256 is not the pinned one; nothing was installed" in r.stderr and "2.0.0" in gh.read_text(encoding="utf-8")
+    r = _gh_tool(home, payload, pin)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "gh version 2.108.0" in gh.read_text(encoding="utf-8") and stat_mode(gh) == 0o755
+    assert "2.0.0" in (home / ".local" / "bin" / "gh.before_T").read_text(encoding="utf-8")       # the file it replaced, kept beside it
+    assert f"gh:       2.108.0, sha256 of the release asset, {home.as_posix()}/.local/bin/gh" in r.stdout
+    r = _gh_tool(home, payload, pin)
+    assert r.returncode == 0 and "ok: gh 2.108.0" in r.stdout and "+ " not in r.stdout
+    assert len((home / "fetched").read_text(encoding="utf-8").splitlines()) == 2                 # in place: nothing fetched again
+
+
+def stat_mode(path):
+    return path.stat().st_mode & 0o777
+
+
 RESTIC_TEST_VERSION = "0.17.3"     # a version for the stand-in only; the script's own pin is the Lead's
 
 
@@ -1820,6 +1876,9 @@ def test_check_of_the_role_prd_plans_its_units_and_the_backup_tools_and_enables_
     assert r.returncode == 1 and "was called" not in r.stderr and _tree(home) == before, out + r.stderr
     assert "summary (check, role prd):" in out
     assert "/7z2606-linux-x64.tar.xz, then check its sha256" in out and "/rclone-v1.76.1-linux-amd64.deb, then check its sha256" in out   # backup_tools
+    assert "+ download https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz, then check its sha256" in out   # gh_tool
+    assert re.search(r"^\+ install -D -m 755 \S+/gh_2\.108\.0_linux_amd64/bin/gh \S+/home/\.local/bin/gh$", out, re.M)
+    assert re.search(r"^  gh:       2\.108\.0, sha256 of the release asset, \S+/home/\.local/bin/gh$", out, re.M)
     assert "devcontainers/cli" not in out and "modprobe" not in out                                  # the role user's alone
     assert "prometheus" not in out and "otelcol-contrib" not in out                                  # the role svc's binaries alone
     for unit in PRD_UNITS:

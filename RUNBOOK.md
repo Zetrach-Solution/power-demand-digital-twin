@@ -2401,7 +2401,7 @@ by its other accounts too; with no Keycloak, no token can be issued, so what ans
 |---|---|---|
 | user units `pgdt-stg-pubdb`, `pgdt-stg-api`, `pgdt-stg-web` | `conf/deploy/host_tasks.yaml`, `stg_host_services`, `staging` | one container each, on the Docker network `pgdt-stg`, each `docker run --pull never` of a pin; the database on its release's volume `pgdt-stg-pub-<tag>`, the proxy on 127.0.0.1:18443 (Caddy's internal CA) with its release's basemap volume `pgdt-stg-basemap-<tag>`; written by `install_user_env.sh --role stg`, enabled by hand (below) |
 | served file | `~/pgdt/staging/current.env` | the tag, the three pins and the two volumes (database, basemap) the units run; written only by `staging_deploy.py bundle` and `rollback`, holds no secret |
-| staging deploy log | `~/pgdt/staging/deploys.jsonl` | one line per `bundle` and `rollback`: time, action, outcome, tag, commit, run, pins, volumes, and the line a rollback goes to |
+| staging deploy log | `~/pgdt/staging/deploys.jsonl` | one line per `bundle` and `rollback`: time, action, outcome, tag, commit, run, pins, volumes, and the line a rollback goes to; one `refused` line per refused `images` (below) |
 | release bundles | `~/pgdt/staging/releases/<tag>/` | copies of `conf/deploy/build_bundle.py`'s folders ("Building a release bundle"); private: they hold the members' content, so `bundle` refuses one that group or other may read |
 | secrets | `~/.config/pgdt/staging.sops.env`, mode 0600 | the four database passwords, encrypted with SOPS to the account's age key; the rule `~/.config/pgdt/.sops.yaml` is written by `install_user_env.sh` from the key's public recipient |
 | age key | `~/.config/sops/age/keys.txt`, mode 0600 | made by the Lead on the server, once; never copied, never in the repository |
@@ -2507,7 +2507,16 @@ image another workflow or branch attested is refused; #1414) and refuses on a fa
 web pins: the database, its pin and its two volumes stay as served. The probe asks `/healthz` on https://localhost:18443 for 200 with a body
 that is not empty, and `/api/v1/copy` for 200; a failed probe serves the previous pins again. The deploy log line is action `images`,
 with the tag `img-<hash of the two digests>`, so `rollback` goes back to the pins served before it. Staging takes `--api` and `--web`
-and refuses `--release`; production takes `--release` alone ("Production on ESI").
+and refuses `--release`; production takes `--release` alone ("Production on ESI"). The verifier is the `gh` that
+`install_user_env.sh --role stg` (or `--role prd`) installs, pinned by checksum, at `~/.local/bin/gh`, else the `gh` on PATH; with
+neither, `images` stops before it reads a record.
+
+**A refused `images` is a `refused` log line.** Every refusal after the argument check (no `gh`, a refused release record, a reference
+that is not pinned by digest, a failed verification, a failed pull, a pull with no matching RepoDigests entry, nothing served, the same
+digests already served) appends one line to the deploy log: action `images`, outcome `refused`, `detail` (the reason), `at`, and
+`release` and `refs` when known. The served file and the units are not touched, so the running digest keeps serving. The command prints
+`[<env>] STOP: <reason>` on stderr and exits 1: that is the alert, to whoever ran it. `rollback` and the served entry never see a
+`refused` line; `show` prints the newest one since the served entry as `last refusal: <at>: <detail>`.
 
 **Reach it.** From the Lead's PC, on the VPN, with the PC's own free port on the left (18443 is the Windows staging there):
 
@@ -2553,7 +2562,9 @@ tag's, has not ended in failure and names both references. Otherwise it stops an
 pull` runs. Then each digest is verified as staging's `images` is (signed by `build_images.yml` on main) and pulled, and the log entry
 records `release`, the record's `commit`, `deployment` and `run_id`, which `show` prints. `--api` and `--web` are refused in
 production. The record job prints this command as the deploy step. A grid promotion without `--published`, or whose record is missing, does not hold or names another commit, is refused.
-The host needs the `gh` CLI for `gh attestation verify`.
+`install_user_env.sh --role prd` installs the pinned `gh` (`~/.local/bin/gh`) that runs `gh attestation verify`; a refusal is a
+`refused` line of `~/pgdt/production/deploys.jsonl` ("Staging on ESI"), and the running digest keeps serving. If `gh attestation
+verify` asks for a login, the Lead signs the account in once with a read-only token: `gh auth login --with-token < <a read-only token file>`.
 
 | | staging (`pgdt-stg`) | production (`pgdt-prd`) |
 |---|---|---|

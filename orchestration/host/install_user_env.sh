@@ -8,8 +8,8 @@
 #   bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role stg|svc|prd [--check]   # the same, for the account pgdt-stg, pgdt-svc or pgdt-prd
 #
 # --role: which account this is, so which units and tools it gets (ROLE_UNITS, conf/deploy/systemd/<role>): `user`, the default, runs the
-# agent sandbox, the runner pool and the development database; `stg` is pgdt-stg (staging's units, sops and age); `svc` is pgdt-svc (the
-# warehouse, Airflow, the nightly backups); `prd` is pgdt-prd (the members' site and its backups). It is the user-space half of
+# agent sandbox, the runner pool and the development database; `stg` is pgdt-stg (staging's units, sops, age and gh); `svc` is pgdt-svc (the
+# warehouse, Airflow, the nightly backups); `prd` is pgdt-prd (the members' site, its backups and gh). It is the user-space half of
 # orchestration/wsl/install_dev_prereqs_root.sh.
 #
 # Each step looks first and changes only what differs, so a second run changes nothing:
@@ -62,6 +62,9 @@ RCLONE_SHA256=4518e2fe43af85d241153f03e85e0fc16f52d89c07425fc500cfa23b8b59d108  
 SEVEN_ZIP_VERSION=26.06                                                            # ip7z/7zip, 7-Zip's own releases; `7zz` prints "7-Zip (z) 26.06 (x64)"
 SEVEN_ZIP_URL=https://github.com/ip7z/7zip/releases/download/$SEVEN_ZIP_VERSION/7z${SEVEN_ZIP_VERSION//./}-linux-x64.tar.xz
 SEVEN_ZIP_SHA256=2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e  # the digest GitHub publishes for the release asset 7z2606-linux-x64.tar.xz (1,575,552 bytes)
+GH_VERSION=2.108.0                                                                 # cli/cli, the GitHub CLI: `gh attestation verify`, the verifier of staging_deploy.py images (the roles stg and prd)
+GH_URL=https://github.com/cli/cli/releases/download/v$GH_VERSION/gh_${GH_VERSION}_linux_amd64.tar.gz
+GH_SHA256=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e         # the digest GitHub publishes for the release asset gh_2.108.0_linux_amd64.tar.gz (read 2026-12-24)
 # restic (BSD-2-Clause; decision 0071): the release's bzip2-compressed binary. Its pin is the Lead's, read from the release's SHA256SUMS
 # (issue #530, Pins). While a value is empty, backup_tools installs no restic and names it in `not done`.
 RESTIC_VERSION=0.20.0
@@ -175,6 +178,11 @@ put_file() {       # put_file <file> <mode> <text>: the file holds exactly the t
   rm -f "$want"
 }
 
+put_wrapper() {    # put_wrapper <name> <file> <text>: put_file of a wrapper (mode 755); a file there that is not this script's is left as it is, and named in `not done`
+  if [ -e "$2" ] && ! grep -qF "$MARK" "$2"; then failed+=("$1: $2 is not this script's; move it aside, then run this again"); return 0; fi
+  put_file "$2" 755 "$3"
+}
+
 fetch() {          # fetch <url> <file> <sha256|sha512> <hex>: download, and refuse the file unless it has that checksum
   echo "+ download $1, then check its $3 against the pin"
   if [ "$mode" = check ]; then pending=$((pending + 1)); return 0; fi
@@ -236,17 +244,28 @@ nvm_node() {       # the newest node of nvm (NVM_DIR, else ~/.nvm) when its majo
   if [ "$major" -ge "$NODE_MIN_MAJOR" ]; then echo "$dir/$newest/bin/node"; fi
 }
 
+release_file() {   # release_file <name> <version> <url> <sha256> <file>: the pinned release file itself in place, by its sha256; the old one kept beside it
+  if [ -f "$5" ] && [ "$(sha256sum "$5" | cut -d' ' -f1)" = "$4" ]; then echo "ok: $1 $2 ($5)"; return 0; fi
+  if [ -e "$5" ]; then echo "$1: $5 is not the pinned $2; it is replaced"; fi
+  fetch "$3" "$work/$1" sha256 "$4"
+  if [ -e "$5" ]; then run cp -p "$5" "$5.before_$stamp"; fi
+  run install -D -m 755 "$work/$1" "$5"
+}
+
+archive_bin() {    # archive_bin <url> <sha256> <file> <folder in it> <tool>...: the archive (tar's own -xf finds gzip or xz) checked against its pin, unpacked
+  local url="$1" sha="$2" file="$3" inner="$4" dir="$work/${3%%.*}" tool   # into $work/<file without its extensions>, then each tool into ~/.local/bin, the old one kept
+  shift 4
+  fetch "$url" "$work/$file" sha256 "$sha"
+  if [ "$mode" = install ]; then mkdir -p "$dir" && tar -xf "$work/$file" -C "$dir"; fi
+  for tool in "$@"; do
+    if [ -e "$LOCAL_BIN/$tool" ]; then run cp -p "$LOCAL_BIN/$tool" "$LOCAL_BIN/$tool.before_$stamp"; fi
+    run install -D -m 755 "$dir/$inner$tool" "$LOCAL_BIN/$tool"
+  done
+}
+
 install_tools() {
-  local have node wrapper tool
-  # buildx: the plugin is the pinned release file itself
-  if [ -f "$PLUGIN" ] && [ "$(sha256sum "$PLUGIN" | cut -d' ' -f1)" = "$BUILDX_SHA256" ]; then
-    echo "ok: buildx v$BUILDX_VERSION ($PLUGIN)"
-  else
-    if [ -e "$PLUGIN" ]; then echo "buildx: $PLUGIN is not the pinned v$BUILDX_VERSION; it is replaced"; fi
-    fetch "$BUILDX_URL" "$work/docker-buildx" sha256 "$BUILDX_SHA256"
-    if [ -e "$PLUGIN" ]; then run cp -p "$PLUGIN" "$PLUGIN.before_$stamp"; fi
-    run install -D -m 755 "$work/docker-buildx" "$PLUGIN"
-  fi
+  local have node wrapper
+  release_file buildx "v$BUILDX_VERSION" "$BUILDX_URL" "$BUILDX_SHA256" "$PLUGIN"     # buildx: the plugin is the pinned release file itself
   summary+=("buildx:   v$BUILDX_VERSION, sha256 from the release's checksums.txt")
 
   # uv: installed only when there is none
@@ -269,35 +288,18 @@ install_tools() {
     summary+=("uv:       $UV_VERSION, sha256 from the release's .sha256 file, $uv_bin")
   fi
 
-  # sops: the release file itself, as buildx
-  if [ -f "$SOPS_BIN" ] && [ "$(sha256sum "$SOPS_BIN" | cut -d' ' -f1)" = "$SOPS_SHA256" ]; then
-    echo "ok: sops $SOPS_VERSION ($SOPS_BIN)"
-  else
-    if [ -e "$SOPS_BIN" ]; then echo "sops: $SOPS_BIN is not the pinned $SOPS_VERSION; it is replaced"; fi
-    fetch "$SOPS_URL" "$work/sops" sha256 "$SOPS_SHA256"
-    if [ -e "$SOPS_BIN" ]; then run cp -p "$SOPS_BIN" "$SOPS_BIN.before_$stamp"; fi
-    run install -D -m 755 "$work/sops" "$SOPS_BIN"
-  fi
+  release_file sops "$SOPS_VERSION" "$SOPS_URL" "$SOPS_SHA256" "$SOPS_BIN"             # sops: the release file itself, as buildx
   summary+=("sops:     $SOPS_VERSION, sha256 from the release's checksums.txt, $SOPS_BIN")
 
   # age: the archive is checked against the pin, then age and age-keygen are taken out of it
-  have="$("$AGE_BIN" --version 2> /dev/null || true)"
-  if [ "$have" = "v$AGE_VERSION" ] && [ -x "$LOCAL_BIN/age-keygen" ]; then
-    echo "ok: age $AGE_VERSION ($AGE_BIN)"
-  else
-    fetch "$AGE_URL" "$work/age.tar.gz" sha256 "$AGE_SHA256"
-    if [ "$mode" = install ]; then tar -xzf "$work/age.tar.gz" -C "$work"; fi
-    for tool in age age-keygen; do
-      if [ -e "$LOCAL_BIN/$tool" ]; then run cp -p "$LOCAL_BIN/$tool" "$LOCAL_BIN/$tool.before_$stamp"; fi
-      run install -D -m 755 "$work/age/$tool" "$LOCAL_BIN/$tool"
-    done
-  fi
+  if [ "$("$AGE_BIN" --version 2> /dev/null || true)" = "v$AGE_VERSION" ] && [ -x "$LOCAL_BIN/age-keygen" ]; then echo "ok: age $AGE_VERSION ($AGE_BIN)"
+  else archive_bin "$AGE_URL" "$AGE_SHA256" age.tar.gz age/ age age-keygen; fi
   summary+=("age:      $AGE_VERSION, sha256 of the release asset, $AGE_BIN and age-keygen")
 
   if [ "$role" = svc ]; then flyway_tool; fi                       # the account whose release migrates the warehouse it owns
   if [ "$role" = svc ]; then psql_tool; fi                         # the account that runs the production estimate over a DSN (DT_DSN)
   if [ "$role" = svc ]; then observability_tools; fi               # the account of the one metrics store (decision 0058)
-  case "$role" in svc|prd) backup_tools; return 0 ;; stg) return 0 ;; esac   # the accounts that take backups; the devcontainer CLI is the role user's
+  case "$role" in svc) backup_tools; return 0 ;; prd) gh_tool; backup_tools; return 0 ;; stg) gh_tool; return 0 ;; esac   # gh: the accounts that deploy; backups: svc and prd; the devcontainer CLI: user
 
   # the devcontainer CLI: the npm package unpacked (it has no dependencies), started by a wrapper that names nvm's Node
   node="$(nvm_node)"
@@ -318,26 +320,15 @@ install_tools() {
   wrapper="#!/bin/sh
 # Written by $MARK: @devcontainers/cli $DEVCONTAINER_CLI_VERSION on nvm's Node, which a non-interactive shell has not on PATH.
 exec '$node' '$CLI_DIR/devcontainer.js' \"\$@\""
-  if [ -e "$CLI_WRAPPER" ] && ! grep -qF "$MARK" "$CLI_WRAPPER"; then
-    failed+=("devcontainer CLI: $CLI_WRAPPER is not this script's; move it aside, then run this again")
-  else
-    put_file "$CLI_WRAPPER" 755 "$wrapper"
-  fi
+  put_wrapper "devcontainer CLI" "$CLI_WRAPPER" "$wrapper"
   summary+=("devcontainer: @devcontainers/cli $DEVCONTAINER_CLI_VERSION, sha512 from npm's dist.integrity, on $node")
 }
 
 backup_tools() {  # the roles svc and prd: 7zz and rclone into ~/.local/bin, each checked against its pin before it is put in place
   local have
   # 7zz: 7-Zip's own Linux build; the archive is checked against the pin, then 7zz is taken out of it
-  have="$("$SEVEN_ZIP_BIN" 2> /dev/null | grep -m 1 -o '7-Zip (z) [0-9.]*' || true)"
-  if [ "$have" = "7-Zip (z) $SEVEN_ZIP_VERSION" ]; then
-    echo "ok: 7zz $SEVEN_ZIP_VERSION ($SEVEN_ZIP_BIN)"
-  else
-    fetch "$SEVEN_ZIP_URL" "$work/7z.tar.xz" sha256 "$SEVEN_ZIP_SHA256"
-    if [ "$mode" = install ]; then mkdir -p "$work/7z" && tar -xJf "$work/7z.tar.xz" -C "$work/7z"; fi
-    if [ -e "$SEVEN_ZIP_BIN" ]; then run cp -p "$SEVEN_ZIP_BIN" "$SEVEN_ZIP_BIN.before_$stamp"; fi
-    run install -D -m 755 "$work/7z/7zz" "$SEVEN_ZIP_BIN"
-  fi
+  if [ "$("$SEVEN_ZIP_BIN" 2> /dev/null | grep -m 1 -o '7-Zip (z) [0-9.]*' || true)" = "7-Zip (z) $SEVEN_ZIP_VERSION" ]; then echo "ok: 7zz $SEVEN_ZIP_VERSION ($SEVEN_ZIP_BIN)"
+  else archive_bin "$SEVEN_ZIP_URL" "$SEVEN_ZIP_SHA256" 7z.tar.xz "" 7zz; fi
   summary+=("7zz:      $SEVEN_ZIP_VERSION, sha256 of the release asset, $SEVEN_ZIP_BIN")
 
   # rclone: the release's .deb checked against the pin, then unpacked as a user (dpkg-deb -x: no root, no package database)
@@ -373,17 +364,19 @@ backup_tools() {  # the roles svc and prd: 7zz and rclone into ~/.local/bin, eac
   summary+=("restic:   $RESTIC_VERSION, sha256 from the release's SHA256SUMS, $RESTIC_BIN")
 }
 
+gh_tool() {       # the roles stg and prd: gh, the verifier of conf/deploy/staging_deploy.py images; the archive checked against the pin, then bin/gh taken out of it
+  if [ "$("$LOCAL_BIN/gh" --version 2> /dev/null | head -n 1 | cut -d' ' -f1-3)" = "gh version $GH_VERSION" ]; then echo "ok: gh $GH_VERSION ($LOCAL_BIN/gh)"
+  else archive_bin "$GH_URL" "$GH_SHA256" gh.tar.gz "gh_${GH_VERSION}_linux_amd64/bin/" gh; fi
+  summary+=("gh:       $GH_VERSION, sha256 of the release asset, $LOCAL_BIN/gh")
+}
+
 flyway_tool() {   # the role svc: Flyway's archive, checked against its pin, unpacked into ~/.local/opt, started by a wrapper in ~/.local/bin
   local wrapper
   unpack_tool flyway "$FLYWAY_VERSION" "$FLYWAY_URL" "$FLYWAY_SHA256" "$FLYWAY_DIR" 1 flyway   # the archive's one top folder
   wrapper="#!/bin/sh
 # Written by $MARK: Flyway $FLYWAY_VERSION Community, with Redgate's telemetry off.
 REDGATE_DISABLE_TELEMETRY=true exec '$FLYWAY_DIR/flyway' \"\$@\""
-  if [ -e "$FLYWAY_BIN" ] && ! grep -qF "$MARK" "$FLYWAY_BIN"; then
-    failed+=("flyway: $FLYWAY_BIN is not this script's; move it aside, then run this again")
-  else
-    put_file "$FLYWAY_BIN" 755 "$wrapper"
-  fi
+  put_wrapper flyway "$FLYWAY_BIN" "$wrapper"
 }
 
 psql_tool() {     # the role svc: psql and its libpq, two .deb files checked against their pins, unpacked into ~/.local/opt, started by a wrapper in ~/.local/bin
@@ -412,12 +405,8 @@ psql_tool() {     # the role svc: psql and its libpq, two .deb files checked aga
 LD_LIBRARY_PATH='$libs'\${LD_LIBRARY_PATH:+\":\$LD_LIBRARY_PATH\"}
 export LD_LIBRARY_PATH
 exec '$exe' \"\$@\""
-  if [ -e "$PSQL_BIN" ] && ! grep -qF "$MARK" "$PSQL_BIN"; then
-    failed+=("psql: $PSQL_BIN is not this script's; move it aside, then run this again")
-    return 0
-  fi
-  put_file "$PSQL_BIN" 755 "$wrapper"
-  if [ -x "$exe" ] && [ -x "$PSQL_BIN" ]; then                         # in place: it must start, with the host's own libraries
+  put_wrapper psql "$PSQL_BIN" "$wrapper"
+  if [ -x "$exe" ] && [ -x "$PSQL_BIN" ] && grep -qF "$MARK" "$PSQL_BIN"; then   # this script's wrapper in place: it must start, with the host's own libraries
     have="$("$PSQL_BIN" --version 2> /dev/null || true)"
     case "$have" in
       "psql (PostgreSQL) $release"|"psql (PostgreSQL) $release "*) echo "ok: $PSQL_BIN says $have" ;;
