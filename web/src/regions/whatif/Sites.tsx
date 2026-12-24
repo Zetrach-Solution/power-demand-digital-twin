@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { PlaceName } from "@/components/PlaceName";
 import { useBundle, useScenarioStations } from "@/data/hooks";
 import { gridData } from "@/data/index";
-import type { Lang, ScenarioScreenKpi } from "@/data/types";
+import type { Lang, ScenarioScreenKpi, ScenarioScreenOrder } from "@/data/types";
 import { button } from "@/lib/controlStyles";
 import { downloadFile } from "@/lib/export";
 import { centresView } from "@/lib/geo";
@@ -11,23 +11,89 @@ import { searchUnits } from "@/lib/search";
 import { nf } from "@/lib/time";
 import { useMapCommand } from "@/state/mapCommand";
 import { useGrid } from "@/state/store";
-import { STATIONS_MAX, figuresOf, refusalRow } from "./whatIf";
+import {
+  STATIONS_MAX,
+  areaScreened,
+  areaStations,
+  figuresOf,
+  refusalRow,
+  rowsShown,
+  type Modification,
+} from "./whatIf";
 
 // Multi-site screening (#1940): the form's "Also screen at", and a run's stations as the API orders them. The order is the API's: nothing here sorts.
+// Area screening (#2022): the same at every counted substation of one area, ordered by the first part's firm size.
 
-/** The constraint KPIs the API orders a screening by (the contract's ScenarioScreenKpi), the first its default. */
-const ORDERS: ScenarioScreenKpi[] = [
+/** The constraint KPIs the API orders a screening by (the contract's ScenarioScreenKpi), the first the default of a run whose first part has no firm size. */
+const ORDERS: ScenarioScreenOrder[] = [
   "overload_hours",
   "overload_energy_kwh",
   "reverse_flow_hours",
   "curtailed_energy_kwh",
 ];
+/** The first part's own firm size, the largest first: the default where the first part is an added load or PV, the kinds that have one. */
+const FIRM = "firm_size_kw" satisfies ScenarioScreenOrder;
+/** The firm-size row of the first part's kind, as the result's connection table labels it. */
+const FIRM_ROW = { add_load: "What-if, flexible, firm size", add_pv: "What-if, pv, firm size" } as const;
+
+/**
+ * Where the project is screened (#2022): "these substations", the chips (`SitesChips`), or every counted substation of the inspector's station's area
+ * (`areaStations`), whose count is stated before Run. The order of the area's stations is the API's once run.
+ */
+export function SitesField({
+  id,
+  focus,
+  sites,
+  area,
+  lang,
+  onChange,
+  onArea,
+}: {
+  id: string;
+  focus: string;
+  sites: string[];
+  area: boolean;
+  lang: Lang;
+  onChange: (sites: string[]) => void;
+  onArea: (area: boolean) => void;
+}) {
+  const { t } = useTranslation("headroom");
+  const bundle = useBundle().data;
+  const units = bundle?.units ?? [];
+  const code = units.find((u) => u.key === focus)?.area;
+  const name = code ? (bundle?.areaNames[code]?.[lang] ?? code) : "";
+  const n = areaStations(units, focus).length;
+  return (
+    <fieldset className="space-y-1" data-testid="whatif-where">
+      <legend>{t("What-if, sites, where")}</legend>
+      {[false, true].map((on) => (
+        <label key={String(on)} className="flex items-center gap-1 max-desk:min-h-11">
+          <input
+            type="radio"
+            name={`${id}-where`}
+            checked={area === on}
+            onChange={() => onArea(on)}
+            data-testid={on ? "whatif-where-area" : "whatif-where-these"}
+          />
+          {on ? t("What-if, sites, area", { area: name }) : t("What-if, sites, these")}
+        </label>
+      ))}
+      {area ? (
+        <p className="text-xs text-mute" role="status" data-testid="whatif-area-count">
+          {t("What-if, sites, area, count", { n: nf(n, lang, 0), area: name })}
+        </p>
+      ) : (
+        <SitesChips id={id} focus={focus} sites={sites} lang={lang} onChange={onChange} />
+      )}
+    </fieldset>
+  );
+}
 
 /**
  * The substations the project is also screened at, beside the inspector's: a search over the bundle's units (`searchUnits`), each pick a removable chip in the
  * order added, at most STATIONS_MAX stations in all. Focus returns to the search once a chip is added or removed (WCAG 2.4.3).
  */
-export function SitesField({
+function SitesChips({
   id,
   focus,
   sites,
@@ -129,29 +195,54 @@ export function SitesField({
  * caveat. A row opens its substation on the same run;
  * the row acted on keeps focus, as nothing it holds is drawn again (#1698). While it is shown, the headroom map rings the run's stations (the store's `screening`,
  * #1989), and "Show on map" fits the map to them by the grid's rule (`centresView`); the button keeps focus.
+ * Where the first part is an added load or PV, the firm-size order is offered and is the default (#2022). Past STATIONS_MAX rows, the first STATIONS_MAX
+ * are shown in the API's order with "Show all", which moves focus to the first row it adds; the rings follow the rows shown. A run at every counted
+ * substation of one area names the area in the scope line.
  */
 export function ScreenedStations({
   runId,
   focus,
+  first,
   lang,
   onOpen,
 }: {
   runId: string;
   focus: string;
+  first: Modification["type"] | undefined;
   lang: Lang;
   onOpen: (key: string) => void;
 }) {
   const { t } = useTranslation("headroom");
   const { t: tg, i18n } = useTranslation("grid-web");
   const heading = useId();
-  const [order, setOrder] = useState<ScenarioScreenKpi>(ORDERS[0]!);
+  const firmRow = first === "add_load" || first === "add_pv" ? FIRM_ROW[first] : null;
+  const orders: ScenarioScreenOrder[] = firmRow ? [FIRM, ...ORDERS] : ORDERS;
+  const [order, setOrder] = useState<ScenarioScreenOrder>(orders[0]!);
   const screened = useScenarioStations(runId, order, true);
-  const units = useBundle().data?.units ?? [];
+  // The constraint KPI the table pairs, null by firm size: its one column is the first part's firm size.
+  const kpi: ScenarioScreenKpi | null = order === FIRM ? null : order;
+  const bundle = useBundle().data;
+  const units = bundle?.units ?? [];
   const { figure, change } = figuresOf(t, lang);
-  const rows = screened.data?.stations ?? [];
-  const counted = rows.filter((r) => r.counted).length;
+  const all = screened.data?.stations ?? [];
+  const [whole, setWhole] = useState(false);
+  const rows = rowsShown(all, whole);
+  const counted = all.filter((r) => r.counted).length;
   const [failed, setFailed] = useState(false);
-  // The map's rings: the run's stations in the route's order, kept while a new order is read and dropped when the run changes or the table goes.
+  const code = areaScreened(
+    units,
+    all.map((r) => r.station_id),
+  );
+  const area = code === null ? null : (bundle?.areaNames[code]?.[lang] ?? code);
+  // "Show all" moves focus to the first row it adds, as the button goes (WCAG 2.4.3).
+  const table = useRef<HTMLTableElement>(null);
+  const showAll = () => {
+    setWhole(true);
+    requestAnimationFrame(() =>
+      table.current?.querySelectorAll<HTMLElement>('[data-testid="whatif-screened-open"]')[STATIONS_MAX]?.focus(),
+    );
+  };
+  // The map's rings: the rows shown in the route's order, kept while a new order is read and dropped when the run changes or the table goes.
   const setScreening = useGrid((s) => s.setScreening);
   const keys = rows.map((r) => r.station_id);
   const keysKey = keys.join("|");
@@ -192,36 +283,45 @@ export function ScreenedStations({
         id={`${heading}-order`}
         className="min-h-7 w-full rounded-ctl border border-line bg-surface px-2 max-desk:min-h-11"
         value={order}
-        onChange={(e) => setOrder(e.target.value as ScenarioScreenKpi)}
+        onChange={(e) => setOrder(e.target.value as ScenarioScreenOrder)}
         data-testid="whatif-screened-order"
       >
-        {ORDERS.map((k) => (
+        {orders.map((k) => (
           <option key={k} value={k}>
-            {t(`What-if, kpi, ${k}`)}
+            {t(k === FIRM ? "What-if, sites, order, firm" : `What-if, kpi, ${k}`)}
           </option>
         ))}
       </select>
       {screened.error != null && <p role="alert">{t(refusalRow(screened.error))}</p>}
-      {rows.length > 0 && (
+      {all.length > 0 && (
         <p className="text-xs text-mute" data-testid="whatif-screened-scope">
-          {t("What-if, sites, scope", { counted: nf(counted, lang, 0), n: nf(rows.length, lang, 0) })}
-          {counted < rows.length &&
-            ` ${t("What-if, sites, scope, rest", { rest: nf(rows.length - counted, lang, 0) })}`}
+          {area !== null && `${t("What-if, sites, scope, area", { area })} `}
+          {t(order === FIRM ? "What-if, sites, scope, firm" : "What-if, sites, scope", {
+            counted: nf(counted, lang, 0),
+            n: nf(all.length, lang, 0),
+          })}
+          {counted < all.length && ` ${t("What-if, sites, scope, rest", { rest: nf(all.length - counted, lang, 0) })}`}
         </p>
       )}
       {rows.length > 0 && (
-        <table className="w-full text-left text-xs" data-testid="whatif-screened-table">
+        <table ref={table} className="w-full text-left text-xs" data-testid="whatif-screened-table">
           <thead>
             <tr>
               <th scope="col">{t("What-if, sites, substation")}</th>
-              <th scope="col">{t("What-if, column, base")}</th>
-              <th scope="col">{t("What-if, column, scenario")}</th>
-              <th scope="col">{t("What-if, column, change")}</th>
+              {order === FIRM ? (
+                <th scope="col">{t(firmRow ?? FIRM_ROW.add_load)}</th>
+              ) : (
+                <>
+                  <th scope="col">{t("What-if, column, base")}</th>
+                  <th scope="col">{t("What-if, column, scenario")}</th>
+                  <th scope="col">{t("What-if, column, change")}</th>
+                </>
+              )}
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => {
-              const v = r.kpis[order];
+              const v = kpi === null ? null : r.kpis[kpi];
               return (
                 <tr
                   key={r.station_id}
@@ -241,14 +341,27 @@ export function ScreenedStations({
                     </button>
                     {!r.counted && <span className="block text-mute">{reasonOf(r.reason)}</span>}
                   </th>
-                  <td>{v.base === null ? "" : figure(v.base, order)}</td>
-                  <td>{v.scenario === null ? "" : figure(v.scenario, order)}</td>
-                  <td>{v.change === null ? "" : change(v.change, order)}</td>
+                  {v === null || kpi === null ? (
+                    <td data-testid="whatif-screened-firm">
+                      {r.firm_size_kw === null ? "" : `${nf(r.firm_size_kw, lang, 0)} ${t("What-if, unit, power")}`}
+                    </td>
+                  ) : (
+                    <>
+                      <td>{v.base === null ? "" : figure(v.base, kpi)}</td>
+                      <td>{v.scenario === null ? "" : figure(v.scenario, kpi)}</td>
+                      <td>{v.change === null ? "" : change(v.change, kpi)}</td>
+                    </>
+                  )}
                 </tr>
               );
             })}
           </tbody>
         </table>
+      )}
+      {rows.length < all.length && (
+        <button type="button" className={button()} onClick={showAll} data-testid="whatif-screened-all">
+          {t("What-if, sites, show all", { n: nf(all.length, lang, 0) })}
+        </button>
       )}
       {rows.length > 0 && (
         <div className="flex flex-wrap gap-1">

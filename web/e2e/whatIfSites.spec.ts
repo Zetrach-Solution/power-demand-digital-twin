@@ -3,8 +3,15 @@ import type { Locator } from "@playwright/test";
 import { expect, test, type Page } from "./base";
 import { JAPANESE_NAME, createFixtureData } from "../src/data/fixture";
 import { SERVED_COPY } from "../src/data/strings.served";
-import type { ScenarioScreenKpi } from "../src/data/types";
+import type { ScenarioScreenOrder } from "../src/data/types";
 import { open, openKey, show, signInWithOrganisation } from "./helpers";
+
+/** The form's bound of chips and of rows shown before "Show all": the API's x-screening, as the page reads it. */
+const STATIONS_MAX = (
+  JSON.parse(readFileSync(new URL("../src/data/scenarioBounds.json", import.meta.url), "utf-8")) as {
+    screening: { stations_max: number };
+  }
+).screening.stations_max;
 
 // Multi-site screening (#1940) on the fixture's scenario routes: a member adds two substations to the inspector's under "Also screen at", runs one project at
 // the three, and reads "Substations screened" in the order the route serves, counted substations first and the one not counted last with its reason. A new
@@ -25,7 +32,7 @@ async function stations(): Promise<[string, string, string]> {
 }
 
 /** The stations of the same project's run, in the fixture route's order by `order`. */
-async function served(keys: string[], order: ScenarioScreenKpi): Promise<string[]> {
+async function served(keys: string[], order: ScenarioScreenOrder): Promise<string[]> {
   const base_case = await data.getScenarioBaseCase();
   const modifications = keys.map((station_id) => ({
     type: "add_load" as const,
@@ -68,7 +75,9 @@ for (const lang of ["en", "ja"] as const) {
     const table = page.getByTestId("whatif-screened");
     await expect(table.getByRole("heading")).toHaveText(rows["What-if, sites, table"]!);
     await expect(page.getByTestId("whatif-screened-row")).toHaveCount(3);
-    expect(await rowKeys(page)).toEqual(await served([first, second, third], "overload_hours"));
+    // an added load first: the firm-size order is the default (#2022)
+    await expect(page.getByTestId("whatif-screened-order")).toHaveValue("firm_size_kw");
+    expect(await rowKeys(page)).toEqual(await served([first, second, third], "firm_size_kw"));
     const last = page.getByTestId("whatif-screened-row").last();
     await expect(last).toHaveAttribute("data-key", third);
     await expect(last).toHaveAttribute("data-counted", "false");
@@ -158,6 +167,86 @@ for (const lang of ["en", "ja"] as const) {
     await page.getByTestId("inspector-tab-headroom").click();
     await expect(region).toHaveAttribute("data-screened", "0");
     await expect(page.getByTestId("legend-mark-screened")).toHaveCount(0);
+  });
+}
+
+// Area screening (#2022): a member chooses every counted substation of the inspector's area, sees the count before Run, is refused an hourly file, runs an
+// added load, reads the rows ranked by the first part's firm size as the route serves them, shows all, and opens a row. The fixture's areas each hold more
+// counted units than the form's bound. English and Japanese, desktop and phone.
+for (const lang of ["en", "ja"] as const) {
+  test(`one project screened at every counted substation of an area, ranked by firm size, shown in full and opened: ${lang}`, async ({
+    page,
+  }, info) => {
+    test.skip(info.project.name === "tablet", "desktop and phone carry the tab's two layouts");
+    const rows = SERVED_COPY.headroom![lang]!;
+    const bundle = await data.getBundle();
+    const [focus] = await stations();
+    const code = bundle.units.find((u) => u.key === focus)!.area;
+    const keys = [
+      focus,
+      ...bundle.units.filter((u) => u.area === code && u.rankingEligible && u.key !== focus).map((u) => u.key),
+    ];
+    expect(keys.length).toBeGreaterThanOrEqual(STATIONS_MAX + 2);
+    const name = bundle.areaNames[code]![lang]!;
+    await open(page, `/map?layer=headroom&lang=${lang}&st=${encodeURIComponent(focus)}`);
+    await show(page, "display");
+    await signInWithOrganisation(page);
+    await page.getByTestId("inspector-tab-whatif").click();
+
+    await page.getByTestId("whatif-where-area").check();
+    await expect(page.getByTestId("whatif-area-count")).toHaveText(
+      rows["What-if, sites, area, count"]!.replace("{n}", String(keys.length)).replace("{area}", name),
+    );
+    const form = info.outputPath(`area-form-${lang}-${info.project.name}.png`);
+    await page.getByTestId("whatif-where").screenshot({ path: form });
+    await info.attach(`area-form-${lang}-${info.project.name}.png`, { path: form, contentType: "image/png" });
+    await expect(page.getByTestId("whatif-sites-search")).toHaveCount(0);
+    // A custom profile carries a year of hours per station: refused before Run, with the reason under it.
+    await page.getByTestId("whatif-size_kw").fill(String(SIZE));
+    await page.getByTestId("whatif-profile").selectOption("custom");
+    await expect(page.getByTestId("whatif-submit-reason")).toHaveText(
+      rows["What-if, submit, area"]!.replace("{fields}", rows["What-if, profile, file"]!),
+    );
+    await page.getByTestId("whatif-profile").selectOption("flat");
+    await expect(page.getByTestId("whatif-submit-reason")).toHaveCount(0);
+
+    await page.getByTestId("whatif-submit").click();
+    await expect(page.getByTestId("whatif-status")).toHaveAttribute("data-status", "succeeded", { timeout: 30_000 });
+    const order = await served(keys, "firm_size_kw");
+    await expect(page.getByTestId("whatif-screened-order")).toHaveValue("firm_size_kw");
+    await expect(page.getByTestId("whatif-screened-row")).toHaveCount(STATIONS_MAX);
+    expect(await rowKeys(page)).toEqual(order.slice(0, STATIONS_MAX));
+    const scope = page.getByTestId("whatif-screened-scope");
+    await expect(scope).toContainText(rows["What-if, sites, scope, area"]!.replace("{area}", name));
+    await expect(scope).toContainText(rows["What-if, sites, scope, firm"]!.split("{counted}")[0]!.split("{n}")[0]!);
+    await expect(page.getByTestId("map-region")).toHaveAttribute("data-screened", String(STATIONS_MAX));
+    await expect(page.getByTestId("whatif-screened")).not.toContainText(
+      /\b(fits|suitable|best|recommended|candidate|passes)\b/i,
+    );
+
+    await page.getByTestId("whatif-screened").getByRole("heading").scrollIntoViewIfNeeded();
+    const top = info.outputPath(`area-top-${lang}-${info.project.name}.png`);
+    await page.screenshot({ path: top });
+    await info.attach(`area-top-${lang}-${info.project.name}.png`, { path: top, contentType: "image/png" });
+    const all = page.getByTestId("whatif-screened-all");
+    await expect(all).toHaveText(rows["What-if, sites, show all"]!.replace("{n}", String(keys.length)));
+    await all.click();
+    await expect(page.getByTestId("whatif-screened-row")).toHaveCount(keys.length);
+    expect(await rowKeys(page)).toEqual(order);
+    await expect(page.getByTestId("whatif-screened-open").nth(STATIONS_MAX)).toBeFocused();
+    await expect(all).toHaveCount(0);
+    await expect(page.getByTestId("map-region")).toHaveAttribute("data-screened", String(keys.length));
+    const png = info.outputPath(`area-${lang}-${info.project.name}.png`);
+    await page.getByTestId("whatif-screened").screenshot({ path: png });
+    await info.attach(`area-${lang}-${info.project.name}.png`, { path: png, contentType: "image/png" });
+
+    const second = page.getByTestId("whatif-screened-open").nth(1);
+    const key = order[1]!;
+    await second.click();
+    await expect(
+      page.locator(`[data-testid="whatif-screened-row"][data-key="${key}"]`).getByTestId("whatif-screened-open"),
+    ).toHaveAttribute("aria-current", "true");
+    await expect(page.getByTestId("whatif-hourly")).toBeVisible({ timeout: 30_000 });
   });
 }
 

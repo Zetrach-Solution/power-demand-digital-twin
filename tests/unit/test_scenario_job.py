@@ -249,6 +249,34 @@ def test_each_station_of_a_multi_site_screening_gets_the_kpis_of_its_own_one_sta
         assert together[s] == _screened(at(s), catalog, client)[s], s
 
 
+AREA_STATIONS = 2500  # an area screening's measure (#2022): about the largest utility area's counted substations
+RUN_AREA_LIMIT_S = 60 * 60  # the DAG's run_area execution_timeout
+
+
+def test_an_area_screening_at_2500_stations_of_one_area_runs_in_one_run_area_within_its_limit(
+    catalog: SqlCatalog, client: MlflowClient
+):
+    """Area screening (#2022): one added load at every counted substation of one area is one run_area on the synthetic source. The wall time is
+    printed (pytest -s) as the measure the pull request states against the DAG's 60-minute run_area limit."""
+    import time
+
+    mods = [
+        {"type": "add_load", "station_id": f"kanto-{i}", "size_kw": 500, "profile": "flat"}
+        for i in range(AREA_STATIONS)
+    ]
+    spec = ScenarioSpec.model_validate(
+        {"base_case": {"model_name": "m", "weather_year": 2024}, "modifications": mods}
+    )
+    store, source = MemoryRuns(), Synthetic()
+    run_id = store.add(spec)
+    assert job.plan(run_id, store=store, catalog=catalog, source=source, client=client) == ["kanto"]
+    started = time.perf_counter()
+    n = job.run_area(run_id, "kanto", store=store, catalog=catalog, source=source, client=client)
+    took = time.perf_counter() - started
+    print(f"run_area at {n} stations of one area: {took:.1f} s on the synthetic source")
+    assert n == AREA_STATIONS and took < RUN_AREA_LIMIT_S
+
+
 def test_the_kpi_snapshot_is_the_one_the_last_hourly_snapshot_names_and_none_without_one(
     catalog: SqlCatalog,
     client: MlflowClient,

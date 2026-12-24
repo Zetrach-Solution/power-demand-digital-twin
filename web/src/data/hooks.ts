@@ -12,7 +12,7 @@ import {
   scenarioRunsQuery,
   scenarioStationsQuery,
 } from "./scenario";
-import type { HeadroomKind, ScenarioScreenKpi, Scope, Variable } from "./types";
+import type { HeadroomKind, ScenarioScreenOrder, Scope, Variable } from "./types";
 
 const FOREVER = { staleTime: Infinity, gcTime: Infinity } as const;
 
@@ -149,7 +149,7 @@ export function useScenarioRun(runId: string | null) {
 export const useScenarioHourly = (runId: string | null, key: string | null, succeeded: boolean) =>
   useQuery(scenarioHourlyQuery(gridData, runId, key, succeeded));
 /** A multi-site screening's stations in the API's order (`scenarioStationsQuery`, #1940). */
-export const useScenarioStations = (runId: string | null, order: ScenarioScreenKpi, on: boolean) =>
+export const useScenarioStations = (runId: string | null, order: ScenarioScreenOrder, on: boolean) =>
   useQuery(scenarioStationsQuery(gridData, runId, order, on));
 /** The member's own scenario runs, newest first, a page at a time (`scenarioRunsQuery`). */
 export const useMyScenarioRuns = () => useInfiniteQuery(scenarioRunsQuery(gridData));

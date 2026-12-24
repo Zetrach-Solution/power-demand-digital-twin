@@ -804,7 +804,8 @@ export interface paths {
          * @description Called by Keycloak, not by the web page: when a session ends (the member signs out, or the session times out), Keycloak posts a logout token here, and
          *     every access token of that session is refused from then on, 401 like any other refused token, until it would have expired anyway (ASVS 5.0 V7.4.1).
          *     No bearer token: the logout token, signed by the realm's key, is the credential, and it is validated as the specification's section 2.6 requires
-         *     (issuer, audience the web client, `iat`, `jti`, the back-channel logout event, a `sid` or `sub`, and no `nonce`). 200 with no body when the session is
+         *     (issuer, audience the web client, `iat`, `jti`, the back-channel logout event, a `sid` or `sub`, and no `nonce`), typed `logout+jwt` in its header
+         *     and issued at most two minutes before, plus the leeway (ASVS 5.0 V10.5.5). 200 with no body when the session is
          *     recorded; 400 for a body that is not exactly one `logout_token` or a token that fails validation; 503 when the API runs without the logout validator.
          *     Declared grain area_hourly, the coarsest: the route reads and serves no data.
          */
@@ -954,10 +955,12 @@ export interface paths {
          * @description Multi-site screening (#1940): one project screened at several substations in one run, each on its own base case, read back as one row per
          *     station. `counted` is whether the substation is among the counted substations (the register's `rank_eligible_member`); `reason` is its flag's
          *     code when it is not, null otherwise, and null for a key the register does not hold, which is not counted. Each of the four constraint KPIs is the
-         *     KPI route's base, scenario and change, paired as the result file pairs them; null where the run serves none. Counted substations come first, by
-         *     the scenario value of `order` ascending, a station without one after them, ties by key in byte order; then the substations not counted, by key.
+         *     KPI route's base, scenario and change, paired as the result file pairs them; null where the run serves none. `firm_size_kw` is the first
+         *     part's own firm size (#2022), the largest of its shape that adds no hour over the operating margin; null for a storage part or where the run
+         *     has none. Counted substations come first, by the scenario value of `order` ascending, or with `order=firm_size_kw` by the firm size
+         *     descending (an area screening's order), a station without one after them, ties by key in byte order; then the substations not counted, by key.
          *     The ranking is the server's: a client never orders the rows. A screening delta, never a verdict. The organisation, the 403, the one 404, the 409
-         *     `not_ready` and the 503 are the KPI route's; any other parameter, a repeat or an `order` outside the four is the one fixed 400. Declared grain
+         *     `not_ready` and the 503 are the KPI route's; any other parameter, a repeat or an `order` outside the five is the one fixed 400. Declared grain
          *     station_summary.
          */
         get: operations["getScenarioRunStations"];
@@ -1026,10 +1029,11 @@ export interface paths {
          *     `compare` with `format=geojson` the fixed 400. The name is `pddt_whatif_compare_<station>_<data date>_<hash A, 8>_<hash B, 8>.csv`; the audit
          *     names both spec hashes.
          *
-         *     With `order`, one of the four constraint KPIs, the file is the multi-site screening (#1957): the stations route's rows in its order, as one CSV,
-         *     one row per station. Columns `position` (1, 2, ... over the counted substations, empty for one not counted), `station_key`, `station_name`,
-         *     `area`, `counted`, `note` (the grid's member sentence for a substation not counted, never a flag code), then `<kpi>_without_project`,
-         *     `<kpi>_with_project` and `<kpi>_change` for each constraint KPI; a null is empty, never zero. The header is the result file's with the order,
+         *     With `order`, one of the four constraint KPIs or `firm_size_kw`, the file is the multi-site screening (#1957): the stations route's rows in its
+         *     order, as one CSV, one row per station. Columns `position` (1, 2, ... over the counted substations, empty for one not counted), `station_key`,
+         *     `station_name`, `area`, `counted`, `note` (the grid's member sentence for a substation not counted, never a flag code), then
+         *     `<kpi>_without_project`, `<kpi>_with_project` and `<kpi>_change` for each constraint KPI, and `firm_size_kw`, the stations route's (#2022); a
+         *     null is empty, never zero. The header is the result file's with the order,
          *     the scope line and the thermal-only caveat before the closing rows. `order` with `format=geojson` or with `compare` is the fixed 400. The name
          *     is `pddt_whatif_screening_<order>_<station>_<data date>_<spec hash, 8>.csv`; the audit names the order.
          */
@@ -1667,11 +1671,16 @@ export interface components {
             next: string | null;
         };
         /**
-         * @description A constraint KPI a multi-site screening is ordered by.
-         * @default overload_hours
+         * @description A constraint KPI of a multi-site screening's stations.
          * @enum {string}
          */
         ScenarioScreenKpi: "overload_hours" | "overload_energy_kwh" | "reverse_flow_hours" | "curtailed_energy_kwh";
+        /**
+         * @description What a multi-site screening is ordered by: a constraint KPI ascending, or the first part's firm size descending (#2022).
+         * @default overload_hours
+         * @enum {string}
+         */
+        ScenarioScreenOrder: "overload_hours" | "overload_energy_kwh" | "reverse_flow_hours" | "curtailed_energy_kwh" | "firm_size_kw";
         ScenarioScreenedValue: {
             /** @description Without the project; null where the run serves no base. */
             base: number | null;
@@ -1685,8 +1694,10 @@ export interface components {
             run_id: string;
             /** @description The run's scenario version, the hash of its specification. */
             spec_hash: string;
-            order: components["schemas"]["ScenarioScreenKpi"];
+            order: components["schemas"]["ScenarioScreenOrder"];
             stations: {
+                /** @description The first part's own firm size in kW; null for a storage part or where the run has none. */
+                firm_size_kw: number | null;
                 /** @description The register key. */
                 station_id: string;
                 /** @description Among the counted substations (rank_eligible_member). */
@@ -3479,7 +3490,7 @@ export interface operations {
     getScenarioRunStations: {
         parameters: {
             query?: {
-                order?: components["schemas"]["ScenarioScreenKpi"];
+                order?: components["schemas"]["ScenarioScreenOrder"];
             };
             header?: never;
             path: {
@@ -3556,7 +3567,7 @@ export interface operations {
         parameters: {
             query?: {
                 format?: "csv" | "geojson";
-                order?: components["schemas"]["ScenarioScreenKpi"];
+                order?: components["schemas"]["ScenarioScreenOrder"];
                 lang?: "en" | "ja";
                 /** @description The second run of a scenario comparison, a UUID in its 36-character form, as the path's run id. */
                 compare?: string;

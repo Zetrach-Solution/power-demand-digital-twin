@@ -75,10 +75,17 @@ export function mockHandlers(audience: Audience, base = "http://127.0.0.1:18960"
         .getScenarioKpis(String(params.runId), q(request).get("cursor") ?? undefined)
         .then((p) => HttpResponse.json(p satisfies S["ScenarioRunKpis"]), refusal),
     ),
-    // A multi-site screening's stations in the order the route gives them (#1940); an order outside the four is the fixed 400.
+    // A multi-site screening's stations in the order the route gives them (#1940, #2022); an order outside the five is the fixed 400.
     http.get(url("/v1/scenarios/runs/:runId/stations"), async ({ params, request }) => {
-      const order = (q(request).get("order") ?? "overload_hours") as S["ScenarioScreenKpi"];
-      if (!["overload_hours", "overload_energy_kwh", "reverse_flow_hours", "curtailed_energy_kwh"].includes(order))
+      const order = (q(request).get("order") ?? "overload_hours") as S["ScenarioScreenOrder"];
+      const orders = [
+        "overload_hours",
+        "overload_energy_kwh",
+        "reverse_flow_hours",
+        "curtailed_energy_kwh",
+        "firm_size_kw",
+      ];
+      if (!orders.includes(order))
         return HttpResponse.json({ code: "bad-request", message: "invalid request" } satisfies S["Error"], {
           status: 400,
         });
@@ -97,7 +104,7 @@ export function mockHandlers(audience: Audience, base = "http://127.0.0.1:18960"
     http.get(url("/v1/scenarios/runs/:runId/export"), async ({ params, request }) => {
       const format = q(request).get("format") === "geojson" ? "geojson" : "csv";
       const lang = q(request).get("lang") === "ja" ? "ja" : "en";
-      const order = (q(request).get("order") ?? undefined) as S["ScenarioScreenKpi"] | undefined;
+      const order = (q(request).get("order") ?? undefined) as S["ScenarioScreenOrder"] | undefined;
       return data
         .getScenarioExport(String(params.runId), format, lang, q(request).get("compare") ?? undefined, order)
         .then(

@@ -827,6 +827,8 @@ EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {bu
                **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.PART_ORDER},
                **{row: f"label pv {k}" for k, row in scenario_export.PV_ROWS.items()}, **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()},
                scenario_export.ORDER_ROW: "In the table's order, by {kpi}.", scenario_export.SCOPE: "{counted} of {n} counted.",
+               scenario_export.ORDER_FIRM: "In the table's order, by firm size, the largest first.",
+               scenario_export.SCOPE_FIRM: "{counted} of {n} counted, the largest firm size first.",
                scenario_export.SCOPE_REST: "{rest} not counted follow.", scenario_export.SITES_CAVEAT: "Thermal screening only.",
                "memberReason.noOwnSeries": "No series of its own.", "memberReason.negativeDemand": "Below zero in an hour.",
                **ASSUMPTION_CASES[0]["copy"]}
@@ -961,11 +963,13 @@ def test_the_export_route_declares_its_reads_the_station_lists_and_the_organisat
 
 # ---- a multi-site screening's stations: GET /v1/scenarios/runs/{run_id}/stations (#1940) ---------------------------------------------------------
 STATIONS_PATH = "/v1/scenarios/runs/{run_id}/stations"
-# A/1 and B/1 tie on overload hours; A/3 has no base and no reverse flow; A/2 is not counted; Z/9 is a key the register does not hold.
+# A/1 and B/1 tie on overload hours; A/3 has no base, no reverse flow and no firm size; A/2 is not counted; Z/9 is a key the register does not
+# hold. The firm sizes (#2022): B/1's above A/1's, A/2's above both though it is not counted.
 SCREEN_KPIS = [{"station_id": s, "kpi": k, "value": v} for s, k, v in (
     ("A/1", "overload_hours_base", 2.0), ("A/1", "overload_hours", 5.0), ("A/1", "reverse_flow_hours", 1.0), ("A/1", "reverse_flow_hours_base", 1.0),
     ("B/1", "overload_hours_base", 1.0), ("B/1", "overload_hours", 5.0), ("B/1", "reverse_flow_hours", 0.0), ("A/3", "overload_hours", 3.0),
-    ("A/2", "overload_hours", 0.0), ("Z/9", "overload_hours", 1.0))]
+    ("A/2", "overload_hours", 0.0), ("Z/9", "overload_hours", 1.0),
+    ("A/1", "firm_size_kw", 50.0), ("B/1", "firm_size_kw", 70.0), ("A/2", "firm_size_kw", 900.0))]
 COUNTED = {"B/1": True, "A/1": True, "A/3": True, "A/2": False}
 
 
@@ -1002,6 +1006,25 @@ def test_counted_stations_come_first_by_the_kpi_ties_by_key_and_each_kpi_is_pair
     # by another KPI: a counted station without it after the counted ones with it, the stations not counted still last
     _, body = screened(screen_app(FakeRuns()), query="order=reverse_flow_hours")
     assert body["order"] == "reverse_flow_hours" and [s["station_id"] for s in body["stations"]] == ["B/1", "A/1", "A/3", "A/2", "Z/9"]
+
+
+def test_by_firm_size_counted_stations_come_largest_first_one_without_it_after_them_and_those_not_counted_last_by_key():
+    """Area screening (#2022): `order=firm_size_kw` ranks the counted substations by the first part's firm size, descending."""
+    _, body = screened(screen_app(FakeRuns()), query="order=firm_size_kw")
+    assert body["order"] == "firm_size_kw"
+    assert [(s["station_id"], s["firm_size_kw"]) for s in body["stations"]] == [
+        ("B/1", 70.0), ("A/1", 50.0), ("A/3", None), ("A/2", 900.0), ("Z/9", None)]   # A/2's 900 does not lift a station not counted
+
+
+def test_by_firm_size_a_tie_goes_by_key_and_the_figure_is_the_first_parts_own():
+    rows = [{"station_id": s, "kpi": k, "value": v} for s, k, v in (
+        ("C/2", "firm_size_kw", 40.0), ("C/1", "firm_size_kw", 40.0),                        # a run of one part: the bare name
+        ("C/3", "0.add_pv.firm_size_kw", 40.0), ("C/3", "1.add_load.firm_size_kw", 99.0),  # combined: the first part's own
+        ("C/4", "0.add_storage.charged_energy_kwh", 1.0), ("C/4", "1.add_load.firm_size_kw", 99.0))]   # storage first: none
+    register = {k: {"rank_eligible_member": True} for k in ("C/1", "C/2", "C/3", "C/4")}
+    found = scenario_export.screened(rows, register, "firm_size_kw")
+    assert [(s["station_id"], s["firm_size_kw"]) for s in found] == [("C/1", 40.0), ("C/2", 40.0), ("C/3", 40.0), ("C/4", None)]
+    assert all(s["firm_size_kw"] is not None for s in scenario_export.screened(rows, register, "overload_hours")[:3])
 
 
 def test_a_station_not_counted_comes_last_with_its_reason_and_a_key_the_register_lacks_has_none():
@@ -1068,7 +1091,7 @@ def screen_exported(audit, monkeypatch):
     return go
 
 
-@pytest.mark.parametrize("order", scenario_export.SCREEN_KPIS)
+@pytest.mark.parametrize("order", scenario_export.SCREEN_ORDERS)
 def test_the_screening_files_stations_are_the_stations_routes_in_its_order(screen_exported, audit, order):
     status, headers, body = screen_exported(query=f"order={order}&lang=en")
     assert status == 200 and headers[b"content-type"] == b"text/csv; charset=utf-8"
@@ -1077,6 +1100,8 @@ def test_the_screening_files_stations_are_the_stations_routes_in_its_order(scree
     _, rows = hourly_file(body)
     _, served = screened(screen_exported.app, query=f"order={order}")
     assert tuple(rows[0]) == scenario_export.SCREEN_COLUMNS and [r[1] for r in rows[1:]] == [s["station_id"] for s in served["stations"]]
+    # the firm size column is the route's figure (#2022), an empty cell where it is null
+    assert [r[-1] for r in rows[1:]] == ["" if s["firm_size_kw"] is None else f"{s['firm_size_kw']:g}" for s in served["stations"]]
     [line] = audit()
     assert line["what"] == (f"scenario screening export csv by {order}: organisation {ORG}, spec h3, 5 rows, "
                             f"sha256 {hashlib.sha256(body).hexdigest()}")
@@ -1091,15 +1116,23 @@ def test_the_screening_file_counts_positions_over_counted_substations_and_names_
                      "# For the member's own use."]
     empty = [""] * 3
     assert rows[1:] == [                                    # A/3 has no base: empty, never zero; no curtailment served: empty
-        ["1", "A/3", "Unplaced", "A", "true", "", "", "3", "", *empty, *empty, *empty],
-        ["2", "A/1", "Alpha", "A", "true", "", "2", "5", "3", *empty, "1", "1", "0", *empty],
-        ["3", "B/1", "Bee", "B", "true", "", "1", "5", "4", *empty, "", "0", "", *empty],
-        ["", "A/2", "'=Aye", "A", "false", "Below zero in an hour.", "", "0", "", *empty, *empty, *empty],
-        ["", "Z/9", "", "", "false", "", "", "1", "", *empty, *empty, *empty],   # a key the register lacks: not counted, no sentence
+        ["1", "A/3", "Unplaced", "A", "true", "", "", "3", "", *empty, *empty, *empty, ""],
+        ["2", "A/1", "Alpha", "A", "true", "", "2", "5", "3", *empty, "1", "1", "0", *empty, "50"],
+        ["3", "B/1", "Bee", "B", "true", "", "1", "5", "4", *empty, "", "0", "", *empty, "70"],
+        ["", "A/2", "'=Aye", "A", "false", "Below zero in an hour.", "", "0", "", *empty, *empty, *empty, "900"],
+        ["", "Z/9", "", "", "false", "", "", "1", "", *empty, *empty, *empty, ""],   # a key the register lacks: not counted, no sentence
     ]
     text = unvintaged((body + screen_exported(query="order=overload_hours")[1][b"content-disposition"]).decode("utf-8").lower())
     for word in HIDDEN:                                     # the member sentence, never the flag code
         assert word not in text, word
+
+
+def test_the_screening_file_by_firm_size_names_that_order_and_its_own_scope_line(screen_exported):
+    _, headers, body = screen_exported(query="order=firm_size_kw")
+    notes, rows = hourly_file(body)
+    assert "# In the table's order, by firm size, the largest first." in notes and "# 3 of 5 counted, the largest firm size first." in notes
+    assert [r[:2] for r in rows[1:]] == [["1", "B/1"], ["2", "A/1"], ["3", "A/3"], ["", "A/2"], ["", "Z/9"]]
+    assert headers[b"content-disposition"].startswith(b'attachment; filename="pddt_whatif_screening_firm_kw_')
 
 
 def test_a_one_station_run_is_a_screening_file_of_one_row(screen_exported):

@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { ApiError } from "./api";
-import type { GridData, ScenarioKpiRow, ScenarioRun, ScenarioScreenKpi } from "./types";
+import type { GridData, ScenarioKpiRow, ScenarioRun, ScenarioScreenOrder } from "./types";
 
 // The client half of the scenario routes' Async Request-Reply: poll the run's status route until a terminal status, then read its KPIs page by page.
 // The member's own runs are listed page by page, so a run is found again without its address. Nothing here calls any other route.
@@ -82,7 +82,7 @@ export const scenarioHourlyQuery = (data: GridData, runId: string | null, key: s
   });
 
 /** A succeeded run's stations in the API's order by `order` (#1940), read once per order: the region shows them as served, never sorted. */
-export const scenarioStationsQuery = (data: GridData, runId: string | null, order: ScenarioScreenKpi, on: boolean) =>
+export const scenarioStationsQuery = (data: GridData, runId: string | null, order: ScenarioScreenOrder, on: boolean) =>
   queryOptions({
     queryKey: ["scenario-stations", runId, order],
     queryFn: () => data.getScenarioStations(runId!, order),

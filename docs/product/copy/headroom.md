@@ -705,6 +705,15 @@ first. The rows live here, not in a file of their own, because the tab is part o
   headroom map rings its substations (`workbench-controls.md`, "Legend mark, screened"), and "What-if, sites, show on
   map" beside the download fits the map to them; its accessible name is "What-if, sites, show on map, name" (`{n}`,
   the substations screened), which begins with the button's own words (WCAG 2.5.3). No row says fits, suitable, best, recommended, candidate or passes.
+- **Area screening** ([#2022](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2022), glossary):
+  above the chips, a radio group "What-if, sites, where" offers "What-if, sites, these" (the chips) and "What-if,
+  sites, area" (`{area}`, the inspector's station's area); the second states "What-if, sites, area, count" (`{n}`,
+  `{area}`) before Run. A custom-profile load or a schedule store in an area screening puts "What-if, submit, area"
+  (`{fields}`, each part's file row) under Run. The result's order select adds "What-if, sites, order, firm", the
+  default when the first part is an added load or PV; with it the scope line is "What-if, sites, scope, firm", the
+  column is the part's firm-size row and the file's header "What-if, file, order, firm". A run at every counted
+  substation of one area begins the scope line with "What-if, sites, scope, area" (`{area}`). Past the form's bound of rows the table
+  shows the first rows in the API's order and "What-if, sites, show all" (`{n}`); the map rings the rows shown.
 
 | Key | EN |
 |---|---|
@@ -965,6 +974,16 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, sites, show on map | Show on map |
 | What-if, sites, show on map, name | Show on map: the {n} substations screened |
 | What-if, file, order | Substations in the order of the table: the counted substations first, by {kpi} with the project, the lowest first. |
+| What-if, sites, where | Screen at |
+| What-if, sites, these | These substations |
+| What-if, sites, area | Every counted substation in {area} |
+| What-if, sites, area, count | {n} counted substations in {area}, this one first. The same parts run at each, on its own estimated year. |
+| What-if, submit, area | An area screening sends no hourly file: for {fields}, choose another profile or dispatch, or screen at these substations. |
+| What-if, sites, order, firm | Firm size of the first part, the largest first |
+| What-if, sites, scope, firm | {counted} of the {n} substations screened are counted substations. They come first, the largest firm size of the first part first. |
+| What-if, sites, scope, area | Screened at every counted substation in {area}. |
+| What-if, sites, show all | Show all {n} |
+| What-if, file, order, firm | Substations in the order of the table: the counted substations first, by the first part's firm size, the largest first. |
 | What-if, rename | Rename |
 | What-if, rename, field | Scenario name (up to {max} characters) |
 | What-if, rename, save | Save |
@@ -1249,6 +1268,16 @@ JA UI copy:
 | What-if, sites, show on map | 地図に表示 |
 | What-if, sites, show on map, name | 試算した{n}か所の配変を地図に表示 |
 | What-if, file, order | 画面の表と同じ順です。集計対象の配変を先に、事業ありの{kpi}が小さいものから並べています。 |
+| What-if, sites, where | 試算する配変 |
+| What-if, sites, these | 選んだ配変 |
+| What-if, sites, area | {area}の集計対象のすべての配変 |
+| What-if, sites, area, count | {area}の集計対象の配変{n}か所で、この配変を先頭に試算します。同じ要素を、それぞれの配変の推計の1年間で試算します。 |
+| What-if, submit, area | エリア単位の試算では時間別のファイルを送れません。{fields}で別の負荷の形か運転方法を選ぶか、選んだ配変で試算してください。 |
+| What-if, sites, order, firm | 1つ目の要素のファーム容量(大きい順) |
+| What-if, sites, scope, firm | 試算した{n}か所のうち{counted}か所が集計対象の配変で、1つ目の要素のファーム容量が大きいものから先に並べています。 |
+| What-if, sites, scope, area | {area}の集計対象のすべての配変で試算しました。 |
+| What-if, sites, show all | {n}か所すべてを表示 |
+| What-if, file, order, firm | 画面の表と同じ順です。集計対象の配変を先に、1つ目の要素のファーム容量が大きいものから並べています。 |
 | What-if, rename | 名前を変更 |
 | What-if, rename, field | 試算名({max}文字まで) |
 | What-if, rename, save | 保存 |

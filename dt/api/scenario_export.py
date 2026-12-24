@@ -37,8 +37,9 @@ tab's scenario comparison pairs them (`compare_runs`, `compare_run_parts`): `wit
 
 The screening file (#1957, the same route with `order`, `render_screening`) is a multi-site run's stations as one CSV, one row per station in the
 stations route's order (`screened`, the one place the order is made): the position among the counted substations, whether counted, the grid's
-member sentence for one not counted, and each of SCREEN_KPIS without and with the project and the change. Its header is the result file's with the
-order, the scope line and the thermal-only caveat of "Substations screened".
+member sentence for one not counted, each of SCREEN_KPIS without and with the project and the change, and the first part's firm size (#2022), which
+an area screening is ordered by, the largest first. Its header is the result file's with the order, the scope line and the thermal-only caveat of
+"Substations screened".
 
 The CSV and GeoJSON writers, the cell escaping and the geometry are the station-list export's (dt/api/station_list_export.py); nothing is copied.
 """
@@ -82,6 +83,9 @@ SCREEN_KPIS = (
     "reverse_flow_hours",
     "curtailed_energy_kwh",
 )
+# What a screening is ordered by (#2022, area screening): a constraint KPI ascending, or the first part's own firm size, the largest first.
+FIRM_ORDER = "firm_size_kw"
+SCREEN_ORDERS = (*SCREEN_KPIS, FIRM_ORDER)
 # A part's own KPIs a combined project shows: the flow KPIs are the scenario's, one connection's.
 PART_KPIS = PART_ORDER[3:]
 KIND_ROW = {
@@ -187,6 +191,7 @@ SCREEN_COLUMNS = (
     "counted",
     "note",
     *(f"{k}_{p}" for k in SCREEN_KPIS for p in ("without_project", "with_project", "change")),
+    FIRM_ORDER,
 )
 ORDER_ROW, SCOPE, SCOPE_REST, SITES_CAVEAT = (
     "What-if, file, order",
@@ -194,8 +199,19 @@ ORDER_ROW, SCOPE, SCOPE_REST, SITES_CAVEAT = (
     "What-if, sites, scope, rest",
     "What-if, sites, caveat",
 )
+# The order and scope sentences of a screening by firm size (#2022), the largest first; the constraint KPIs keep ORDER_ROW and SCOPE.
+ORDER_FIRM, SCOPE_FIRM = "What-if, file, order, firm", "What-if, sites, scope, firm"
 SCREEN_COPY_KEYS = COPY_KEYS + tuple(
-    f"headroom.{r}" for r in (ORDER_ROW, SCOPE, SCOPE_REST, SITES_CAVEAT, *sle.REASON_ROW.values())
+    f"headroom.{r}"
+    for r in (
+        ORDER_ROW,
+        ORDER_FIRM,
+        SCOPE,
+        SCOPE_FIRM,
+        SCOPE_REST,
+        SITES_CAVEAT,
+        *sle.REASON_ROW.values(),
+    )
 )
 # The order in the file's name, short enough that the longest station id a spec accepts still fits the one attachment rule (api.DOWNLOAD_NAME).
 SCREEN_NAME = {
@@ -203,12 +219,13 @@ SCREEN_NAME = {
     "overload_energy_kwh": "overload_kwh",
     "reverse_flow_hours": "reverse_h",
     "curtailed_energy_kwh": "curtailed_kwh",
+    FIRM_ORDER: "firm_kw",
 }
 
 
 def request_problem(query: Any) -> bool:
     """True for a query the route refuses: a value outside csv|geojson and en|ja, a comparison (`compare`) asked for as GeoJSON, or a screening
-    (`order`) outside SCREEN_KPIS, as GeoJSON or with `compare`. A name the contract does not declare and a repeat are refused before the route
+    (`order`) outside SCREEN_ORDERS, as GeoJSON or with `compare`. A name the contract does not declare and a repeat are refused before the route
     (the ParameterValidator, app.py)."""
     fmt = query.get("format", "csv")
     return bool(
@@ -217,7 +234,7 @@ def request_problem(query: Any) -> bool:
         or ("compare" in query and fmt != "csv")
         or (
             "order" in query
-            and (query["order"] not in SCREEN_KPIS or fmt != "csv" or "compare" in query)
+            and (query["order"] not in SCREEN_ORDERS or fmt != "csv" or "compare" in query)
         )
     )
 
@@ -267,9 +284,10 @@ def screened(
     rows: Sequence[Mapping[str, Any]], register: Mapping[str, Mapping[str, Any]], order: str
 ) -> list[dict[str, Any]]:
     """A multi-site screening's stations (#1940, GET .../stations): per station of the KPI rows, its key, `counted` (the register's
-    `rank_eligible_member`; a key the register lacks is not counted), its reason when not counted, and each of SCREEN_KPIS paired as
-    `compare_rows` pairs it, {base, scenario, change}, null where the run serves none. Counted stations first, by `order`'s scenario value
-    ascending (one without it after them), ties by key; then the stations not counted, by key."""
+    `rank_eligible_member`; a key the register lacks is not counted), its reason when not counted, each of SCREEN_KPIS paired as
+    `compare_rows` pairs it, {base, scenario, change}, null where the run serves none, and the first part's firm size (`first_firm_size`,
+    #2022). Counted stations first, by `order`'s scenario value ascending, or by the firm size descending (one without it after them), ties
+    by key; then the stations not counted, by key."""
     out = []
     for key in sorted({r["station_id"] for r in rows}):
         paired = {c["kpi"]: c for c in compare_rows(rows, key)}
@@ -281,13 +299,37 @@ def screened(
             change = None if base is None or value is None else value - base
             kpis[k] = {"base": base, "scenario": value, "change": change}
         reason = None if counted else held.get("flag_reason")
-        out.append({"station_id": key, "counted": counted, "reason": reason, "kpis": kpis})
+        firm = first_firm_size(rows, key)
+        out.append(
+            {
+                "station_id": key,
+                "counted": counted,
+                "reason": reason,
+                "kpis": kpis,
+                FIRM_ORDER: firm,
+            }
+        )
 
     def place(s: Mapping[str, Any]) -> tuple[Any, ...]:
-        value = s["kpis"][order]["scenario"] if s["counted"] else None
-        return (not s["counted"], value is None, value or 0.0, s["station_id"])
+        value = (
+            (s[order] if order == FIRM_ORDER else s["kpis"][order]["scenario"])
+            if s["counted"]
+            else None
+        )
+        rank = -(value or 0.0) if order == FIRM_ORDER else value or 0.0
+        return (not s["counted"], value is None, rank, s["station_id"])
 
     return sorted(out, key=place)
+
+
+def first_firm_size(rows: Sequence[Mapping[str, Any]], station: str) -> float | None:
+    """The first part's own firm size at the station (#2022): its `0.<type>.firm_size_kw`, or in a run of one part the bare `firm_size_kw`, as
+    `connection_rows` reads it; None for a first part that is storage, or a run without the figure."""
+    bare, own = _split(rows, station)
+    for position, kind, kpi, value in own:
+        if position == 0 and kpi == FIRM_ORDER:
+            return None if kind == "add_storage" else value
+    return None if _combined(own) else bare.get(FIRM_ORDER)
 
 
 def part_rows(rows: Sequence[Mapping[str, Any]], station: str) -> list[dict[str, Any]]:
@@ -666,9 +708,15 @@ def render_screening(
     found = screened(kpi_rows, held, order)
     counted = sum(1 for s in found if s["counted"])
     block = header(copy, spec, built, digest, assumed)
+    firm = order == FIRM_ORDER
     extra = [
-        ("order", sle.fill(copy[ORDER_ROW], kpi=copy[f"What-if, kpi, {order}"])),
-        ("scope", sle.fill(copy[SCOPE], counted=counted, n=len(found))),
+        (
+            "order",
+            sle.fill(copy[ORDER_FIRM])
+            if firm
+            else sle.fill(copy[ORDER_ROW], kpi=copy[f"What-if, kpi, {order}"]),
+        ),
+        ("scope", sle.fill(copy[SCOPE_FIRM if firm else SCOPE], counted=counted, n=len(found))),
     ]
     if counted < len(found):
         extra.append(("scope rest", sle.fill(copy[SCOPE_REST], rest=len(found) - counted)))
@@ -690,6 +738,7 @@ def render_screening(
                 s["counted"],
                 note,
                 *values,
+                s[FIRM_ORDER],
             ]
         )
     return sle.write_csv(block, SCREEN_COLUMNS, rows), len(rows)

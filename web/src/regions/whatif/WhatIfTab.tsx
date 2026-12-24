@@ -48,6 +48,7 @@ import {
   SHARE,
   STATIONS_MAX,
   alreadyRun,
+  areaStations,
   beyondCapacity,
   blockers,
   boundOf,
@@ -218,6 +219,9 @@ export function WhatIfTab() {
   const [parts, setParts] = useState<Part[]>([NEW_PART]);
   // The substations the project is also screened at, in the order added (#1940).
   const [sites, setSites] = useState<string[]>([]);
+  // Screened at every counted substation of the inspector's station's area instead (#2022).
+  const [area, setArea] = useState(false);
+  const units = useBundle().data?.units ?? [];
   // The template the parts were last started from (#2005), and whether it left a size to type; null when none was.
   const [template, setTemplate] = useState<{ id: string; missing: boolean } | null>(null);
   const kw = { load: kwOf(useHeadroom(focus, "load")), reverse: kwOf(useHeadroom(focus, "reverse")) };
@@ -253,7 +257,10 @@ export function WhatIfTab() {
       setSubmitted(mods);
       setParts(projectsAt(r, station).map(partOf));
       setTemplate(null);
-      setSites(stationsOf(mods).slice(1));
+      // A run past the chips' bound was an area screening (#2022): it re-opens as one.
+      const ran = stationsOf(mods);
+      setArea(ran.length > STATIONS_MAX);
+      setSites(ran.length > STATIONS_MAX ? [] : ran.slice(1));
       if (station !== focus) select(station);
     }
     submit.reset();
@@ -311,14 +318,27 @@ export function WhatIfTab() {
       </div>
     );
 
-  // The inspector's station first, then those it is also screened at (#1940).
-  const stations = [focus, ...sites.filter((s) => s !== focus)].slice(0, STATIONS_MAX);
-  const blocked = blockers(parts, stations.length);
+  // The inspector's station first, then those it is also screened at (#1940), or every counted substation of its area (#2022).
+  const stations = area
+    ? areaStations(units, focus)
+    : [focus, ...sites.filter((s) => s !== focus)].slice(0, STATIONS_MAX);
+  const blocked = blockers(parts, stations.length, area);
   const combined = parts.length > 1;
-  // The control a blocker points at: its field's input, a custom profile's select when one run would carry too many, or for a problem of the order the part's
-  // kind or dispatch select.
-  const inputId = (b: Blocker) =>
-    `${id}-${b.position}-${"field" in b ? b.field : "file" in b ? b.file : "profiles" in b ? "profile" : orderControl(b.rule)}`;
+  // The control a blocker points at: its field's input, a custom profile's select when one run would carry too many, the profile or dispatch select of a
+  // part an area screening cannot send, or for a problem of the order the part's kind or dispatch select.
+  const control = (b: Blocker) =>
+    "field" in b
+      ? b.field
+      : "file" in b
+        ? b.file
+        : "profiles" in b
+          ? "profile"
+          : "area" in b
+            ? b.area === PROFILE_FILE
+              ? "profile"
+              : "dispatch"
+            : orderControl(b.rule);
+  const inputId = (b: Blocker) => `${id}-${b.position}-${control(b)}`;
   const profilesBlocked = blocked.flatMap((b) => ("profiles" in b ? [b] : []));
   // Why Run cannot run: each blocking field's row, after its part's row in a combined project, then each problem of the order after its part's row, each
   // list joined as the page's language joins a list.
@@ -327,6 +347,7 @@ export function WhatIfTab() {
   const fieldsBlocked = blocked.flatMap((b) => ("field" in b ? [b] : []));
   const orderBlocked = blocked.flatMap((b) => ("rule" in b ? [b] : []));
   const filesBlocked = blocked.flatMap((b) => ("file" in b ? [b] : []));
+  const areaBlocked = blocked.flatMap((b) => ("area" in b ? [b] : []));
   const named = (position: number, row: string) => (combined ? `${partRow(position)} ${t(row)}` : t(row));
   const reason = [
     fieldsBlocked.length > 0 &&
@@ -336,6 +357,10 @@ export function WhatIfTab() {
     filesBlocked.length > 0 &&
       t("What-if, submit, profile", {
         fields: list.format(filesBlocked.map(({ position, file }) => named(position, FILE_ROW[file].label))),
+      }),
+    areaBlocked.length > 0 &&
+      t("What-if, submit, area", {
+        fields: list.format(areaBlocked.map(({ position, area: file }) => named(position, FILE_ROW[file].label))),
       }),
     orderBlocked.length > 0 &&
       t("What-if, submit, order", {
@@ -455,7 +480,7 @@ export function WhatIfTab() {
             {t("What-if, add part")}
           </button>
         )}
-        <SitesField id={id} focus={focus} sites={sites} lang={lang} onChange={setSites} />
+        <SitesField id={id} focus={focus} sites={sites} area={area} lang={lang} onChange={setSites} onArea={setArea} />
         <CapacityNotice items={parts} station={focus} lang={lang} />
         {/* A blocking field leaves Run focusable and described, never a silent `disabled` (WAI-ARIA APG on aria-disabled). */}
         <button
@@ -504,7 +529,14 @@ export function WhatIfTab() {
         />
       )}
       {!comparing && status === "succeeded" && runId && stationsOf(run.data?.modifications).length > 1 && (
-        <ScreenedStations runId={runId} focus={focus} lang={lang} onOpen={(key) => key !== focus && select(key)} />
+        <ScreenedStations
+          key={runId}
+          runId={runId}
+          focus={focus}
+          first={run.data?.modifications?.[0]?.type}
+          lang={lang}
+          onOpen={(key) => key !== focus && select(key)}
+        />
       )}
       {!comparing && status === "succeeded" && rows.length > 0 && run.data && (
         <ScopeLine runs={[run.data]} station={focus} served={base.data} lang={lang} />

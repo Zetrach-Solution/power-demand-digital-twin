@@ -12,6 +12,7 @@ import type {
   ScenarioRunAccepted,
   ScenarioRunListed,
   ScenarioSpec,
+  Unit,
 } from "@/data/types";
 import { builtDate } from "@/lib/caveat";
 import { windowDuration } from "@/lib/derivedViews";
@@ -305,7 +306,34 @@ export type Blocker =
   | { position: number; field: Field }
   | { position: number; file: HourlyFile }
   | { position: number; profiles: number }
+  | { position: number; area: HourlyFile }
   | OrderProblem;
+
+/**
+ * An area screening's stations (#2022): every counted unit of the focus's area (`rankingEligible`), the focus first, then the rest in the bundle's order; the
+ * focus alone when the bundle does not hold it.
+ */
+export const areaStations = (units: readonly Pick<Unit, "key" | "area" | "rankingEligible">[], focus: string) => {
+  const area = units.find((u) => u.key === focus)?.area;
+  const rest = units.filter((u) => u.area === area && u.rankingEligible && u.key !== focus).map((u) => u.key);
+  return [focus, ...rest];
+};
+
+/** The area a run's stations screened in full (#2022): the one area they share when every counted unit of it is among them; null for any other run. */
+export const areaScreened = (
+  units: readonly Pick<Unit, "key" | "area" | "rankingEligible">[],
+  keys: readonly string[],
+) => {
+  const areas = new Set(keys.map((k) => units.find((u) => u.key === k)?.area));
+  const [area] = areas;
+  if (keys.length < 2 || areas.size !== 1 || area === undefined) return null;
+  const ran = new Set(keys);
+  return areaStations(units, keys[0]!).every((k) => ran.has(k)) ? area : null;
+};
+
+/** The screened rows shown (#2022): the first STATIONS_MAX in the API's order until "Show all", then every row. */
+export const rowsShown = <T>(rows: readonly T[], whole: boolean): readonly T[] =>
+  whole ? rows : rows.slice(0, STATIONS_MAX);
 
 /**
  * True when the part sends a custom profile (#1930) or a storage operating schedule (#1968) it has no hours for: no file and none carried, or a file with
@@ -323,9 +351,10 @@ const orderOf = (parts: Part[]) =>
 /**
  * Every field of every part that `outOfRange` refuses, an empty or unreadable one included, in the order the form draws them (#1632, #1710), and a custom
  * profile with no hours to send (`profileBlocked`, #1930); then every problem of the parts' order (`orderProblems`), so the form spares a member the API's
- * refusal (#1857); and, screened at `stations` stations (#1940), more custom profiles than one spec carries, at the first custom-profile part.
+ * refusal (#1857); and, screened at `stations` stations (#1940), more custom profiles than one spec carries, at the first custom-profile part. In an area
+ * screening (`area`, #2022) every part with an hourly file is refused instead, as each would carry a year of hours per station.
  */
-export const blockers = (parts: Part[], stations = 1): Blocker[] => {
+export const blockers = (parts: Part[], stations = 1, area = false): Blocker[] => {
   const profiles = profilesOf(parts, stations);
   const first = parts.findIndex((p) => hourlyFileOf(p) !== null);
   return [
@@ -333,9 +362,10 @@ export const blockers = (parts: Part[], stations = 1): Blocker[] => {
       ...fieldsOf(p)
         .filter((f) => outOfRange(p.values[f], boundOf(p.kind, f), p.unreadable[f]) !== null)
         .map((field) => ({ position, field })),
-      ...(profileBlocked(p) ? [{ position, file: hourlyFileOf(p)! }] : []),
+      ...(profileBlocked(p) && !area ? [{ position, file: hourlyFileOf(p)! }] : []),
+      ...(area && hourlyFileOf(p) !== null ? [{ position, area: hourlyFileOf(p)! }] : []),
     ]),
-    ...(profiles > CUSTOM_PROFILES_MAX ? [{ position: first, profiles }] : []),
+    ...(profiles > CUSTOM_PROFILES_MAX && !area ? [{ position: first, profiles }] : []),
     ...orderProblems(orderOf(parts)),
   ];
 };

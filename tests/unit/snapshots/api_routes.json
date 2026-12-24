@@ -2197,7 +2197,7 @@
    },
    "/v1/scenarios/runs/{run_id}/export": {
     "get": {
-     "description": "A succeeded run's base, scenario and change per station as one CSV or GeoJSON file (dt/api/scenario_export.py), recorded with\ndt.disclosure.release once it exists. With `compare`, another succeeded run of the organisation on the same base case: the two side by side\nas one CSV (`scenario_export.render_compare`, #1767), 409 `different_base_case` on another base case. With `order`, the multi-site screening\nas one CSV in the stations route's order (`scenario_export.render_screening`, #1957). The KPI route's 403, 404 (either run), 409 `not_ready`\n(either run) and 503; 400 for any other parameter, a repeat, a format or lang outside csv|geojson and en|ja, `compare` with GeoJSON, or\n`order` outside SCREEN_KPIS, with GeoJSON or with `compare`.",
+     "description": "A succeeded run's base, scenario and change per station as one CSV or GeoJSON file (dt/api/scenario_export.py), recorded with\ndt.disclosure.release once it exists. With `compare`, another succeeded run of the organisation on the same base case: the two side by side\nas one CSV (`scenario_export.render_compare`, #1767), 409 `different_base_case` on another base case. With `order`, the multi-site screening\nas one CSV in the stations route's order (`scenario_export.render_screening`, #1957). The KPI route's 403, 404 (either run), 409 `not_ready`\n(either run) and 503; 400 for any other parameter, a repeat, a format or lang outside csv|geojson and en|ja, `compare` with GeoJSON, or\n`order` outside SCREEN_ORDERS, with GeoJSON or with `compare`.",
      "operationId": "scenario_run_export_v1_scenarios_runs__run_id__export_get",
      "parameters": [
       {
@@ -2468,7 +2468,7 @@
    },
    "/v1/scenarios/runs/{run_id}/stations": {
     "get": {
-     "description": "A multi-site screening (#1940): the stations of one succeeded run of the caller's organisation, counted stations first by the scenario value\nof `order` (one of SCREEN_KPIS, default overload_hours) ascending, ties by key, then the stations not counted by key (`scenario_export.screened`):\nrun_id, spec_hash, order and stations, each station_id, counted, reason and the four KPIs' base, scenario and change. The KPI route's 403, 404,\n409 `not_ready` and 503; 400 for any other parameter, a repeat or an order outside SCREEN_KPIS.",
+     "description": "A multi-site screening (#1940): the stations of one succeeded run of the caller's organisation, counted stations first by the scenario value\nof `order` (one of SCREEN_ORDERS, default overload_hours) ascending, or by the first part's firm size descending (`firm_size_kw`, #2022), ties\nby key, then the stations not counted by key (`scenario_export.screened`): run_id, spec_hash, order and stations, each station_id, counted,\nreason, the four KPIs' base, scenario and change and firm_size_kw. The KPI route's 403, 404, 409 `not_ready` and 503; 400 for any other\nparameter, a repeat or an order outside SCREEN_ORDERS.",
      "operationId": "scenario_run_stations_v1_scenarios_runs__run_id__stations_get",
      "parameters": [
       {

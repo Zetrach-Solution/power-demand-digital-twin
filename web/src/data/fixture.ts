@@ -40,6 +40,7 @@ import type {
   ScenarioRunAccepted,
   ScenarioRunStations,
   ScenarioScreenKpi,
+  ScenarioScreenOrder,
   ScenarioSpec,
   ServiceAreas,
   StationStatistic,
@@ -596,11 +597,21 @@ const SCREEN_KPIS: ScenarioScreenKpi[] = [
   "curtailed_energy_kwh",
 ];
 
+/** The first part's own firm size at a station (scenario_export.first_firm_size, #2022): its `0.<type>.firm_size_kw`, the bare name in a run of one part. */
+function firstFirmSize(rows: ScenarioKpiRow[], key: string): number | null {
+  const here = rows.filter((r) => r.station_id === key);
+  const own = here.find((r) => /^0\.[a-z_]+\.firm_size_kw$/.test(r.kpi));
+  if (own) return own.kpi.startsWith("0.add_storage.") ? null : own.value;
+  if (here.some((r) => /^[1-9]\d*\.[a-z_]+\./.test(r.kpi))) return null;
+  return here.find((r) => r.kpi === "firm_size_kw")?.value ?? null;
+}
+
 /**
- * A multi-site screening's stations as dt/api/scenario_export.screened orders them (#1940): counted substations first by `order`'s scenario value, one
- * without it after them, ties by key; then those not counted, by key. The data side ranks; the page never does.
+ * A multi-site screening's stations as dt/api/scenario_export.screened orders them (#1940): counted substations first by `order`'s scenario value, or by the
+ * first part's firm size the largest first (#2022), one without it after them, ties by key; then those not counted, by key. The data side ranks; the page
+ * never does.
  */
-function screenedOf(rows: ScenarioKpiRow[], units: Unit[], order: ScenarioScreenKpi) {
+function screenedOf(rows: ScenarioKpiRow[], units: Unit[], order: ScenarioScreenOrder) {
   const byKey = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   const stations = [...new Set(rows.map((r) => r.station_id))].sort(byKey).map((key) => {
     const u = units.find((x) => x.key === key);
@@ -613,11 +624,13 @@ function screenedOf(rows: ScenarioKpiRow[], units: Unit[], order: ScenarioScreen
         return [k, { base, scenario, change: base === null || scenario === null ? null : scenario - base }];
       }),
     ) as ScenarioRunStations["stations"][number]["kpis"];
-    return { station_id: key, counted, reason: counted ? null : (u?.flagReason ?? null), kpis };
+    const firm_size_kw = firstFirmSize(rows, key);
+    return { station_id: key, counted, reason: counted ? null : (u?.flagReason ?? null), kpis, firm_size_kw };
   });
   const place = (s: (typeof stations)[number]) => {
-    const v = s.counted ? s.kpis[order].scenario : null;
-    return [s.counted ? 0 : 1, v === null ? 1 : 0, v ?? 0] as const;
+    const firm = order === "firm_size_kw";
+    const v = s.counted ? (firm ? s.firm_size_kw : s.kpis[order].scenario) : null;
+    return [s.counted ? 0 : 1, v === null ? 1 : 0, firm ? -(v ?? 0) : (v ?? 0)] as const;
   };
   return stations.sort((a, b) => {
     const [x, y] = [place(a), place(b)];
@@ -1161,26 +1174,41 @@ export function createFixtureData(
             String(s.counted),
             note,
             ...values,
+            s.firm_size_kw,
           ];
         });
         const columns = SCREEN_KPIS.flatMap((k) => [`${k}_without_project`, `${k}_with_project`, `${k}_change`]);
-        const head = ["position", "station_key", "station_name", "area", "counted", "note", ...columns].join(",");
-        const scope = copy["What-if, sites, scope"]!.replace("{counted}", String(counted)).replace(
-          "{n}",
-          String(found.length),
-        );
-        const short: Record<ScenarioScreenKpi, string> = {
+        const head = [
+          "position",
+          "station_key",
+          "station_name",
+          "area",
+          "counted",
+          "note",
+          ...columns,
+          "firm_size_kw",
+        ].join(",");
+        const firm = order === "firm_size_kw";
+        const scope = copy[firm ? "What-if, sites, scope, firm" : "What-if, sites, scope"]!.replace(
+          "{counted}",
+          String(counted),
+        ).replace("{n}", String(found.length));
+        const short: Record<ScenarioScreenOrder, string> = {
           overload_hours: "overload_h",
           overload_energy_kwh: "overload_kwh",
           reverse_flow_hours: "reverse_h",
           curtailed_energy_kwh: "curtailed_kwh",
+          firm_size_kw: "firm_kw",
         };
+        const ordered = firm
+          ? copy["What-if, file, order, firm"]!
+          : copy["What-if, file, order"]!.replace("{kpi}", copy[`What-if, kpi, ${order}`]!);
         return {
           filename: `pddt_whatif_screening_${short[order]}_${station}_${day}_${r.run.spec_hash.slice(0, 8)}.csv`,
           text:
             [
               `# ${title}`,
-              `# ${copy["What-if, file, order"]!.replace("{kpi}", copy[`What-if, kpi, ${order}`]!)}`,
+              `# ${ordered}`,
               `# ${scope}`,
               `# ${copy["What-if, sites, caveat"]!}`,
               head,

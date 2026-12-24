@@ -550,15 +550,16 @@ def add_routes(
     )  # per-station KPIs and the counted flag, no hourly value: the KPI route's grain
     def scenario_run_stations(request: Request, run_id: str, order: str | None = None) -> Any:
         """A multi-site screening (#1940): the stations of one succeeded run of the caller's organisation, counted stations first by the scenario value
-        of `order` (one of SCREEN_KPIS, default overload_hours) ascending, ties by key, then the stations not counted by key (`scenario_export.screened`):
-        run_id, spec_hash, order and stations, each station_id, counted, reason and the four KPIs' base, scenario and change. The KPI route's 403, 404,
-        409 `not_ready` and 503; 400 for any other parameter, a repeat or an order outside SCREEN_KPIS."""
+        of `order` (one of SCREEN_ORDERS, default overload_hours) ascending, or by the first part's firm size descending (`firm_size_kw`, #2022), ties
+        by key, then the stations not counted by key (`scenario_export.screened`): run_id, spec_hash, order and stations, each station_id, counted,
+        reason, the four KPIs' base, scenario and change and firm_size_kw. The KPI route's 403, 404, 409 `not_ready` and 503; 400 for any other
+        parameter, a repeat or an order outside SCREEN_ORDERS."""
         organisation = request.scope.get("organisation")
         if not isinstance(organisation, str) or not organisation:
             return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
         order = request.query_params.get("order", scenario_export.SCREEN_KPIS[0])
         if (
-            order not in scenario_export.SCREEN_KPIS
+            order not in scenario_export.SCREEN_ORDERS
         ):  # the contract's enum refuses it first (the ParameterValidator, app.py)
             return JSONResponse(status_code=400, content=api.MEMBER_REFUSED)
         listed: Any = None
@@ -649,7 +650,7 @@ def add_routes(
         as one CSV (`scenario_export.render_compare`, #1767), 409 `different_base_case` on another base case. With `order`, the multi-site screening
         as one CSV in the stations route's order (`scenario_export.render_screening`, #1957). The KPI route's 403, 404 (either run), 409 `not_ready`
         (either run) and 503; 400 for any other parameter, a repeat, a format or lang outside csv|geojson and en|ja, `compare` with GeoJSON, or
-        `order` outside SCREEN_KPIS, with GeoJSON or with `compare`."""
+        `order` outside SCREEN_ORDERS, with GeoJSON or with `compare`."""
         organisation, name = request.scope.get("organisation"), request.scope.get("audience_name")
         if not isinstance(organisation, str) or not organisation:
             return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
