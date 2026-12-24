@@ -96,6 +96,11 @@ grant, the superuser grants it first through the logged route, in one transactio
 `python governance/check_role_grants.py --container pgdt-db`: the `ops_ro` probes pass (they are skipped until the role exists). Until the
 migration is applied, the four jobs fail at their first statement: the role does not exist.
 
+**The extracts read the champion (migrate_202612250000, #2101).** `db/pub/build_values.sql` (the capacity readings) and
+`db/pub/station_roster_input.sql` (the layer, negative demand and the series fallback) take each area's run from `canonical.v_champion_run`, never
+from a run-name rule, so a `dt promote` reaches the next build. `pgdt_read` reads the view from migrate_202612250000 on: apply it by the release
+step before the first build that carries the two extracts. Until then the two stop with a permission error on the view, never on a wrong run.
+
 The commands are the fallback, run by hand in a checkout when Airflow is not available. Step 1 runs as `pgdt_engine` there too,
 over the same DSN file:
 
