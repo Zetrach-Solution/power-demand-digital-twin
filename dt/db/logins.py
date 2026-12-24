@@ -28,10 +28,14 @@ from collections.abc import Callable
 from typing import Any
 
 MACHINE_LOGINS = {
-    "pgdt_verify_ro": {"target": "warehouse", "setting": "PGDT_VERIFY_RO_PASSWORD_FILE", "default": "~/.config/pgdt/verify_ro/password"},
+    "pgdt_verify_ro": {
+        "target": "warehouse",
+        "setting": "PGDT_VERIFY_RO_PASSWORD_FILE",
+        "default": "~/.config/pgdt/verify_ro/password",
+    },
 }
-ADMIT_STEP = "~/pgdt/repo/.venv/bin/python ~/pgdt/repo/db/archive_warehouse.py record admit-tcp-roles"   # as pgdt-svc, once (RUNBOOK)
-ADMIN_STEP = "GRANT {login} TO pgdt_migrator WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"                 # the superuser's, once: the stop rule
+ADMIT_STEP = "~/pgdt/repo/.venv/bin/python ~/pgdt/repo/db/archive_warehouse.py record admit-tcp-roles"  # as pgdt-svc, once (RUNBOOK)
+ADMIN_STEP = "GRANT {login} TO pgdt_migrator WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"  # the superuser's, once: the stop rule
 _IDENT = re.compile(r"^[a-z_][a-z0-9_]*$")
 
 
@@ -44,7 +48,9 @@ class Failed(Exception):
 
 
 def _host_setting(name: str) -> str | None:
-    spec = importlib.util.spec_from_file_location("pgdt_logins_paths", pathlib.Path(__file__).resolve().parents[1] / "paths.py")
+    spec = importlib.util.spec_from_file_location(
+        "pgdt_logins_paths", pathlib.Path(__file__).resolve().parents[1] / "paths.py"
+    )
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -60,13 +66,17 @@ def password_file(login: str, setting: Callable[[str], str | None] = _host_setti
 def read_or_make(path: pathlib.Path) -> tuple[str, bool]:
     """(password, made): the file's password, or a new one written to it when it is missing or empty. Raises Refused."""
     if path.is_symlink():
-        raise Refused(f"{path} is a symlink: the password file must be a regular file of this account")
+        raise Refused(
+            f"{path} is a symlink: the password file must be a regular file of this account"
+        )
     if path.exists():
         st = path.stat()
         if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
             raise Refused(f"{path} is not a regular file owned by this account")
         if st.st_mode & 0o077:
-            raise Refused(f"{path} allows group or other access (mode {stat.S_IMODE(st.st_mode):04o}): it must be 0600")
+            raise Refused(
+                f"{path} allows group or other access (mode {stat.S_IMODE(st.st_mode):04o}): it must be 0600"
+            )
         password = path.read_text(encoding="utf-8").strip()
         if password:
             return password, False
@@ -96,15 +106,19 @@ def set_password(conn: Any, login: str, password: str) -> None:
 
     if not _IDENT.match(login):
         raise ValueError(f"{login!r} is not a plain role name")
-    verifier = conn.pgconn.encrypt_password(password.encode(), login.encode(), b"scram-sha-256").decode("ascii")
+    verifier = conn.pgconn.encrypt_password(
+        password.encode(), login.encode(), b"scram-sha-256"
+    ).decode("ascii")
     if not verifier.startswith("SCRAM-SHA-256$") or "'" in verifier:
         raise Failed(f"libpq did not return a SCRAM-SHA-256 verifier for {login}")
     try:
         conn.execute(f"ALTER ROLE {login} PASSWORD '{verifier}'")
     except psycopg.Error as e:
         if getattr(e, "sqlstate", None) == "42501" or "permission denied" in str(e):
-            raise Failed(f"pgdt_migrator may not set {login}'s password (permission denied): the superuser runs once, through the logged route, "
-                         f"{ADMIN_STEP.format(login=login)}; then the release again") from None
+            raise Failed(
+                f"pgdt_migrator may not set {login}'s password (permission denied): the superuser runs once, through the logged route, "
+                f"{ADMIN_STEP.format(login=login)}; then the release again"
+            ) from None
         raise Failed(f"setting {login}'s password failed: {type(e).__name__}") from None
 
 
@@ -114,18 +128,28 @@ def probe(dsn: str, login: str, password: str, connect: Callable[..., Any]) -> s
 
     try:
         with connect(dsn, user=login, password=password) as conn:
-            who, read_only = conn.execute("SELECT current_user, current_setting('transaction_read_only')").fetchone()
+            who, read_only = conn.execute(
+                "SELECT current_user, current_setting('transaction_read_only')"
+            ).fetchone()
     except psycopg.OperationalError as e:
         if "pg_hba.conf" in str(e):
             return f"warning: pg_hba.conf refuses {login} over TCP; the Lead runs once, as pgdt-svc: {ADMIT_STEP}"
-        raise Failed(f"the probe as {login} could not connect: {str(e).replace(password, '***').strip()[:300]}") from None
+        raise Failed(
+            f"the probe as {login} could not connect: {str(e).replace(password, '***').strip()[:300]}"
+        ) from None
     if who != login or read_only != "on":
-        raise Failed(f"the probe as {login} found current_user {who} and transaction_read_only {read_only}, not {login} and on")
+        raise Failed(
+            f"the probe as {login} found current_user {who} and transaction_read_only {read_only}, not {login} and on"
+        )
     return "probe passed (current_user, read-only)"
 
 
-def apply(dsns: dict[str, str], connect: Callable[..., Any] | None = None, say: Callable[[str], None] = print,
-          setting: Callable[[str], str | None] = _host_setting) -> int:
+def apply(
+    dsns: dict[str, str],
+    connect: Callable[..., Any] | None = None,
+    say: Callable[[str], None] = print,
+    setting: Callable[[str], str | None] = _host_setting,
+) -> int:
     """Each login of a migrated target (`dsns`: target -> pgdt_migrator's DSN): its file, its password set, the probe. 0, 1 (Failed) or 2 (Refused)."""
     import psycopg
 
@@ -145,8 +169,12 @@ def apply(dsns: dict[str, str], connect: Callable[..., Any] | None = None, say: 
         except Failed as e:
             say(f"failed: {login}: {e}")
             return 1
-        except psycopg.Error as e:                                   # pgdt_migrator's own session; the message carries no password
-            say(f"failed: {login}: the session as pgdt_migrator: {type(e).__name__}: {str(e).strip()[:300]}")
+        except psycopg.Error as e:  # pgdt_migrator's own session; the message carries no password
+            say(
+                f"failed: {login}: the session as pgdt_migrator: {type(e).__name__}: {str(e).strip()[:300]}"
+            )
             return 1
-        say(f"{login}: password file {'made' if made else 'reused'}; password set as pgdt_migrator; {outcome}")
+        say(
+            f"{login}: password file {'made' if made else 'reused'}; password set as pgdt_migrator; {outcome}"
+        )
     return 0

@@ -1209,7 +1209,7 @@ def migrate_main(a, lock=None, run=None):
         if run_migration(dsn, dsn_file, lock, run=run, say=say, target=target) != 0:
             say(f"failed: the release's migration stopped at {target}" + (f"; not run: {', '.join(names[i + 1:])}" if names[i + 1:] else ""))
             return 1
-    from dt.db import logins                                                      # every target passed: the machine logins' passwords
+    from dt.db import logins  # every target passed: the machine logins' passwords
     return logins.apply({target: dsn for target, dsn, _ in dsns}, say=say)
 
 
