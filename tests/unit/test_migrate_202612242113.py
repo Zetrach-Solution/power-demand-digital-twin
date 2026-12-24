@@ -13,13 +13,15 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 import role_probes  # noqa: E402
 
+from dt.db.client import ESTIMATES_SCHEMA as S  # noqa: E402  (the estimates schema's physical name, written once)
+
 VERSION = "202612242113"
 FILE = REPO / "db" / f"migrate_{VERSION}_revoke_run_registry_appends.sql"
 ROLLBACK_FILE = REPO / "db" / "rollback" / f"{VERSION}_revoke_run_registry_appends_before.sql"
 SQL = FILE.read_text(encoding="utf-8")
 ROLLBACK = ROLLBACK_FILE.read_text(encoding="utf-8")
-TABLES = "lab_data.run_registration, lab_data.run_input"
-SEQ = "lab_data.run_registration_reg_id_seq"
+TABLES = f"{S}.run_registration, {S}.run_input"
+SEQ = f"{S}.run_registration_reg_id_seq"
 COMMENT_019 = ("One append-only row per registration of a run: code, model and data versions (IWA-75, migrate_019). estimation_run.run_id is the "
                "published slot; this is its history.")
 
@@ -29,7 +31,7 @@ def _code(sql):
 
 
 def _table_comment(sql):
-    return re.search(r"COMMENT ON TABLE lab_data\.run_registration IS\s+'((?:[^']|'')*)';", sql).group(1)
+    return re.search(rf"COMMENT ON TABLE {S}\.run_registration IS\s+'((?:[^']|'')*)';", sql).group(1)
 
 
 def test_the_version_is_a_timestamp_and_the_newest_on_main():
@@ -57,7 +59,7 @@ def test_it_revokes_the_two_inserts_and_the_sequence_from_the_two_roles_and_gran
     assert re.findall(r"\bREVOKE\b[^;]*;", code) == [f"REVOKE INSERT ON {TABLES} FROM %I', r);", f"REVOKE USAGE ON SEQUENCE {SEQ} FROM %I', r);"]
     assert "FOREACH r IN ARRAY ARRAY['pgdt_engine', 'pgdt_estimation'] LOOP" in code and "IF to_regrole(r) IS NOT NULL THEN" in code
     assert not re.search(r"\bGRANT\b", code) and "CASCADE" not in code
-    for word in ("CREATE ROLE", "DROP", "ALTER", "TRIGGER", "DELETE", "UPDATE lab_data", "INSERT INTO", "champion"):
+    for word in ("CREATE ROLE", "DROP", "ALTER", "TRIGGER", "DELETE", f"UPDATE {S}", "INSERT INTO", "champion"):
         assert word not in code, word
     # the assertions: no INSERT, no USAGE or UPDATE on the sequence, SELECT kept, migrate_019's four triggers in place
     assert "has_any_column_privilege(r, t, 'INSERT')" in code and "NOT has_table_privilege(r, t, 'SELECT')" in code
@@ -75,7 +77,7 @@ def test_the_marker_is_the_comment_the_census_read_plus_one_sentence_and_the_gat
 
 def test_the_engines_role_comment_no_longer_names_the_two_tables():
     [comment] = re.findall(r"COMMENT ON ROLE pgdt_engine IS '((?:[^']|'')*)'", SQL)
-    assert "run_registration" not in comment and "run_input" not in comment and "lab_data.estimated_demand and lab_data.estimation_run" in comment
+    assert "run_registration" not in comment and "run_input" not in comment and f"{S}.estimated_demand and {S}.estimation_run" in comment
     [before] = re.findall(r"COMMENT ON ROLE pgdt_engine IS '((?:[^']|'')*)'", ROLLBACK)
     migrate_080 = (REPO / "db" / "migrate_080_engine_role.sql").read_text(encoding="utf-8")
     assert f"'{before}';" in migrate_080                                                    # restored as migrate_080 wrote it
