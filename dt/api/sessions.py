@@ -33,7 +33,8 @@ ACCESS_TOKEN_LIFESPAN_SECONDS = 300  # the realm's accessTokenLifespan (conf/gat
 LOGOUT_AUDIENCE = "pgdt-web"  # the client whose session ends: Keycloak addresses the logout token to the client the back-channel URL is set on
 LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout"
 LOGOUT_REQUIRED = ["iss", "aud", "iat", "jti", "events"]
-LOGOUT_TYPES = {"logout+jwt", "application/logout+jwt"}  # OpenID Connect Back-Channel Logout 1.0 section 2.4, compared case-insensitively
+# OpenID Connect Back-Channel Logout 1.0 section 2.4, compared case-insensitively
+LOGOUT_TYPES = {"logout+jwt", "application/logout+jwt"}
 LOGOUT_TOKEN_MAX_AGE_SECONDS = 120  # ASVS 5.0 V10.5.5 recommends a short expiration of two minutes: a replayed token ends nothing after that
 log = logging.getLogger(__name__)
 
@@ -124,7 +125,8 @@ class LogoutTokens:
         header, claims = verified["header"], verified["payload"]
         typ, iat = header.get("typ"), claims.get("iat")
         events, sid, sub = claims.get("events"), claims.get("sid"), claims.get("sub")
-        if not (isinstance(typ, str) and typ.lower() in LOGOUT_TYPES):  # an access or ID token (typ JWT) is never a logout token
+        # an access or ID token (typ JWT) is never a logout token
+        if not (isinstance(typ, str) and typ.lower() in LOGOUT_TYPES):
             reason = "typ"
         elif not (
             isinstance(iat, int | float)
