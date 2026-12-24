@@ -386,6 +386,18 @@ FAMILIES = {
                     gated=True,
                     fiscal_year=True,
                 ),
+                # The year's commercial PV cells, a partition geocoded from the facility list above (#1963): it adds a year with no rows,
+                # leaves an equal year as it is and fails on a differing one, as the msm family's pv_potential does (#1522).
+                Loader(
+                    "pv_com_mesh",
+                    "dt.foundation.build_pv_com_mesh:main",
+                    60,
+                    ("public_data.pv_capacity_commercial_cells",),
+                    args="--apply",
+                    gated=True,
+                    fiscal_year=True,
+                    derived=True,
+                ),
             ),
             on_release=True,  # its `held` rule: a year whose year-end edition, 47 workbooks, is held (dt/ingest/ingest_fit_setsubi_national.py held_years)
         ),

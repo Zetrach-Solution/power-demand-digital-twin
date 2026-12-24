@@ -715,19 +715,12 @@ def _pv_oaza(i):
     return f"Oz{_letters(i)}"
 
 
-# the fiscal_year values fit_setsubi_pv holds (NULL: the rows stored before it had a year); a test sets two
-PV_COM_YEARS = ["NULL"]
-
-
 def pv_com_serve(text):
+    """dt.db.frame's rows for build_pv_com_mesh (#1963): the location reference, the facility list of any year, no stored cells."""
     if text is None:
-        return ""
-    if "fiscal_year" in text:
-        return tsv((y,) for y in PV_COM_YEARS)
-    if "SELECT DISTINCT pref" in text:
-        return tsv([("Kita-ken",), ("O'Minami-fu",)])
+        return []
     if "FROM public_data.isj_chomoku" in text:
-        return tsv(
+        return list(
             (
                 "Kita-ken",
                 "Aoba-shi",
@@ -739,12 +732,10 @@ def pv_com_serve(text):
             for i in range(PV_COM_SITES)
         )
     if "FROM public_data.isj_city" in text:
-        return tsv(
-            [
-                ("Kita-ken", "Aoba-shi", "33.123456", "131.654321", 9),
-                ("O'Minami-fu", "Naka-ku", "34.5", "135.5", 4),
-            ]
-        )
+        return [
+            ("Kita-ken", "Aoba-shi", "33.123456", "131.654321", 9),
+            ("O'Minami-fu", "Naka-ku", "34.5", "135.5", 4),
+        ]
     if "fit_setsubi_pv" in text:
         rows = [
             (
@@ -760,7 +751,5 @@ def pv_com_serve(text):
             ("Nowhere-ken1-1", "5"),  # no prefecture: a miss
             ("Kita-kenNoCity1", "5"),  # no municipality: a miss
         ]
-        return tsv(rows)
-    if "round(sum(pv_com_kw)/1e3)" in text:
-        return "2012\t31\n"
-    return ""
+        return rows
+    return []
