@@ -772,7 +772,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, schedule, file, read | {name}: {rows} rows read. The largest charge or discharge is at {at}. |
 | What-if, schedule, file, carried | This run's own schedule, {hours} hours, is kept. Choose a file to replace it. |
 | What-if, schedule, file, zero | Every value is zero, so there is no charge or discharge to run at the power. |
-| What-if, dispatch, arbitrage | Trades on your own price curve: charges in each day's cheapest hours, discharges in its dearest |
+| What-if, dispatch, arbitrage | Trades on your own price curve |
 | What-if, price, file | Hourly price curve (CSV file, yen per kWh) |
 | What-if, price, file, hint | {hours} rows, one per hour from 1 April {year} 00:00, in yen per kWh; a price may be below zero |
 | What-if, price, file, read | {name}: {rows} rows read. The price furthest from zero is at {at}. |
@@ -1081,7 +1081,7 @@ JA UI copy:
 | What-if, schedule, file, read | {name}:{rows}行を読み込みました。充電か放電が最も大きい時間は{at}です。 |
 | What-if, schedule, file, carried | この試算で使った{hours}時間分の充放電計画をそのまま使います。ファイルを選ぶと置き換わります。 |
 | What-if, schedule, file, zero | どの値もゼロのため、出力に合わせて運転する充電も放電もありません。 |
-| What-if, dispatch, arbitrage | 自社の価格カーブで裁定運用する:毎日、最も安い時間に充電し、最も高い時間に放電する |
+| What-if, dispatch, arbitrage | 自社の価格カーブで裁定運用する |
 | What-if, price, file | 1時間ごとの価格カーブ(CSVファイル、円/kWh) |
 | What-if, price, file, hint | {year}年4月1日0時から1時間に1行ずつ、{hours}行。単位は円/kWhで、ゼロより小さい価格も書けます |
 | What-if, price, file, read | {name}:{rows}行を読み込みました。価格の絶対値が最も大きい時間は{at}です。 |
