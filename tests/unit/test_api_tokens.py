@@ -30,7 +30,8 @@ PUBLIC_PEM = PUBLIC.public_bytes(serialization.Encoding.PEM, serialization.Publi
 
 def make(claims=None, key=KEY, kid="k1", **override):
     now = int(time.time())
-    body = {"iss": ISSUER, "aud": ["account", "pgdt-api"], "sub": "u1", "exp": now + 300, "iat": now, "audience": "partner", "typ": "Bearer"}
+    body = {"iss": ISSUER, "aud": ["account", "pgdt-api"], "sub": "u1", "exp": now + 300, "iat": now, "audience": "partner", "typ": "Bearer",
+            "auth_time": now}
     body.update(claims or {})
     for k in override.get("drop", []):
         body.pop(k, None)
@@ -128,7 +129,7 @@ def test_only_one_well_formed_bearer_header_counts():
 
 
 def test_the_algorithms_accepted_are_rs256_only():
-    assert tokens.ALGORITHMS == ["RS256"] and set(tokens.REQUIRED) == {"exp", "iss", "aud"}
+    assert tokens.ALGORITHMS == ["RS256"] and set(tokens.REQUIRED) == {"exp", "iss", "aud", "auth_time"}
 
 
 def test_a_key_lookup_that_raises_refuses_the_token_instead_of_failing_the_request():
@@ -182,6 +183,12 @@ def forged_hs256():
     (lambda: make({"iss": "https://evil.example/auth/realms/pgdt"}), "issuer"),
     (lambda: make({"aud": ["account"]}), "audience"),
     (lambda: make(drop=["exp"]), "claims"),
+    (lambda: make({"auth_time": int(time.time()) - 86_400 - 31}), "session-max-age"),
+    (lambda: make({"auth_time": int(time.time()) - 86_399}), None),
+    (lambda: make(drop=["auth_time"]), "claims"),
+    (lambda: make({"auth_time": str(int(time.time()))}), "claims"),
+    (lambda: make({"auth_time": True}), "claims"),
+    (lambda: make({"auth_time": int(time.time()) + 3600}), "claims"),
     (lambda: "not.a.token", "malformed"),
     (lambda: make({"typ": "ID"}), "not-access"),
     (lambda: make({"audience": "public"}), "audience-claim"),
@@ -194,6 +201,23 @@ def test_the_resolver_names_why_a_token_is_refused_for_the_access_log(token, wor
     s = scope(token())
     resolve(s)
     assert s["auth_refusal"] == word and (word is None or f"unauthorised:{word}" in api.REFUSALS)
+
+
+def test_an_offline_refreshed_token_is_refused_once_its_sign_in_is_older_than_the_session_lifetime():
+    """ASVS 5.0 V7.3.2: a token refreshed with offline_access is fresh (iat, exp) but keeps the first sign-in's auth_time."""
+    t0 = int(time.time())
+    clock = Clock(t0)
+    verifier = tokens.Verifier(ISSUER, key_for, clock=clock)
+    clock.now = t0 + 3600
+    assert verifier.verify(make({"auth_time": t0}))[1] is None
+    clock.now = t0 + 86_431
+    assert verifier.verify(make({"auth_time": t0})) == (None, "session-max-age")
+
+
+def test_the_session_lifetime_is_the_realms_and_no_client_overrides_it():
+    realm = json.loads((REPO / "conf" / "gateway" / "realm-pgdt.json").read_text(encoding="utf-8"))
+    assert tokens.SESSION_MAX_LIFESPAN_SECONDS == realm["ssoSessionMaxLifespan"]
+    assert all("client.session.max.lifespan" not in (c.get("attributes") or {}) for c in realm["clients"])
 
 
 def test_no_log_and_no_access_log_row_holds_the_token_or_a_claim_but_sub(caplog):

@@ -43,7 +43,8 @@ class FakeConn:
 
 def token(**claims):
     now = int(time.time())
-    body = {"iss": ISSUER, "aud": ["account", "pgdt-api"], "sub": "u1", "exp": now + 300, "iat": now, "audience": "authenticated", "typ": "Bearer"}
+    body = {"iss": ISSUER, "aud": ["account", "pgdt-api"], "sub": "u1", "exp": now + 300, "iat": now, "audience": "authenticated", "typ": "Bearer",
+            "auth_time": now}
     body.update(claims)
     return jwt.encode(body, KEY, algorithm="RS256", headers={"kid": "k1"})
 

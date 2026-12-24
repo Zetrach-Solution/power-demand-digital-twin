@@ -14,10 +14,15 @@ Administration Guide, "Managing organizations", "Mapping organization claims"): 
 is an organisation, and none or several is none. The organisation comes from the verified token only, never from a header, a parameter or the path.
 
 A token of a session the identity provider has ended (Back-Channel Logout, dt/api/sessions.py) is refused with the word `session-ended`.
+
+The absolute session lifetime (ASVS 5.0 V7.3.2) holds at the API too: `auth_time` (OIDC Core) is required, and a token whose sign-in is older
+than the realm's `ssoSessionMaxLifespan` plus the leeway is refused with `session-max-age`, so a refreshed or offline token cannot outlive the
+session. An `auth_time` that is not an integer, or lies further in the future than the leeway, is refused with `claims`.
 """
 
 import logging
 import ssl
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -30,9 +35,10 @@ if TYPE_CHECKING:
     from dt.api.sessions import EndedSessions
 
 ALGORITHMS = ["RS256"]
-REQUIRED = ["exp", "iss", "aud"]
+REQUIRED = ["exp", "iss", "aud", "auth_time"]
 ACCESS_TYPE = "Bearer"  # Keycloak's `typ` claim of an access token (an ID token says ID)
 LEEWAY_SECONDS = 30
+SESSION_MAX_LIFESPAN_SECONDS = 86400  # the realm's ssoSessionMaxLifespan (conf/gateway/realm-pgdt.json), held equal by the unit test
 ORGANISATION_CLAIM = "organization"  # Keycloak's spelling of the claim; the project writes "organisation" everywhere else
 ORGANISATION_ALIAS_MAX = 255  # the length of Keycloak's alias column
 log = logging.getLogger(__name__)
@@ -82,9 +88,10 @@ class Verifier:
         audience: str = claim_audience.API_AUDIENCE,
         leeway: float = LEEWAY_SECONDS,
         ended: "EndedSessions | None" = None,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self.issuer, self.key_for, self.audience, self.leeway = issuer, key_for, audience, leeway
-        self.ended = ended
+        self.ended, self.clock = ended, clock
 
     def claims(self, token: str) -> dict[str, Any] | None:
         """The verified claims, or None for anything wrong with the token (signature, algorithm, issuer, audience, expiry, a missing required claim)."""
@@ -116,6 +123,17 @@ class Verifier:
         ):  # an ID or refresh token carrying aud pgdt-api is not an access token
             log.info("token refused: not-access")
             return None, "not-access"
+        auth_time, now = claims.get("auth_time"), self.clock()
+        if (
+            not isinstance(auth_time, int)
+            or isinstance(auth_time, bool)
+            or auth_time > now + self.leeway
+        ):
+            log.info("token refused: claims")
+            return None, "claims"
+        if now - auth_time > SESSION_MAX_LIFESPAN_SECONDS + self.leeway:
+            log.info("token refused: session-max-age")
+            return None, "session-max-age"
         if self.ended is not None and self.ended.holds(claims):
             log.info("token refused: session-ended")
             return None, "session-ended"
