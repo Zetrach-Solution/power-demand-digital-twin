@@ -142,7 +142,8 @@ def test_the_migration_asserts_the_views_columns_text_barrier_rows_and_grants():
 def test_the_assertions_check_the_declared_relations_of_canonical():
     code = _code(SQL)
     declared = sorted({t for t in GRANTS["select"] if t.startswith("canonical.")}
-                      | {t for m, rels in GRANTS["select_by_migration"].items() if (len(m) == 3 or m <= VERSION) for t in rels if t.startswith("canonical.")})
+                      | {t for m, rels in GRANTS["select_by_migration"].items() if (len(m) == 3 or m <= VERSION) for t in rels if t.startswith("canonical.")}
+                      | {"canonical.substation_mesh"})                         # 049's grant, gone from grants.yml since migrate_202612242110 dropped it (#1998)
     blocks = re.findall(r"n.nspname = 'canonical' AND c.relkind.*?SELECT'[)]\s+AND [(]n.nspname, c.relname[)] NOT IN [(]VALUES(.*?)[)];", code, re.S)
     assert len(blocks) == 1
     assert sorted(re.findall(r"[(]'canonical', '([a-z_0-9]+)'[)]", blocks[0])) == [t.split(".")[1] for t in declared]

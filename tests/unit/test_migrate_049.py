@@ -15,8 +15,10 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 FILE = REPO / "db" / "migrate_049_dbt_substation_mesh.sql"
 SQL = FILE.read_text(encoding="utf-8")
 GRANTS = yaml.safe_load((REPO / "dbt" / "grants.yml").read_text(encoding="utf-8"))
-SELECT = GRANTS["select_by_migration"]["049"]
 REL = "canonical.substation_mesh"
+# The one relation this file granted, which grants.yml no longer lists, and the migration that dropped it (#1998): the file is history and still names it.
+DROPPED_LATER = {REL: "202612242110"}
+SELECT = GRANTS["select_by_migration"].get("049", []) + list(DROPPED_LATER)
 
 
 def _code(sql):
@@ -47,7 +49,11 @@ def test_it_grants_select_on_the_one_relation_and_no_schema_privilege():
 
 def test_the_assertions_check_the_declared_relations_of_canonical_no_write_and_the_rows_as_the_role():
     code = _code(SQL)
-    declared = sorted(set([t for t in GRANTS["select"] if t.startswith("canonical.")] + [t for m, rels in GRANTS["select_by_migration"].items() if m <= "049" for t in rels if t.startswith("canonical.")]))
+    declared = sorted(set([t for t in GRANTS["select"] if t.startswith("canonical.")] + [t for m, rels in GRANTS["select_by_migration"].items() if m <= "049" for t in rels if t.startswith("canonical.")]
+                          + list(DROPPED_LATER)))
+    for rel, mig in DROPPED_LATER.items():
+        assert any((REPO / "db").glob(f"migrate_{mig}_*.sql")), mig
+        assert rel not in [t for rels in GRANTS["select_by_migration"].values() for t in rels], rel   # gone from grants.yml
     assert REL in declared
     pairs = re.findall(r"\('canonical', '([a-z_0-9]+)'\)", code)
     assert sorted(pairs) == sorted(t.split(".")[1] for t in declared)                      # the 'not declared' list is every canonical relation grants.yml grants, this one included

@@ -40,8 +40,10 @@ def _values(view):
 
 
 def _declared_select():
-    """What grants.yml declares up to 079: the file is history, and a later migration (083) asserts its own grant."""
-    return list(GRANTS["select"]) + [rel for m, rels in (GRANTS.get("select_by_migration") or {}).items() if m <= "079" for rel in rels]
+    """What grants.yml declares up to 079: the file is history, and a later migration (083) asserts its own grant. 049's one grant left grants.yml when
+    migrate_202612242110 dropped the view (#1998), and this file still names it."""
+    by_migration = dict(sorted({**(GRANTS.get("select_by_migration") or {}), "049": ["canonical.substation_mesh"]}.items()))
+    return list(GRANTS["select"]) + [rel for m, rels in by_migration.items() if m <= "079" for rel in rels]
 
 
 def _declared_usage():

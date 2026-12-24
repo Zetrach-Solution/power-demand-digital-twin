@@ -49,7 +49,8 @@ def test_it_grants_select_on_the_three_relations_and_no_schema_privilege():
 def test_the_assertions_check_the_declared_relations_of_both_schemas_no_write_and_the_rows_as_the_role():
     code = _code(SQL)
     for schema in ("public_data", "canonical"):
-        declared = sorted(set([t for t in GRANTS["select"] if t.startswith(schema + ".")] + [t for m, rels in GRANTS["select_by_migration"].items() if m <= "050" for t in rels if t.startswith(schema + ".")]))
+        declared = sorted(set([t for t in GRANTS["select"] if t.startswith(schema + ".")] + [t for m, rels in GRANTS["select_by_migration"].items() if m <= "050" for t in rels if t.startswith(schema + ".")]
+                              + ["canonical.substation_mesh"] * (schema == "canonical")))   # 049's grant, gone from grants.yml since migrate_202612242110 (#1998)
         block = code.split(f"n.nspname = '{schema}' AND c.relkind")[1].split("IF bad IS NOT NULL")[0]
         assert sorted(re.findall(rf"\('{schema}', '([a-z_0-9]+)'\)", block)) == sorted(t.split(".")[1] for t in declared), schema
     assert "SET LOCAL ROLE dbt_runner" in code and "RESET ROLE" in code and "reads no row of it" in code

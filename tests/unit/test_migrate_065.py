@@ -146,7 +146,7 @@ def test_the_text_assertion_refuses_a_changed_definition(which, widened):
 
 # A relation of canonical that grants.yml declared when 065 was applied and a later migration dropped, with that migration: the file of 065 is history
 # and still names it (the pattern of DROPPED in test_migrate_052.py).
-DROPPED_LATER = {"canonical.v_fit_pv_city_solar": "066"}
+DROPPED_LATER = {"canonical.v_fit_pv_city_solar": "066", "canonical.substation_mesh": "202612242110"}
 
 
 def test_the_assertions_check_the_declared_relations_of_canonical():

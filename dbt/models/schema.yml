@@ -198,10 +198,10 @@ models:
         description: "Certified residential plus commercial PV capacity rolled up to the station, in kW."
         data_tests: [not_null]
   - name: substation_mesh
-    description: "Each distribution substation's JIS regional mesh code, 1 km (8 digits) and 500 m (9 digits), computed from the station's latitude and longitude. Stations without coordinates have no row. The rows readers get: canonical.substation_mesh is a view over this relation as the prod target builds it, dbt_prod.substation_mesh (migrate_064). Computed from the register alone: no measured value, no answer key, no held device."
-    # A materialized view, which a build refreshes in place; canonical.substation_mesh is the view over it, which dbt builds too (models/reader_views/).
+    description: "Each distribution substation's JIS regional mesh code, 1 km (8 digits) and 500 m (9 digits), computed from the station's latitude and longitude. Stations without coordinates have no row. The prod target's build, dbt_prod.substation_mesh, is the one name the codes are read by. Computed from the register alone: no measured value, no answer key, no held device."
+    # A materialized view, which a build refreshes in place, with no reader view over it.
     # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
-    # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
+    # this relation (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it reads the register, not the flow input): a manual run refreshes it, after each write to the register.
     config:
       meta:
