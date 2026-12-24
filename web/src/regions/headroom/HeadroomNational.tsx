@@ -2,6 +2,8 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useBundle, useHeadroomMap } from "@/data/hooks";
 import type { Lang } from "@/data/types";
+import { Skeleton } from "@/components/Skeleton";
+import { queryState } from "@/lib/queryState";
 import { nf } from "@/lib/time";
 import { InfoPopover } from "@/shell/InfoPopover";
 import { useGrid } from "@/state/store";
@@ -31,6 +33,7 @@ export function HeadroomNational() {
   const direction = useDirection();
   const { areas } = useGrid();
   const bundle = useBundle().data;
+  const mapQuery = useHeadroomMap(direction);
   const by = useHeadroomByArea();
   const counts = useHeadroomCounts();
   const all = bundle?.areas ?? [];
@@ -46,6 +49,20 @@ export function HeadroomNational() {
   const full = i18n.exists("Inspector, head, with a value", { ns: "headroom" });
   const about = i18n.exists("Inspector, head, about", { ns: "workbench" });
   const bar = i18n.exists("Strip, bar, with a value", { ns: "headroom" });
+  // A map still loading or failed to load is never drawn as no line; only a settled map with no rows draws nothing.
+  const state = queryState(mapQuery);
+  if (state === "pending")
+    return (
+      <div className="p-3 pb-0" aria-busy="true" data-testid="headroom-national-loading">
+        <Skeleton className="h-4 w-3/4" />
+      </div>
+    );
+  if (state === "error")
+    return (
+      <p role="alert" className="p-3 pb-0 text-xs" data-testid="headroom-national-could-not-load">
+        {tw("Panel, details could not load", { ns: "shell" })}
+      </p>
+    );
   if (by.size === 0) return null;
   const args = { n: nf(n, lang), m: nf(m, lang), count: n };
   return (

@@ -71,7 +71,9 @@ for (const lang of ["en", "ja"] as const)
       await expect(strip(page).getByRole("alert")).toHaveCount(0);
     });
 
-    test("(c) a map still held shows each figure's shape on a busy strip, then the unplayed figures", async ({ page }) => {
+    test("(c) a map still held shows each figure's shape on a busy strip, then the unplayed figures", async ({
+      page,
+    }) => {
       const want = await unplayed(page, lang);
       await arrive(page, lang, "&headroomMap=slow");
       await expect(strip(page)).toHaveAttribute("aria-busy", "true");

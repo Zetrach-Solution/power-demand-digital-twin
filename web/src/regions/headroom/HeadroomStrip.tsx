@@ -2,6 +2,8 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useBundle, useHeadroom, useHeadroomMap } from "@/data/hooks";
 import type { HeadroomKind, Lang, NoValueReason } from "@/data/types";
+import { Skeleton } from "@/components/Skeleton";
+import { queryState, type QueryState } from "@/lib/queryState";
 import { nf } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { InfoPopover } from "@/shell/InfoPopover";
@@ -47,11 +49,20 @@ export function HeadroomStrip({ compact = false }: { compact?: boolean }) {
   const direction = useDirection();
   const { focus, setDirection } = useGrid();
   const bundle = useBundle().data;
-  const reverse = useHeadroomMap("reverse").data;
-  const load = useHeadroomMap("load").data;
+  const reverseQuery = useHeadroomMap("reverse");
+  const loadQuery = useHeadroomMap("load");
+  const reverse = reverseQuery.data;
+  const load = loadQuery.data;
   const kinds = ORDER.filter((k) => bundle?.headroomKinds.includes(k));
   const index = focus && bundle ? bundle.units.findIndex((u) => u.key === focus) : -1;
   const stationScope = index >= 0;
+  // A map still loading or failed to load is never drawn as "no value"; with nothing selected each cell reads a dash whatever the map's state.
+  const state: Record<HeadroomKind, QueryState> = {
+    reverse: stationScope ? queryState(reverseQuery) : "none",
+    load: stationScope ? queryState(loadQuery) : "none",
+  };
+  const pending = kinds.some((k) => state[k] === "pending");
+  const failed = kinds.some((k) => state[k] === "error");
   const kindsKey = kinds.join();
   const cells = useMemo(
     () =>
@@ -81,6 +92,7 @@ export function HeadroomStrip({ compact = false }: { compact?: boolean }) {
       className={cn(compact ? "border-b border-line" : "flex min-w-0 flex-1 items-center gap-x-1 px-2")}
       data-testid="scope-bar"
       role="group"
+      aria-busy={pending || undefined}
       aria-label={
         stationScope || !i18n.exists("KPI strip, no selection", { ns: "workbench" })
           ? undefined
@@ -108,20 +120,29 @@ export function HeadroomStrip({ compact = false }: { compact?: boolean }) {
             >
               <span className="truncate text-[11px] text-mute">{th(label)}</span>
               <span className="tabular-nums" data-testid={`strip-figure-${c.kind}`}>
-                <span
-                  className={cn(
-                    "font-medium leading-none",
-                    c.unit || c.text === DASH ? "font-mono text-[17px]" : "line-clamp-2 text-[11px] leading-[12px]",
-                  )}
-                >
-                  {c.text}
-                </span>
-                {c.full && <span className="sr-only">{c.full}</span>}
-                {c.unit && (
-                  <span className="ml-0.5 text-[11px] text-mute">
-                    {"\u00a0"}
-                    {c.unit}
+                {state[c.kind] === "pending" ? (
+                  // A first load shows the figure's shape (components/Skeleton.tsx), never "\u2014"; the strip says it is busy.
+                  <span className="block" data-testid="strip-figure-loading">
+                    <Skeleton className={compact ? "h-4 w-12" : "h-[17px] w-14"} />
                   </span>
+                ) : state[c.kind] === "error" ? null : (
+                  <>
+                    <span
+                      className={cn(
+                        "font-medium leading-none",
+                        c.unit || c.text === DASH ? "font-mono text-[17px]" : "line-clamp-2 text-[11px] leading-[12px]",
+                      )}
+                    >
+                      {c.text}
+                    </span>
+                    {c.full && <span className="sr-only">{c.full}</span>}
+                    {c.unit && (
+                      <span className="ml-0.5 text-[11px] text-mute">
+                        {"\u00a0"}
+                        {c.unit}
+                      </span>
+                    )}
+                  </>
                 )}
               </span>
             </button>
@@ -134,6 +155,14 @@ export function HeadroomStrip({ compact = false }: { compact?: boolean }) {
           data-testid="strip-hint"
         >
           {t("KPI strip, hint")}
+        </div>
+      )}
+      {failed && (
+        // The hint slot with a substation selected: a map that failed to load says so as an alert, which wraps and is never cut.
+        <div className={compact ? "px-3 pb-1 pt-0.5 text-[11px] text-mute" : "ml-2 min-w-0 text-xs text-mute"}>
+          <span role="alert" className="text-ink" data-testid="strip-could-not-load">
+            {t("Panel, details could not load", { ns: "shell" })}
+          </span>
         </div>
       )}
       {caveat && (

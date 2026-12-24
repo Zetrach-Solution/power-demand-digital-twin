@@ -237,7 +237,9 @@ const mapFailsHere =
 if (playedMap === "500-once") window.sessionStorage.setItem(MAP_ONCE_KEY, "played");
 const mapReleased =
   playedMap === "slow"
-    ? new Promise<void>((done) => ((window as unknown as { __releaseHeadroomMap: () => void }).__releaseHeadroomMap = done))
+    ? new Promise<void>(
+        (done) => ((window as unknown as { __releaseHeadroomMap: () => void }).__releaseHeadroomMap = done),
+      )
     : null;
 const headroomMapData: GridData = playedMap
   ? {
