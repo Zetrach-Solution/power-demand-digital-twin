@@ -62,6 +62,9 @@ RCLONE_SHA256=4518e2fe43af85d241153f03e85e0fc16f52d89c07425fc500cfa23b8b59d108  
 SEVEN_ZIP_VERSION=26.06                                                            # ip7z/7zip, 7-Zip's own releases; `7zz` prints "7-Zip (z) 26.06 (x64)"
 SEVEN_ZIP_URL=https://github.com/ip7z/7zip/releases/download/$SEVEN_ZIP_VERSION/7z${SEVEN_ZIP_VERSION//./}-linux-x64.tar.xz
 SEVEN_ZIP_SHA256=2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e  # the digest GitHub publishes for the release asset 7z2606-linux-x64.tar.xz (1,575,552 bytes)
+GH_VERSION=2.108.0                                                                 # cli/cli, the GitHub CLI: `gh attestation verify`, the verifier of staging_deploy.py images (the roles stg and prd)
+GH_URL=https://github.com/cli/cli/releases/download/v$GH_VERSION/gh_${GH_VERSION}_linux_amd64.tar.gz
+GH_SHA256=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e         # the digest GitHub publishes for the release asset gh_2.108.0_linux_amd64.tar.gz (read 2026-12-24)
 # restic (BSD-2-Clause; decision 0071): the release's bzip2-compressed binary. Its pin is the Lead's, read from the release's SHA256SUMS
 # (issue #530, Pins). While a value is empty, backup_tools installs no restic and names it in `not done`.
 RESTIC_VERSION=0.20.0
@@ -297,7 +300,7 @@ install_tools() {
   if [ "$role" = svc ]; then flyway_tool; fi                       # the account whose release migrates the warehouse it owns
   if [ "$role" = svc ]; then psql_tool; fi                         # the account that runs the production estimate over a DSN (DT_DSN)
   if [ "$role" = svc ]; then observability_tools; fi               # the account of the one metrics store (decision 0058)
-  case "$role" in svc|prd) backup_tools; return 0 ;; stg) return 0 ;; esac   # the accounts that take backups; the devcontainer CLI is the role user's
+  case "$role" in svc) backup_tools; return 0 ;; prd) gh_tool; backup_tools; return 0 ;; stg) gh_tool; return 0 ;; esac   # gh: the accounts that deploy; backups: svc and prd; the devcontainer CLI: user
 
   # the devcontainer CLI: the npm package unpacked (it has no dependencies), started by a wrapper that names nvm's Node
   node="$(nvm_node)"
@@ -371,6 +374,17 @@ backup_tools() {  # the roles svc and prd: 7zz and rclone into ~/.local/bin, eac
     run install -D -m 755 "$work/restic" "$RESTIC_BIN"
   fi
   summary+=("restic:   $RESTIC_VERSION, sha256 from the release's SHA256SUMS, $RESTIC_BIN")
+}
+
+gh_tool() {       # the roles stg and prd: gh, the verifier of conf/deploy/staging_deploy.py images; the archive checked against the pin, then bin/gh taken out of it
+  if [ "$("$LOCAL_BIN/gh" --version 2> /dev/null | head -n 1 | cut -d' ' -f1-3)" = "gh version $GH_VERSION" ]; then echo "ok: gh $GH_VERSION ($LOCAL_BIN/gh)"
+  else
+    fetch "$GH_URL" "$work/gh.tar.gz" sha256 "$GH_SHA256"
+    if [ "$mode" = install ]; then tar -xzf "$work/gh.tar.gz" -C "$work"; fi
+    if [ -e "$LOCAL_BIN/gh" ]; then run cp -p "$LOCAL_BIN/gh" "$LOCAL_BIN/gh.before_$stamp"; fi
+    run install -D -m 755 "$work/gh_${GH_VERSION}_linux_amd64/bin/gh" "$LOCAL_BIN/gh"
+  fi
+  summary+=("gh:       $GH_VERSION, sha256 of the release asset, $LOCAL_BIN/gh")
 }
 
 flyway_tool() {   # the role svc: Flyway's archive, checked against its pin, unpacked into ~/.local/opt, started by a wrapper in ~/.local/bin

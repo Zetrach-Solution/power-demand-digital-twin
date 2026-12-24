@@ -950,6 +950,7 @@ class FakeRegistryHost(FakeUserHost):
         self.unverified = set(unverified)
         self.repo = {}                                                     # ref -> its RepoDigests after a pull
         self.pulled_as = None
+        self.gh = "gh"                                                     # UserHost's resolved verifier; None: no gh on the host
 
     def verify(self, ref):
         self.calls.append(("verify", ref))
@@ -1005,7 +1006,60 @@ def test_images_refuses_a_failed_verification_before_any_pull(tmp_path):
     with pytest.raises(sd.Stop, match="does not verify.*nothing was pulled; no attestation found"):
         sd.user_images(stage, host, GHCR_API, GHCR_WEB, prober=lambda: (True, "ok"))
     assert not [c for c in host.calls if c[0] == "pull"] and host.restarts == restarts and served(stage) == sd.served_values(first)
-    assert [e["action"] for e in sd.read_log(stage / sd.DEPLOY_LOG)] == ["deploy"]
+    log = sd.read_log(stage / sd.DEPLOY_LOG)
+    assert [(e["action"], e["outcome"]) for e in log] == [("deploy", "served"), ("images", "refused")]           # one line: the audit trail
+    assert GHCR_WEB in log[-1]["detail"] and log[-1]["refs"] == {"pgdt-api": GHCR_API, "pgdt-web": GHCR_WEB} and "release" not in log[-1]
+
+
+def test_a_refusal_changes_neither_the_served_file_nor_the_served_entry_nor_the_rollback_and_show_names_it(tmp_path):
+    stage, host, first = served_bundle(tmp_path)
+    second = sd.user_images(stage, host, GHCR_API, GHCR_WEB, prober=lambda: (True, "ok"))
+    before, log = (stage / sd.SERVED_FILE).read_bytes(), sd.read_log(stage / sd.DEPLOY_LOG)
+    newer = "ghcr.io/zetrach-solution/pgdt-api@" + digest_of("ghcr api, unattested")
+    host.unverified = {newer}
+    with pytest.raises(sd.Stop, match="does not verify"):
+        sd.user_images(stage, host, newer, GHCR_WEB, prober=lambda: (True, "ok"))
+    after = sd.read_log(stage / sd.DEPLOY_LOG)
+    assert (stage / sd.SERVED_FILE).read_bytes() == before and len(after) == len(log) + 1 and after[-1]["outcome"] == "refused"
+    assert sd.served_entry(after) == sd.served_entry(log) == second and sd.rollback_target(after) == sd.rollback_target(log)
+    assert sd.tagged(after) == sd.tagged(log)
+    shown = sd.user_show(stage, host)
+    assert shown[0].startswith(f"served: {second['tag']}") and f"last refusal: {after[-1]['at']}: the build provenance of {newer}" in shown[1]
+    sd.user_rollback(stage, host, prober=lambda: (True, "ok"))                            # a refusal older than the served entry is not shown
+    assert not [x for x in sd.user_show(stage, host) if x.startswith("last refusal")]
+
+
+def test_with_no_verifier_images_is_refused_before_the_records_a_verify_or_a_pull_and_logged(tmp_path, monkeypatch):
+    stage, host, first = served_production(tmp_path, monkeypatch)
+    host.gh, records, calls, before = None, FakeRecords(prd_record(5)), len(host.calls), (stage / sd.SERVED_FILE).read_bytes()
+    with pytest.raises(sd.Stop, match="^no gh at ~/.local/bin/gh or on PATH: run orchestration/host/install_user_env.sh --role prd$"):
+        sd.user_images(stage, host, prober=lambda: (True, "ok"), profile=sd.PRODUCTION, release=REL, gh=records)
+    assert records.reads == 0 and host.calls[calls:] == [] and (stage / sd.SERVED_FILE).read_bytes() == before
+    log = sd.read_log(stage / sd.DEPLOY_LOG)
+    assert [e["outcome"] for e in log] == ["served", "refused"] and sd.served_entry(log) == first
+    assert {k: v for k, v in log[-1].items() if k != "at"} == {"action": "images", "outcome": "refused", "release": REL,
+                                                               "detail": "no gh at ~/.local/bin/gh or on PATH: run orchestration/host/install_user_env.sh --role prd"}
+
+
+def test_main_with_no_gh_on_the_host_prints_the_stop_line_and_exits_1_with_no_traceback(tmp_path, monkeypatch, capsys):
+    stage, _, first = served_production(tmp_path, monkeypatch)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))                                   # no ~/.local/bin/gh
+    monkeypatch.setattr(sd.shutil, "which", lambda name: None)                             # and none on PATH
+    before = (stage / sd.SERVED_FILE).read_bytes()
+    assert sd.main(["images", "--environment", "production", "--release", REL, "--stage-dir", str(stage)]) == 1
+    assert capsys.readouterr().err == "[production] STOP: no gh at ~/.local/bin/gh or on PATH: run orchestration/host/install_user_env.sh --role prd\n"
+    assert [e["outcome"] for e in sd.read_log(stage / sd.DEPLOY_LOG)] == ["served", "refused"] and (stage / sd.SERVED_FILE).read_bytes() == before
+
+
+def test_the_verifier_is_the_resolved_gh_first_and_none_when_there_is_none(tmp_path, monkeypatch):
+    gh = tmp_path / "gh"
+    gh.write_text("", encoding="utf-8")
+    host = sd.UserHost(docker=tmp_path / "no docker", gh=gh, run=lambda argv, env=None: Done(0))
+    assert host.gh == str(gh) and sd.verify_command(GHCR_API, host.gh)[:4] == [str(gh), "attestation", "verify", "oci://" + GHCR_API]
+    monkeypatch.setattr(sd.shutil, "which", lambda name: "/usr/bin/gh" if name == "gh" else None)
+    assert sd.UserHost(docker=tmp_path / "no docker", gh=tmp_path / "none").gh == "/usr/bin/gh"           # else gh on PATH
+    monkeypatch.setattr(sd.shutil, "which", lambda name: None)
+    assert sd.UserHost(docker=tmp_path / "no docker", gh=tmp_path / "none").gh is None                    # else none: `images` stops
 
 
 REL = "grid-0.8.0"
@@ -1048,11 +1102,13 @@ def test_images_in_production_runs_the_verifier_and_refuses_a_digest_it_rejects_
     def gh(argv, env=None):                                           # as gh answers for a digest another workflow or ref signed
         seen.append(argv)
         return Done(1, "", "verifying with the signer workflow: no matching attestation")
-    real = sd.UserHost(docker=tmp_path / "no docker", run=gh)
+    (tmp_path / "gh").write_text("", encoding="utf-8")
+    real = sd.UserHost(docker=tmp_path / "no docker", run=gh, gh=tmp_path / "gh")
     host.verify = real.verify
     with pytest.raises(sd.Stop, match="does not verify.*nothing was pulled; verifying with the signer workflow"):
         sd.user_images(stage, host, prober=lambda: (True, "ok"), profile=sd.PRODUCTION, release=REL, gh=FakeRecords(prd_record(5)))
-    assert seen == [sd.verify_command(GHCR_API)] and not [c for c in host.calls if c[0] == "pull"]
+    assert seen == [sd.verify_command(GHCR_API, str(tmp_path / "gh"))] and not [c for c in host.calls if c[0] == "pull"]
+    assert sd.read_log(stage / sd.DEPLOY_LOG)[-1]["release"] == REL and sd.read_log(stage / sd.DEPLOY_LOG)[-1]["outcome"] == "refused"
     assert served(stage) == sd.served_values(first, sd.PRODUCTION, PRD_VALUES)
 
 
@@ -1081,6 +1137,8 @@ def test_production_images_refuses_any_other_record_before_any_verify_or_pull(tm
     with pytest.raises(sd.Stop, match=why):
         sd.user_images(stage, host, prober=lambda: (True, "ok"), profile=sd.PRODUCTION, release=REL, gh=FakeRecords(*records))
     assert host.calls[calls:] == [] and served(stage) == sd.served_values(first, sd.PRODUCTION, PRD_VALUES)
+    last = sd.read_log(stage / sd.DEPLOY_LOG)[-1]                                          # a refused record is logged as `refused`
+    assert (last["action"], last["outcome"], last["release"]) == ("images", "refused", REL) and re.search(why, last["detail"]) and "refs" not in last
 
 
 @pytest.mark.parametrize("profile,kw", [(sd.PRODUCTION, {"api": GHCR_API, "web": GHCR_WEB}), (sd.PRODUCTION, {}),
