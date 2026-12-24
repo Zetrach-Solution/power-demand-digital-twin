@@ -894,3 +894,50 @@ def test_the_check_names_a_stale_authorisation_matrix(tmp_path, monkeypatch, cap
     monkeypatch.setattr(cf, "AUTH_MATRIX", planted)
     assert cf.main(["--check"]) == 1 and "authorisation_matrix.md is not what" in capsys.readouterr().err
 
+
+def _session_rows(reg):
+    return [line.strip("| ").split(" | ") for line in cf.session_block(reg) if line.startswith("| ") and not line.startswith("| Layer")]
+
+
+def test_the_session_inventory_is_what_the_register_and_the_realm_produce_and_every_created_by_path_exists(reg_fresh):
+    """V7.1.1 to V7.1.3 (#2134): four holders, the realm's periods read from the realm, no limiter today, and the page is current."""
+    reg, _ = reg_fresh
+    text = cf.SESSIONS.read_text(encoding="utf-8")
+    assert cf.session_text(text, reg) == text, "run dbt/catalogue_facts.py --write"
+    rows, realm = _session_rows(reg), _realm()
+    assert len(rows) == len(reg["session_inventory"]) == 4
+    assert rows[0][3] == f"{cf._period(realm['ssoSessionIdleTimeout'])} (the realm's ssoSessionIdleTimeout)"
+    assert rows[0][4] == f"{cf._period(realm['ssoSessionMaxLifespan'])} (the realm's ssoSessionMaxLifespan)"
+    assert rows[0][5] == cf.NO_SESSION_LIMIT and "authenticationFlows" not in realm
+    for e in reg["session_inventory"]:
+        assert (REPO / e["created_by"]).is_file(), e["created_by"]
+    outside = text.split(cf.SESSIONS_BEGIN)[0] + text.split(cf.SESSIONS_END)[1]
+    assert not re.search(r"\d{3,}", outside) and cf.NIST_LINE in text
+    assert "86400" not in cf.REGISTER.read_text(encoding="utf-8").split("session_inventory:")[1]
+    assert (cf._period(300), cf._period(3600), cf._period(45)) == ("5 minutes", "1 hour", "45 seconds")
+
+
+@pytest.mark.parametrize("plant", ["idle", "limiter", "disabled"])
+def test_a_planted_realm_changes_the_session_inventory_and_the_check_names_it(reg_fresh, tmp_path, monkeypatch, capsys, plant):
+    reg, fresh = reg_fresh
+    realm = _realm()
+    if plant == "idle":
+        realm["ssoSessionIdleTimeout"] = 1800
+    else:
+        realm["authenticatorConfig"] = [{"alias": "limit", "config": {"userRealmLimit": "3", "userClientLimit": "0", "behavior": "deny_new_session"}}]
+        realm["authenticationFlows"] = [{"alias": "browser-limited", "authenticationExecutions": [
+            {"authenticator": cf.SESSION_LIMITER, "authenticatorConfig": "limit", "requirement": "DISABLED" if plant == "disabled" else "REQUIRED"}]}]
+    planted = tmp_path / "realm-pgdt.json"
+    planted.write_text(json.dumps(realm), encoding="utf-8")
+    preg = {**reg, "identity_provider": {**reg["identity_provider"], "realm": str(planted)}}
+    row = _session_rows(preg)[0]
+    if plant == "idle":
+        assert row[3] == "30 minutes (the realm's ssoSessionIdleTimeout)"
+    elif plant == "limiter":
+        assert row[5].startswith("at most 3 per account in the realm") and "deny_new_session" in row[5]
+    else:
+        assert row[5] == cf.NO_SESSION_LIMIT
+    monkeypatch.setattr(cf, "load", lambda: (preg, fresh))
+    if plant != "disabled":
+        assert cf.main(["--check"]) == 1 and "session_inventory.md is not what" in capsys.readouterr().err
+
