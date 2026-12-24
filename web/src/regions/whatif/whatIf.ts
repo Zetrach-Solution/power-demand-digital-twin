@@ -106,7 +106,7 @@ export interface ProfileUpload {
 export type Profile = "flat" | "demand" | "custom";
 /** Added storage's dispatch modes, as the API names them; the first is its default. */
 export type Dispatch = Extract<Modification, { type: "add_storage" }>["dispatch"];
-export const DISPATCHES: [Dispatch, ...Dispatch[]] = ["reverse_flow", "peak_shave", "capture"];
+export const DISPATCHES: [Dispatch, ...Dispatch[]] = ["reverse_flow", "peak_shave", "capture", "schedule"];
 /**
  * The dispatch modes the form offers the storage part at `index`: `capture` (#1846) only where an added PV comes before it, as the spec refuses a capture
  * store with no add_pv before it.
@@ -134,7 +134,12 @@ export interface Part {
   profile: Profile;
   /** The custom profile's hourly values (#1910): from the member's file, or as a re-opened run carries them. */
   shape_kw?: number[];
-  /** The member's file for the custom profile as read (#1930): its name, whether its first line was a header, its rows, and its problems or peak hour. */
+  /** A store's storage operating schedule (#1968), charge positive: from the member's file, or as a re-opened run carries it. */
+  schedule_kw?: number[];
+  /**
+   * The member's file for the custom profile or the schedule as read (#1930): its name, whether its first line was a header, its rows, and its problems or
+   * peak hour.
+   */
   upload?: ProfileUpload;
   dispatch: Dispatch;
   connection: Connection;
@@ -200,6 +205,7 @@ export function partOf(m: Modification): Part {
       },
       // A run listed by the API carries no dispatch when it is the default.
       dispatch: (m.dispatch as Dispatch | undefined) ?? NEW_PART.dispatch,
+      ...(m.schedule_kw ? { schedule_kw: m.schedule_kw } : {}),
     };
   return {
     ...NEW_PART,
@@ -224,7 +230,7 @@ export function partOf(m: Modification): Part {
  */
 function modificationOf(
   station_id: string,
-  { kind, values: v, profile, shape_kw, dispatch, connection }: Part,
+  { kind, values: v, profile, shape_kw, schedule_kw, dispatch, connection }: Part,
 ): Modification {
   if (kind === "add_load") {
     // The shape goes only with the custom profile, which the API refuses without it and the other profiles refuse with it.
@@ -248,6 +254,8 @@ function modificationOf(
     duration_h: Number(v.duration_h),
     round_trip_efficiency: Number(v.round_trip_efficiency) / 100,
   };
+  // The schedule goes only with its dispatch, which the API refuses without it and every other dispatch refuses with it (#1968).
+  if (dispatch === "schedule") return { ...store, dispatch, schedule_kw } as Modification;
   return (dispatch === NEW_PART.dispatch ? store : { ...store, dispatch }) as Modification;
 }
 
@@ -267,30 +275,46 @@ export function specOf(base: ScenarioBaseCase, stations: readonly string[], part
 export const STATIONS_MAX = BOUNDS.screening.stations_max;
 export const CUSTOM_PROFILES_MAX = BOUNDS.screening.custom_profiles_max;
 
-/** The custom load profiles the spec carries: one per custom-profile load at each station. */
-const profilesOf = (parts: Part[], stations: number) =>
-  parts.filter((p) => p.kind === "add_load" && p.profile === "custom").length * stations;
+/** The custom profile's file input, as a blocker names it: the spec's own field. */
+export const PROFILE_FILE = "shape_kw" as const;
+/** A storage operating schedule's file input (#1968), named alike. */
+export const SCHEDULE_FILE = "schedule_kw" as const;
+export type HourlyFile = typeof PROFILE_FILE | typeof SCHEDULE_FILE;
+
+/** The hourly series a part sends from a file: a custom-profile load's `shape_kw`, a schedule store's `schedule_kw`; null for any other part. */
+export const hourlyFileOf = (p: Pick<Part, "kind" | "profile" | "dispatch">): HourlyFile | null =>
+  p.kind === "add_load" && p.profile === "custom"
+    ? PROFILE_FILE
+    : p.kind === "add_storage" && p.dispatch === "schedule"
+      ? SCHEDULE_FILE
+      : null;
+
+/** The hourly series the spec carries, which the API's CUSTOM_PROFILES_MAX bounds together: one per part with a file at each station. */
+const profilesOf = (parts: Part[], stations: number) => parts.filter((p) => hourlyFileOf(p) !== null).length * stations;
 
 /** The stations a run's modifications name, each once, in the order entered: the inspector's first, then those it was also screened at. */
 export const stationsOf = (mods: readonly Modification[] | null | undefined) => [
   ...new Set((mods ?? []).map((m) => m.station_id)),
 ];
 
-/** The custom profile's file input, as a blocker names it: the spec's own field. */
-export const PROFILE_FILE = "shape_kw" as const;
 /**
- * What blocks the run: its part's place in the order (from 0) and either a field, the custom profile's file, or a rule of the order of parts the API refuses
- * (`orderProblems`).
+ * What blocks the run: its part's place in the order (from 0) and either a field, the custom profile's or the schedule's file, or a rule of the order of parts
+ * the API refuses (`orderProblems`).
  */
 export type Blocker =
   | { position: number; field: Field }
-  | { position: number; file: typeof PROFILE_FILE }
+  | { position: number; file: HourlyFile }
   | { position: number; profiles: number }
   | OrderProblem;
 
-/** True when the part sends a custom profile it has no hours for: no file and none carried, or a file with problems (#1930). */
-export const profileBlocked = (p: Part) =>
-  p.kind === "add_load" && p.profile === "custom" && (!p.shape_kw || (p.upload?.problems.length ?? 0) > 0);
+/**
+ * True when the part sends a custom profile (#1930) or a storage operating schedule (#1968) it has no hours for: no file and none carried, or a file with
+ * problems.
+ */
+export const profileBlocked = (p: Part) => {
+  const file = hourlyFileOf(p);
+  return file !== null && (!p[file] || (p.upload?.problems.length ?? 0) > 0);
+};
 
 /** The order of the parts as the spec carries it: each kind, and a store's dispatch. */
 const orderOf = (parts: Part[]) =>
@@ -303,13 +327,13 @@ const orderOf = (parts: Part[]) =>
  */
 export const blockers = (parts: Part[], stations = 1): Blocker[] => {
   const profiles = profilesOf(parts, stations);
-  const first = parts.findIndex((p) => p.kind === "add_load" && p.profile === "custom");
+  const first = parts.findIndex((p) => hourlyFileOf(p) !== null);
   return [
     ...parts.flatMap((p, position): Blocker[] => [
       ...fieldsOf(p)
         .filter((f) => outOfRange(p.values[f], boundOf(p.kind, f), p.unreadable[f]) !== null)
         .map((field) => ({ position, field })),
-      ...(profileBlocked(p) ? [{ position, file: PROFILE_FILE }] : []),
+      ...(profileBlocked(p) ? [{ position, file: hourlyFileOf(p)! }] : []),
     ]),
     ...(profiles > CUSTOM_PROFILES_MAX ? [{ position: first, profiles }] : []),
     ...orderProblems(orderOf(parts)),
@@ -913,6 +937,7 @@ export const DISPATCH_ROW: Record<Dispatch, string> = {
   reverse_flow: "What-if, dispatch, reverse flow",
   peak_shave: "What-if, dispatch, peak shave",
   capture: "What-if, dispatch, capture",
+  schedule: "What-if, dispatch, schedule",
 };
 export const CONNECTION_ROW: Record<Connection, string> = {
   firm: "What-if, connection, firm",

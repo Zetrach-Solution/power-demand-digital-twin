@@ -221,7 +221,7 @@ def test_the_real_copy_files_are_all_classified_and_their_counts_are_pinned():
     assert set(nested) <= set(rules.COPY_PUBLISHED_STEMS) | set(rules.COPY_HELD_BACK_STEMS)
     assert len(rows) + held == sum(len(v["en"]) + len(v["ja"]) for v in nested.values())        # every row is published or held back, none is lost
     assert not {r["key"] for r in rows} & set(rules.COPY_HELD_BACK_KEYS)
-    assert (len(rows), held) == (2328, 215)
+    assert (len(rows), held) == (2342, 215)
 
 
 # ---- the model and its tests, compiled and run in DuckDB ----------------------------------------------------------------------------------------

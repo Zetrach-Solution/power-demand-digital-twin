@@ -1560,8 +1560,9 @@ export interface components {
                  * AddStorage
                  * @description Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it,
                  *     `dispatch` its mode, `reverse_flow` (charge from export, discharge into load), `peak_shave` (discharge above the operating margin,
-                 *     recharge from the grid below it) or `capture` (charge from the curtailed PV listed before it, discharge under the reverse margin).
-                 *     The default mode is left out of the canonical JSON, so a spec without it keeps its hash.
+                 *     recharge from the grid below it), `capture` (charge from the curtailed PV listed before it, discharge under the reverse margin) or
+                 *     `schedule` (the developer's own hourly plan, `schedule_kw`). The default mode and an absent schedule are left out of the canonical JSON,
+                 *     so a spec without them keeps its hash.
                  */
                 AddStorage: {
                     /**
@@ -1592,11 +1593,17 @@ export interface components {
                     round_trip_efficiency: number;
                     /**
                      * Dispatch
-                     * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it; capture charges only from the curtailed output of the add_pv listed before it and discharges in hours with room under the reverse margin.
+                     * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it; capture charges only from the curtailed output of the add_pv listed before it and discharges in hours with room under the reverse margin; schedule follows schedule_kw, the developer's own hourly plan, within the state of charge.
                      * @default reverse_flow
                      * @enum {string}
                      */
-                    dispatch: "reverse_flow" | "peak_shave" | "capture";
+                    dispatch: "reverse_flow" | "peak_shave" | "capture" | "schedule";
+                    /**
+                     * Schedule Kw
+                     * @description With the schedule dispatch only, and required with it: the storage operating schedule, the store's own flow from the grid in each hour of the weather year's fiscal year from its first hour, charge positive and discharge negative, in any unit; normalised to its largest magnitude, so power_kw stays the size.
+                     * @default null
+                     */
+                    schedule_kw: number[] | null;
                 };
                 /**
                  * BaseCaseRef
@@ -2124,8 +2131,9 @@ export interface components {
          * AddStorage
          * @description Add storage at one station: `power_kw` is its charge and discharge limit in kW, `duration_h` its energy capacity in hours at it,
          *     `dispatch` its mode, `reverse_flow` (charge from export, discharge into load), `peak_shave` (discharge above the operating margin,
-         *     recharge from the grid below it) or `capture` (charge from the curtailed PV listed before it, discharge under the reverse margin).
-         *     The default mode is left out of the canonical JSON, so a spec without it keeps its hash.
+         *     recharge from the grid below it), `capture` (charge from the curtailed PV listed before it, discharge under the reverse margin) or
+         *     `schedule` (the developer's own hourly plan, `schedule_kw`). The default mode and an absent schedule are left out of the canonical JSON,
+         *     so a spec without them keeps its hash.
          */
         AddStorage: {
             /**
@@ -2156,11 +2164,17 @@ export interface components {
             round_trip_efficiency: number;
             /**
              * Dispatch
-             * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it; capture charges only from the curtailed output of the add_pv listed before it and discharges in hours with room under the reverse margin.
+             * @description The dispatch mode: reverse_flow charges from export and discharges into load; peak_shave discharges the flow above the operating margin and recharges from the grid below it; capture charges only from the curtailed output of the add_pv listed before it and discharges in hours with room under the reverse margin; schedule follows schedule_kw, the developer's own hourly plan, within the state of charge.
              * @default reverse_flow
              * @enum {string}
              */
-            dispatch: "reverse_flow" | "peak_shave" | "capture";
+            dispatch: "reverse_flow" | "peak_shave" | "capture" | "schedule";
+            /**
+             * Schedule Kw
+             * @description With the schedule dispatch only, and required with it: the storage operating schedule, the store's own flow from the grid in each hour of the weather year's fiscal year from its first hour, charge positive and discharge negative, in any unit; normalised to its largest magnitude, so power_kw stays the size.
+             * @default null
+             */
+            schedule_kw: number[] | null;
         };
     };
     responses: {

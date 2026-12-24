@@ -44,6 +44,7 @@ import {
   ORDER_ROW,
   PARTS_MAX,
   PROFILE_FILE,
+  SCHEDULE_FILE,
   SHARE,
   STATIONS_MAX,
   alreadyRun,
@@ -61,6 +62,7 @@ import {
   flagsKept,
   focusAfterCompare,
   focusAfterParts,
+  hourlyFileOf,
   loadConnectionsOf,
   nonFirmNeededOf,
   orderControl,
@@ -87,6 +89,7 @@ import {
   type Connection,
   type Dispatch,
   type Field,
+  type HourlyFile,
   type Kind,
   type LoadConnection,
   type Modification,
@@ -95,6 +98,7 @@ import {
   type Profile,
 } from "./whatIf";
 import {
+  SCHEDULE_BOUNDS,
   SHAPE_BOUNDS,
   fileBytesMax,
   fiscalYearHours,
@@ -132,6 +136,24 @@ const PROBLEM_ROW: Record<ProfileRule, string> = {
   size: "What-if, profile, file, size",
   more: "What-if, profile, file, more",
   refused: "What-if, profile, file, refused",
+};
+
+/** The copy rows of each hourly file's own words: a custom load profile's (#1930) and a storage operating schedule's (#1968); the rest are shared. */
+const FILE_ROW: Record<HourlyFile, { label: string; hint: string; read: string; carried: string; zero: string }> = {
+  shape_kw: {
+    label: "What-if, profile, file",
+    hint: "What-if, profile, file, hint",
+    read: "What-if, profile, file, read",
+    carried: "What-if, profile, file, carried",
+    zero: "What-if, profile, file, zero",
+  },
+  schedule_kw: {
+    label: "What-if, schedule, file",
+    hint: "What-if, schedule, file, hint",
+    read: "What-if, schedule, file, read",
+    carried: "What-if, schedule, file, carried",
+    zero: "What-if, schedule, file, zero",
+  },
 };
 
 /** The two runs the address names for a comparison, in the order ticked; none when it does not name two. */
@@ -313,7 +335,7 @@ export function WhatIfTab() {
       }),
     filesBlocked.length > 0 &&
       t("What-if, submit, profile", {
-        fields: list.format(filesBlocked.map(({ position }) => named(position, "What-if, profile, file"))),
+        fields: list.format(filesBlocked.map(({ position, file }) => named(position, FILE_ROW[file].label))),
       }),
     orderBlocked.length > 0 &&
       t("What-if, submit, order", {
@@ -336,10 +358,10 @@ export function WhatIfTab() {
   const refreshed = refreshedLine(run.data, built.data?.builtAt, t, lang);
   // A file is read after an await: the change goes to the parts as they are then.
   const setPart = (i: number, p: Partial<Part>) => setParts((now) => now.map((q, j) => (j === i ? { ...q, ...p } : q)));
-  // The submit's refused hours of each custom profile, as rows of its file (#1930); the generic refusal stays for anything else.
+  // The submit's refused hours of each custom profile (#1930) or schedule (#1968), as rows of its file; the generic refusal stays for anything else.
   const shapeRefused = profileRefusal(
     submit.error,
-    parts.map((p) => (p.kind === "add_load" && p.profile === "custom" ? { header: p.upload?.header ?? false } : null)),
+    parts.map((p) => (hourlyFileOf(p) !== null ? { header: p.upload?.header ?? false } : null)),
   );
   const generic = refused != null && !(refused === submit.error && shapeRefused && !shapeRefused.rest);
 
@@ -600,7 +622,12 @@ function PartFields({
         className={select}
         value={kind}
         onChange={(e) =>
-          onChange({ kind: e.target.value as Kind, unreadable: flagsKept(part, e.target.value as Kind) })
+          // A file read is the kind's own: a load's profile is no store's schedule.
+          onChange({
+            kind: e.target.value as Kind,
+            unreadable: flagsKept(part, e.target.value as Kind),
+            upload: undefined,
+          })
         }
         data-testid="whatif-kind"
         {...flagged("kind")}
@@ -628,7 +655,7 @@ function PartFields({
             <option value="demand">{t("What-if, profile, demand")}</option>
             <option value="custom">{t("What-if, profile, custom")}</option>
           </select>
-          {profile === "custom" && year !== undefined && profileFile(year)}
+          {profile === "custom" && year !== undefined && profileFile(year, PROFILE_FILE)}
           <label className="block" htmlFor={`${id}-connection`}>
             {t("What-if, connection")}
           </label>
@@ -667,6 +694,7 @@ function PartFields({
               </option>
             ))}
           </select>
+          {dispatch === "schedule" && year !== undefined && profileFile(year, SCHEDULE_FILE)}
         </>
       )}
       {combined && (
@@ -678,24 +706,29 @@ function PartFields({
   );
 
   /**
-   * The custom profile's file (#1930): a CSV read in the browser against the fiscal year's hours, then one line naming the file read, or its problems under
-   * the input with the API's refused rows, an alert the input is described by. A re-opened run's profile is kept, and says how many hours it carries.
+   * The custom profile's file (#1930), or a store's storage operating schedule (#1968, `signed`): a CSV read in the browser against the fiscal year's hours,
+   * then one line naming the file read, or its problems under the input with the API's refused rows, an alert the input is described by. A re-opened run's
+   * series is kept, and says how many hours it carries.
    */
-  function profileFile(fy: number) {
+  function profileFile(fy: number, field: HourlyFile) {
     const hours = fiscalYearHours(fy);
-    const fileId = `${id}-${PROFILE_FILE}`;
-    const { upload, shape_kw } = part;
+    const fileId = `${id}-${field}`;
+    const rows = FILE_ROW[field];
+    const signed = field === SCHEDULE_FILE;
+    const bounds = signed ? SCHEDULE_BOUNDS : SHAPE_BOUNDS;
+    const { upload } = part;
+    const carried = part[field];
     const problems = [...(upload?.problems ?? []), ...refusedRows];
     const read = async (file: File | undefined) => {
       if (!file) return;
       const reading = { name: file.name, header: false, rows: 0, peakHour: null };
-      const big = tooLarge(file.size);
-      if (big) return onChange({ shape_kw: undefined, upload: { ...reading, problems: big } });
-      const got = parseLoadProfile(await file.text(), hours);
+      const big = tooLarge(file.size, bounds);
+      if (big) return onChange({ [field]: undefined, upload: { ...reading, problems: big } });
+      const got = parseLoadProfile(await file.text(), hours, { signed });
       onChange(
         "shape_kw" in got
           ? {
-              shape_kw: got.shape_kw,
+              [field]: got.shape_kw,
               upload: {
                 ...reading,
                 header: got.header,
@@ -704,28 +737,35 @@ function PartFields({
                 peakHour: got.peakHour,
               },
             }
-          : { shape_kw: undefined, upload: { ...reading, header: got.header, problems: got.problems } },
+          : { [field]: undefined, upload: { ...reading, header: got.header, problems: got.problems } },
       );
     };
     const n = (v: number) => nf(v, lang, 0);
     const words = (p: ProfileProblem) =>
-      t(p.rule === "refused" && p.row === null ? "What-if, profile, file, refused, whole" : PROBLEM_ROW[p.rule], {
-        row: n(p.row ?? 0),
-        n: n(p.count ?? 0),
-        hours: n(hours),
-        min: n(SHAPE_BOUNDS.minimum),
-        max: n(SHAPE_BOUNDS.maximum),
-        bytes: n(fileBytesMax()),
-      });
+      t(
+        p.rule === "refused" && p.row === null
+          ? "What-if, profile, file, refused, whole"
+          : p.rule === "zero"
+            ? rows.zero
+            : PROBLEM_ROW[p.rule],
+        {
+          row: n(p.row ?? 0),
+          n: n(p.count ?? 0),
+          hours: n(hours),
+          min: n(bounds.minimum),
+          max: n(bounds.maximum),
+          bytes: n(fileBytesMax(bounds)),
+        },
+      );
     const status =
       upload && upload.peakHour !== null
-        ? t("What-if, profile, file, read", {
+        ? t(rows.read, {
             name: upload.name,
             rows: n(upload.rows),
             at: t("What-if, limiting, at", hourParts(upload.peakHour, lang)),
           })
-        : !upload && shape_kw
-          ? t("What-if, profile, file, carried", { hours: n(shape_kw.length) })
+        : !upload && carried
+          ? t(rows.carried, { hours: n(carried.length) })
           : null;
     const described = [`${fileId}-hint`, status && `${fileId}-status`, problems.length > 0 && `${fileId}-problems`]
       .filter(Boolean)
@@ -733,7 +773,7 @@ function PartFields({
     return (
       <div>
         <label className="block" htmlFor={fileId}>
-          {t("What-if, profile, file")}
+          {t(rows.label)}
         </label>
         <input
           id={fileId}
@@ -746,7 +786,7 @@ function PartFields({
           data-testid="whatif-profile-file"
         />
         <p id={`${fileId}-hint`} className="mt-0.5 text-xs text-mute" data-testid="whatif-profile-hint">
-          {t("What-if, profile, file, hint", { hours: n(hours), year: String(fy) })}
+          {t(rows.hint, { hours: n(hours), year: String(fy) })}
         </p>
         {status && (
           <p id={`${fileId}-status`} className="mt-0.5 text-xs" data-testid="whatif-profile-status">

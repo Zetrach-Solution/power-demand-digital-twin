@@ -13,7 +13,7 @@ import {
   sameBaseCase,
   type ComparedRun,
 } from "../regions/whatif/compare";
-import { PROBLEMS_MAX, SHAPE_BOUNDS, fiscalYearHours } from "../regions/whatif/customProfile";
+import { PROBLEMS_MAX, SCHEDULE_BOUNDS, SHAPE_BOUNDS, fiscalYearHours } from "../regions/whatif/customProfile";
 import { ApiError } from "./api";
 import { fixtureDatasets } from "./fixtureDatasets";
 import BOUNDS from "./scenarioBounds.json" with { type: "json" };
@@ -388,15 +388,23 @@ type Modification = NonNullable<ScenarioSpec["modifications"]>[number];
 const countBelow = (a: ArrayLike<number>, v: number) => Array.from(a).filter((x) => x < v).length;
 /** The API's bound on one modification's size in kW, the same for every type (src/data/scenarioBounds.json). */
 const SIZE_KW_MAX = BOUNDS.add_load.size_kw.maximum;
-/** The errors the API gives a custom profile (d2_added_load.ShapeValue, spec.py): each hour not a number within the bounds, then a length off the year's. */
+/**
+ * The errors the API gives a custom profile (d2_added_load.ShapeValue, spec.py) or a storage operating schedule (#1968, d3_added_storage.ScheduleValue): each
+ * hour not a number within the bounds, then a length off the year's.
+ */
 function shapeErrors(mods: NonNullable<ScenarioSpec["modifications"]>, year: number) {
   return mods.flatMap((m, i) => {
-    const shape = m.type === "add_load" && m.profile === "custom" ? ((m.shape_kw ?? []) as unknown[]) : null;
+    const [field, bounds, shape] =
+      m.type === "add_load" && m.profile === "custom"
+        ? ["shape_kw", SHAPE_BOUNDS, (m.shape_kw ?? []) as unknown[]]
+        : m.type === "add_storage" && m.dispatch === "schedule"
+          ? ["schedule_kw", SCHEDULE_BOUNDS, (m.schedule_kw ?? []) as unknown[]]
+          : [null, SHAPE_BOUNDS, null];
     if (!shape) return [];
     const bad = shape.flatMap((v, h) =>
-      typeof v === "number" && v >= SHAPE_BOUNDS.minimum && v <= SHAPE_BOUNDS.maximum
+      typeof v === "number" && v >= bounds.minimum && v <= bounds.maximum
         ? []
-        : [{ pointer: `/modifications/${i}/shape_kw/${h}`, detail: "Input should be a valid number" }],
+        : [{ pointer: `/modifications/${i}/${field}/${h}`, detail: "Input should be a valid number" }],
     );
     return bad.length > 0 || shape.length === fiscalYearHours(year)
       ? bad
@@ -442,6 +450,14 @@ function storageAt(mods: Modification[]) {
   const kw = new Array<number>(HOURS).fill(0);
   const soc_kwh = new Array<number>(HOURS).fill(0);
   for (const m of mods) {
+    if (m.type === "add_storage" && m.dispatch === "schedule") {
+      const s = scheduleOf(m);
+      s.kw.forEach((v, h) => {
+        kw[h] = kw[h]! + v;
+        soc_kwh[h] = soc_kwh[h]! + s.soc[h]!;
+      });
+      continue;
+    }
     // A capture store (#1846) has nothing to capture where the fixture curtails no added PV: it neither charges nor discharges.
     if (m.type !== "add_storage" || m.dispatch === "capture") continue;
     const full = m.power_kw * m.duration_h * m.round_trip_efficiency;
@@ -453,6 +469,30 @@ function storageAt(mods: Modification[]) {
     }
   }
   return { kw, soc_kwh };
+}
+
+/**
+ * A schedule store's flow from the grid and state of charge in each hour (#1968), by d3_added_storage.schedule's stated rule: the plan over its largest
+ * magnitude times the power, a charge kept at the efficiency up to the capacity, a discharge no more than the store holds, the year twice from empty and the
+ * second kept; and the target energy the state of charge refused, in kWh. The rule restated on the fixture's year, never the engine itself.
+ */
+function scheduleOf(m: Modification & { type: "add_storage" }) {
+  const plan = m.schedule_kw ?? [];
+  const top = Math.max(0, ...plan.map(Math.abs));
+  const target = Array.from({ length: HOURS }, (_, h) => (top > 0 ? ((plan[h] ?? 0) / top) * m.power_kw : 0));
+  const capacity = m.power_kw * m.duration_h;
+  const kw = new Array<number>(HOURS).fill(0);
+  const soc = new Array<number>(HOURS).fill(0);
+  let stored = 0;
+  for (let pass = 0; pass < 2; pass++)
+    target.forEach((t, h) => {
+      const flow = t > 0 ? Math.min(t, (capacity - stored) / m.round_trip_efficiency) : -Math.min(-t, stored);
+      stored = Math.min(capacity, Math.max(0, stored + (flow > 0 ? m.round_trip_efficiency * flow : flow)));
+      kw[h] = flow;
+      soc[h] = stored;
+    });
+  const clipped = target.reduce((s, t, h) => s + Math.abs(t) - Math.abs(kw[h]!), 0);
+  return { kw, soc, clipped };
 }
 
 /** One modification's KPIs with the names its modification type documents (D1 to D3), on synthetic values from the fixture's own series. */
@@ -497,6 +537,24 @@ function scenarioKpisOf(m: Modification, y: Year): ScenarioKpiRow[] {
             row("load_curtailed_share", added > 0 ? cut / added : 0),
           ]
         : []),
+    ];
+  }
+  // A schedule store (#1968) follows its plan within its state of charge: its energy and what the state refused come from that rule.
+  if (m.dispatch === "schedule") {
+    const s = scheduleOf(m);
+    return [
+      row(
+        "charged_energy_kwh",
+        s.kw.reduce((sum, v) => sum + Math.max(v, 0), 0),
+      ),
+      row("curtailed_energy_kwh", 0),
+      row(
+        "discharged_energy_kwh",
+        s.kw.reduce((sum, v) => sum + Math.max(-v, 0), 0),
+      ),
+      row("reverse_flow_hours", countBelow(y.net, 0)),
+      row("reverse_flow_hours_base", countBelow(y.net, 0)),
+      row("schedule_clipped_energy_kwh", s.clipped),
     ];
   }
   // A capture store (#1846) charges only from curtailed PV, none from the grid; the fixture curtails no added PV, so it captures and discharges nothing.

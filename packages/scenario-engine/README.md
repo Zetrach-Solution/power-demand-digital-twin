@@ -21,13 +21,16 @@ Airflow DAG `scenario_run` calls its steps and it imports nothing of Airflow.
   Its connection is firm or flexible; a flexible load may name its non-firm share, the part that may be curtailed, and every load
   reports its firm size and the least non-firm share at which it adds no overload hour.
 - D3, added storage (`pddt_scenarios.d3_added_storage`, entry point `add_storage`): a power in kW at a stated duration and round-trip
-  efficiency, dispatched by a stated rule in one of three modes, the spec's `dispatch`: `reverse_flow`, the default (charge from reverse
+  efficiency, dispatched by a stated rule in one of four modes, the spec's `dispatch`: `reverse_flow`, the default (charge from reverse
   flow, discharge into forward flow in hours without PV, in layers of power so that a larger store charges at least as much in every
   hour; `dispatch` gives its hourly flow and state of charge), `peak_shave` (discharge above the operating margin, charge from the
-  grid below it: the sizing hint's rule with a finite store; `peak_shave`), or `capture` (curtailment capture: charge only from the
+  grid below it: the sizing hint's rule with a finite store; `peak_shave`), `capture` (curtailment capture: charge only from the
   added PV the frame already curtails, `BaseCase.pv_curtailed_kw`, discharge under the reverse margin; `capture`, which also reports
-  `captured_energy_kwh` and `captured_share`). It changes the net flow only. A spec lists every `add_pv` before a peak-shaving or
-  capture store, and holds at most one capture store, after an `add_pv`.
+  `captured_energy_kwh` and `captured_share`), or `schedule` (the developer's storage operating schedule, `schedule_kw`, one flow from
+  the grid per hour of the weather year, charge positive, normalised to its largest magnitude times `power_kw` and clipped by the state
+  of charge; `schedule`, which also reports `schedule_clipped_energy_kwh`, the target energy the state of charge refused). It changes
+  the net flow only. A spec lists every `add_pv` before a peak-shaving or capture store, and holds at most one capture store, after an
+  `add_pv`; a schedule store reads no flow of the frame and adds no order rule.
 - The storage sizing hint (`pddt_scenarios.sizing`, not a modification type): `storage_hint(frame, efficiency)`, the battery that keeps a
   frame's year at or under the operating margin by a stated rule (discharge the excess, charge from the grid below the margin), at
   D3's default round-trip efficiency (`sizing.EFFICIENCY`). Its KPIs: `storage_hint.power_kw`, `storage_hint.energy_kwh` and

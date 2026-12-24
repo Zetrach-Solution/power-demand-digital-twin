@@ -14,12 +14,13 @@ const part = (kind: Part["kind"]): Part => ({ ...NEW_PART, kind });
 
 describe("curtailment capture", () => {
   it("is offered only on a storage part an added PV comes before", () => {
-    expect(DISPATCHES).toEqual(["reverse_flow", "peak_shave", "capture"]);
+    // The storage operating schedule (#1968) reads no flow, so it is offered at every place.
+    expect(DISPATCHES).toEqual(["reverse_flow", "peak_shave", "capture", "schedule"]);
     expect(DISPATCH_ROW.capture).toBe("What-if, dispatch, capture");
     expect(dispatchesOf([part("add_pv"), part("add_storage")], 1)).toEqual(DISPATCHES);
     expect(dispatchesOf([part("add_load"), part("add_pv"), part("add_storage")], 2)).toEqual(DISPATCHES);
-    expect(dispatchesOf([part("add_storage")], 0)).toEqual(["reverse_flow", "peak_shave"]);
-    expect(dispatchesOf([part("add_storage"), part("add_pv")], 0)).toEqual(["reverse_flow", "peak_shave"]);
+    expect(dispatchesOf([part("add_storage")], 0)).toEqual(["reverse_flow", "peak_shave", "schedule"]);
+    expect(dispatchesOf([part("add_storage"), part("add_pv")], 0)).toEqual(["reverse_flow", "peak_shave", "schedule"]);
   });
 
   it("gives the store's captured energy and share as part rows after its storage rows, and a run without them none", () => {

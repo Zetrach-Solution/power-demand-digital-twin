@@ -621,6 +621,16 @@ first. The rows live here, not in a file of their own, because the tab is part o
   store's part rows add "What-if, kpi, captured_energy_kwh" in "What-if, unit, energy" and "What-if, kpi,
   captured_share" in percent; a run without them shows neither, never a zero. The PV's curtailed energy stays the
   export limit's cut. The result file carries the same rows. Never called hosting capacity.
+- **Storage operating schedule** ([#1968](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1968)):
+  a storage part's "What-if, dispatch" select offers "What-if, dispatch, schedule"; with it the part shows a file
+  input labelled "What-if, schedule, file", with "What-if, schedule, file, hint" under it. The file is read as the
+  custom load profile's is, its problems listed under the input in the same rows, but a value may be below zero (a
+  discharge), and a file whose every value is zero reads "What-if, schedule, file, zero"; `{min}` and `{max}` come
+  from the API's bounds. A file read shows "What-if, schedule, file, read"; a re-opened run's schedule, "What-if,
+  schedule, file, carried". Under a succeeded run, "What-if, kpi, schedule_clipped_energy_kwh" in "What-if, unit,
+  energy" is the store's row in the result, the comparison, the A4 report and the result file, drawn only when the
+  run has it, never as a zero; the assumptions and the file's header name the dispatch. A screening input: never a
+  dispatch optimisation or a market model.
 - **Scenario assumptions** ([#1643](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1643)): under
   a succeeded run, "What-if, assumptions" lists what the run was screened with, one row per input as "What-if,
   assumptions, item" and "What-if, assumptions, value". Each part is "What-if, part" with the export header's "What-if,
@@ -728,6 +738,12 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, dispatch, reverse flow | Charges from reverse flow, discharges into load |
 | What-if, dispatch, peak shave | Peak shaving: discharges above the operating margin, charges from the grid below it |
 | What-if, dispatch, capture | Capture curtailed PV |
+| What-if, dispatch, schedule | Follows your own charge and discharge schedule |
+| What-if, schedule, file | Hourly charge and discharge schedule (CSV file) |
+| What-if, schedule, file, hint | {hours} rows, one per hour from 1 April {year} 00:00: a charge above zero, a discharge below it, any unit; the largest value runs at the power |
+| What-if, schedule, file, read | {name}: {rows} rows read. The largest charge or discharge is at {at}. |
+| What-if, schedule, file, carried | This run's own schedule, {hours} hours, is kept. Choose a file to replace it. |
+| What-if, schedule, file, zero | Every value is zero, so there is no charge or discharge to run at the power. |
 | What-if, connection | Connection |
 | What-if, connection, firm | Firm: never curtailed |
 | What-if, connection, flexible | Flexible (non-firm): curtailed last in, first out where it would take the flow above the operating margin |
@@ -772,6 +788,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, kpi, discharged_energy_kwh | Energy discharged |
 | What-if, kpi, captured_energy_kwh | Curtailed PV energy captured |
 | What-if, kpi, captured_share | Share of curtailed PV energy captured |
+| What-if, kpi, schedule_clipped_energy_kwh | Scheduled energy the battery could not follow |
 | What-if, unit, hours | h |
 | What-if, unit, energy | kWh |
 | What-if, headroom, added generation | Indicative headroom, added generation |
@@ -1005,6 +1022,12 @@ JA UI copy:
 | What-if, dispatch, reverse flow | 逆潮流で充電し、需要に向けて放電する |
 | What-if, dispatch, peak shave | ピークカット運転:運用マージンを超える分を放電し、下回る時間に系統から充電する |
 | What-if, dispatch, capture | 抑制される太陽光発電で充電する |
+| What-if, dispatch, schedule | 自社の充放電計画どおりに運転する |
+| What-if, schedule, file | 1時間ごとの充放電計画(CSVファイル) |
+| What-if, schedule, file, hint | {year}年4月1日0時から1時間に1行ずつ、{hours}行。充電はゼロより大きく、放電はゼロより小さく書き、単位は問いません。絶対値が最も大きい時間を出力いっぱいで運転します |
+| What-if, schedule, file, read | {name}:{rows}行を読み込みました。充電か放電が最も大きい時間は{at}です。 |
+| What-if, schedule, file, carried | この試算で使った{hours}時間分の充放電計画をそのまま使います。ファイルを選ぶと置き換わります。 |
+| What-if, schedule, file, zero | どの値もゼロのため、出力に合わせて運転する充電も放電もありません。 |
 | What-if, connection | 接続の種類 |
 | What-if, connection, firm | ファーム型:抑制しない |
 | What-if, connection, flexible | ノンファーム型接続:運用マージンを超える分を、後から接続したものから順に抑制する |
@@ -1049,6 +1072,7 @@ JA UI copy:
 | What-if, kpi, discharged_energy_kwh | 放電した電力量 |
 | What-if, kpi, captured_energy_kwh | 蓄電池が回収した抑制電力量 |
 | What-if, kpi, captured_share | 抑制電力量のうち蓄電池が回収した割合 |
+| What-if, kpi, schedule_clipped_energy_kwh | 計画のうち蓄電量の制約で充放電できなかった電力量 |
 | What-if, unit, hours | 時間 |
 | What-if, unit, energy | kWh |
 | What-if, headroom, added generation | 接続余地の目安(発電の追加) |

@@ -11,7 +11,9 @@ it and the change, as CSV or GeoJSON. The downloadable screening result of a hos
   * A combined project's part rows follow the station's KPIs, `kpi` `part<n>.<kpi>` (n counted from 1, the order entered) and `kpi_label` the
     "What-if, file, part" row, with `with_project` alone; in GeoJSON they are the properties `part<n>.<kpi>`. A run of one part has none, so its
     file is as it was. A capture store's (#1846) are its storage rows, then the curtailed PV energy it captured and that energy's share of the
-    curtailed PV (a fraction, as every share in the file), `CAPTURE_KPIS`; a run without them has no such row.
+    curtailed PV (a fraction, as every share in the file), `CAPTURE_KPIS`; a run without them has no such row. A schedule store's (#1968) is the
+    energy its plan asked that its state of charge refused, `schedule_clipped_energy_kwh`, the last of KPIS: a station row of a run of one part, a
+    part row of a combined one, and no row in a run without it.
   * Each added load's connection rows (#1694) come last, as the tab's `loadConnectionsOf` reads them (`connection_rows`): its firm size and, when
     flexible, the hours, energy and share curtailed, named and labelled as part rows with a "What-if, flexible" row for the KPI's. An added
     PV's are its firm size (#1801), labelled "What-if, pv, firm size", then the hours it is curtailed and the share of its annual energy
@@ -68,7 +70,8 @@ KPIS = (
     "curtailed_energy_kwh",
     "charged_energy_kwh",
     "discharged_energy_kwh",
-)  # the tab's KPIS, in its order
+    "schedule_clipped_energy_kwh",
+)  # the tab's KPIS, in its order; a schedule store's clipped energy (#1968) only where the run has it, as every row
 # A capture store's own KPIs (#1846), the tab's CAPTURE_KPIS: part rows only, after the storage KPIs; a run without them has no row, never a zero.
 CAPTURE_KPIS = ("captured_energy_kwh", "captured_share")
 PART_ORDER = (*KPIS, *CAPTURE_KPIS)
@@ -95,6 +98,13 @@ CONNECTION_KPIS = {
     "load_curtailed_share": "What-if, flexible, share",
 }
 CONNECTION_ROW = {"firm": "What-if, connection, firm", "flexible": "What-if, connection, flexible"}
+# A store's dispatch (#1968), named in the header as the tab's assumptions name it; the API leaves the default, reverse_flow, unwritten.
+DISPATCH_ROW = {
+    "reverse_flow": "What-if, dispatch, reverse flow",
+    "peak_shave": "What-if, dispatch, peak shave",
+    "capture": "What-if, dispatch, capture",
+    "schedule": "What-if, dispatch, schedule",
+}
 # An added PV's firm size (#1801) and storage-backed firm size (#1809) are labelled by their own rows: the largest PV of its shape never curtailed.
 # Its curtailed hours and share of its annual energy (#1840) follow; its curtailed energy is the run's own "curtailed_energy_kwh" row, never repeated.
 PV_FIRM_SIZE = "What-if, pv, firm size"
@@ -128,6 +138,8 @@ HEADROOM_ROWS = (
     "What-if, connection",
     *CONNECTION_ROW.values(),
     "What-if, connection, share",
+    "What-if, dispatch",
+    *DISPATCH_ROW.values(),
     *CONNECTION_KPIS.values(),
     *(r for r in PV_ROWS.values() if r not in CONNECTION_KPIS.values()),
     *ASSUMPTION_ROWS,
@@ -460,8 +472,9 @@ def header(
     digest: str,
     assumed: Sequence[tuple[str, str]] = (),
 ) -> list[tuple[str, str]]:
-    """The header block, every sentence a copy row: the data date, each modification as entered (kind, station, size and unit) and an added load's
-    connection ("What-if, connection" and its value, joined as the tab's assumptions join a label and its value), the spec hash, the run's
+    """The header block, every sentence a copy row: the data date, each modification as entered (kind, station, size and unit), an added load's
+    connection ("What-if, connection" and its value, joined as the tab's assumptions join a label and its value) and a store's dispatch ("What-if,
+    dispatch" and its mode, #1968), the spec hash, the run's
     assumptions (`assumptions`), the What-if caveat, the footer caveat and the terms."""
     return [
         ("title", sle.fill(copy["What-if, file, title"], built=built)),
@@ -500,6 +513,11 @@ def _projects(copy: Mapping[str, str], spec: Mapping[str, Any]) -> list[tuple[st
             if share is not None and float(share) < 1:  # the API leaves the default, 1, unwritten
                 line += f"; {sle.fill(copy['What-if, connection, share'])}: {float(share) * 100:g}"
             projects.append((f"connection{i}", line))
+        if m.get("type") == "add_storage":
+            mode = DISPATCH_ROW[str(m.get("dispatch") or "reverse_flow")]
+            projects.append(
+                (f"dispatch{i}", f"{sle.fill(copy['What-if, dispatch'])}: {sle.fill(copy[mode])}")
+            )
     return projects
 
 

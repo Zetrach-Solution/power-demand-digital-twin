@@ -168,9 +168,11 @@ def test_a_load_spec_without_a_shape_keeps_its_hash():
 
 
 def test_every_spec_of_the_shared_fixtures_keeps_its_hash():
-    # The digest of the hashes of every accepted spec in tests/fixtures/scenario_*_cases.json, computed before the custom profile existed.
-    specs = fixture_specs()
-    assert len(specs) == 27
+    # The digest of the hashes of every accepted spec in tests/fixtures/scenario_*_cases.json, computed before the custom profile existed;
+    # the cases of a storage operating schedule (#1968), named so, came after it and are the only ones left out.
+    specs = fixture_specs(without="schedule")
+    assert len(specs) == 27 and len(fixture_specs()) > len(specs)
+    assert sum(b"schedule_kw" in canonical_json(s) for s in fixture_specs()) == 4
     assert not any(b"shape_kw" in canonical_json(s) for s in specs)
     digest = hashlib.sha256(" ".join(spec_hash(s) for s in specs).encode()).hexdigest()
     assert digest == "94c3572e71b864aa2bc009081f8ce7d768ad2ee526774dcc7492efa7f28ff2ff"
@@ -244,6 +246,73 @@ def test_a_spec_carries_at_most_the_bound_of_custom_profiles():
         ScenarioSpec.model_validate(
             {"base_case": base, "modifications": [load] * (CUSTOM_PROFILES_MAX + 1)}
         )
+
+
+def test_a_storage_spec_without_a_schedule_keeps_its_hash_and_one_with_it_round_trips():
+    # schedule_kw is left out when it is None, so every store without it hashes as before the schedule existed (pinned above).
+    assert canonical_json(_storage(schedule_kw=None)) == canonical_json(_storage())
+    assert spec_hash(_storage(schedule_kw=None)) == (
+        "4b8537584fb6e10b33c883b85b82f2bd87cbe02b801e23db13c835ba742ab6f8"
+    )
+    for mode in ("peak_shave", "reverse_flow"):
+        assert b"schedule_kw" not in canonical_json(_storage(dispatch=mode))
+    plan = [1.0, -0.5] + [0.0] * (fiscal_year_hours(2024) - 2)
+    spec = _storage(dispatch="schedule", schedule_kw=plan)
+    assert b'"dispatch":"schedule","duration_h":2,"power_kw":30,' in canonical_json(spec)
+    assert b'"schedule_kw":[1,-0.5,0,' in canonical_json(spec)
+    _assert_strict_round_trip(spec)
+    assert spec_hash(_storage(dispatch="schedule", schedule_kw=[2 * v for v in plan])) != spec_hash(
+        spec
+    )
+
+
+def test_a_schedule_is_refused_without_its_mode_out_of_bounds_or_of_another_length():
+    hours = fiscal_year_hours(2024)
+    plan = [1.0] * hours
+    for refused, match in (
+        ({"dispatch": "schedule"}, "needs schedule_kw"),
+        ({"schedule_kw": plan}, "takes none"),
+        ({"dispatch": "peak_shave", "schedule_kw": plan}, "takes none"),
+        ({"dispatch": "schedule", "schedule_kw": [0.0] * hours}, "zero in every hour"),
+        ({"dispatch": "schedule", "schedule_kw": plan[:-1] + [float("nan")]}, "finite"),
+        ({"dispatch": "schedule", "schedule_kw": plan[:-1] + [-SIZE_KW_MAX - 1]}, "greater than"),
+        ({"dispatch": "schedule", "schedule_kw": plan[:-1] + [SIZE_KW_MAX + 1]}, "less than"),
+        ({"dispatch": "schedule", "schedule_kw": plan[:-24]}, "storage operating schedule has"),
+        ({"dispatch": "schedule", "schedule_kw": plan * 2}, "at most"),
+    ):
+        with pytest.raises(ValidationError, match=match):
+            _storage(**refused)
+    # negative values are a discharge, and a store of no power may follow a plan of zeros
+    _storage(dispatch="schedule", schedule_kw=[-1.0] * hours)
+    _storage(power_kw=0, dispatch="schedule", schedule_kw=[0.0] * hours)
+
+
+def test_schedules_and_custom_profiles_share_the_bound_of_hourly_series():
+    hours = fiscal_year_hours(2024)
+    load = {"type": "add_load", "station_id": "s1", "size_kw": 1, "profile": "custom", "shape_kw": [1.0] * hours}
+    store = {"type": "add_storage", "station_id": "s1", "power_kw": 1, "duration_h": 1, "dispatch": "schedule",
+             "schedule_kw": [1.0] * hours}
+    base = {"model_name": "m", "weather_year": 2024}
+    half = CUSTOM_PROFILES_MAX // 2
+    ScenarioSpec.model_validate({"base_case": base, "modifications": [load] * half + [store] * half})
+    with pytest.raises(ValidationError, match="CUSTOM_PROFILES_MAX"):
+        ScenarioSpec.model_validate(
+            {"base_case": base, "modifications": [load] * half + [store] * (half + 1)}
+        )
+
+
+def test_a_schedule_store_adds_no_order_rule():
+    # It reads no flow of the frame: a PV after it, or a capture store after it with its PV before both, is taken.
+    pv = {"type": "add_pv", "station_id": "s1", "size_kw": 1}
+    plan = [1.0, -1.0] * (fiscal_year_hours(2024) // 2)
+    store = {"type": "add_storage", "station_id": "s1", "power_kw": 30, "duration_h": 2, "dispatch": "schedule",
+             "schedule_kw": plan}
+    capture = {"type": "add_storage", "station_id": "s1", "power_kw": 30, "duration_h": 2, "dispatch": "capture"}
+    ref = {"model_name": "m", "weather_year": 2024}
+    for order in ([store, pv], [store, pv, store], [pv, store, capture]):
+        ScenarioSpec.model_validate({"base_case": ref, "modifications": order})
+    with pytest.raises(ValidationError, match="capture store with no add_pv before it"):
+        ScenarioSpec.model_validate({"base_case": ref, "modifications": [store, capture]})
 
 
 def test_an_added_pv_after_a_peak_shaving_store_is_refused_and_before_it_is_taken():

@@ -75,12 +75,14 @@ PUBLISHED_WEATHER_YEAR = 2024
 modification type."""
 
 SHAPE_HOURS_MAX = 24 * 366
-"""The longest custom load profile (D2's `shape_kw`), in hours: a fiscal year that holds 29 February. Its exact length is the hours of the
-spec's weather year, which `ScenarioSpec` checks; this bound stops a longer list before the model reads it."""
+"""The longest custom load profile (D2's `shape_kw`) or storage operating schedule (D3's `schedule_kw`), in hours: a fiscal year that holds
+29 February. Its exact length is the hours of the spec's weather year, which `ScenarioSpec` checks; this bound stops a longer list before the
+model reads it."""
 
 CUSTOM_PROFILES_MAX = 8
-"""The most added loads with a custom profile (`profile: "custom"`, one value per hour of the year, about 200 kB of JSON at most) one spec
-carries: a site screening's handful of candidate loads, while the spec stays within `SPEC_JSON_BYTES_MAX`."""
+"""The most added loads with a custom profile (`profile: "custom"`) and stores with a storage operating schedule (`dispatch: "schedule"`)
+together, each one value per hour of the year (about 200 kB of JSON at most), one spec carries: a site screening's handful of candidate
+parts, while the spec stays within `SPEC_JSON_BYTES_MAX`."""
 
 SPEC_JSON_BYTES_MAX = 8 * 1024 * 1024
 """The most bytes a valid spec's canonical JSON (`canonical_json`) takes, 8 MiB, what the bounds above imply.
