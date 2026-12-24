@@ -396,6 +396,10 @@ def test_coverage_reconcile_binds_its_values_and_lists_as_arrays_on_purpose(monk
         want += [old[2].replace("IN ('high','low')", _any(["high", "low"])), old[3].replace("IN ('extra_high')", _any(["extra_high"]))]
         want += old[4:]
         assert sent[i * per : (i + 1) * per] == want
+    # one name per figure (#2033): exactly these keys, in this order (no second name for any figure), plus the optional harmonised monthly block
+    keys = ["our_net_mw", "our_gross_mw", "our_pv_mw", "n_est", "egc_hl_mw", "egc_xh_mw", "meti_total_mw", "occto_mw", "occto_pv_mw", "pv_rev_mw", "zero_fit_pv_mw", "pv_check_pct", "capture_pct"]
+    for area in cov.out["areas"].values():
+        assert [k for k in area if k not in ("mcv_raw", "mcv_harm", "mcv_alpha")] == keys
 
 
 # ── dt/validate/publish_capture.py ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
