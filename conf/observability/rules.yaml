@@ -324,7 +324,7 @@ groups:
               )
             ) * 0 + time()
           )
-      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(97200), labels: {dag_id: pgdt_verify}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(100800), labels: {dag_id: pgdt_verify}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_check_results}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(111600), labels: {dag_id: pgdt_pipeline}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_release_check}}
