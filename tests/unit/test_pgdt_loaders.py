@@ -248,6 +248,18 @@ def test_asset_names_refuse_anything_but_schema_table(loaders):
     assert loaders.asset_name("estimates.estimated_demand") == f"{schema}.estimated_demand"     # the pgdt name, as the warehouse names the schema
 
 
+def test_a_publication_database_table_is_named_by_the_same_function_and_never_meets_a_warehouse_name(loaders):
+    kpi = "pgdt_pub.scenario.scenario_result_kpi"
+    assert loaders.asset_name("scenario.scenario_result_kpi", database="pgdt_pub") == kpi == loaders.asset_name(kpi)
+    assert loaders.asset_uri(kpi) == "postgres://pgdt_pub:5432/pgdt_pub/scenario/scenario_result_kpi"
+    assert loaders.asset_uri("metadata.build_info", database="pgdt_pub") == "postgres://pgdt_pub:5432/pgdt_pub/metadata/build_info"
+    assert loaders.asset_name("metadata.build_info") == "metadata.build_info" != loaders.asset_name("metadata.build_info", database="pgdt_pub")
+    assert loaders.asset_name("estimates.x", database="pgdt_pub") == "pgdt_pub.estimates.x"     # the warehouse's schema rename is the warehouse's alone
+    for bad, database in (("pgdt_pub.a.b.c", None), ("a", "pgdt_pub"), ("a.b", "pgdt"), ("other.a.b", None)):
+        with pytest.raises(ValueError):
+            loaders.asset_uri(bad, database)
+
+
 def test_pgdt_dbt_is_fed_by_tables_the_loaders_write(loaders):
     written = {t for f in loaders.FAMILIES.values() for t in f.tables}
     assert set(loaders.DBT_FEEDS) <= written and loaders.FLOW in loaders.DBT_FEEDS

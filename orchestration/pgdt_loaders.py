@@ -3,10 +3,11 @@
 Not a DAG file (orchestration/, not dags/) and it imports no Airflow, like pgdt_pins.py: each family's DAG file, orchestration/dags/pgdt_load_<family>.py,
 builds its tasks from FAMILIES, and pgdt_dbt builds its asset schedule from DBT_FEEDS, so a table, a loader or a feed of dbt is written in one place.
 
-**Lineage.** A warehouse table is an Airflow asset named by asset_name and asset_uri, here and nowhere else: the loaders' outlets, pgdt_dbt's schedule,
-and the inlets and outlets of every other DAG's script tasks (SCRIPTS, through lineage(); estimate_run's plan reads engine_inputs()). The OpenLineage
-provider sends them to Marquez as datasets (RUNBOOK, "Lineage on ESI (Marquez)"), and tests/unit/test_dag_files.py fails on an asset whose table dbt's
-YAML does not declare.
+**Lineage.** A table of the warehouse, or of the publication database pgdt_pub (named pgdt_pub.schema.table, URI under PUB), is an Airflow asset named
+by asset_name and asset_uri, here and nowhere else: the loaders' outlets, pgdt_dbt's schedule, and the inlets and outlets of every other DAG's script
+tasks (SCRIPTS, through lineage(); estimate_run's plan reads engine_inputs(); scenario_run's steps read and write pgdt_pub). The OpenLineage provider
+sends them to Marquez as datasets (RUNBOOK, "Lineage on ESI (Marquez)"), and tests/unit/test_dag_files.py fails on an asset whose table dbt's YAML does
+not declare.
 
 **A family's DAG**, every day at CLOCK (15:00 Tokyo time) and by hand, from the clone at the release tag the deploy put it at (no task moves it):
 1. **due**: whether this run loads, from the publication cadence the catalogue records for the tables the family loads from its files
@@ -72,6 +73,10 @@ DUE_MINUTES = 5
 # the database dbt's profile connects to (DBT_DBNAME), so a loader's outlet and the dbt source that reads it are one OpenLineage dataset; the namespace
 # resolver of orchestration/lineage/openlineage.yml makes pgdt-db:5432 and dbt's 127.0.0.1:15432 one namespace.
 WAREHOUSE = f"postgres://pgdt-db:5432/{DBT_ENV['DBT_DBNAME']}"
+# The publication database likewise: its host is the Compose service and container name pgdt_pub (docker-compose.yml, service pgdt_pub;
+# docs/architecture/model.yaml, entry pub_db), on the server's own port, and its database is pgdt_pub (dbt/dbt_project.yml vars pub_target, lake_target).
+PUB_DATABASE = "pgdt_pub"
+PUB = f"postgres://pgdt_pub:5432/{PUB_DATABASE}"
 SOURCE_SCHEME = (
     "pgdt-source"  # a family's published files, as the loaders read them from the private data root
 )
@@ -83,6 +88,7 @@ CHECK_LOCK = (
 )
 CADENCE = "dt.ingest.cadence:main"
 TABLE = re.compile(r"[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*")
+PUB_TABLE = re.compile(rf"{PUB_DATABASE}\.([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*)")
 
 
 @dataclass(frozen=True)
@@ -543,8 +549,9 @@ DBT_FEEDS = {
 
 @dataclass(frozen=True)
 class Tables:
-    """The warehouse tables a script of a DAG task reads and writes: its asset inlets and outlets, each schema.table by its pgdt name (asset_name). Only
-    what dbt's YAML declares (a source or a model) can be named; a table it does not declare is left out until it does."""
+    """The tables a script of a DAG task reads and writes: its asset inlets and outlets, each a warehouse schema.table by its pgdt name, or a publication
+    database pgdt_pub.schema.table (asset_name). Only what dbt's YAML declares (a source or a model) can be named; a table it does not declare is left
+    out until it does."""
 
     reads: tuple[str, ...] = ()
     writes: tuple[str, ...] = ()
@@ -560,6 +567,7 @@ _ESTIMATE_INPUTS = (
     "public_data.flow_estimation_input",
     "public_data.pv_curtailment",
 )
+_RUN = "pgdt_pub.scenario.scenario_run"
 # What the scripts the DAGs run read and write in the warehouse, by the script (or module) as the task runs it; each DAG declares them through lineage().
 SCRIPTS = {
     "dt.training.p0_phantom_lf": Tables(
@@ -648,6 +656,33 @@ SCRIPTS = {
         reads=("canonical.demand", "canonical.flow", "canonical.node", "canonical.station_features")
     ),
     "dt/publish/freshness_rows.py": Tables(reads=("public_data.input_coverage",)),
+    # scenario_run's steps, in the publication database: the tables of the SQL constants of pddt_scenarios.job (RunStore) and pub_source
+    # (PubBaseCaseSource). plan also reads metadata.build_info, the published build its base case resolves to (PubBaseCaseSource.build).
+    "pddt_scenarios.job:plan_main": Tables(
+        reads=(_RUN, "pgdt_pub.metadata.build_info"), writes=(_RUN,)
+    ),
+    "pddt_scenarios.job:run_area_main": Tables(
+        reads=(
+            "pgdt_pub.pub.station_series",
+            "pgdt_pub.pub.station",
+            "pgdt_pub.metadata.build_info",
+        )
+    ),
+    "dt.publish.base_case_headroom:main": Tables(
+        reads=(
+            "pgdt_pub.metadata.build_info",
+            "pgdt_pub.metadata.build_definition",
+            "pgdt_pub.pub.station",
+            "pgdt_pub.pub_internal.station_internal",
+            "pgdt_pub.pub.station_series",
+        )
+    ),
+    # serve's dbt build on the lake target: it appends the run's served results in pgdt_pub (its inlets, the Iceberg results, are the DAG's)
+    "dbt build --select tag:scenario_lake": Tables(
+        writes=("pgdt_pub.scenario.scenario_result_kpi", "pgdt_pub.scenario.scenario_result_hourly")
+    ),
+    "pddt_scenarios.job:succeed_main": Tables(writes=(_RUN,)),
+    "pddt_scenarios.job:fail_main": Tables(writes=(_RUN,)),
 }
 
 DBT_DIR = pathlib.Path(__file__).resolve().parents[1] / "dbt"
@@ -696,24 +731,38 @@ def _estimates_schema():
     raise LookupError(f"dbt's YAML declares no source {ESTIMATES!r}")
 
 
-def asset_name(table):
-    """The asset's name: the warehouse table, schema.table, the estimates schema written by its pgdt name (ESTIMATES) and named as the warehouse names it.
-    Which tables exist is dbt's YAML (tests/unit/test_dag_files.py holds every asset to it)."""
+def asset_name(table, database=None):
+    """The asset's name: the warehouse table, schema.table, the estimates schema written by its pgdt name (ESTIMATES) and named as the warehouse names it;
+    or, with `database` PUB_DATABASE (or a name already pgdt_pub.schema.table), the publication database's table as pgdt_pub.schema.table, so it never
+    meets a warehouse name. Which tables exist is dbt's YAML (tests/unit/test_dag_files.py holds every asset to it)."""
+    if pub := PUB_TABLE.fullmatch(table):
+        table, database = pub.group(1), PUB_DATABASE
+    if database not in (None, PUB_DATABASE):
+        raise ValueError(
+            f"{database!r} is not a database an asset names: the warehouse (none) or {PUB_DATABASE}"
+        )
     if not TABLE.fullmatch(table):
-        raise ValueError(f"{table!r} is not a warehouse table, schema.table")
+        raise ValueError(f"{table!r} is not a table, schema.table")
+    if database:
+        return f"{PUB_DATABASE}.{table}"
     schema, _, name = table.partition(".")
     return f"{_estimates_schema()}.{name}" if schema == ESTIMATES else table
 
 
-def asset_uri(table):
-    """The asset's URI: the table in the warehouse, postgres://<host>:<port>/<database>/<schema>/<table>, the form Airflow's postgres provider takes and
-    converts into the OpenLineage dataset <database>.<schema>.<table> in the namespace postgres://<host>:<port>."""
-    schema, _, name = asset_name(table).partition(".")
-    return f"{WAREHOUSE}/{schema}/{name}"
+def asset_uri(table, database=None):
+    """The asset's URI: the table in its database, postgres://<host>:<port>/<database>/<schema>/<table> (WAREHOUSE or PUB), the form Airflow's postgres
+    provider takes and converts into the OpenLineage dataset <database>.<schema>.<table> in the namespace postgres://<host>:<port>."""
+    name = asset_name(table, database)
+    if pub := PUB_TABLE.fullmatch(name):
+        schema, _, rel = pub.group(1).partition(".")
+        return f"{PUB}/{schema}/{rel}"
+    schema, _, rel = name.partition(".")
+    return f"{WAREHOUSE}/{schema}/{rel}"
 
 
 def assets(asset, *tables):
-    """The warehouse tables as Airflow assets, built with the Asset class the DAG file passes in: a task's `inlets=` or `outlets=`."""
+    """The tables (warehouse schema.table, or pgdt_pub.schema.table) as Airflow assets, built with the Asset class the DAG file passes in: a task's
+    `inlets=` or `outlets=`."""
     return [asset(name=asset_name(t), uri=asset_uri(t)) for t in tables]
 
 

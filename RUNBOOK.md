@@ -1154,7 +1154,7 @@ project lead, after ESI has held 30 days of events).
 **Tracing a table or a model.**
 
 What reaches Marquez: every task run of a DAG that calls `pgdt_pins.enable(dag)` (the loaders, `pgdt_dbt`, `pgdt_pipeline`,
-`estimate_run`, `scenario_run`, `pgdt_check_results`, `pgdt_verify`), with the warehouse tables its script reads and writes as inputs and
+`estimate_run`, `scenario_run`, `pgdt_check_results`, `pgdt_verify`), with the warehouse (or, for `scenario_run`, publication database) tables its script reads and writes as inputs and
 outputs (Airflow assets, `orchestration/pgdt_loaders.py`: `asset_name`, `asset_uri`, `SCRIPTS`) and the run facet `pgdt_code_version`, the
 clone's commit and the repository (`orchestration/pgdt_pins.py`). A warehouse table is the dataset `<database>.<schema>.<table>` in the
 namespace `postgres://pgdt-db`, whoever names it: `orchestration/lineage/openlineage.yml` resolves the loaders' `pgdt-db:5432` and dbt's
@@ -1170,6 +1170,14 @@ namespace `postgres://pgdt-db`, whoever names it: `orchestration/lineage/openlin
   `curl -fsS http://127.0.0.1:15000/api/v1/jobs/runs/<openlineage_run_id>` for the Airflow task run that made it (`estimate_run.plan`, or
   `pgdt_pipeline.estimate`) and its inputs, the model's contracted inputs (`dbt_prod.substation_load_*`); its `pgdt_code_version` facet's
   commit equals the MLflow tag. Each input's own lineage is the first query above.
+- A scenario result, back to the published build it was screened on: a table of the publication database is the dataset
+  `pgdt_pub.<schema>.<table>` in the namespace `postgres://pgdt_pub:5432` (the same `asset_name` and `asset_uri`, with the database `pgdt_pub`).
+  `curl -fsS "http://127.0.0.1:15000/api/v1/lineage?nodeId=dataset:postgres://pgdt_pub:5432:pgdt_pub.scenario.scenario_result_kpi&depth=6"`
+  returns `scenario_run.serve`, whose dbt build on the lake target appended it, and serve's inputs, the Iceberg tables `scenario.scenario_result_kpi`
+  and `scenario.scenario_result_hourly`; their writer, `scenario_run.succeed`, closes the run, and upstream of it `scenario_run.run_area` read the
+  published build's `pub.station_series`, `pub.station` and `metadata.build_info` (`pddt_scenarios.pub_source`). Only `succeed` and
+  `base_case_headroom` record an event of an Iceberg asset, so an event still means a whole run. If the Iceberg tables do not appear as
+  datasets, the OpenLineage provider has no converter for `iceberg://`, and the trace stops at serve.
 
 ## Patching the platform's components (2026-11-06)
 

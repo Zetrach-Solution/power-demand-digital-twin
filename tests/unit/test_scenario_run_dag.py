@@ -86,7 +86,7 @@ def test_serve_builds_the_lake_target_through_the_one_dbt_task_with_no_dsn_in_an
     serve = tasks["serve"]
     cmd, env = serve.kw["bash_command"], serve.kw["env"]
     assert cmd.endswith(f'"{pins.DBT}" build --select tag:scenario_lake --target lake') and cmd.count("--target") == 1
-    assert {k: v for k, v in serve.kw.items() if k not in ("env", "trigger_rule")} == {
+    assert {k: v for k, v in serve.kw.items() if k not in ("env", "trigger_rule", "inlets", "outlets")} == {
         k: v for k, v in pins.dbt_task("serve", "build --select tag:scenario_lake", 15, target="lake").items() if k not in ("env", "task_id")}
     assert serve.kw["trigger_rule"] == "none_failed_min_one_success" and serve.kw["pool"] == pins.POOL and _gaps(serve, pins) == ()
     # the DSN is read from its file inside the task's shell, before dbt starts; the warehouse's lock and password are not the lake's
@@ -164,11 +164,42 @@ def test_succeed_declares_the_two_result_tables_and_runs_when_no_area_failed(mon
     tasks, _ = _load(monkeypatch)
     succeed = tasks["succeed"]
     assert succeed.kw["trigger_rule"] == "none_failed_min_one_success"     # a spec with no station: run_area is skipped, and the run still succeeds
-    assert [(a.name, a.uri) for a in succeed.kw["outlets"]] == [
+    assert [(a.name, a.uri) for a in succeed.kw["outlets"] if a.uri.startswith("iceberg://")] == [
         ("scenario.scenario_result_hourly", "iceberg://scenario/scenario_result_hourly"),
         ("scenario.scenario_result_kpi", "iceberg://scenario/scenario_result_kpi"),
     ]
-    assert all("outlets" not in t.kw for name, t in tasks.items() if name not in ("succeed", "base_case_headroom"))
+    # an event of an Iceberg result means a whole run: succeed and base_case_headroom alone write one
+    assert all(not any(a.uri.startswith("iceberg://") for a in t.kw.get("outlets", ())) for name, t in tasks.items()
+               if name not in ("succeed", "base_case_headroom"))
+
+
+PUB = "postgres://pgdt_pub:5432/pgdt_pub"
+ICEBERG = {"kpi": ("scenario.scenario_result_kpi", "iceberg://scenario/scenario_result_kpi"),
+           "hourly": ("scenario.scenario_result_hourly", "iceberg://scenario/scenario_result_hourly")}
+
+
+def _pub(*tables):
+    return [(f"pgdt_pub.{t}", f"{PUB}/{t.replace('.', '/')}") for t in tables]
+
+
+def test_each_task_declares_the_publication_database_tables_it_reads_and_writes(monkeypatch):
+    """#2049: a served result traces in Marquez through serve and the Iceberg results to run_area and the published build it read."""
+    tasks, _ = _load(monkeypatch)
+    run = _pub("scenario.scenario_run")
+    expected = {
+        "plan": (run + _pub("metadata.build_info"), run),     # PubBaseCaseSource.build: the base case's published build
+        "run_area": (_pub("pub.station_series", "pub.station", "metadata.build_info"), []),
+        "base_case_headroom": (_pub("metadata.build_info", "metadata.build_definition", "pub.station", "pub_internal.station_internal",
+                                    "pub.station_series"),
+                               [("scenario.base_case_headroom", "iceberg://scenario/base_case_headroom")]),
+        "serve": ([ICEBERG["hourly"], ICEBERG["kpi"]], _pub("scenario.scenario_result_kpi", "scenario.scenario_result_hourly")),
+        "succeed": ([], run + [ICEBERG["hourly"], ICEBERG["kpi"]]),
+        "fail": ([], run),
+        "tier": ([], []), "areas": ([], []), "kpi_snapshot": ([], []),
+    }
+    found = {name: ([(a.name, a.uri) for a in t.kw.get("inlets", ())], [(a.name, a.uri) for a in t.kw.get("outlets", ())])
+             for name, t in tasks.items()}
+    assert found == expected
 
 
 def test_fail_runs_when_any_step_failed(monkeypatch):
