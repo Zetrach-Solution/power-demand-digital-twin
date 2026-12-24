@@ -169,10 +169,10 @@ def test_a_load_spec_without_a_shape_keeps_its_hash():
 
 def test_every_spec_of_the_shared_fixtures_keeps_its_hash():
     # The digest of the hashes of every accepted spec in tests/fixtures/scenario_*_cases.json, computed before the custom profile existed;
-    # the cases with a storage operating schedule (#1968) came after it and are the only ones left out.
-    every = fixture_specs()
-    specs = [s for s in every if b"schedule_kw" not in canonical_json(s)]
-    assert len(specs) == 27 and len(every) > len(specs)
+    # the cases of a storage operating schedule (#1968), named so, came after it and are the only ones left out.
+    specs = fixture_specs(without="schedule")
+    assert len(specs) == 27 and len(fixture_specs()) > len(specs)
+    assert sum(b"schedule_kw" in canonical_json(s) for s in fixture_specs()) == 4
     assert not any(b"shape_kw" in canonical_json(s) for s in specs)
     digest = hashlib.sha256(" ".join(spec_hash(s) for s in specs).encode()).hexdigest()
     assert digest == "94c3572e71b864aa2bc009081f8ce7d768ad2ee526774dcc7492efa7f28ff2ff"

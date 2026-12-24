@@ -823,6 +823,7 @@ EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {bu
                "Footer, caveat": "Estimates by this project.", "Series export, terms": "For the member's own use.",
                "What-if, connection": "Connection", "What-if, connection, firm": "Firm", "What-if, connection, flexible": "Flexible",
                "What-if, connection, share": "Non-firm share (%)", scenario_export.FIRST_RUN: "First run {hash}.", scenario_export.SECOND_RUN: "Second run {hash}.",
+               "What-if, dispatch": "Dispatch", **{row: f"dispatch {mode}" for mode, row in scenario_export.DISPATCH_ROW.items()},
                **{f"What-if, kpi, {k}": f"label {k}" for k in scenario_export.PART_ORDER},
                **{row: f"label pv {k}" for k, row in scenario_export.PV_ROWS.items()}, **{row: f"label {k}" for k, row in scenario_export.CONNECTION_KPIS.items()},
                scenario_export.ORDER_ROW: "In the table's order, by {kpi}.", scenario_export.SCOPE: "{counted} of {n} counted.",
@@ -1434,7 +1435,8 @@ def test_the_file_pairs_the_kpis_as_the_tab_does_on_the_shared_cases():
                                                ("load then PV", ("load", "pv")), ("a flexible load", ("flexible",)), ("a firm load alone", ("load",)),
                                                ("two loads, firm then flexible", ("half", "half flexible")), ("a PV alone", ("pv",)),
                                                ("a PV with storage", ("pv", "storage")), ("a load with storage", ("load", "storage")),
-                                               ("a PV then a capture store", ("pv", "capture"))])
+                                               ("a PV then a capture store", ("pv", "capture")), ("a schedule store alone", ("schedule",)),
+                                               ("a PV then the same schedule store", ("pv", "schedule"))])
 def test_the_combined_cases_are_the_engines_own_figures_on_its_hand_built_station(name_start, kinds):
     from test_scenario_engine import _spec, _station
 
@@ -1442,9 +1444,12 @@ def test_the_combined_cases_are_the_engines_own_figures_on_its_hand_built_statio
     from pddt_scenarios.d2_added_load import AddLoad
     from pddt_scenarios.d3_added_storage import AddStorage
     from pddt_scenarios.engine import run
+    from tests.unit.scenario_strategies import tile_day
 
+    plan = tile_day([0.0] * 11 + [1.0] * 3 + [0.0] * 4 + [-1.0] * 3 + [0.0] * 3).tolist()   # the schedule cases' plan, as their names give it
     part = {"pv": AddPV(station_id="S1", size_kw=150), "storage": AddStorage(station_id="S1", power_kw=30, duration_h=2),
             "capture": AddStorage(station_id="S1", power_kw=30, duration_h=2, dispatch="capture"),
+            "schedule": AddStorage(station_id="S1", power_kw=30, duration_h=2, dispatch="schedule", schedule_kw=plan),
             "load": AddLoad(station_id="S1", size_kw=60), "flexible": AddLoad(station_id="S1", size_kw=60, connection="flexible"),
             "half": AddLoad(station_id="S1", size_kw=30), "half flexible": AddLoad(station_id="S1", size_kw=30, connection="flexible")}
     kpis = run(_station(), _spec(*(part[k] for k in kinds))).kpis
@@ -1587,6 +1592,24 @@ def test_a_capture_runs_files_carry_its_captured_energy_and_share_after_its_stor
     _, plain = _connection_file("two parts, PV then storage", "csv")
     assert not any("captured" in r[3] for r in plain)
     assert not any("captured" in k for k in _connection_file("two parts, PV then storage", "geojson"))
+
+
+def test_a_schedule_runs_files_carry_its_clipped_energy_and_name_every_stores_dispatch():
+    """#1968: a schedule store's clipped energy is the last station row of a run of one part and its last part row in a combined one; the header names
+    each store's dispatch, the default one too; a run without a schedule has no such row."""
+    notes, lines = _connection_file("a schedule store alone", "csv")
+    assert notes[1:3] == ["# Project as entered: Storage at S1, 30 kW.", "# Dispatch: dispatch schedule"]
+    assert lines[-1][3:] == ["schedule_clipped_energy_kwh", "label schedule_clipped_energy_kwh", "", "21900", ""]
+    props = _connection_file("a schedule store alone", "geojson")
+    assert props["schedule_clipped_energy_kwh.with_project"] == 21900 and props["schedule_clipped_energy_kwh.without_project"] is None
+    _, combined = _connection_file("a PV then the same schedule store", "csv")
+    assert [r[3:5] for r in combined][-1] == ["part2.schedule_clipped_energy_kwh", "Part 2, Storage: label schedule_clipped_energy_kwh"]
+    notes, plain = _connection_file("a PV then a capture store", "csv")
+    assert notes[1:3] == ["# Project as entered: Added PV at S1, 150 kW.", "# Project as entered: Storage at S1, 30 kW."]
+    assert notes[3] == "# Dispatch: dispatch capture"
+    assert not any("schedule" in r[3] for r in plain)
+    notes, _ = _connection_file("a load with storage", "csv")
+    assert "# Dispatch: dispatch reverse_flow" in notes   # the API leaves the default unwritten; the header names it
 
 
 @pytest.mark.parametrize("name_start, kind, label", [("a PV with storage", "Added PV", "label pv storage_backed_firm_size_kw"),
@@ -1879,6 +1902,27 @@ def test_a_load_with_a_custom_profile_of_a_whole_year_is_accepted_and_stored_wit
     assert store.calls[0][3]["modifications"][0]["shape_kw"] == SHAPE
 
 
+STORE = {"type": "add_storage", "station_id": "A/1", "power_kw": 500, "duration_h": 2}
+PLAN = (np.random.default_rng(1968).uniform(-1000, 1000, HOURS_FY2024)).tolist()   # a whole year's charge and discharge, about 175 kB of JSON
+
+
+def test_a_store_with_a_schedule_of_a_whole_year_is_accepted_and_stored_with_it(tmp_path, audit):
+    store, airflow = FakeStore(), FakeAirflow()
+    body = {**SPEC, "modifications": [{**STORE, "dispatch": "schedule", "schedule_kw": PLAN}]}
+    assert len(json.dumps(body)) > 100_000
+    got = post(write_app(tmp_path, store, airflow), body)
+    assert got["status"] == 202 and json.loads(got["body"])["spec_hash"] == spec_hash(ScenarioSpec.model_validate(body))
+    assert store.calls[0][3]["modifications"][0]["schedule_kw"] == PLAN
+
+
+def test_a_schedules_refused_hour_is_named_by_its_pointer(tmp_path, audit):
+    plan = [*PLAN[:17], 1e9, *PLAN[18:]]
+    found, _ = problem(tmp_path, {**SPEC, "modifications": [{**STORE, "dispatch": "schedule", "schedule_kw": plan}]})
+    assert [p for p, _ in found] == ["/modifications/0/schedule_kw/17"]
+    found, _ = problem(tmp_path, {**SPEC, "modifications": [{**STORE, "dispatch": "schedule", "schedule_kw": PLAN[:-24]}]})
+    assert len(found) == 1 and "storage operating schedule" in found[0][1]
+
+
 def test_the_same_spec_again_and_with_a_default_written_out_is_the_same_run_and_the_trigger_is_idempotent(tmp_path, audit):
     store, airflow = FakeStore(), FakeAirflow()
     app = write_app(tmp_path, store, airflow)
@@ -1958,6 +2002,11 @@ def _over_the_cost_cap():
     {**SPEC, "modifications": [{**LOAD, "profile": "custom", "shape_kw": SHAPE + SHAPE[:24]}]},
     {**SPEC, "modifications": [{**LOAD, "profile": "custom"}]},
     {**SPEC, "modifications": [{**LOAD, "profile": "flat", "shape_kw": SHAPE}]},
+    # a storage operating schedule (#1968): without its plan, a plan with another dispatch, of zeros, or of another length
+    {**SPEC, "modifications": [{**STORE, "dispatch": "schedule"}]},
+    {**SPEC, "modifications": [{**STORE, "schedule_kw": PLAN}]},
+    {**SPEC, "modifications": [{**STORE, "dispatch": "schedule", "schedule_kw": [0.0] * HOURS_FY2024}]},
+    {**SPEC, "modifications": [{**STORE, "dispatch": "schedule", "schedule_kw": PLAN + PLAN[:24]}]},
     # a repeated member name (I-JSON, RFC 7493 §2.3), nested and at the top
     b'{"base_case": {"model_name": "estimate", "weather_year": 2024}, "modifications": '
     b'[{"type": "add_pv", "station_id": "A/1", "size_kw": 0, "size_kw": 500}]}',
