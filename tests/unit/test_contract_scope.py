@@ -392,6 +392,16 @@ def test_a_change_to_pipelines_dt_api_or_pyproject_alone_selects_the_import_cont
         assert (needed is None and module == "pyproject.toml") or "tests/unit/test_import_contracts.py" in (needed or []), (module, needed)
 
 
+def test_a_front_end_change_selects_the_tests_that_read_what_the_web_image_builds(tmp_path):
+    """#2074: a change under web/src is named by no test, but it can break the image's `tsc -p` (#1970): the tests that name the build command check its inputs."""
+    root = _tree(tmp_path)
+    (root / "tests" / "unit" / "test_image.py").write_text('CMD = "npm run ' + 'build"\n', encoding="utf-8")       # split, so this file does not name it itself
+    assert cs.tests_needed(["web/src/a.ts"], root) == cs.tests_needed(["docs/product/copy/x.yml"], root) == ["tests/unit/test_image.py"]
+    assert cs.tests_needed(["docs/a.md"], root) == []
+    naming = sorted(t.relative_to(REPO).as_posix() for t in (REPO / "tests").rglob("test_*.py") if "npm run " + "build" in t.read_text(encoding="utf-8"))
+    assert naming == ["tests/unit/test_web_image.py"]                 # the one file the rule adds to a web/ change (tests_scope on the whole repository takes ~10 s)
+
+
 def test_a_test_file_that_changed_is_selected_and_a_package_init_reaches_its_importers(tmp_path):
     root = _tree(tmp_path)
     assert cs.tests_needed(["tests/unit/test_unrelated.py"], root) == ["tests/unit/test_unrelated.py"]

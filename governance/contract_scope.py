@@ -233,7 +233,8 @@ def tests_scope(paths, root=None):
     they could not be read (None); or when an import closure reports `*unreadable*`. Otherwise a test file is selected when it changed itself, when the import closure of
     its imports (resolved as the suite's sys.path does: import_roots, and its own folder) holds a changed file, or when its text names a changed file by path or by dotted
     module name, or by its file name in quotes (`ROOT / "governance" / "x.py"`): a test that reads a module as text. A module of one of import-linter's
-    `root_packages` (pyproject.toml; its folder found under import_roots, so under a `src` folder too) also selects the tests that name `lint-imports`. A file that is not
+    `root_packages` (pyproject.toml; its folder found under import_roots, so under a `src` folder too) also selects the tests that name `lint-imports`, and a path under
+    FRONT_END_PREFIXES the tests that name `npm run build` (they read what the web image builds, test_web_image.py: #2074). A file that is not
     Python selects the tests that name it by path or by file name in quotes, or name its folder in quotes (a test that globs `.github/workflows`). No stored state."""
     root = pathlib.Path(root) if root else pathlib.Path(__file__).resolve().parent.parent
     if not paths:
@@ -257,7 +258,7 @@ def tests_scope(paths, root=None):
     needles = []
     for p in changed:
         name = p.rsplit("/", 1)[-1]
-        needles += [p, f'"{name}"', f"'{name}'"]
+        needles += [p, f'"{name}"', f"'{name}'"] + (["npm run build"] if p.startswith(FRONT_END_PREFIXES) else [])
         if p.endswith(".py"):
             needles.append(p[:-3].removesuffix("/__init__").replace("/", "."))
             if p.startswith(linted):
@@ -449,7 +450,6 @@ def main(argv=None):
     """`contract_scope.py --needs-db-job` (the database job), `--needs-front-end` (gates.yml's `web` job) or `--needs-e2e` (e2e.yml's end-to-end shards): prints `true`
     or `false`, read from the JSON list of changed files in $CHANGED_FILES_JSON (what a workflow's `changes` step hands it). Anything it cannot read, and an empty list,
     answers `true`: when in doubt, the job runs."""
-    import json
     import os
     import sys
     argv = list(sys.argv[1:] if argv is None else argv)

@@ -1,14 +1,20 @@
 """The web image's Dockerfile (Zetrach-Solution/power-grid-dt-history#1649): what must hold for one image to serve every origin and to build without reaching anywhere but the pinned registries.
 Nothing here runs docker: the glyph preparation script runs against a stub of it. The build itself was run and its result is in the pull request that added the file."""
+import fnmatch
+import json
 import os
 import pathlib
 import re
 import shutil
 import subprocess
+import sys
 
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "governance"))
+import contract_scope  # noqa: E402
+
 DOCKERFILE = (REPO / "conf" / "gateway" / "Dockerfile.web").read_text(encoding="utf-8")
 PREPARE = (REPO / "conf" / "gateway" / "prepare_glyphs.sh").read_text(encoding="utf-8")
 IGNORE = (REPO / "conf" / "gateway" / "Dockerfile.web.dockerignore").read_text(encoding="utf-8").splitlines()
@@ -119,3 +125,145 @@ def test_on_rootful_linux_docker_the_glyph_container_runs_as_the_invoking_user(t
 def test_where_the_daemon_already_maps_ownership_to_the_user_the_glyph_container_takes_no_user(tmp_path, uname, security):
     argv = run_prepare(tmp_path, uname, security)
     assert argv[:3] == ["run", "--rm", "-v"] and "--user" not in argv
+
+
+# The build's inputs (#2074). `npm run build` type-checks every file its tsconfig includes and every file those reach, excluded or not; on 2026-12-24 three What-if tests
+# importing tests/fixtures/ broke the image build after every pull request check had passed (#1970). Read statically, by TypeScript's resolution rules (`extends`,
+# `include`, `exclude`, `paths`) and BuildKit's .dockerignore matching: no docker, no node.
+COMPILED = (".ts", ".tsx", ".mts", ".cts")                                  # what `include` picks up without allowJs
+RESOLVED = (".ts", ".tsx", ".d.ts", ".mts", ".js", ".mjs", ".json")         # the extensions a specifier without one is tried with, then /index.*
+SPECIFIER = re.compile(r"""\b(?:import|export)\s[^'";]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(?\s*['"]([^'"]+)['"]""")
+
+
+def tsconfig(path):
+    """include and exclude (each with the folder it is relative to), the `paths` base and `paths` of a tsconfig, `extends` followed; a key of the child replaces the parent's."""
+    cfg = json.loads(path.read_text(encoding="utf-8"))
+    out = tsconfig((path.parent / cfg["extends"]).resolve()) if "extends" in cfg else {"include": (path.parent, ["**/*"]), "base": path.parent}
+    out.update({key: (path.parent, cfg[key]) for key in ("include", "exclude") if key in cfg})
+    opts = cfg.get("compilerOptions", {})
+    if "baseUrl" in opts or "paths" in opts:
+        out["base"] = (path.parent / opts.get("baseUrl", ".")).resolve()
+    out["paths"] = opts.get("paths", out.get("paths", {}))
+    return out
+
+
+def resolve(spec, importer, cfg):
+    """The file a module specifier names, or None for one the image's `npm ci` provides (a package, a `virtual:` id). A relative one that names no file comes back as is."""
+    spec = spec.split("?", 1)[0]
+    if spec.startswith(("./", "../")):
+        cands = [importer.parent / spec]
+    else:
+        cands = [cfg["base"] / t.replace("*", spec[len(k) - 1:], 1) for k, ts in cfg["paths"].items() if k.endswith("*") and spec.startswith(k[:-1]) for t in ts]
+    for c in cands:
+        js = [c.with_suffix(e) for e in (".ts", ".tsx", ".mts")] if c.suffix in (".js", ".mjs") else []
+        for f in [c, *(c.with_name(c.name + e) for e in RESOLVED), *(c / ("index" + e) for e in RESOLVED), *js]:
+            if f.is_file():
+                return f.resolve()
+    return cands[0] if cands else None
+
+
+def build_inputs(root, entry=None):
+    """({repository-relative path: (importer, specifier), or None for a file the tsconfig includes}, [specifiers that resolve to no file]): what `tsc -p <entry>` in
+    `scripts.build` of web/package.json reads. `entry`, a tsconfig relative to web/, replaces the one the script names."""
+    web = root / "web"
+    if entry is None:
+        m = re.search(r"\btsc\b[^&|;]*?\s-p\s+(\S+)", json.loads((web / "package.json").read_text(encoding="utf-8"))["scripts"]["build"])
+        assert m, "scripts.build of web/package.json runs no `tsc -p <tsconfig>`: the build's type-checked files cannot be read"
+        entry = m.group(1)
+    cfg = tsconfig((web / entry).resolve())
+    (inc_dir, include), (exc_dir, exclude) = cfg["include"], cfg.get("exclude", (web, []))
+
+    def excluded(f):
+        rel = f.relative_to(exc_dir).as_posix() if f.is_relative_to(exc_dir) else ""
+        return "node_modules" in f.parts or any(fnmatch.fnmatchcase(rel, p) or fnmatch.fnmatchcase(rel, p.removeprefix("**/")) or rel.startswith(p.rstrip("/") + "/") for p in exclude)
+
+    found = set()
+    for pat in include:
+        p = inc_dir / pat
+        found |= {f.resolve() for f in ([p] if p.is_file() else p.rglob("*") if p.is_dir() else inc_dir.glob(pat)) if f.is_file() and f.name.endswith(COMPILED)}
+    reached = {f: None for f in sorted(found) if not excluded(f)}
+    work, missing = list(reached), []
+    while work:
+        f = work.pop()
+        if not f.name.endswith(COMPILED + (".js", ".mjs")):
+            continue
+        for m in SPECIFIER.finditer(f.read_text(encoding="utf-8")):
+            spec = m.group(1) or m.group(2)
+            target = None if spec.startswith("virtual:") else resolve(spec, f, cfg)
+            if target is None:
+                continue
+            if not target.is_file():
+                missing.append(f"{f.relative_to(root).as_posix()} imports {spec!r}, which resolves to no file")
+            elif target not in reached:
+                reached[target] = (f, spec)
+                work.append(target)
+    return {f.relative_to(root).as_posix() if f.is_relative_to(root) else f.as_posix(): why for f, why in reached.items()}, missing
+
+
+def ignored(rel, patterns):
+    """True when a .dockerignore pattern (BuildKit's matching: `**` any folders, `*` within one, a matched folder takes its contents, `!` re-includes) leaves `rel` out."""
+    hit, parts = False, rel.split("/")
+    for pat in (p.strip() for p in patterns):
+        if pat and not pat.startswith("#"):
+            rx = re.escape(pat.lstrip("!").strip("/")).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
+            if any(re.fullmatch(rx, "/".join(parts[:i])) for i in range(1, len(parts) + 1)):
+                hit = not pat.startswith("!")
+    return hit
+
+
+def outside_the_image(root, entry=None, extra=()):
+    """The build inputs (build_inputs, and `extra`: the Python the build runs) that the build stage of conf/gateway/Dockerfile.web does not copy, one message each."""
+    dockerfile = (root / "conf" / "gateway" / "Dockerfile.web").read_text(encoding="utf-8")
+    ignore = (root / "conf" / "gateway" / "Dockerfile.web.dockerignore").read_text(encoding="utf-8").splitlines()
+    stage = re.search(r"^FROM \S+ AS build\n(.*?)(?=^FROM |\Z)", dockerfile, re.M | re.S).group(1)
+    sources = [s.rstrip("/") for line in re.findall(r"^COPY (?!--from)(.+)$", stage, re.M) for s in line.split()[:-1] if not s.startswith("--")]
+    files, problems = build_inputs(root, entry)
+    files.update({f: None for f in extra if f not in files})
+    for f, why in sorted(files.items()):
+        if ignored(f, ignore) or not any(f == s or f.startswith(s + "/") for s in sources):
+            problems.append((f"{why[0].relative_to(root).as_posix()} imports {why[1]!r}: " if why else "") + f"{f} is a build input that Dockerfile.web does not copy")
+    return problems
+
+
+def test_every_file_npm_run_build_compiles_or_imports_is_copied_into_the_build_stage():
+    python = contract_scope.front_end_inputs(REPO)
+    assert "*unreadable*" not in python
+    assert outside_the_image(REPO, extra=python) == []
+
+
+def test_the_full_tsconfig_would_have_caught_the_fixture_imports_of_1970():
+    problems = outside_the_image(REPO, entry="tsconfig.json")
+    assert len(problems) == 3 and all(re.search(r"imports '\.\./\.\./\.\./\.\./tests/fixtures/scenario_\w+\.json': tests/fixtures/", p) for p in problems), problems
+
+
+def _web(tmp_path, files):
+    """A repository with a web/ the image copies whole, web/tsconfig.build.json as the repository's, and `files`."""
+    tree = {"conf/gateway/Dockerfile.web": "FROM node AS build\nCOPY web/ web/\n", "conf/gateway/Dockerfile.web.dockerignore": "**/node_modules\n",
+            "web/package.json": '{"scripts": {"build": "tsc -p tsconfig.build.json --noEmit && vite build"}}',
+            "web/tsconfig.json": '{"compilerOptions": {"baseUrl": ".", "paths": {"@/*": ["src/*"]}}, "include": ["src"]}',
+            "web/tsconfig.build.json": '{"extends": "./tsconfig.json", "include": ["src"], "exclude": ["**/*.test.ts"]}', "tests/fixtures/x.json": "{}", **files}
+    for f, text in tree.items():
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text(text, encoding="utf-8")
+    return tmp_path
+
+
+def test_an_app_file_importing_a_fixture_outside_the_context_fails_and_names_the_path(tmp_path):
+    problems = outside_the_image(_web(tmp_path, {"web/src/regions/a.ts": 'import x from "../../../tests/fixtures/x.json";\n'}))
+    assert problems == ["web/src/regions/a.ts imports '../../../tests/fixtures/x.json': tests/fixtures/x.json is a build input that Dockerfile.web does not copy"]
+
+
+def test_an_excluded_test_importing_the_fixture_passes_but_an_app_file_reaching_it_through_one_fails(tmp_path):
+    root = _web(tmp_path, {"web/src/a.test.ts": 'import x from "../../tests/fixtures/x.json";\n', "web/src/a.ts": "export const a = 1;\n"})
+    assert outside_the_image(root) == []
+    (root / "web" / "src" / "a.ts").write_text('export { x } from "./a.test";\n', encoding="utf-8")
+    assert [p.split(":")[1].strip() for p in outside_the_image(root)] == ["tests/fixtures/x.json is a build input that Dockerfile.web does not copy"]
+
+
+def test_the_alias_and_a_raw_query_resolve_and_a_relative_specifier_that_names_no_file_fails(tmp_path):
+    root = _web(tmp_path, {"web/src/a.ts": 'import t from "@/b.txt?raw";\nimport { c } from "@/c";\nimport "react";\n', "web/src/b.txt": "x",
+                           "web/src/c/index.ts": 'export * from "./gone";\n', "web/package.json": '{"scripts": {"build": "vite build"}}'})
+    with pytest.raises(AssertionError, match="no `tsc -p"):
+        build_inputs(root)
+    files, missing = build_inputs(root, "tsconfig.build.json")
+    assert {"web/src/b.txt", "web/src/c/index.ts"} <= set(files) and missing == ["web/src/c/index.ts imports './gone', which resolves to no file"]
