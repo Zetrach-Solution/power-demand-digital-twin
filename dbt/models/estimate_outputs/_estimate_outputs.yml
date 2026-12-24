@@ -104,8 +104,10 @@ models:
             combination_of_columns: [run_id, utility]
           description: "(run_id, utility) is the key: one row per run and area. Any row returned is a key held by more than one row."
       # Harm prevented: a run whose totals of an area move far from the runs before it (a lost area, a PV scale gone wrong, reverse-flow hours that
-      # vanish) passes every invariant above; this test warns, with the band computed from past runs and never a fixed percentage.
+      # vanish) passes every invariant above; this test warns, with the band computed from past runs and never a fixed percentage. A warning
+      # is a ticket under this name (#2019: estimate_run's check_outputs, the alert PgdtDbtTestWarned).
       - elementary.all_columns_anomalies:
+          name: estimate_run_area_totals_within_past_runs
           description: "Each area's annual total demand, PV, net flow, station count and reverse-flow hours against the runs before it (elementary's anomaly band): warns when this run's value is outside it."
           arguments:
             timestamp_column: recorded_at

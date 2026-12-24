@@ -19,6 +19,9 @@ freshness on input_coverage (`pgdt_verify`, task source_freshness, daily); a new
 `--report-sources <sources.json>` (#1816) is that task's second step: it reports each errored partition of dbt's result file to the metrics store as one gauge,
 `pgdt.source_stale.<source>.<table>.<utility>.<period>`, which conf/observability/statsd-mapping.yml maps and the rule PgdtSourceStale turns into one issue per source.
 dbt stays the judge; `report()` only names the partitions behind its verdict (see its docstring).
+
+`--report-warnings <run_results.json> --dag <id>` (#2019) does the same for a DAG's dbt tests: each `warn` result is one gauge,
+`pgdt.dbt_test_warned.<dag_id>.<test>`, which the rule PgdtDbtTestWarned turns into one issue per DAG (`report_warnings()`).
 """
 
 import datetime
@@ -404,6 +407,52 @@ def report(path, read, send, now=None, files=SOURCE_FILES):
     return 1 if faults else 0
 
 
+# A dbt test of severity warn (#2019): dag_id and the test's name, statsd-mapping.yml's pgdt_dbt_test_warned. A blocking result fails the task.
+WARNED = "pgdt.dbt_test_warned.{}.{}"
+BLOCKING = ("fail", "error", "runtime error")
+
+
+def warned_gauge(dag_id, unique_id):
+    """The gauge of one warned test: its name is the third part of `unique_id` (test.<package>.<name>.<hash>). ReportError when a label is not LABEL."""
+    parts = str(unique_id).split(".")
+    labels = (dag_id, parts[2] if len(parts) > 2 else "")
+    if not all(LABEL.fullmatch(str(p)) for p in labels):
+        raise ReportError(f"a label of {labels} (from {unique_id}) is not [A-Za-z0-9_-]+")
+    return WARNED.format(*labels)
+
+
+def report_warnings(path, dag_id, send, now=None):
+    """The exit code of a dbt task's `then`: dbt's run_results.json at `path`, each `warn` result sent as one gauge through `send(name)`. A warn is the
+    store's alert, never a red task: 0. 1 when a result is fail, error or runtime error (after the warns are sent), so a blocking test still fails the
+    task; and 1 for a pipeline fault: the file missing, unreadable or older than STALE_AFTER, or a label that is not LABEL."""
+    now = now or datetime.datetime.now(datetime.UTC)
+    try:
+        doc = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+        generated = _aware(doc["metadata"]["generated_at"], f"{path}: generated_at")
+        if now - generated > STALE_AFTER:
+            raise ReportError(
+                f"{path} was written at {generated:%Y-%m-%d %H:%M} UTC: an earlier run's, not this one's"
+            )
+        results = doc["results"]
+        gauges = [
+            warned_gauge(dag_id, r.get("unique_id")) for r in results if r.get("status") == "warn"
+        ]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ReportError) as e:
+        print(f"the warning report failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return 1
+    for name in gauges:
+        send(name)
+        print(f"warned: {name}")
+    blocking = [r for r in results if r.get("status") in BLOCKING]
+    for r in blocking:
+        print(
+            f"{r.get('unique_id')}: {r.get('status')}: {str(r.get('message') or '')[:300]}",
+            file=sys.stderr,
+        )
+    print(f"{len(gauges)} warned and {len(blocking)} blocking of {len(results)} results")
+    return 1 if blocking else 0
+
+
 def dbt_reader(target):
     """`read(statement)` as `target` of dbt/profiles.yml logs in (the prod target's dbt_runner in pgdt_verify), through dt/db's driver route: the profile is
     rendered from this environment as dbt renders it (its env_var calls), its host, port, database and user become DT_DSN and its password PGPASSWORD, both of
@@ -455,7 +504,8 @@ def main(argv=None):
     """`python dt/publish/freshness_rows.py --results-jsonl PATH [--run-id R]`: the freshness rows as check-result rows (dt/publish/check_result.py), one per utility, written to a
     JSON lines file that db/pub/load_check_results.py appends to the check-result table. Reads the database as the default read-only role and writes the one file; nothing else.
     It writes every row first, then names each `fail` row's area and detail on stderr and returns check_result.exit_code(): 1 when a row is `fail`, so the run is red.
-    `--report-sources PATH --dbt-target T` instead reports dbt's freshness results (`report()`), reading as dbt's target T logs in."""
+    `--report-sources PATH --dbt-target T` instead reports dbt's freshness results (`report()`), reading as dbt's target T logs in.
+    `--report-warnings PATH --dag ID` reports the warned tests of dbt's run_results.json (`report_warnings()`)."""
     import argparse
 
     from dt.publish import check_result
@@ -464,9 +514,20 @@ def main(argv=None):
     what = ap.add_mutually_exclusive_group(required=True)
     what.add_argument("--results-jsonl")
     what.add_argument("--report-sources")
+    what.add_argument("--report-warnings")
     ap.add_argument("--dbt-target", default=None)
+    ap.add_argument("--dag", default=None)
     ap.add_argument("--run-id", default=None)
     args = ap.parse_args(argv)
+    if args.report_warnings:
+        if not args.dag:
+            ap.error("--report-warnings needs --dag, the DAG whose dbt tests warned")
+        try:
+            send = statsd_sender()
+        except ReportError as e:
+            print(f"the warning report failed: {e}", file=sys.stderr)
+            return 1
+        return report_warnings(args.report_warnings, args.dag, send)
     if args.report_sources:
         if not args.dbt_target:
             ap.error(
