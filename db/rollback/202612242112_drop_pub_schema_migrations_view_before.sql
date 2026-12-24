@@ -1,8 +1,8 @@
--- Reversal of migrate_pub_202612242111: pgdt_pub's view metadata.schema_migrations again, with its INSTEAD OF DELETE trigger and function.
+-- Reversal of migrate_pub_202612242112: pgdt_pub's view metadata.schema_migrations again, with its INSTEAD OF DELETE trigger and function.
 --
 -- What it does: creates the view, its comment, the function metadata.schema_migrations_delete() and the trigger schema_migrations_delete with the
 -- text of db/pub/migrate_pub_012_schema_migrations_view.sql (steps 4 and 5), as pub_owner, which owns them as migrate_pub_012 made them; then deletes
--- Flyway's history row for 202612242111. metadata.schema_migrations_before_flyway was never dropped, and pub_owner kept SELECT on Flyway's history,
+-- Flyway's history row for 202612242112. metadata.schema_migrations_before_flyway was never dropped, and pub_owner kept SELECT on Flyway's history,
 -- so nothing else comes back.
 --
 -- Order. Revert the pull request of #2011 first: it brings back the readers of the view (db/pub/apply_pub.py's applied() and its callers).
@@ -12,7 +12,7 @@
 DO $$
 BEGIN
   IF current_database() <> 'pgdt_pub' THEN
-    RAISE EXCEPTION 'the rollback of migrate_pub_202612242111 refuses to run in database %: it runs only in pgdt_pub', current_database();
+    RAISE EXCEPTION 'the rollback of migrate_pub_202612242112 refuses to run in database %: it runs only in pgdt_pub', current_database();
   END IF;
 END $$;
 
@@ -51,4 +51,4 @@ CREATE TRIGGER schema_migrations_delete INSTEAD OF DELETE ON metadata.schema_mig
 
 RESET ROLE;
 
-DELETE FROM metadata.flyway_schema_history WHERE version = '202612242111';
+DELETE FROM metadata.flyway_schema_history WHERE version = '202612242112';

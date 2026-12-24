@@ -187,8 +187,8 @@ def test_the_migration_is_the_newest_of_both_databases_and_grants_exactly_what_g
     sys.path.insert(0, str(REPO / "db" / "pub"))
     import apply_pub
 
-    # a later migration's pull request bounds this to the versions below its own: pub_202612242111 (#2011) came after it
-    assert apply_pub.version_of(MIGRATION) == "pub_202612242100" == [v for v in (apply_pub.version_of(p) for p in apply_pub.files()) if v < "pub_202612242111"][-1]
+    # a later migration's pull request bounds this to the versions below its own: pub_202612242112 (#2011) came after it
+    assert apply_pub.version_of(MIGRATION) == "pub_202612242100" == [v for v in (apply_pub.version_of(p) for p in apply_pub.files()) if v < "pub_202612242112"][-1]
     versions = [int(v) for p in REPO.joinpath("db").rglob("migrate_*.sql") for v in re.findall(r"(?<!\d)(2026\d{8})(?!\d)", p.name)]
     assert versions.count(202612242100) == 1 and max(v for v in versions if v < 202612242100) == 202612242000   # migrate_202612242000 (#1965)
     assert FLAT.index("current_database() <> 'pgdt_pub'") < FLAT.index("CREATE ROLE pub_retention LOGIN NOINHERIT;")

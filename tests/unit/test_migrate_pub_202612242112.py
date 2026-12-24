@@ -1,4 +1,4 @@
-"""migrate_pub_202612242111 (pgdt_pub's view metadata.schema_migrations, its trigger and its function are dropped; Flyway's history is the one
+"""migrate_pub_202612242112 (pgdt_pub's view metadata.schema_migrations, its trigger and its function are dropped; Flyway's history is the one
 record of the migrations applied, #2011) and its rollback: what needs no database.
 
 The database side is not run here: Flyway's apply on pgdt_pub at the release proves it. These tests keep the file in the form Flyway runs, keep the
@@ -12,7 +12,7 @@ import re
 REPO = pathlib.Path(__file__).resolve().parents[2]
 PUB = REPO / "db" / "pub"
 
-VERSION = "202612242111"
+VERSION = "202612242112"
 FILE = PUB / f"migrate_pub_{VERSION}_drop_schema_migrations_view.sql"
 ROLLBACK_FILE = REPO / "db" / "rollback" / f"{VERSION}_drop_pub_schema_migrations_view_before.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -26,9 +26,9 @@ def _code(sql):
 
 
 def test_the_version_is_unique_and_the_newest_of_both_databases():
-    # Flyway runs with outOfOrder off; one sequence spans db/ and db/pub/. #1998's 202612242110 is the version before this one on main.
+    # Flyway runs with outOfOrder off; one sequence spans db/ and db/pub/. #2010's 202612242111 is the version before this one on main.
     numbers = [int(re.match(r"migrate_(?:pub_)?(\d+)_", p.name)[1]) for p in [*(REPO / "db").glob("migrate_*.sql"), *PUB.glob("migrate_pub_*.sql")]]
-    assert numbers.count(int(VERSION)) == 1 and max(n for n in numbers if n < int(VERSION)) == 202612242110
+    assert numbers.count(int(VERSION)) == 1 and max(n for n in numbers if n < int(VERSION)) == 202612242111
 
 
 def test_the_committed_files_are_lf_and_have_no_placeholder():
