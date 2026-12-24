@@ -18,8 +18,10 @@ an unreadable coordinate or a point outside 20 < lat < 46 and 122 < lon < 154 is
 municipality's the mean of all its block points, each rounded to six decimals, with the count n of the points averaged.
 
 Check mode is the default: it parses the newest edition held, prints the counts and the edition the tables' comments name, and writes nothing.
-`--load` writes, and is refused without ALLOW_DB_WRITE=1: one psql script in one transaction (`load_script`) deletes both tables' rows, inserts the
-edition's, every value bound, and sets both comments to name the edition. It skips when both comments already name the newest edition held.
+`--load` writes, and is refused without ALLOW_DB_WRITE=1: the rows go by COPY into the staging copies staging.isj_chomoku and staging.isj_city,
+their counts are checked against the parse, and then one command (`swap_sql`), one transaction, deletes both tables' rows, inserts the staged ones
+and sets both comments, bound, to name the edition. It skips when both comments already name the newest edition held. `main` is the entry point
+the DAG's tasks call; there is no script guard.
 """
 
 import argparse
@@ -47,17 +49,24 @@ EDITION = re.compile(r"(\d{2})\.0a")
 PREFECTURES = range(1, 48)
 RETRIEVAL = "retrieval.json"
 FETCH_METHOD = "isj_location_reference --fetch"
-BATCH = 2000
 TABLES = ("public_data.isj_chomoku", "public_data.isj_city")
-CHOMOKU_SQL = "INSERT INTO public_data.isj_chomoku(pref,city,oaza,lat,lon,n) VALUES {};"
-CHOMOKU_ROW = "(%s,%s,%s,%s,%s,%s)"
-CITY_SQL = "INSERT INTO public_data.isj_city(pref,city,lat,lon,n) VALUES {};"
-CITY_ROW = "(%s,%s,%s,%s,%s)"
-DELETE_SQL = ("DELETE FROM public_data.isj_chomoku;", "DELETE FROM public_data.isj_city;")
-COMMENT_SQL = {
-    "public_data.isj_chomoku": "COMMENT ON TABLE public_data.isj_chomoku IS %s;",
-    "public_data.isj_city": "COMMENT ON TABLE public_data.isj_city IS %s;",
-}
+# The staging copies the rows are copied into (COPY data, never SQL text), then the swap: one command, so one transaction (dt.db.execute sends
+# it as one simple query) that deletes both tables' rows, inserts the staged ones and sets both comments, each comment a bound value.
+STAGED = (
+    "staging.isj_chomoku(pref,city,oaza,lat,lon,n)",
+    "staging.isj_city(pref,city,lat,lon,n)",
+)
+TRUNCATE_SQL = "TRUNCATE staging.isj_chomoku, staging.isj_city"
+STAGED_SQL = (
+    "SELECT (SELECT count(*) FROM staging.isj_chomoku), (SELECT count(*) FROM staging.isj_city)"
+)
+SWAP_SQL = (
+    "DELETE FROM public_data.isj_chomoku; DELETE FROM public_data.isj_city; "
+    "INSERT INTO public_data.isj_chomoku(pref,city,oaza,lat,lon,n) SELECT pref,city,oaza,lat,lon,n FROM staging.isj_chomoku; "
+    "INSERT INTO public_data.isj_city(pref,city,lat,lon,n) SELECT pref,city,lat,lon,n FROM staging.isj_city; "
+    "COMMENT ON TABLE public_data.isj_chomoku IS %s; COMMENT ON TABLE public_data.isj_city IS %s; "
+    "TRUNCATE staging.isj_chomoku, staging.isj_city"
+)
 WHAT = {
     "public_data.isj_chomoku": "one representative point per chome or oaza, the mean of its block points",
     "public_data.isj_city": "one representative point per municipality, the mean of its block points",
@@ -166,21 +175,27 @@ def stored_edition(comments) -> str | None:
     return named.pop() if len(named) == 1 else None
 
 
-def _insert(template: str, row: str, rows: list[tuple]) -> str:
-    sql = _db.sql
-    values = sql.SQL(",").join([sql.SQL(row)] * len(rows))
-    return _db.bind(sql.SQL(template).format(values), [v for r in rows for v in r])
+def swap_sql(ed: str) -> str:
+    """The swap, the one command that changes the two tables: one transaction, both comments bound."""
+    return _db.bind(SWAP_SQL, [comment(t, ed) for t in TABLES])
 
 
-def load_script(ed: str, chome: list[tuple], city: list[tuple]) -> str:
-    """The full refresh as one psql script: both tables' rows deleted, the edition's inserted and both comments set, in one transaction."""
-    out = ["BEGIN;", *DELETE_SQL]
-    out += [
-        _insert(CHOMOKU_SQL, CHOMOKU_ROW, chome[i : i + BATCH]) for i in range(0, len(chome), BATCH)
-    ]
-    out += [_insert(CITY_SQL, CITY_ROW, city[i : i + BATCH]) for i in range(0, len(city), BATCH)]
-    out += [_db.bind(COMMENT_SQL[t], [comment(t, ed)]) for t in TABLES]
-    return "\n".join([*out, "COMMIT;", ""])
+def load(ed: str, chome: list[tuple], city: list[tuple], db=_db) -> None:
+    """The full refresh: the staging copies emptied and filled by COPY, their counts checked against the parse, then the swap. Refused, with
+    the published tables untouched, when a count differs; a failed statement stops the process (dt.db)."""
+    import tempfile
+
+    db.execute(TRUNCATE_SQL)
+    with tempfile.TemporaryDirectory() as tmp:
+        for target, rows in zip(STAGED, (chome, city), strict=True):
+            path = pathlib.Path(tmp) / "rows.csv"
+            with open(path, "w", encoding="utf-8", newline="") as fh:
+                csv.writer(fh).writerows(rows)
+            db.copy_from_csv(target, path)
+    staged = [int(v) for v in db.rows(STAGED_SQL)[0]]
+    if staged != [len(chome), len(city)]:
+        raise Refused(f"staged {staged} rows, parsed {[len(chome), len(city)]}; nothing swapped")
+    db.execute(swap_sql(ed))
 
 
 # ---- the fetch: landing, not loading -----------------------------------------------------------------------------------
@@ -245,8 +260,13 @@ def fetch(folder: pathlib.Path = FOLDER, client=None, now: dt.datetime | None = 
     return target, f"landed edition {ed}, 47 zips and {RETRIEVAL}, in {target}"
 
 
-def main(argv=None, folder: pathlib.Path = FOLDER, client=None, now=None) -> int:
-    """`folder`, `client` and `now` are the fetch's (the tests pass their own)."""
+def main(argv=None):
+    """The entry point the DAG's tasks call (pgdt_pins.call): `--fetch`, `--load`, or the check."""
+    return run(argv)
+
+
+def run(argv=None, folder: pathlib.Path = FOLDER, client=None, now=None) -> int:
+    """`folder` is the editions', `client` and `now` the fetch's (the tests pass their own)."""
     p = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
     mode = p.add_mutually_exclusive_group()
     mode.add_argument(
@@ -288,17 +308,10 @@ def main(argv=None, folder: pathlib.Path = FOLDER, client=None, now=None) -> int
     from dt.db import lock as _dblock
 
     _dblock.acquire_for_process("isj_location_reference")  # held until the process exits
-    out = _db.psql(
-        ["-v", "ON_ERROR_STOP=1"],
-        input=load_script(ed, chome, city).encode("utf-8"),
-        capture_output=True,
-    )
-    if out.returncode:
-        print("[isj] load failed:", out.stderr.decode("utf-8", "replace")[:400], file=sys.stderr)
+    try:
+        load(ed, chome, city)
+    except Refused as e:
+        print(f"[isj] refused: {e}", file=sys.stderr)
         return 1
     print(f"[isj] loaded edition {ed}: {len(chome)} chome points, {len(city)} municipality points")
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

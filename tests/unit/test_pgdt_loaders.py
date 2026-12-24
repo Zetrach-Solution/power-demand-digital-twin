@@ -626,9 +626,9 @@ def test_the_fit_facilities_family_lands_first_with_no_outlets(loaders, monkeypa
     assert (load.task_id, load.args, load.fiscal_year, load.gated) == ("fit_setsubi", "--load", True, True)
     # MLIT's location reference, the geocoder of the cells (#2075): landed, then loaded on the family's cadence, which due judges without it
     assert (isj_land.task_id, isj_land.run, isj_land.args, isj_land.writes, isj_land.fiscal_year, isj_land.gated, isj_land.reference) == (
-        "isj_land", "dt.ingest.isj_location_reference", "--fetch", (), False, False, True)
+        "isj_land", "dt.ingest.isj_location_reference:main","--fetch", (), False, False, True)
     assert (isj.task_id, isj.run, isj.args, isj.gated, isj.fiscal_year, isj.reference, isj.derived) == (
-        "isj", "dt.ingest.isj_location_reference", "--load", True, False, True, False)
+        "isj", "dt.ingest.isj_location_reference:main","--load", True, False, True, False)
     assert isj.writes == ("public_data.isj_chomoku", "public_data.isj_city")
     # the year's commercial PV cells, derived from the facility list (#1963): no task replaces a stored year
     assert (cells.task_id, cells.run, cells.args, cells.gated, cells.fiscal_year, cells.derived) == (

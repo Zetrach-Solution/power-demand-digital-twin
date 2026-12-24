@@ -407,7 +407,7 @@ FAMILIES = {
                 # MLIT's location reference, the geocoder of pv_com_mesh (#2075): the edition after the newest held, 47 zips or none; no database.
                 Loader(
                     "isj_land",
-                    "dt.ingest.isj_location_reference",
+                    "dt.ingest.isj_location_reference:main",
                     30,
                     (),
                     args="--fetch",
@@ -416,7 +416,7 @@ FAMILIES = {
                 # The newest edition held, a full refresh of both tables in one transaction; skipped when their comments name it already.
                 Loader(
                     "isj",
-                    "dt.ingest.isj_location_reference",
+                    "dt.ingest.isj_location_reference:main",
                     60,
                     ("public_data.isj_chomoku", "public_data.isj_city"),
                     args="--load",

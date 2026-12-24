@@ -52,22 +52,50 @@ def test_two_prefectures_give_the_hand_computed_chome_and_municipality_points(tm
     )
 
 
-def test_the_load_is_one_transaction_that_binds_every_value_and_names_the_edition():
-    chome, city = isj.parse(_zip(KITA))
-    many = chome + [("Kita-ken", "Aoba-shi", f"Oaza-{i}", Decimal("35.0"), Decimal("139.0"), 1) for i in range(isj.BATCH)]
-    script = isj.load_script("25.0a", many, city)
-    lines = script.splitlines()
-    assert lines[0] == "BEGIN;" and lines[-1] == "COMMIT;" and script.count("BEGIN;") == script.count("COMMIT;") == 1
-    assert lines[1:3] == ["DELETE FROM public_data.isj_chomoku;", "DELETE FROM public_data.isj_city;"]
-    inserts = [x for x in lines if x.startswith("INSERT INTO")]
-    assert [x.split("(", 1)[0] for x in inserts] == ["INSERT INTO public_data.isj_chomoku"] * 2 + ["INSERT INTO public_data.isj_city"]
-    assert "%s" not in script and "{}" not in script and "'O''Hara'" in script                 # every value bound, an apostrophe quoted
-    assert "('Kita-ken','Aoba-shi','Chuo',35.200000,139.300000,2)" in inserts[0]
-    comments = [x for x in lines if x.startswith("COMMENT ON TABLE")]
-    assert len(comments) == 2 and all("edition 25.0a:" in x for x in comments)
-    assert script.index("DELETE") < script.index("INSERT") < script.index("COMMENT ON")
+class FakeDB:
+    """dt.db's execute, copy_from_csv and rows, recorded; the staged counts are what was copied, or `staged` when given."""
+
+    def __init__(self, staged=None):
+        self.calls, self.copied, self.staged = [], {}, staged
+
+    def execute(self, sql, params=None):
+        self.calls.append(("execute", sql))
+
+    def copy_from_csv(self, target, path):
+        self.calls.append(("copy", target))
+        self.copied[target] = list(csv.reader(io.StringIO(path.read_text(encoding="utf-8"))))
+
+    def rows(self, sql):
+        self.calls.append(("rows", sql))
+        return [self.staged or [str(len(v)) for v in self.copied.values()]]
+
+
+def test_the_swap_is_one_command_that_replaces_both_tables_and_binds_the_comments():
+    swap = isj.swap_sql("25.0a")
+    statements = [s.strip() for s in swap.split(";")]
+    assert statements[:2] == ["DELETE FROM public_data.isj_chomoku", "DELETE FROM public_data.isj_city"]
+    assert [s.split(" SELECT ")[0] for s in statements[2:4]] == [
+        "INSERT INTO public_data.isj_chomoku(pref,city,oaza,lat,lon,n)", "INSERT INTO public_data.isj_city(pref,city,lat,lon,n)"]
+    assert "%s" not in swap and "BEGIN" not in swap and "COMMIT" not in swap                     # one simple query: one implicit transaction
+    assert [s.count("edition 25.0a:") for s in statements[4:6]] == [1, 1] and all(s.startswith("COMMENT ON TABLE") for s in statements[4:6])
     assert isj.stored_edition([isj.comment(t, "25.0a") for t in isj.TABLES]) == "25.0a"
     assert isj.stored_edition([isj.comment(isj.TABLES[0], "25.0a"), "made by a migration"]) is None
+
+
+def test_the_load_copies_every_value_as_data_checks_the_counts_then_swaps():
+    chome, city = isj.parse(_zip(KITA))
+    db = FakeDB()
+    isj.load("25.0a", chome, city, db=db)
+    assert [c[0] for c in db.calls] == ["execute", "copy", "copy", "rows", "execute"]
+    assert db.calls[0][1] == isj.TRUNCATE_SQL and db.calls[-1][1] == isj.swap_sql("25.0a")
+    # the values travel as COPY data, never in the SQL text: a name with an apostrophe arrives as it is
+    assert db.copied[isj.STAGED[0]] == [["Kita-ken", "Aoba-shi", "Chuo", "35.200000", "139.300000", "2"],
+                                        ["Kita-ken", "Aoba-shi", "O'Hara", "35.500000", "139.500000", "1"]]
+    assert db.copied[isj.STAGED[1]] == [["Kita-ken", "Aoba-shi", "35.300000", "139.366667", "3"]]
+    short = FakeDB(staged=["1", "1"])
+    with pytest.raises(isj.Refused, match="nothing swapped"):
+        isj.load("25.0a", chome, city, db=short)
+    assert short.calls[-1][0] == "rows"                                                          # the published tables untouched
 
 
 class Client:
@@ -93,13 +121,13 @@ def folder(tmp_path):
 
 def test_the_fetch_lands_the_first_edition_whole_and_never_fetches_a_held_one_again(folder):
     client = Client(["24.0a"])
-    assert isj.main(["--fetch"], folder=folder, client=client) == 0
+    assert isj.run(["--fetch"], folder=folder, client=client) == 0
     assert isj.held(folder) == ["24.0a"] and len(client.asked) == 47
     files = json.loads((folder / "24.0a" / "retrieval.json").read_text(encoding="utf-8"))
     assert files["edition"] == "24.0a" and [f["prefecture"] for f in files["files"]] == list(isj.PREFECTURES)
     # the next run asks only for the next edition, which is not published yet: nothing lands, and the task is green
     again = Client(["24.0a"])
-    assert isj.main(["--fetch"], folder=folder, client=again) == 0
+    assert isj.run(["--fetch"], folder=folder, client=again) == 0
     assert again.asked == [isj.URL.format(ed="25.0a", pref=1)] and isj.held(folder) == ["24.0a"]
     assert sorted(p.name for p in folder.iterdir()) == ["24.0a"]
 
@@ -110,7 +138,7 @@ def test_a_refusal_after_the_first_file_lands_nothing_and_is_red(folder):
         (folder / "24.0a" / isj.zip_name("24.0a", pref)).write_bytes(b"PK")
     (folder / "24.0a" / "retrieval.json").write_text("{}", encoding="utf-8")
     client = Client(["25.0a"], broken=(10,))
-    assert isj.main(["--fetch"], folder=folder, client=client) == 1
+    assert isj.run(["--fetch"], folder=folder, client=client) == 1
     assert len(client.asked) == 10 and all("25.0a" in u for u in client.asked)                  # the held edition is not fetched
     assert sorted(p.name for p in folder.iterdir()) == ["24.0a"]                                 # no 25.0a, no landing folder left
     with pytest.raises(isj.Refused):
@@ -127,20 +155,28 @@ def _held(tmp_path, ed="24.0a"):
     (where / "retrieval.json").write_text("{}", encoding="utf-8")
 
 
-def test_the_load_is_gated_skips_a_loaded_edition_and_sends_one_script(tmp_path, monkeypatch):
-    _held(tmp_path)
+def test_the_load_is_gated_and_skips_a_loaded_edition(folder, monkeypatch):
+    folder.mkdir()
+    _held(folder)
     monkeypatch.delenv("ALLOW_DB_WRITE", raising=False)
     with pytest.raises(SystemExit, match="ALLOW_DB_WRITE=1"):
-        isj.main(["--load"], folder=tmp_path)
+        isj.run(["--load"], folder=folder)
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
-    sent = []
-    monkeypatch.setattr(isj._db, "psql", lambda args, input, capture_output: sent.append(input) or type("R", (), {"returncode": 0})())
+    loaded = []
+    monkeypatch.setattr(isj, "load", lambda ed, chome, city: loaded.append((ed, chome, city)))
     import dt.db.lock
 
     monkeypatch.setattr(dt.db.lock, "acquire_for_process", lambda name: None)
     monkeypatch.setattr(isj._db, "rows", lambda sql: [[isj.comment(t, "24.0a") for t in isj.TABLES]])
-    assert isj.main(["--load"], folder=tmp_path) == 0 and sent == []                             # both comments name it: skipped
+    assert isj.run(["--load"], folder=folder) == 0 and loaded == []                               # both comments name it: skipped
     monkeypatch.setattr(isj._db, "rows", lambda sql: [["made by a migration", ""]])
-    assert isj.main(["--load"], folder=tmp_path) == 0 and len(sent) == 1
-    script = sent[0].decode("utf-8")
-    assert "('Minami-ken','Naka-ku','Ichome',33.000000,131.000000,1)" in script and "edition 24.0a:" in script
+    assert isj.run(["--load"], folder=folder) == 0 and len(loaded) == 1
+    ed, chome, city = loaded[0]
+    assert ed == "24.0a" and len(chome) == 3 and ("Minami-ken", "Naka-ku", Decimal("33.000000"), Decimal("131.000000"), 1) in city
+
+
+def test_main_is_the_entry_point_and_the_module_has_no_script_guard():
+    import inspect
+
+    assert str(inspect.signature(isj.main)) == "(argv=None)"
+    assert 'if __name__ == "__main__"' not in inspect.getsource(isj)
