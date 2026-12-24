@@ -172,7 +172,7 @@ def test_no_toml_admits_pending_migrations_for_every_validate(name):
 @pytest.mark.parametrize("argv, flag", [(["--target", "warehouse", "--release", "validate"], True), (["--target", "warehouse", "validate"], False)])
 def test_main_passes_the_release_flag_to_flyway_only_when_asked(monkeypatch, argv, flag):
     ran = []
-    monkeypatch.setattr(migrate, "connection", lambda target, read_only=False: ("jdbc:postgresql://127.0.0.1:5432/w", "pgdt_migrator"))
+    monkeypatch.setattr(migrate, "connection", lambda target: ("jdbc:postgresql://127.0.0.1:5432/w", "pgdt_migrator"))
     monkeypatch.setattr(migrate.shutil, "which", lambda name: "/usr/bin/flyway")
     monkeypatch.setattr(migrate.subprocess, "run", lambda a, **k: ran.append(a) or type("R", (), {"returncode": 0})())
     assert migrate.main(argv) == 0

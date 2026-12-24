@@ -257,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
         except freshness_rows.ReportError as e:
             print(f"the migration report of {args.target} failed: {e}", file=sys.stderr)
             return 1
-    url, user = connection(args.target, read_only=args.report)
+    url, user = connection(args.target, read_only=True) if args.report else connection(args.target)
     if shutil.which("flyway") is None:
         sys.exit("[FATAL] the flyway executable is not on PATH. Refusing.")
     with tempfile.TemporaryDirectory(prefix=f"flyway_{args.target}_") as tmp:
