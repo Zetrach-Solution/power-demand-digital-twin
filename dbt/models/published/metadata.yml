@@ -2,7 +2,7 @@
 # from). Declared so the routes that read them have their exposure (dbt/models/exposures.yml). Each description is read from the migration that creates
 # the table (db/pub/migrate_pub_001 and 011) and the loader that fills it. The source is pgdt_pub's, in schema metadata: the warehouse database has a schema
 # of that name too, which is why only a model of the pub target, which attaches pgdt_pub as its database, may name this source (stg_pub__finding reads
-# build_info and build_definition; stg_pub__lens, stg_pub__station_series and stg_pub__headroom read build_info; pub_build_info and pub_build_definition
+# build_info and build_definition; stg_pub__lens, stg_pub__station_series, stg_pub__headroom and stg_pub__area_price read build_info; pub_build_info and pub_build_definition
 # write the two). Contract C43 reads the publish schema `pub` only, so
 # these three are outside its catalogue and on no baseline. No `meta.dataset`: dt/api/datasets.py lists no table of this file.
 #
