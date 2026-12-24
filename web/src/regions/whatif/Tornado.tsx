@@ -12,9 +12,15 @@ const shown = (measure: TornadoOfRun["measure"], v: number) => (measure === "ove
 
 /**
  * The tornado as a pure option: one horizontal bar per input from its lower to its higher value, widest at the top, an invisible stacked bar holding each
- * one's start, and a tick at the run's own value. One value axis, never a dual axis.
+ * one's start, and a tick at the run's own value. One value axis, never a dual axis, named by the measure's `unit` under its tick labels (IA rule 3).
  */
-function tornadoOption(tornado: TornadoOfRun, labels: string[], lang: Lang, colours: ChartColours): EChartsCoreOption {
+export function tornadoOption(
+  tornado: TornadoOfRun,
+  labels: string[],
+  unit: string,
+  lang: Lang,
+  colours: ChartColours,
+): EChartsCoreOption {
   const spans = tornado.bars.map((b) => {
     const v = [b.low, b.high, b.entered].flatMap((x) => (x === null ? [] : [shown(tornado.measure, x)]));
     return [Math.min(...v), Math.max(...v)] as const;
@@ -25,6 +31,10 @@ function tornadoOption(tornado: TornadoOfRun, labels: string[], lang: Lang, colo
     grid: { left: 8, right: 16, top: 8, bottom: 24, containLabel: true },
     xAxis: {
       type: "value",
+      name: unit,
+      nameLocation: "middle",
+      nameGap: 22,
+      nameTextStyle: label,
       axisLine: { lineStyle: { color: colours.line } },
       splitLine: { lineStyle: { color: colours.line } },
       axisLabel: { ...label, formatter: (v: number) => nf(v, lang, 0) },
@@ -78,6 +88,7 @@ export function Tornado({
       : "What-if, tornado, measure, curtailed",
   );
   const labels = tornado.bars.map((b) => t(`What-if, tornado, input, ${b.input}`));
+  const unit = t(tornado.measure === "overload_hours" ? "What-if, unit, hours" : "What-if, unit, energy, large");
   const digits = tornado.measure === "overload_hours" ? 0 : 1;
   const cell = (v: number | null) => (v === null ? "" : nf(shown(tornado.measure, v), lang, digits));
   return (
@@ -110,8 +121,8 @@ export function Tornado({
         </tbody>
       </table>
       <EChartBox
-        build={(colours) => tornadoOption(tornado, labels, lang, colours)}
-        deps={[JSON.stringify(tornado), labels.join("\n"), lang]}
+        build={(colours) => tornadoOption(tornado, labels, unit, lang, colours)}
+        deps={[JSON.stringify(tornado), labels.join("\n"), unit, lang]}
         label={caption}
         height={32 + 28 * tornado.bars.length}
         testId="whatif-tornado-chart"

@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from "./base";
+import type { Locator } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { createFixtureData } from "../src/data/fixture";
 import { SERVED_COPY } from "../src/data/strings.served";
 import { MW } from "../src/lib/units";
@@ -43,9 +44,12 @@ async function expectNames(chart: Locator, names: string[]) {
   const box = (await chart.boundingBox())!;
   for (const name of names) {
     const texts = chart.locator("svg text").filter({ hasText: name });
-    const exact = await texts.evaluateAll((els, n) => els.filter((e) => e.textContent === n).length, name);
+    const exact = await texts.evaluateAll(
+      (els: Element[], n: string) => els.filter((e) => e.textContent === n).length,
+      name,
+    );
     expect(exact, `${await chart.getAttribute("data-testid")}: "${name}"`).toBe(1);
-    const at = await texts.evaluateAll((els, n) => {
+    const at = await texts.evaluateAll((els: Element[], n: string) => {
       const r = els.find((e) => e.textContent === n)!.getBoundingClientRect();
       return { x: r.x, y: r.y, width: r.width, height: r.height };
     }, name);
@@ -58,9 +62,9 @@ async function expectNames(chart: Locator, names: string[]) {
 
 for (const lang of ["en", "ja"] as const) {
   test.describe(lang, () => {
-    test.beforeEach(({}, info) => {
-      test.skip(info.project.name === "tablet", "the desktop and the phone carry the tab's two layouts");
-    });
+    test.beforeEach(() =>
+      test.skip(test.info().project.name === "tablet", "the desktop and the phone carry the tab's two layouts"),
+    );
     const rows = SERVED_COPY.headroom![lang]!;
     const hoursOfYear = SERVED_COPY["workbench-controls"]![lang]!["Chart axis, hours of the year"]!;
     const hours = rows["What-if, unit, hours"]!;
