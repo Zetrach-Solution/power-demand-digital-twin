@@ -303,6 +303,12 @@ export function WhatIfTab() {
   };
   const all = listed.data?.pages.flatMap((p) => p.runs) ?? [];
   const compared = picks.flatMap((x) => all.filter((r) => r.run_id === x));
+  // A reload names picks the list's loaded pages may not hold (#2062): the next page is loaded until every pick is found or the list ends, and the view
+  // opens then, never first with fewer runs than ticked.
+  const missing = compared.length < picks.length && listed.hasNextPage;
+  useEffect(() => {
+    if (missing && !listed.isFetchingNextPage && !listed.isFetchNextPageError) void listed.fetchNextPage();
+  }, [missing, listed]);
   // Where focus goes once an ended comparison's view, its focused button with it, is gone: a run's tick, null for the "My scenarios" heading, undefined
   // when no comparison has just ended (WCAG 2.4.3).
   const refocus = useRef<string | null | undefined>(undefined);
@@ -397,7 +403,7 @@ export function WhatIfTab() {
   const status = run.data?.status;
   const rows = kpis.data ? compareRows(kpis.data, focus) : [];
   const own = kpis.data ? partRows(kpis.data, focus) : [];
-  const comparing = compared.length > 1;
+  const comparing = compared.length > 1 && !missing;
   // The run shown, from its own status answer, never from the list's loaded pages: a run opened from its address need not be on them (#1726).
   const shown = shownParts(submitted, run.data, focus);
   const loads = kpis.data ? loadConnectionsOf(kpis.data, focus, shown) : [];
