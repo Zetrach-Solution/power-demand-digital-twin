@@ -252,11 +252,29 @@ const headroomMapData: GridData = playedMap
     }
   : yearData;
 
+// A development build can play a run's screened stations failing or held, What-if's "Substations screened": ?scenarioStations=500 (every call fails) or slow (each call waits on its
+// own promise; window.__releaseScenarioStations() releases every call pending at that moment and says how many, so a test can hold a second call, a new order, after the first).
+const playedStations = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("scenarioStations") : null;
+const heldStations: (() => void)[] = [];
+if (playedStations === "slow")
+  (window as unknown as { __releaseScenarioStations: () => number }).__releaseScenarioStations = () =>
+    heldStations.splice(0).map((done) => done()).length;
+const stationsData: GridData = playedStations
+  ? {
+      ...headroomMapData,
+      getScenarioStations: async (runId, order) => {
+        if (playedStations === "slow") await new Promise<void>((done) => heldStations.push(done));
+        if (playedStations === "500") throw new ApiError(500, { code: "error", message: "x" });
+        return headroomMapData.getScenarioStations(runId, order);
+      },
+    }
+  : headroomMapData;
+
 // A development build can play a caller the register-sources route gives no rows (?registerSources=none), to see that no tab, chip or pointer is drawn for it.
 const registerData: GridData =
   import.meta.env.DEV && new URLSearchParams(window.location.search).get("registerSources") === "none"
-    ? { ...headroomMapData, getRegisterSources: async () => [] }
-    : headroomMapData;
+    ? { ...stationsData, getRegisterSources: async () => [] }
+    : stationsData;
 
 // A development build can play the screen's values being absent, to see that the tag says so in place of a count and the map is left as it is: ?screenValues=refused (the station
 // statistics route refuses), none (it answers with no value for any station) or no-frame (the run serves no PV or total-demand frame).
