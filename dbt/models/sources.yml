@@ -237,7 +237,7 @@ sources:
             # The source inventory (#1401): one row per public source, on the table its loader writes; dbt/catalogue_facts.py writes the doc block
             # source_inventory from these rows. The loaders' module names are not written in this served file (tests/unit/test_catalogue_facts.py).
             inventory: "flow"
-            ingested_by: "pgdt_load_flow: the three loaders of FAMILIES['flow'] in orchestration/pgdt_loaders.py"
+            ingested_by: "pgdt_load_flow: the landing task flow_land, then the three loaders of FAMILIES['flow'] in orchestration/pgdt_loaders.py"
             held: "docs/key_numbers.json freshness.loaded_through_fy"
             no_freshness: "a view: its completeness is checked on its coverage relation"
             completeness: "public_data_coverage.input_coverage"

@@ -16,8 +16,8 @@ YAML does not declare.
 2. **one task per loader**, in the order FAMILIES lists them: the loader's module as it is run by hand, with the arguments that make it write.
    Each declares its tables as Airflow asset outlets (asset_name, asset_uri) and the family's published files as its inlet (source_asset), so the
    asset graph reads source -> loader -> table -> pgdt_dbt. A green loader task records an asset event for each table it declares.
-   A landing task (`--fetch`, no outlets, no database: `jepx_land`, `egc_land`, `area_supply_land`, `fit_setsubi_land`) comes first in its family.
-3. **Write-Audit-Publish**, in a family `wap` (flow, #1460): the loaders run with `--stage` and write the audit table (AUDIT_TABLE, their outlet);
+   A landing task (`--fetch`, no outlets, no database: `jepx_land`, `egc_land`, `area_supply_land`, `fit_setsubi_land`; `flow_land`, `--land`) comes first in its family.
+3. **Write-Audit-Publish**, in a family `wap` (flow, #1460): the loaders run with `--stage` and write the audit table (AUDIT_TABLE, their outlet; a landing has neither);
    `audit` runs dbt's tests of it, read only; `publish` (dt/ingest/flow_publish.py) alone has the family's tables as outlets, so pgdt_dbt starts
    only after a green audit and a publish that wrote a year. `audit` runs unless a loader failed, so a run whose loaders all skipped publishes
    what an earlier run staged. A red audit leaves publish not run; a held year, or nothing staged, makes publish skip.
@@ -49,7 +49,7 @@ loaders whose write is gated by it (`gated`), and of no other.
 - dt/ingest/ingest_landuse_mesh_national.py and ingest_dwelling_mesh.py: superseded by dt/grid/rebuild_mesh_1km.py; the land-use loader's own
   docstring says it must not run again (it would double the counts).
 - dt/ingest/ingest_matsuo_capacity.py: a person names the file, and the area, on each run.
-- The fetchers (fetch_flow_sources.py, fetch_flow_fy2024.py) write files, not the warehouse; db/flyway/migrate.py, db/e13_freeze.py,
+- fetch_flow_fy2024.py writes files, not the warehouse (fetch_flow_sources.py lands as flow_land); db/flyway/migrate.py, db/e13_freeze.py,
   db/tuning.py and db/dev_database.py change the server, not public data; db/pub/ writes the publication database.
 """
 
@@ -162,6 +162,8 @@ FAMILIES = {
             "flow",
             "the ten utilities' published power-flow files (data/flow_sources.yaml)",
             (
+                # Landing, not loading (#2025): every file data/flow_sources.yaml declares and the data root lacks; no database, no stage.
+                Loader("flow_land", "dt.ingest.fetch_flow_sources", 60, (), args="--land"),
                 Loader(
                     "flow",
                     "dt.ingest.ingest_flow_measured_fy2024",
@@ -754,13 +756,12 @@ NO_YEAR = "no fiscal year named: a clock run loads only a year an event or a per
 
 
 def loader_args(loader, stage=False):
-    """The loader's arguments in its task: its own, `--stage` in a `wap` family, then `--fiscal-year "$FY"` and the utilities `$MINE` the task
-    resolved (resolve_year)."""
+    """The loader's arguments in its task: its own, `--stage` in a `wap` family (not for a landing, which writes no table), then
+    `--fiscal-year "$FY"` and the utilities `$MINE` the task resolved (resolve_year)."""
     year = '--fiscal-year "$FY"' if loader.fiscal_year else ""
+    staged = STAGE if stage and loader.writes else ""
     return " ".join(
-        a
-        for a in (loader.args, STAGE if stage else "", year, "$MINE" if loader.utilities else "")
-        if a
+        a for a in (loader.args, staged, year, "$MINE" if loader.utilities else "") if a
     )
 
 
@@ -944,23 +945,25 @@ def publish_task():
 def build(family, operator, asset):
     """The family's tasks, built inside its `with DAG(...)` from Airflow's BashOperator and Asset, which the DAG file passes in (this module imports
     no Airflow): due >> each loader in order, each loader with the family's source as its inlet and its tables as its outlets; a loader after
-    one that can skip also waits on due (AFTER_A_SKIP). In a family `wap` each loader's outlet is AUDIT_TABLE instead, every loader is
+    one that can skip also waits on due (AFTER_A_SKIP). In a family `wap` each loader's outlet is AUDIT_TABLE instead (a landing has none), every one is
     followed by `audit` (DRAIN: it runs when every loader staged or skipped), and `audit` by `publish`, whose outlets are the family's
     tables. Returns the tasks in that order."""
     name, uri = source_asset(family)
     source = asset(name=name, uri=uri)
     due = operator(**due_task(family))
-    tasks = [due]
+    tasks, staging = [due], []
     for prev, loader in zip((None, *family.loaders), family.loaders, strict=False):
         kw = loader_task(loader, family.on_release, family.utilities, stage=family.wap)
         if prev is not None and prev.fiscal_year:
             kw["trigger_rule"] = AFTER_A_SKIP
-        writes = (AUDIT_TABLE,) if family.wap else loader.writes
+        writes = (AUDIT_TABLE,) if family.wap and loader.writes else loader.writes
         task = operator(**kw, inlets=[source], outlets=assets(asset, *writes))
         tasks[-1] >> task
         if "trigger_rule" in kw:
             due >> task
         tasks.append(task)
+        if loader.writes:
+            staging.append(task)
     if family.wap:
         audit = operator(**audit_task(), inlets=assets(asset, AUDIT_TABLE))
         publish = operator(
@@ -968,8 +971,8 @@ def build(family, operator, asset):
             inlets=assets(asset, AUDIT_TABLE),
             outlets=assets(asset, *family.tables),
         )
-        # every loader: the one that staged may be followed by loaders that skipped
-        for task in tasks[1:]:
+        # every staging loader: the one that staged may be followed by loaders that skipped (a landing stages nothing)
+        for task in staging:
             task >> audit
         audit >> publish
         tasks += [audit, publish]
