@@ -463,3 +463,46 @@ authorisation_matrix:
     field_level: {read: ["a member's body passes disclose.for_audience, which removes", {from: "dt/api/disclose.py:MEMBER_HIDDEN"}],
                   write: [{body: "PATCH /v1/scenarios/runs/{run_id}"}]}
     refusals: ["unauthorised:*", refused:no-organisation, run-not-found, run-not-owned, body-invalid, unsupported-media-type]
+
+# The session inventory (#2134, ASVS 5.0 V7.1.1, V7.1.2 and V7.1.3), for docs/security/session_inventory.md: one entry per system of the member stack
+# that holds a member's session. A period is read, never typed: `{realm: <key>}` that setting of the realm, `{constant: <path>:<NAME>}` a module-level
+# constant (ast; a TypeScript `export const`, by its one line); `{count: <path>:<NAME>}` the constant as a number. A list is joined with spaces.
+# `concurrent: realm` is computed from the realm's authenticationFlows (a user session count limiter). `set_by` is `not recorded` unless a ruling says.
+session_inventory:
+  - layer: identity provider
+    holder: "Keycloak's SSO session of the realm"
+    created_by: conf/gateway/realm-pgdt.json
+    idle: {realm: ssoSessionIdleTimeout}
+    lifetime: {realm: ssoSessionMaxLifespan}
+    concurrent: realm
+    ended_by: "the inactivity timeout or the maximum lifetime, whichever is first; signing out (RP-initiated logout from web/src/auth/session.ts)"
+    reauthentication: "a full sign-in at the identity provider once the session has ended"
+    set_by: "not recorded"
+  - layer: identity provider
+    holder: "the access token (a signed JWT the web page sends as a bearer token)"
+    created_by: conf/gateway/realm-pgdt.json
+    idle: "none: a token is valid until it expires"
+    lifetime: [{realm: accessTokenLifespan}, "; the API refuses it once its sign-in (auth_time) is older than", {constant: "dt/api/tokens.py:SESSION_MAX_LIFESPAN_SECONDS"},
+               "plus", {constant: "dt/api/tokens.py:LEEWAY_SECONDS"}]
+    concurrent: "one per sign-in or renewal of a session"
+    ended_by: "its expiry; the API refuses a token of a session the identity provider has ended (dt/api/sessions.py, unauthorised:session-ended)"
+    reauthentication: "a renewal by refresh token within the SSO session, else the sign-in of that session"
+    set_by: "#2028 (the API's sign-in age limit); the lifespan: not recorded"
+  - layer: web page
+    holder: "the oidc-client-ts user (tokens and refresh token) in the tab's sessionStorage"
+    created_by: web/src/auth/session.ts
+    idle: [{constant: "web/src/auth/idle.ts:IDLE_LIMIT_S"}, "without member input: the token is not renewed (web/src/auth/idle.ts)"]
+    lifetime: "the SSO session's: renewal fails once it has ended"
+    concurrent: "one per tab: each tab's sessionStorage holds its own; a closed tab is signed out"
+    ended_by: "signing out (removeUser, then the redirect to the end-session endpoint); an expiry without renewal; closing the tab"
+    reauthentication: "the header offers sign-in again, which returns to the deep link the address carries"
+    set_by: "#1706"
+  - layer: API
+    holder: "the ended-session list (EndedSessions, in the API process's memory)"
+    created_by: dt/api/sessions.py
+    idle: "none"
+    lifetime: [{constant: "dt/api/sessions.py:ACCESS_TOKEN_LIFESPAN_SECONDS"}, "plus", {constant: "dt/api/tokens.py:LEEWAY_SECONDS"}, "per entry, from its logout"]
+    concurrent: ["at most", {count: "dt/api/sessions.py:ENDED_SESSIONS_MAX"}, "entries; when full, the entry nearest its expiry is dropped"]
+    ended_by: "the entry's expiry; an API restart forgets the list (the residual risk dt/api/sessions.py accepts)"
+    reauthentication: "none: it holds no sign-in; it refuses every token of an ended session (back-channel logout by sid or sub)"
+    set_by: "#1866"
