@@ -83,6 +83,11 @@ export interface GlobalState {
   focus: string | null;
   /** Stations the grid sent to the map (Show on map): ringed and fitted to once, nothing else. Never in the URL, never part of `stations` (the compare chart and the series requests read that). A pick clears it. */
   shown: string[];
+  /**
+   * The substations of the multi-site what-if run on screen, in the stations route's order (#1989): ringed on the headroom map beside `shown`. Set and cleared by the
+   * run's table ("Substations screened"); a pick keeps it, as the member opens the run's rows one by one. Never in the URL, never part of `stations`.
+   */
+  screening: string[];
   /** The rows ticked in the station grid, by register key: kept while the person is on the map and comes back to the grid. Not the selection; nothing reads it but the grid. */
   ticked: string[];
   /** A municipality the member picked in the search: its name and its substations' keys, listed in the panel until a station is chosen. */
@@ -140,6 +145,8 @@ export interface Actions {
   setFocus: (key: string) => void;
   /** Send stations to the map to be ringed and fitted to; they are not the selection. */
   show: (keys: string[]) => void;
+  /** The multi-site run's substations, or none. */
+  setScreening: (keys: string[]) => void;
   setTicked: (keys: string[]) => void;
   setPlace: (place: { name: string; keys: string[] } | null) => void;
   setLayer: (name: keyof Layers, on: boolean) => void;
@@ -176,6 +183,7 @@ export const initialState: GlobalState & ViewState & Bookkeeping = {
   stations: [],
   focus: null,
   shown: [],
+  screening: [],
   ticked: [],
   place: null,
   year: null,
@@ -251,6 +259,7 @@ export const useGrid = create<GridState>((set) => ({
       return { stations: [...s.stations, key], focus: key, picks: s.picks + 1 };
     }),
   show: (shown) => set({ shown }),
+  setScreening: (screening) => set({ screening }),
   setTicked: (ticked) => set({ ticked }),
   setFocus: (key) => set((s) => (s.stations.includes(key) ? { focus: key } : {})),
   setLayer: (name, on) => set((s) => ({ layers: { ...s.layers, [name]: on } })),

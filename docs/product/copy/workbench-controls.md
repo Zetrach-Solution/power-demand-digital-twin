@@ -491,6 +491,9 @@ The new rows are:
 - **the outline ring of substations sent from the list** ("Grid, show on map"): "Legend mark, from the list, short"
   and its sentence "Legend mark, from the list", shown only while such a set is on the map (Designer's re-walk, [Zetrach-Solution/power-grid-dt-history#799](https://github.com/Zetrach-Solution/power-grid-dt-history/issues/799)
   comment 6792472213). The list is the grid's "Grid, heading";
+- **the outline ring of substations screened** ([#1989](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1989)): "Legend mark, screened, short" and its
+  sentence "Legend mark, screened", shown only while a multi-site run's "What-if, sites, table" (`headroom.md`) is
+  open. Counted and uncounted substations are ringed alike; the ring names no order and no result;
 - the method link, which is drawn only once the Method tab has content. It reads "How to read this map" and leads to the
   Method page (redesign brief S1, 2026-11-09);
 - **the compact key's own rows** (redesign brief S1, 2026-11-09). The key holds at most six lines at 1366 px, so its
@@ -525,6 +528,8 @@ Monitoring reads it.
 | Legend, all symbols | All symbols |
 | Legend mark, from the list, short | Shown from the list |
 | Legend mark, from the list | Substations chosen in the substation list and shown on the map with "Show on map" |
+| Legend mark, screened, short | Screened in this run |
+| Legend mark, screened | Substations the open what-if run screens the project at, as listed under "Substations screened" |
 | Legend, method link | How to read this map |
 | Legend, ramp title, headroom | Headroom in at least {share}% of hours (MW) |
 | Legend, no value, generation side | No reverse-flow headroom value: {excluded} of {total} substations |
@@ -539,6 +544,8 @@ JA UI copy:
 | Legend, all symbols | すべての記号 |
 | Legend mark, from the list, short | 一覧から表示 |
 | Legend mark, from the list | 配変一覧で選び、「地図に表示」で地図に示した配変 |
+| Legend mark, screened, short | この試算の配変 |
+| Legend mark, screened | 開いている試算で事業を試算した配変(「試算した配変」の表と同じ配変) |
 | Legend, method link | この地図の読み方 |
 | Legend, ramp title, headroom | 時間の{share}%以上で確保される余地(MW) |
 | Legend, no value, generation side | 逆潮流の余地の値なし:{total}か所中{excluded}か所 |

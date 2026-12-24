@@ -4,6 +4,7 @@ import type { ServiceAreas, Unit } from "@/data/types";
 import {
   areaUnits,
   centreExtent,
+  centresView,
   dotOf,
   extentOf,
   inNationalBox,
@@ -288,5 +289,26 @@ describe("the national opening (the Designer's ruling, 2026-11-18)", () => {
     expect(inNationalBox(at(141.3, 43.1))).toBe(true); // Sapporo
     expect(inNationalBox(at(127.7, 26.2))).toBe(false); // Naha
     expect(inNationalBox(at(139.8, 27.1))).toBe(false); // Ogasawara
+  });
+});
+
+describe("showing a set of substations (the grid's Show on map and a screening's, #1989)", () => {
+  const at = (key: string, centre: [number, number] | null) => ({ key, centre }) as Unit;
+  const units = [at("A", [135, 35]), at("B", [137, 36.5]), at("C", [136, 34]), at("D", null), at("E", [135, 35])];
+  const of =
+    (...keys: string[]) =>
+    (u: Unit) =>
+      keys.includes(u.key);
+  it("fits the box of the chosen stations' centres, west, south, east, north, leaving the rest and any without a centre out", () => {
+    expect(centresView(units, of("A", "B", "D"))).toEqual({ kind: "fit", box: [135, 35, 137, 36.5] });
+    expect(centresView(units, of("A", "B", "C"))).toEqual({ kind: "fit", box: [135, 34, 137, 36.5] });
+  });
+  it("flies to one station, or to several on one spot: there is no extent to fit", () => {
+    expect(centresView(units, of("C"))).toEqual({ kind: "fly", to: [136, 34] });
+    expect(centresView(units, of("A", "E", "D"))).toEqual({ kind: "fly", to: [135, 35] });
+  });
+  it("gives nothing where no chosen station has a centre", () => {
+    expect(centresView(units, of("D"))).toBeUndefined();
+    expect(centresView(units, of())).toBeUndefined();
   });
 });

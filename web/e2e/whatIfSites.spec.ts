@@ -4,7 +4,7 @@ import { expect, test, type Page } from "./base";
 import { JAPANESE_NAME, createFixtureData } from "../src/data/fixture";
 import { SERVED_COPY } from "../src/data/strings.served";
 import type { ScenarioScreenKpi } from "../src/data/types";
-import { open, show, signInWithOrganisation } from "./helpers";
+import { open, openKey, show, signInWithOrganisation } from "./helpers";
 
 // Multi-site screening (#1940) on the fixture's scenario routes: a member adds two substations to the inspector's under "Also screen at", runs one project at
 // the three, and reads "Substations screened" in the order the route serves, counted substations first and the one not counted last with its reason. A new
@@ -87,6 +87,28 @@ for (const lang of ["en", "ja"] as const) {
       );
     expect(above).toBe(true);
 
+    // On the map (#1989): the three are ringed alike, counted or not, with the key's own row while the table is open.
+    const region = page.getByTestId("map-region");
+    const marks = SERVED_COPY["workbench-controls"]![lang]!;
+    await expect(region).toHaveAttribute("data-screened", "3");
+    await openKey(page);
+    await expect(page.getByTestId("legend-screened-short")).toHaveText(marks["Legend mark, screened, short"]!);
+    await page.getByTestId("legend-all-symbols").click();
+    await expect(page.getByTestId("legend-screened")).toHaveText(marks["Legend mark, screened"]!);
+    // Show on map fits the view to them, and keeps focus.
+    const showOnMap = page.getByTestId("whatif-screened-show");
+    await expect(showOnMap).toHaveText(rows["What-if, sites, show on map"]!);
+    await expect(showOnMap).toHaveAccessibleName(rows["What-if, sites, show on map, name"]!.replace("{n}", "3"));
+    const zoom = () => page.getByTestId("map").evaluate((e) => (e as HTMLElement).dataset.zoom ?? "");
+    const before = await zoom();
+    await showOnMap.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(zoom, { timeout: 15_000 }).not.toBe(before);
+    await expect(showOnMap).toBeFocused();
+    const png0 = info.outputPath(`sites-map-${lang}.png`);
+    await region.screenshot({ path: png0 });
+    await info.attach(`sites-map-${lang}.png`, { path: png0, contentType: "image/png" });
+
     await page.getByTestId("whatif-screened-order").selectOption("reverse_flow_hours");
     await expect.poll(() => rowKeys(page)).toEqual(await served([first, second, third], "reverse_flow_hours"));
 
@@ -125,9 +147,17 @@ for (const lang of ["en", "ja"] as const) {
     await expect(open2).toBeFocused();
     expect(page.url()).toContain(`run=${run}`);
     await expect(page.getByTestId("whatif-hourly")).toBeVisible({ timeout: 30_000 });
+    // Opening a row is a pick: the grid's rings would go, the screening's stay.
+    await expect(region).toHaveAttribute("data-screened", "3");
+    await expect(page.getByTestId("legend-screened")).toBeVisible();
     const png = info.outputPath(`sites-${lang}.png`);
     await page.getByTestId("whatif").screenshot({ path: png });
     await info.attach(`sites-${lang}.png`, { path: png, contentType: "image/png" });
+
+    // Leaving the run takes the rings and the key's row with it.
+    await page.getByTestId("inspector-tab-headroom").click();
+    await expect(region).toHaveAttribute("data-screened", "0");
+    await expect(page.getByTestId("legend-mark-screened")).toHaveCount(0);
   });
 }
 

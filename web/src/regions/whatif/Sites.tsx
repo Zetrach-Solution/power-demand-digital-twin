@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PlaceName } from "@/components/PlaceName";
 import { useBundle, useScenarioStations } from "@/data/hooks";
@@ -6,8 +6,11 @@ import { gridData } from "@/data/index";
 import type { Lang, ScenarioScreenKpi } from "@/data/types";
 import { button } from "@/lib/controlStyles";
 import { downloadFile } from "@/lib/export";
+import { centresView } from "@/lib/geo";
 import { searchUnits } from "@/lib/search";
 import { nf } from "@/lib/time";
+import { useMapCommand } from "@/state/mapCommand";
+import { useGrid } from "@/state/store";
 import { STATIONS_MAX, figuresOf, refusalRow } from "./whatIf";
 
 // Multi-site screening (#1940): the form's "Also screen at", and a run's stations as the API orders them. The order is the API's: nothing here sorts.
@@ -124,7 +127,8 @@ export function SitesField({
  * A run's stations (#1940), above the result at the station shown: the API's rows in its order by the KPI chosen, which the control reads again, counted
  * substations first and those not counted after them with their reason, the scope line, the file of the rows in that order (#1957) and the thermal-only
  * caveat. A row opens its substation on the same run;
- * the row acted on keeps focus, as nothing it holds is drawn again (#1698).
+ * the row acted on keeps focus, as nothing it holds is drawn again (#1698). While it is shown, the headroom map rings the run's stations (the store's `screening`,
+ * #1989), and "Show on map" fits the map to them by the grid's rule (`centresView`); the button keeps focus.
  */
 export function ScreenedStations({
   runId,
@@ -147,6 +151,23 @@ export function ScreenedStations({
   const rows = screened.data?.stations ?? [];
   const counted = rows.filter((r) => r.counted).length;
   const [failed, setFailed] = useState(false);
+  // The map's rings: the run's stations in the route's order, kept while a new order is read and dropped when the run changes or the table goes.
+  const setScreening = useGrid((s) => s.setScreening);
+  const keys = rows.map((r) => r.station_id);
+  const keysKey = keys.join("|");
+  useEffect(() => {
+    if (keys.length > 0) setScreening(keys);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keysKey, setScreening]);
+  useEffect(() => () => setScreening([]), [runId, setScreening]);
+  const fly = useMapCommand((s) => s.fly);
+  const fit = useMapCommand((s) => s.fit);
+  const showOnMap = () => {
+    const keep = new Set(keys);
+    const view = centresView(units, (u) => keep.has(u.key));
+    if (view?.kind === "fly") fly(view.to);
+    else if (view) fit(view.box);
+  };
   // The file is the data side's, in the stations route's order for the control's KPI (#1957); the button acted on keeps focus.
   const save = async () => {
     setFailed(false);
@@ -230,9 +251,20 @@ export function ScreenedStations({
         </table>
       )}
       {rows.length > 0 && (
-        <button type="button" className={button()} onClick={() => void save()} data-testid="whatif-screened-download">
-          {t("What-if, sites, download")}
-        </button>
+        <div className="flex flex-wrap gap-1">
+          <button type="button" className={button()} onClick={() => void save()} data-testid="whatif-screened-download">
+            {t("What-if, sites, download")}
+          </button>
+          <button
+            type="button"
+            className={button()}
+            onClick={showOnMap}
+            aria-label={t("What-if, sites, show on map, name", { n: nf(rows.length, lang, 0) })}
+            data-testid="whatif-screened-show"
+          >
+            {t("What-if, sites, show on map")}
+          </button>
+        </div>
       )}
       {failed && (
         <p role="alert" data-testid="whatif-download-failed">
