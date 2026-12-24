@@ -841,11 +841,11 @@ def _svc_exec(unit):
 
 
 PITR = ("pgdt-warehouse-pitr-full", "pgdt-warehouse-pitr-diff", "pgdt-warehouse-pitr-incr", "pgdt-warehouse-pitr-check")
-RESTIC = ("pgdt-airflow-db-restic", "pgdt-restic-check", "pgdt-airflow-restic-drill",    # decision 0071's pilot: written disabled, no Healthchecks check
-          "pgdt-lineage-restic")                                                       # and Marquez's database (#1368), the same way
-UNPINGED = (*RESTIC, "pgdt-offsite-check")                                                # and #486's off-site copy check, the same way
-WRITTEN_DISABLED = (*PITR, "pgdt-restore-drill", *UNPINGED)
-# No check of their own: the pgBackRest backups (warehouse-pitr-check-svc's freshness judge carries their outcome), the three restic units and the off-site copy check
+RESTIC = ("pgdt-airflow-db-restic", "pgdt-restic-check", "pgdt-lineage-restic")          # decision 0071: enabled, judged by pgdt-restic-fresh (#1992)
+UNPINGED = (*RESTIC, "pgdt-airflow-restic-drill", "pgdt-offsite-check")                  # and the restic drill and #486's off-site copy check
+WRITTEN_DISABLED = (*PITR, "pgdt-restore-drill", *UNPINGED[len(RESTIC):])
+# No check of their own: the pgBackRest backups (warehouse-pitr-check-svc's freshness judge carries their outcome), the restic units
+# (restic-svc's judge, pgdt-restic-fresh, carries theirs), the restic drill and the off-site copy check
 PER_RUN = (*PITR[:3], *UNPINGED)
 
 
@@ -872,7 +872,7 @@ def test_the_svc_backups_are_enabled_and_the_pitr_timers_and_the_drill_are_writt
                         "pgdt-warehouse-pitr-check.timer": ["*-*-* *:20:00 Asia/Tokyo"],
                         "pgdt-airflow-db-restic.timer": ["*-*-* 03:45:00 Asia/Tokyo"], "pgdt-restic-check.timer": ["Sun *-*-* 05:00:00 Asia/Tokyo"],
                         "pgdt-airflow-restic-drill.timer": ["Sat *-*-01..07 06:00:00 Asia/Tokyo"],
-                        "pgdt-lineage-restic.timer": ["*-*-* 04:15:00 Asia/Tokyo"],
+                        "pgdt-lineage-restic.timer": ["*-*-* 04:15:00 Asia/Tokyo"], "pgdt-restic-fresh.timer": ["*-*-* 04:50:00 Asia/Tokyo"],
                         "pgdt-offsite-check.timer": ["Sat *-*-08..14 06:00:00 Asia/Tokyo"]}
 
 
@@ -923,7 +923,7 @@ def test_the_svc_backups_run_archive_warehouse_from_the_clone_with_the_log_in_th
 # each run), within the free plan's check limit.
 SVC_PINGS = {"pgdt-warehouse-backup.service": "warehouse-backup-svc", "pgdt-airflow-db-backup.service": "airflow-db-backup-svc",
              "pgdt-offsite-backup.service": "offsite-backup-svc", "pgdt-warehouse-pitr-check.service": "warehouse-pitr-check-svc",
-             "pgdt-restore-drill.service": "restore-drill-svc"}
+             "pgdt-restore-drill.service": "restore-drill-svc", "pgdt-restic-fresh.service": "restic-svc"}
 
 
 def test_each_svc_unit_pings_exactly_its_own_check_and_no_two_units_share_one():
@@ -1316,7 +1316,8 @@ def test_check_with_role_svc_reports_its_units_and_tools_and_enables_no_svc_time
         assert unit not in out, unit                                   # the user account's units are not the data platform account's
     enabled = re.findall(r"^\+ systemctl --user enable --now (\S+)$", out, re.M)
     assert sorted(enabled) == sorted(["pgdt-airflow-db-backup.timer", "pgdt-disk-budget.timer", "pgdt-docker-hygiene.timer", "pgdt-offsite-backup.timer",
-                                      "pgdt-warehouse-backup.timer", "systemd-tmpfiles-clean.timer", *ENABLED["svc"]])
+                                      "pgdt-warehouse-backup.timer", "systemd-tmpfiles-clean.timer", *ENABLED["svc"],
+                                      *(f"{stem}.timer" for stem in RESTIC), "pgdt-restic-fresh.timer"])
     assert ENABLED["svc"] == ["pgdt-marquez-db.service", "pgdt-marquez.service", "pgdt-marquez-web.service"]   # declared enabled: started
     assert not set(enabled) & (SVC_SERVICES - set(ENABLED["svc"]))     # every other service, pgdt-airflow among them, is only written
     assert re.search(r"^\+ sh -c .*openssl rand -hex 24 > \"\$1/db\.password\" lineage_secret \S+/home/\.config/pgdt/lineage$", out, re.M)
@@ -1334,9 +1335,11 @@ def test_check_with_role_svc_reports_its_units_and_tools_and_enables_no_svc_time
 @pytest.mark.parametrize("role, files, units, timers", [
     ("user", USER_FILES, HOST_UNITS, ["pgdt-dev-db-refresh.timer"]),
     ("stg", {}, STG_UNITS, []),
-    ("svc", SVC_FILES, SVC_UNITS, ["pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer", "pgdt-warehouse-backup.timer"]),
-    ("prd", PRD_FILES, PRD_UNITS, ["pgdt-prd-check-results.timer", "pgdt-prd-keycloak-backup.timer", "pgdt-prd-offsite-backup.timer",
-                                   "pgdt-prd-pub-backup.timer"]),
+    ("svc", SVC_FILES, SVC_UNITS, ["pgdt-airflow-db-backup.timer", "pgdt-airflow-db-restic.timer", "pgdt-lineage-restic.timer",
+                                   "pgdt-offsite-backup.timer", "pgdt-restic-check.timer", "pgdt-restic-fresh.timer", "pgdt-warehouse-backup.timer"]),
+    ("prd", PRD_FILES, PRD_UNITS, ["pgdt-prd-check-results.timer", "pgdt-prd-keycloak-backup.timer", "pgdt-prd-keycloak-restic.timer",
+                                   "pgdt-prd-offsite-backup.timer", "pgdt-prd-pub-backup.timer", "pgdt-prd-pub-restic.timer",
+                                   "pgdt-prd-restic-check.timer", "pgdt-prd-restic-fresh.timer"]),
 ])
 def test_step_5_writes_the_roles_unit_files_byte_for_byte_enables_those_with_install_and_a_second_run_changes_nothing(tmp_path, role, files, units,
                                                                                                                       timers):
@@ -1760,17 +1763,28 @@ PRD_RESTIC = {"pgdt-prd-keycloak-restic": ("*-*-* 02:05:00 Asia/Tokyo", "15min")
               "pgdt-prd-restic-check": ("Sun *-*-* 05:00:00 Asia/Tokyo", "50min")}
 
 
-def test_the_prd_restic_units_are_written_disabled_ping_nothing_and_never_hold_the_repository_at_once():
-    """Decision 0071, slice 2: pgdt-prd's two stores and its repository's check, as pgdt-svc's pilot: written disabled for the Lead's first run by
-    hand, no Healthchecks check (the free plan's 20 are in use), the account's own Docker. Keycloak's run (02:05, 15 min) ends before pub's starts
-    (02:30, 2 h), which ends before Sunday's check (05:00, 50 min), which ends before the monthly drill (06:00) that reads the repository."""
+def test_the_prd_restic_units_are_enabled_ping_nothing_and_never_hold_the_repository_at_once():
+    """Decision 0071, slice 2: pgdt-prd's two stores and its repository's check, as pgdt-svc's: enabled by the deploy (#1992), no Healthchecks
+    ping of their own (pgdt-prd-restic-fresh judges them for restic-prd), the account's own Docker. Keycloak's run (02:05, 15 min) ends before
+    pub's starts (02:30, 2 h), which ends before the judge (04:40), and Sunday's check (05:00, 50 min) ends before the monthly drill (06:00)."""
     for stem, (when, limit) in PRD_RESTIC.items():
         service, timer = _sections(PRD_UNITS[stem + ".service"])["Service"], _sections(PRD_UNITS[stem + ".timer"])
-        assert [v for k, v in timer["Timer"] if k == "OnCalendar"] == [when] and "Install" not in timer, stem
+        assert [v for k, v in timer["Timer"] if k == "OnCalendar"] == [when] and timer["Install"] == [("WantedBy", "timers.target")], stem
+        assert dict(timer["Timer"])["Persistent"] == "true", stem
         assert ("Type", "oneshot") in service and ("TimeoutStartSec", limit) in service and "liveness_ping" not in PRD_UNITS[stem + ".service"], stem
         assert ("Environment", "DOCKER_HOST=unix://%t/docker.sock") in service and ht.unit_scripts(PRD_UNITS[stem + ".service"]) == []
         assert _prd_exec(stem + ".service").startswith("%h/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml --log %h/pgdt/logs/restic_"), stem
     assert _prd_exec("pgdt-prd-restic-check.service").endswith("--name repository check")
+
+
+@pytest.mark.parametrize(("units", "stem", "at"), [("svc", "pgdt-restic-fresh", "04:50"), ("prd", "pgdt-prd-restic-fresh", "04:40")])
+def test_each_restic_fresh_timer_parses_daily_persistent_and_enabled(units, stem, at):
+    """#1992: each account's restic judge runs daily after its last restic backup's time limit, and the deploy enables it."""
+    files = SVC_UNITS if units == "svc" else PRD_UNITS
+    timer, service = _sections(files[stem + ".timer"]), _sections(files[stem + ".service"])
+    assert [v for k, v in timer["Timer"] if k == "OnCalendar"] == [f"*-*-* {at}:00 Asia/Tokyo"], stem
+    assert dict(timer["Timer"])["Persistent"] == "true" and timer["Install"] == [("WantedBy", "timers.target")], stem
+    assert ("Type", "oneshot") in service["Service"] and ("TimeoutStartSec", "15min") in service["Service"] and "Install" not in service, stem
 
 
 def test_the_production_units_are_stagings_under_the_production_profile_and_publish_on_the_site_address_only():
@@ -1885,8 +1899,8 @@ def test_check_of_the_role_prd_plans_its_units_and_the_backup_tools_and_enables_
         assert re.search(rf"^\+ install -D -m 644 \S+ \S+/home/\.config/systemd/user/{re.escape(unit)}$", out, re.M), unit
     enabled = set(re.findall(r"^\+ systemctl --user enable --now (\S+)$", out, re.M))
     assert enabled == {"pgdt-docker-hygiene.timer", "pgdt-disk-budget.timer", "pgdt-prd-keycloak-backup.timer", "pgdt-prd-pub-backup.timer",
-                       "pgdt-prd-offsite-backup.timer", "pgdt-prd-check-results.timer",
-                       "systemd-tmpfiles-clean.timer"}                                                     # the ping and every service: written only
+                       "pgdt-prd-offsite-backup.timer", "pgdt-prd-check-results.timer", *(f"{stem}.timer" for stem in PRD_RESTIC),
+                       "pgdt-prd-restic-fresh.timer", "systemd-tmpfiles-clean.timer"}                                                   # the ping and every service: written only
 
 
 @needs_bash

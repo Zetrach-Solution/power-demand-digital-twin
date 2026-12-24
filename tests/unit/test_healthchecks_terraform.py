@@ -16,11 +16,12 @@ OLD_TABLE = {
     "pub-backup-prd": "pgdt-pub-backup-prd", "keycloak-backup-prd": "pgdt-keycloak-backup-prd",
     "offsite-backup-prd": "pgdt-offsite-backup-prd", "warehouse-backup-svc": "pgdt-warehouse-backup-svc",
     "airflow-db-backup-svc": "pgdt-airflow-db-backup-svc", "offsite-backup-svc": "pgdt-offsite-backup-svc",
-    "warehouse-pitr-check-svc": "pgdt-warehouse-pitr-check-svc", "restore-drill-svc": "pgdt-restore-drill-svc", "retention": "pgdt-retention",
+    "warehouse-pitr-check-svc": "pgdt-warehouse-pitr-check-svc", "restore-drill-svc": "pgdt-restore-drill-svc",
+    "restic-svc": "pgdt-restic-svc", "restic-prd": "pgdt-restic-prd", "retention": "pgdt-retention",
     "check-results-prd": "pgdt-check-results-prd",
     "alerting-svc": "pgdt-alerting-svc", "watchdog-databases": "pgdt-watchdog-databases", "watchdog-exposure": "pgdt-watchdog-exposure",
 }
-DECLARED_COUNT = 13       # the header of main.tf, of the free plan's 20
+DECLARED_COUNT = 15       # the header of main.tf, of the free plan's 20
 ACCOUNT_CHECK_LIMIT = 20  # Healthchecks' free plan; the project spends nothing extra
 # A job that may run longer than the default grace (two periods, at most an hour) has one past its run: (period, grace).
 LONG_GRACE = {"pub-backup-prd": (86400, 12600), "offsite-backup-prd": (86400, 12600),
@@ -64,6 +65,8 @@ def test_each_period_is_the_interval_of_the_declaration_that_pings_the_check():
         assert by and cr.seconds(interval) == timeout, (key, interval, by, timeout)
     assert cr.ping_schedule("verify", declared, dags) == (None, None)                       # no DAG pings a check (decision 0086)
     assert cr.ping_schedule("restore-drill-svc", declared, dags, units) == ("P7D", "pgdt-restore-drill")    # weekly, with the devdb dump (#1355)
+    for key, timer in (("restic-svc", "pgdt-restic-fresh"), ("restic-prd", "pgdt-prd-restic-fresh")):            # daily judges (#1992)
+        assert cr.ping_schedule(key, declared, dags, units) == ("P1D", timer), key
 
 
 ALERTMANAGER_PINGS = {"alerting-svc"}   # pinged by Alertmanager's dead-man route, not by a task, timer or DAG (#1117)
@@ -89,7 +92,8 @@ def test_each_grace_is_two_periods_at_most_an_hour_unless_the_job_runs_longer():
     ("offsite-backup-prd", "pgdt-prd-offsite-backup"), ("warehouse-backup-svc", "pgdt-warehouse-backup"),
     ("airflow-db-backup-svc", "pgdt-airflow-db-backup"), ("offsite-backup-svc", "pgdt-offsite-backup"),
     ("warehouse-pitr-check-svc", "pgdt-warehouse-pitr-check"), ("restore-drill-svc", "pgdt-restore-drill"),
-    ("check-results-prd", "pgdt-prd-check-results"), ("alerting-svc", "PgdtWatchdog")])
+    ("check-results-prd", "pgdt-prd-check-results"), ("alerting-svc", "PgdtWatchdog"),
+    ("restic-svc", "pgdt-restic-fresh"), ("restic-prd", "pgdt-prd-restic-fresh")])
 def test_each_description_names_the_job_that_pings_it(key, job):
     assert job in CHECKS[key][3]
 
