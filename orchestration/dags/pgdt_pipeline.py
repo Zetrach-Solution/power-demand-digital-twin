@@ -132,7 +132,10 @@ from airflow.sdk import DAG, Asset, Param
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import pgdt_loaders  # noqa: E402
 from pgdt_pins import (  # noqa: E402
+    AS_ENGINE,
+    ENGINE_DSN_FILE,
     ENGINE_RUN_ENV,
+    NO_ENGINE_DSN,
     OWNER,
     PYTHON,
     READ_ROLE,  # monthly_blend and check_contracts read as it, and write no database
@@ -211,13 +214,9 @@ def script(name, write=False, role=None):
 PROJECTION_ROLE = "pgdt_projection"
 
 
-# The estimate's login (db/migrate_080): pgdt_engine, over the DSN in a file by path, the host setting PGDT_ENGINE_DSN_FILE (dt/db/client.py,
-# DSN_FILE_ROLES). Read when the DAG file is parsed, as PUB_DSN_FILE is; the file itself is read by dt/db in the estimate's own process.
-ENGINE_DSN_FILE = paths.setting("PGDT_ENGINE_DSN_FILE", required=False) or ""
-PERSIST_AS_ENGINE = f'{CHECK_LOCK}; DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE="{ENGINE_DSN_FILE}" ALLOW_DB_WRITE=1 "{PYTHON}" pipelines/persist_stage2_fy2024.py'
-NO_ENGINE_DSN = (
-    "echo \"refusing to run: the host setting PGDT_ENGINE_DSN_FILE (the file that holds pgdt_engine's DSN) is not set, in the environment "
-    'or in the host env file (conf/deploy/host.env.template)" >&2; exit 1'
+# The estimate's login, pgdt_engine (pgdt_pins: ENGINE_DSN_FILE, AS_ENGINE, NO_ENGINE_DSN).
+PERSIST_AS_ENGINE = (
+    f'{CHECK_LOCK}; {AS_ENGINE} ALLOW_DB_WRITE=1 "{PYTHON}" pipelines/persist_stage2_fy2024.py'
 )
 # The estimate's level file, built on this host before the estimate (the docstring's task 1, #846): skipped with the estimate.
 LEVELS_MODULE = "dt.training.p0_phantom_lf"  # run as a module, never a script path (pgdt_pins.call)

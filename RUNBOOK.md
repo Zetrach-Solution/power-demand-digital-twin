@@ -4133,8 +4133,9 @@ gate run and clears only on promotion. `--byte-identical` compares the golden sa
 `first_difference`.
 
 **The substation load engine as @challenger** (decision 0080 phase 2, `dt/validate/challenger.py`): an operator's step on ESI, never
-CI, once the baseline is pinned. As `pgdt-svc`, with the engine's input folder of the evaluation set's year (`python -m dt model-inputs
-export --fiscal-year N`: the version scores the year of the truth's hours), its ground-truth
+CI, once the baseline is pinned. As `pgdt-svc`, with the engine's input folder of the evaluation set's year (`DT_DB_ROLE=pgdt_engine
+PGDT_ENGINE_DSN_FILE=<its file> .venv/bin/python -m dt model-inputs export --fiscal-year N`, as the engine's login, the one role that reads
+`dbt_prod`'s engine inputs: the version scores the year of the truth's hours), its ground-truth
 folder, the truth and substations files the baseline was pinned with, and dbt's run results as for the pin, take the image's record
 from the publish run of the deployed commit and check the image's build provenance (the digest is read from the record, never typed):
 `gh run download <the publish run of the deployed commit> -n image-digests`, then `gh attestation verify
@@ -4175,7 +4176,8 @@ runs a registered version's image by digest, area by area, with Airflow's Docker
 the provider pins in Airflow's venv (`bash ~/pgdt/repo/orchestration/wsl/install_airflow.sh`, then `stop_airflow.sh` and
 `start_airflow.sh`); `docker info` answering as rootless at `DOCKER_HOST` (airflow_env.sh exports the account's socket); the host setting
 `PGDT_ENGINE_TRUTH_DIR`, the truth folder; `~/.mlflow/credentials` holding the `airflow` account's MLflow login (mounted read-only into the
-container, never passed through Airflow); and what plan needs: the reader role for `dbt_prod`, a complete input export and a version at
+container, never passed through Airflow); and what plan needs: the host setting `PGDT_ENGINE_DSN_FILE` (plan runs as `pgdt_engine`, the
+one role the engine input models are granted to, by `pgdt_dbt`'s build of the prod target), a complete input export and a version at
 `substation-load-candidates@challenger`. Unpause it (the next `pgdt_verify`'s `dag_states` reads it back) and trigger it with `model=substation-load`, `alias=challenger` (the default; the
 areas default to all ten). plan opens the MLflow run, `score_area` runs the image once per area, one at a time, `check_outputs` runs
 dbt's tests on the run's files (`dbt build --select tag:estimate_outputs package:elementary --target estimate`, `dbt/models/estimate_outputs/`;
@@ -4189,7 +4191,8 @@ reads it, no table is written and the DAG has no outlets.
 **The year a shadow run scores** (#1510): the Param `fiscal_year` names it; left empty, plan asks the warehouse once for the newest fiscal
 year in which every rows-required input covers every requested area (`model_inputs.ROWS_REQUIRED`, the export's own rule: the line flows
 in each requested area, and the area PV potential), and refuses when there is none, naming the models and the areas. Either way plan exports
-that year and the requested areas' line flows only (`python -m dt model-inputs export --out DIR --fiscal-year N --areas A,B`, which
+that year and the requested areas' line flows only (`DT_DB_ROLE=pgdt_engine PGDT_ENGINE_DSN_FILE=<its file> .venv/bin/python -m dt
+model-inputs export --out DIR --fiscal-year N --areas A,B` by hand, which
 writes `fiscal_year`, the areas and each one's line-flow rows into `MANIFEST.json`, and lists the other areas' files under
 `not_requested`), names the run `<model>-<alias>-fy<N>` with `fiscal_year` among its params, and gives every area's container
 `--fiscal-year N`; the engine refuses a folder of another year. A requested area with no line flows for the year is not exported ("no

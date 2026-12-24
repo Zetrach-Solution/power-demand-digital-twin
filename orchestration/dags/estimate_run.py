@@ -7,7 +7,8 @@ year to score; null: the newest in which every rows-required input covers every 
 
 **How it runs.**
 
-1. **plan**: `dt.registry.estimate_job:plan_main`, the checkout's code (pgdt_pins.task): resolves `<model>@<alias>` once, exports the inputs
+1. **plan**: `dt.registry.estimate_job:plan_main`, the checkout's code (pgdt_pins.task), as the engine's login `pgdt_engine`
+   (`DT_DB_ROLE` and `PGDT_ENGINE_DSN_FILE` on its own command line; it refuses when that host setting is unset): resolves `<model>@<alias>` once, exports the inputs
    to the scratch folder `<state>/estimate_run/current/inputs`, opens the MLflow run tagged `estimate_outputs=pending` and prints a JSON
    object, its last line of output, which Airflow keeps: `run_id`, `model_uri`, `model_version`, `image_digest`, `areas`, `fiscal_year`.
    Its asset inlets are
@@ -60,8 +61,11 @@ from docker.types import Mount  # noqa: TID251 (DockerOperator's mount type; no 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import pgdt_loaders  # noqa: E402
 from pgdt_pins import (  # noqa: E402
+    AS_ENGINE,
     DBT_ESTIMATE_TARGET,
+    ENGINE_DSN_FILE,
     ENGINE_RUN_ENV,
+    NO_ENGINE_DSN,
     OWNER,
     STATE_DIR,
     call,
@@ -132,6 +136,9 @@ PLAN_ARGS = (
     f'${{{KPI_RUN_VAR}:+--kpi-run "${KPI_RUN_VAR}"}} '
     f'${{{YEAR_VAR}:+--fiscal-year "${YEAR_VAR}"}}'
 )
+# plan reads the engine's inputs in dbt_prod as the engine's login, the one reader the models grant (dbt_project.yml, engine_inputs); it writes
+# nothing to the warehouse, so no ALLOW_DB_WRITE. Every other task keeps the pinned empty role.
+PLAN_AS_ENGINE = f"{AS_ENGINE} {call(f'{JOB}:plan_main', PLAN_ARGS)}"
 # The MLflow run id (32 hex) out of plan's JSON line into `run`; bash's own regex match, so nothing of that line is shell source.
 RUN_FROM_PLAN = (
     f'[[ "${PLAN_VAR}" =~ \\"run_id\\":\\ \\"([0-9a-f]{{32}})\\" ]] && run="${{BASH_REMATCH[1]}}"'
@@ -222,7 +229,10 @@ with (
     ) as dag
 ):
     plan = BashOperator(
-        **pinned_task("plan", f"{JOB}:plan_main", MINUTES["plan"], args=PLAN_ARGS, env=PLAN_ENV),
+        **{
+            **pinned_task("plan", f"{JOB}:plan_main", MINUTES["plan"], env=PLAN_ENV),
+            "bash_command": in_repo(PLAN_AS_ENGINE if ENGINE_DSN_FILE else NO_ENGINE_DSN),
+        },
         # the contracted inputs it exports
         inlets=pgdt_loaders.assets(Asset, *pgdt_loaders.engine_inputs()),
     )

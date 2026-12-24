@@ -401,13 +401,11 @@ models:
         data_type: boolean
 
   # Rows 22 to 24 (#1434): the Tokyo circuit tables, from the frozen snapshot in the source reference (migrate_202612221700), the latest version.
-  # Each is granted to the engine's login, pgdt_engine, alone, by dbt's grants config, on the prod target only; the source tables themselves stay
-  # readable by dbt's layer role alone. The not-empty test fails until the Lead loads the snapshot's rows: the engine must not run without them.
+  # The source tables stay readable by dbt's layer role alone. The not-empty test fails until the Lead loads the snapshot's rows: the engine must
+  # not run without them.
   - name: substation_load_tokyo_circuit_members
     description: "The substation load engine's input tokyo_circuit_members: the substations each 66 kV circuit of a Tokyo busbar supplies, from which the engine shares a circuit's measured flow among its substations. Read from the latest snapshot of the source reference (a reading of TEPCO Power Grid's system diagrams, frozen; its known limits are in the source's description)."
     config:
-      grants:
-        select: "{{ (['pgdt_engine'] if target.name == 'prod' else []) | as_native }}"
       meta:
         sensitivity: null
         usage: null
@@ -439,8 +437,6 @@ models:
   - name: substation_load_tokyo_circuit_grades
     description: "The substation load engine's input tokyo_circuit_grades: the kind of each Tokyo 66 kV circuit and the grade of its reading; the engine values only a confirmed circuit that serves substations. Read from the latest snapshot of the source reference (a reading of TEPCO Power Grid's system diagrams, frozen; its known limits are in the source's description)."
     config:
-      grants:
-        select: "{{ (['pgdt_engine'] if target.name == 'prod' else []) | as_native }}"
       meta:
         sensitivity: null
         usage: null
@@ -475,8 +471,6 @@ models:
   - name: substation_load_tokyo_circuit_connections
     description: "The substation load engine's input tokyo_circuit_connections: the customers supplied directly and the generators connected on each Tokyo 66 kV circuit; the engine values only a circuit with no direct customer and no generator. A circuit may have more than one row, and the engine stops when they disagree. Read from the latest snapshot of the source reference (a reading of TEPCO Power Grid's system diagrams, frozen; its known limits are in the source's description)."
     config:
-      grants:
-        select: "{{ (['pgdt_engine'] if target.name == 'prod' else []) | as_native }}"
       meta:
         sensitivity: null
         usage: null

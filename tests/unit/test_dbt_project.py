@@ -1648,7 +1648,8 @@ def test_every_engine_input_is_a_view_with_an_enforced_contract_that_names_the_f
     """models/engine_inputs/<engine>/ (docs/proposals/2026-12-15_engine_input_contracts.md): views with an enforced contract, set once for the folder
     in dbt_project.yml; each column carries a description and the data_type the contract checks, in the order the query returns the columns; each
     model names the engine's file it stands for (meta.engine_input), and no two name the same file."""
-    assert yaml.safe_load(_text("dbt_project.yml"))["models"]["pgdt"]["engine_inputs"] == {"+materialized": "view", "+contract": {"enforced": True}}
+    folder = yaml.safe_load(_text("dbt_project.yml"))["models"]["pgdt"]["engine_inputs"]
+    assert {k: v for k, v in folder.items() if k.startswith("+")} == {"+materialized": "view", "+contract": {"enforced": True}}
     root = DBT / "models" / "engine_inputs"
     entries = {m["name"]: m for p in _model_files() if root in p.parents for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"]}
     queries = {p.stem: re.sub(r"--[^\n]*", "", p.read_text(encoding="utf-8")) for p in root.rglob("*.sql")}
@@ -1659,6 +1660,43 @@ def test_every_engine_input_is_a_view_with_an_enforced_contract_that_names_the_f
         assert not {"materialized", "contract"} & set(m["config"]), name                                   # the folder's setting holds
         assert m["description"].strip() and all(c["description"].strip() and c.get("data_type") for c in m["columns"]), name
         assert re.findall(r"\bas (\w+),?\s*$", queries[name], re.M) == [c["name"] for c in m["columns"]], name
+
+
+ENGINE_GRANT = "{{ (['pgdt_engine'] if target.name == 'prod' else []) | as_native }}"
+
+
+def _render(text, target_name, seen=None):
+    """Render dbt Jinja with a stand-in target and relation; as_native records the native value it is handed."""
+    import jinja2
+
+    env = jinja2.Environment()
+    env.filters["as_native"] = lambda v: (seen.append(v) if seen is not None else None) or v
+    return env.from_string(text).render(target=types.SimpleNamespace(name=target_name), this=types.SimpleNamespace(schema="dbt_prod"))
+
+
+def test_the_engines_inputs_are_granted_to_the_engines_login_alone_on_prod_by_the_folder():
+    """#1725: one grant for models/engine_inputs/substation_load/, SELECT to pgdt_engine by dbt's grants and USAGE on the schema by a post-hook,
+    on the prod target only; no model of the folder sets grants or a hook itself."""
+    folder = yaml.safe_load(_text("dbt_project.yml"))["models"]["pgdt"]["engine_inputs"]
+    assert {k for k in folder if not k.startswith("+")} == {"substation_load"}
+    assert folder["substation_load"] == {"+grants": {"select": ENGINE_GRANT}, "+post-hook": "{{ pgdt_engine_input_usage() }}"}
+    for name, expected in (("prod", ["pgdt_engine"]), ("dev", []), ("ci", []), ("ci_read", []), ("estimate", [])):
+        seen: list = []
+        _render(ENGINE_GRANT, name, seen)
+        assert seen == [expected], name
+    root = DBT / "models" / "engine_inputs" / "substation_load"
+    models = [m for p in _model_files() if root in p.parents for m in yaml.safe_load(p.read_text(encoding="utf-8"))["models"]]
+    assert models and {m["name"] for m in models} == {p.stem for p in root.glob("*.sql")}           # every model of the folder takes the folder's grant
+    assert not [m["name"] for m in models if {"grants", "post-hook", "post_hook"} & set(m.get("config") or {})]
+    assert not [p.name for p in root.glob("*.sql") if re.search(r"\bconfig\s*\(", re.sub(r"--[^\n]*", "", p.read_text(encoding="utf-8")))]
+
+
+def test_the_usage_macro_grants_the_schema_on_prod_and_is_empty_elsewhere():
+    macro = _text("macros/engine_inputs.sql") + "{{ pgdt_engine_input_usage() }}"
+    assert _render(macro, "prod").strip() == "grant usage on schema dbt_prod to pgdt_engine"
+    for name in ("dev", "ci", "ci_read"):
+        assert _render(macro, name).strip() == "", name
+    assert "on-run-end" not in _text("dbt_project.yml")                                                # it would run under dbt test too
 
 
 # The four keys every column of a conformed model carries in meta (decision 0082 point 7, #1263): the unit of its values, its grain, the concept
