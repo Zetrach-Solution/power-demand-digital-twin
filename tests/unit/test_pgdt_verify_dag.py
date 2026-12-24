@@ -87,15 +87,16 @@ def dag(monkeypatch):
 
 def _scripts(tasks):
     """The tasks that run a governance script; dbt_contracts, dbt_label_contracts and source_freshness run dbt's own environment, host_drift the
-    installer's shell, dag_states a callable of dt."""
-    return {k: t for k, t in tasks.items() if k not in ("dbt_contracts", "dbt_label_contracts", "source_freshness", "host_drift", "dag_states")}
+    installer's shell, dag_states a callable of dt, migration_state db/flyway/migrate.py."""
+    return {k: t for k, t in tasks.items()
+            if k not in ("dbt_contracts", "dbt_label_contracts", "source_freshness", "host_drift", "dag_states", "migration_state")}
 
 
-def test_eight_tasks_with_dbt_s_contract_and_label_tests_source_freshness_and_the_host_and_dag_drift_checks_beside_the_runner(dag):
+def test_nine_tasks_with_dbt_s_contract_and_label_tests_source_freshness_and_the_host_dag_and_migration_drift_checks_beside_the_runner(dag):
     _, tasks = dag
     assert list(tasks) == ["check_contracts", "golden_check", "verify", "dbt_contracts", "dbt_label_contracts", "source_freshness", "host_drift",
-                           "dag_states"]
-    # dbt_contracts, dbt_label_contracts, source_freshness, host_drift and dag_states beside them; no task moves the clone (#1057)
+                           "dag_states", "migration_state"]
+    # dbt_contracts, dbt_label_contracts, source_freshness, host_drift, dag_states and migration_state beside them; no task moves the clone (#1057)
     assert _Task.edges == [("check_contracts", "golden_check"), ("golden_check", "verify")]
     assert not any("liveness_ping" in t.kw["bash_command"] for t in tasks.values())          # the run's state is the signal (decision 0086)
 
@@ -127,6 +128,39 @@ def test_dag_states_reads_the_live_dags_against_git_beside_the_chain_and_never_p
     reader = (REPO / "dt" / "publish" / "dag_states.py").read_text(encoding="utf-8")
     for text in [reader] + [t.kw["bash_command"] for t in tasks.values()]:
         assert not re.search(r"dags (un)?pause|PATCH|is_paused\s*[\"']?\s*:\s*(True|False)", text)
+
+
+def test_migration_state_reports_each_targets_flyway_drift_beside_the_chain_through_the_release_launcher(dag):
+    """#2061: migrate.py --report info for the warehouse, then pub, through the launcher text of governance/host_tasks.py (copied, not imported);
+    judged by its exit code, red only for a fault of the pipeline. It never migrates, validates or baselines."""
+    module, tasks = dag
+    t = tasks["migration_state"]
+    cmd = t.kw["bash_command"]
+    launcher = "import sys; sys.path.insert(0, sys.argv.pop(1)); import migrate; sys.exit(migrate.main(sys.argv[1:]))"
+    assert module.MIGRATE_LAUNCHER == launcher
+    assert f'MIGRATE_LAUNCHER = "{launcher}"' in (REPO / "governance" / "host_tasks.py").read_text(encoding="utf-8")
+    run = [f'"{module.PYTHON}" -I -c "{launcher}" db/flyway --target {target} --report info' for target in ("warehouse", "pub")]
+    assert cmd.startswith(f'cd "{module.REPO}" && ') and cmd.endswith(f" && {{ {run[0]}; w=$?; {run[1]} && exit $w; }}")
+    assert t.kw["execution_timeout"].total_seconds() == 5 * 60 and t.kw["skip_on_exit_code"] is None
+    assert not any(t.task_id in edge for edge in _Task.edges)
+    assert "DT_DB_ROLE=" not in cmd and "inlets" not in t.kw
+    assert not re.search(r"\b(migrate|validate|baseline)$|--release", cmd.replace("import migrate", ""))
+
+
+@pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="needs a Linux bash")
+@pytest.mark.parametrize(("warehouse", "pub", "want"), [(0, 0, 0), (1, 0, 1), (0, 1, 1), (1, 1, 1)])
+def test_migration_state_runs_both_targets_and_is_red_when_either_fails(tmp_path, monkeypatch, warehouse, pub, want):
+    (tmp_path / ".venv" / "bin").mkdir(parents=True)
+    python = tmp_path / ".venv" / "bin" / "python"
+    python.write_bytes(f'#!/bin/bash\necho "target $6"\n[ "$6" = warehouse ] && exit {warehouse}\nexit {pub}\n'.encode())
+    python.chmod(0o755)
+    monkeypatch.setenv("PGDT_REPO", tmp_path.as_posix())
+    monkeypatch.delenv("PGDT_PYTHON", raising=False)
+    _, tasks = _load(monkeypatch)
+    t = tasks["migration_state"]
+    r = subprocess.run(["bash", "-c", t.kw["bash_command"]], env={**os.environ, **t.kw["env"]}, capture_output=True, text=True, cwd=tmp_path)
+    assert r.stdout.strip().splitlines()[-2:] == ["target warehouse", "target pub"], r.stdout + r.stderr
+    assert r.returncode == want
 
 
 def test_it_is_the_daily_heartbeat_at_0500_tokyo_time(monkeypatch):

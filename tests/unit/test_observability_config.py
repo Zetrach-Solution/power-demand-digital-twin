@@ -228,7 +228,7 @@ SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticke
             "PgdtAirflowDagImportErrors": "ticket", "PgdtAirflowDagsOutOfSync": "ticket", "PgdtAirflowDagDrift": "ticket",
             "PgdtLineageNotReceived": "ticket", "PgdtMetricsStoreReloadFailed": "ticket", "PgdtAlertRouterReloadFailed": "ticket",
             "PgdtRuleEvaluationFailing": "page", "PgdtRuleEvaluationsMissed": "ticket",
-            "PgdtSourceStale": "ticket", "PgdtPublisherPageUnread": "ticket", "PgdtDbtTestWarned": "ticket"}
+            "PgdtSourceStale": "ticket", "PgdtPublisherPageUnread": "ticket", "PgdtDbtTestWarned": "ticket", "PgdtMigrationDrift": "ticket"}
 # The team of a Healthchecks check's alert: grid for a check of the production account (its name ends -prd), data-platform for the rest.
 TEAM_BY_CHECK = '{{ if match "-prd$" $labels.name }}grid{{ else }}data-platform{{ end }}'
 
@@ -275,6 +275,10 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
     # #1960: a DAG run that left no Marquez run is the lineage service's incident, one issue per DAG, and not a DAG drift
     assert ALERTS["PgdtLineageNotReceived"]["labels"] == {"severity": "ticket", "team": "data-platform", "service": "lineage"}
     assert ALERTS["PgdtLineageNotReceived"]["expr"] == 'max by (dag_id) (pgdt_airflow_dag_drift{state="no_lineage"}) == 1'
+    # #2061: a migration target whose Flyway history is not the release's is a ticket about that target, one issue per target and state
+    assert ALERTS["PgdtMigrationDrift"]["labels"] == {"severity": "ticket", "team": "data-platform", "service": "{{ $labels.target }}"}
+    assert ALERTS["PgdtMigrationDrift"]["expr"] == "max by (target, state) (pgdt_migration_drift) == 1"
+    assert "never a hand edit of flyway_schema_history" in ALERTS["PgdtMigrationDrift"]["annotations"]["summary"]
 
 
 BURN_ROWS = {"FastBurn": {(14.4, "1h", "5m"), (6.0, "6h", "30m")}, "SlowBurn": {(1.0, "3d", "6h")}}   # SRE Workbook, "Alerting on SLOs"
@@ -578,7 +582,10 @@ def test_the_airflow_exporter_publishes_only_its_two_loopback_ports_behind_the_s
     # #2019: one dbt test that warned, by DAG and test, above the drop rule, dropped a day after its last send
     assert rules[7] == {"match": "pgdt.dbt_test_warned.*.*", "name": "pgdt_dbt_test_warned", "ttl": "26h",
                         "labels": {"dag_id": "$1", "test": "$2"}}
-    assert rules[-1] == {"match": ".", "match_type": "regex", "action": "drop", "name": "dropped"} and len(rules) == 9
+    # #2061: one migration target and Flyway state that drifted, above the drop rule, dropped a day after its last send
+    assert rules[8] == {"match": "pgdt.migration_drift.*.*", "name": "pgdt_migration_drift", "ttl": "26h",
+                        "labels": {"target": "$1", "state": "$2"}}
+    assert rules[-1] == {"match": ".", "match_type": "regex", "action": "drop", "name": "dropped"} and len(rules) == 10
     env = (REPO / "orchestration" / "wsl" / "airflow_env.sh").read_text(encoding="utf-8")
     for name, value in (("STATSD_ON", "True"), ("STATSD_HOST", "127.0.0.1"), ("STATSD_PORT", "19125"), ("STATSD_PREFIX", "airflow")):
         assert f'export AIRFLOW__METRICS__{name}="${{AIRFLOW__METRICS__{name}:-{value}}}"' in env, name

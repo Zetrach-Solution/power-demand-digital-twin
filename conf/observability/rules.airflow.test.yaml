@@ -10,6 +10,26 @@ rule_files: [rules.yaml]
 evaluation_interval: 5m
 
 tests:
+  # #2061 PgdtMigrationDrift. The warehouse holds a pending migration (a gauge until 30m): it fires at once, with no `for`, one issue of the
+  # target and state. The near misses: pub's failed series is 0, never 1, and by 40m the warehouse's series is gone (a deploy applied it).
+  - interval: 1m
+    input_series:
+      - series: 'pgdt_migration_drift{job="airflow", instance="127.0.0.1:19102", target="warehouse", state="pending"}'
+        values: '1+0x30'
+      - series: 'pgdt_migration_drift{job="airflow", instance="127.0.0.1:19102", target="pub", state="failed"}'
+        values: '0+0x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PgdtMigrationDrift
+        exp_alerts:
+          - exp_labels: {target: warehouse, state: pending, severity: ticket, team: data-platform, service: warehouse}
+            exp_annotations:
+              summary: "the warehouse database on pgdt-svc holds a Flyway migration in the state pending, not as its release declares: re-run the failed deploy job, or add a new expand-only migration; never a hand edit of flyway_schema_history"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmigrationdrift"
+      - eval_time: 40m
+        alertname: PgdtMigrationDrift
+        exp_alerts: []
+
   # #1847, a triggered DAG. scenario_run and pgdt_verify (scheduled) take the same input: a failure at 10m, on a series new while the store
   # scrapes the exporter (recorded at 10m), then a success at 12m (recorded at 15m). pgdt_verify keeps the newest-run rule: firing at 10m,
   # resolved by the success. scenario_run never opens PgdtAirflowDagRunFailed; PgdtAirflowTriggeredDagRunFailed fires from the failure and

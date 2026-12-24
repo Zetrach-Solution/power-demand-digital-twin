@@ -2,6 +2,7 @@
 migration above the baseline keeps so that Flyway's role can run it: no statement only a superuser runs. Flyway is never run here and no database is touched."""
 
 import importlib.util
+import json
 import os
 import pathlib
 import re
@@ -171,7 +172,7 @@ def test_no_toml_admits_pending_migrations_for_every_validate(name):
 @pytest.mark.parametrize("argv, flag", [(["--target", "warehouse", "--release", "validate"], True), (["--target", "warehouse", "validate"], False)])
 def test_main_passes_the_release_flag_to_flyway_only_when_asked(monkeypatch, argv, flag):
     ran = []
-    monkeypatch.setattr(migrate, "connection", lambda target: ("jdbc:postgresql://127.0.0.1:5432/w", "pgdt_migrator"))
+    monkeypatch.setattr(migrate, "connection", lambda target, read_only=False: ("jdbc:postgresql://127.0.0.1:5432/w", "pgdt_migrator"))
     monkeypatch.setattr(migrate.shutil, "which", lambda name: "/usr/bin/flyway")
     monkeypatch.setattr(migrate.subprocess, "run", lambda a, **k: ran.append(a) or type("R", (), {"returncode": 0})())
     assert migrate.main(argv) == 0
@@ -266,6 +267,114 @@ def test_the_identity_is_read_from_the_dsn_even_when_a_container_is_named(monkey
     # the process's own environment is restored afterwards
     assert os.environ["DT_DB_CONTAINER"] == "some-other-container" and os.environ["DT_DB_ROLE"] == "pgdt_platform"
     assert "DT_DSN" not in os.environ or os.environ["DT_DSN"] != seen[0][1]
+
+
+# ---- the report mode: pgdt_verify's drift check (#2061) ---------------------------------------------------------------------------------
+# Flyway's `info -outputType=json`, written from its field names (`migrations[].version`, `.state`): no fixture of a real run is in the repository.
+
+def _info(*rows):
+    return json.dumps({"schemaName": "metadata", "migrations": [
+        {"category": "Versioned", "version": v, "description": "x", "type": "SQL", "state": s} for v, s in rows]})
+
+
+ALL_SUCCESS = _info(("072", "Baseline"), ("073", "Success"), ("202612151630", "Success"), ("001", "Below Baseline"))
+PENDING = _info(("072", "Baseline"), ("073", "Success"), ("202612241500", "Pending"))
+FAILED = _info(("073", "Success"), ("074", "Failed"))
+MISSING = _info(("073", "Missing"), ("074", "Success"), ("075", "Failed (Future)"))
+
+
+@pytest.mark.parametrize("stdout, sent", [
+    (ALL_SUCCESS, []),
+    (PENDING, ["pgdt.migration_drift.warehouse.pending"]),
+    (FAILED, ["pgdt.migration_drift.warehouse.failed"]),
+    (MISSING, ["pgdt.migration_drift.warehouse.failed_future", "pgdt.migration_drift.warehouse.missing"]),
+])
+def test_the_report_sends_one_gauge_per_drifted_state_and_returns_0_on_any_verdict(stdout, sent, capsys):
+    got = []
+    assert migrate.report("warehouse", stdout, got.append) == 0
+    assert got == sent
+    drifted = [line for line in capsys.readouterr().out.splitlines() if line.startswith("drift: ")]
+    assert len(drifted) == len(json.loads(stdout)["migrations"]) - sum(m["state"] in migrate.HEALTHY for m in json.loads(stdout)["migrations"])
+
+
+@pytest.mark.parametrize("state, label", [("Pending", "pending"), ("Failed (Future)", "failed_future"), ("Out of Order", "out_of_order"),
+                                          ("Ignored", "ignored"), ("Above Target", "above_target")])
+def test_a_state_becomes_a_label_of_the_freshness_reporters_alphabet(state, label):
+    from dt.publish import freshness_rows
+    assert migrate.state_label(state) == label and freshness_rows.LABEL.fullmatch(label)
+
+
+@pytest.mark.parametrize("stdout", ["", "Flyway OSS Edition", "[]", '{"error": {"message": "x"}}', '{"migrations": [{"version": "1"}]}',
+                                    json.dumps({"migrations": [{"version": "1", "state": "???"}]})])
+def test_output_that_is_not_flyways_info_json_is_a_fault(stdout):
+    assert migrate.report("warehouse", stdout, lambda n: pytest.fail("a gauge was sent")) == 1
+
+
+def test_the_report_connection_is_read_only(monkeypatch, tmp_path):
+    f = tmp_path / "dsn"
+    f.write_text("host=h port=5433 dbname=pgdt_pub user=pgdt_migrator\n", encoding="utf-8")
+    monkeypatch.setenv("PGDT_PUB_MIGRATOR_DSN_FILE", str(f))
+    assert migrate.connection("pub", read_only=True)[0] == "jdbc:postgresql://h:5433/pgdt_pub?options=-c%20default_transaction_read_only=on"
+    assert migrate.connection("pub")[0] == "jdbc:postgresql://h:5433/pgdt_pub"
+
+
+def test_the_setting_is_read_from_the_host_env_file_when_the_environment_has_none(monkeypatch, tmp_path):
+    f = tmp_path / "dsn"
+    f.write_text("host=h port=5433 dbname=pgdt_pub user=pgdt_migrator\n", encoding="utf-8")
+    host_env = tmp_path / "host.env"
+    host_env.write_text(f"PGDT_PUB_MIGRATOR_DSN_FILE={f}\n", encoding="utf-8")
+    monkeypatch.setenv("PGDT_HOST_ENV", str(host_env))
+    monkeypatch.setenv("PGDT_PUB_MIGRATOR_DSN_FILE", "")             # unset, and restored after the test: connection() exports what it read
+    assert migrate.connection("pub", read_only=True)[1] == "pgdt_migrator"
+    assert os.environ["PGDT_PUB_MIGRATOR_DSN_FILE"] == str(f)
+
+
+@pytest.mark.parametrize("command", ["validate", "migrate", "baseline"])
+def test_report_is_refused_with_any_command_but_info(command, monkeypatch):
+    monkeypatch.setattr(migrate, "connection", lambda *a, **k: pytest.fail("a connection was read"))
+    with pytest.raises(SystemExit) as e:
+        migrate.main(["--target", "warehouse", "--report", command])
+    assert e.value.code == 2
+
+
+def _flyway(monkeypatch, rc, stdout):
+    ran = []
+    monkeypatch.setattr(migrate, "connection", lambda target, read_only=False: (f"jdbc:postgresql://127.0.0.1:5432/w?ro={read_only}", "pgdt_migrator"))
+    monkeypatch.setattr(migrate.shutil, "which", lambda name: "/usr/bin/flyway")
+    monkeypatch.setattr(migrate.subprocess, "run",
+                        lambda a, **k: ran.append((a, k)) or type("R", (), {"returncode": rc, "stdout": stdout, "stderr": ""})())
+    return ran
+
+
+@pytest.mark.parametrize("rc, stdout, want, sent", [
+    (0, PENDING, 0, ["pgdt.migration_drift.warehouse.pending"]),
+    (0, ALL_SUCCESS, 0, []),
+    (1, '{"error": {"errorCode": "ERROR", "message": "connection refused"}}', 1, []),
+    (0, "not json", 1, []),
+])
+def test_main_reports_through_the_statsd_sender_and_exits_1_only_for_a_fault(monkeypatch, rc, stdout, want, sent):
+    from dt.publish import freshness_rows
+    got = []
+    monkeypatch.setattr(freshness_rows, "statsd_sender", lambda: got.append)
+    ran = _flyway(monkeypatch, rc, stdout)
+    assert migrate.main(["--target", "warehouse", "--report", "info"]) == want and got == sent
+    (argv, kw), = ran
+    assert argv[-2:] == ["-outputType=json", "info"] and "-url=jdbc:postgresql://127.0.0.1:5432/w?ro=True" in argv and kw["capture_output"]
+
+
+def test_main_exits_1_when_the_sender_cannot_be_built(monkeypatch):
+    monkeypatch.delenv("AIRFLOW__METRICS__STATSD_HOST", raising=False)
+    ran = _flyway(monkeypatch, 0, PENDING)
+    assert migrate.main(["--target", "warehouse", "--report", "info"]) == 1 and not ran
+
+
+def test_the_pub_target_is_skipped_when_its_setting_has_no_value(monkeypatch, capsys):
+    monkeypatch.delenv("PGDT_PUB_MIGRATOR_DSN_FILE", raising=False)
+    with pytest.raises(SystemExit, match="PGDT_PUB_MIGRATOR_DSN_FILE is not set"):   # an operator's own call still refuses
+        migrate.main(["--target", "pub", "info"])
+    ran = _flyway(monkeypatch, 0, PENDING)
+    assert migrate.main(["--target", "pub", "--report", "info"]) == 0 and not ran
+    assert "skipped" in capsys.readouterr().out
 
 
 # ---- the rule for every migration above the baseline ---------------------------------------------------------------------------------

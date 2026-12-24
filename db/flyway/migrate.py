@@ -5,6 +5,11 @@
 `--release` is the release step's call (governance/host_tasks.py migrate): it adds release_flags(command), which admits pending migrations to
 `validate` and changes no other command. An operator's own `validate`, without it, still reports pending migrations as errors.
 
+`--report info` is pgdt_verify's task migration_state (#2061), Flyway's scheduled drift check: `info -outputType=json` over a read-only session
+(READ_ONLY_OPTIONS in the JDBC URL), and each state of `migrations[].state` outside HEALTHY sent as one gauge, `pgdt.migration_drift.<target>.<state>`,
+through dt/publish/freshness_rows.py's StatsD sender; the rule PgdtMigrationDrift opens one issue per target and state. It returns 0 on any verdict
+and 1 when Flyway fails, its output is not its JSON, or the sender cannot be built. The pub target is skipped when its setting has no value.
+
 This module has no `__main__` guard on purpose: the entry-point hook (`no-new-entry-point` in .pre-commit-config.yaml) admits no new runnable script, so the launcher
 above calls `main`, as the CI job of decision 0064's slice 4 does.
 
@@ -22,6 +27,7 @@ Flyway is not run against any database by this file's tests.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import pathlib
 import re
@@ -49,6 +55,11 @@ PUB_DATABASE = "pgdt_pub"
 # so does future (a database ahead of the release). `migrate`'s own validateOnMigrate is left as Flyway has it. Not in the toml files, so that an
 # operator's `validate` still reports pending migrations. db/pub/restore_drill.py's handover rehearsal runs the release's sequence with these flags.
 RELEASE_FLAGS = {"validate": ("-ignoreMigrationPatterns=*:pending",)}
+# The report mode (#2061): the states of `info -outputType=json` that are no drift, the gauge of every other one (statsd-mapping.yml's
+# pgdt_migration_drift), and the session option that keeps the check from writing (pgjdbc's `options`, its space URL-encoded).
+HEALTHY = ("Success", "Baseline", "Below Baseline")
+DRIFT_GAUGE = "pgdt.migration_drift.{}.{}"
+READ_ONLY_OPTIONS = "options=-c%20default_transaction_read_only=on"
 
 # A version is three digits (the files numbered before the switch, never renamed) or, for every new file, the UTC minute it was written as one integer, YYYYMMDDHHMM
 # (RUNBOOK.md, "Migrations through Flyway"). Flyway orders versions numerically, so a timestamp sorts after every three-digit version; so does
@@ -99,12 +110,25 @@ def stage(target: str, into: pathlib.Path) -> list[pathlib.Path]:
     return copies
 
 
-def connection(target: str) -> tuple[str, str]:
+def setting_value(target: str) -> str | None:
+    """The target's DSN-file setting: the environment's, else the host env file's (dt.paths.setting), which is then put in this process's
+    environment for dt/db's reader; None when neither has a value."""
+    from dt import paths
+
+    setting = TARGETS[target]["setting"]
+    value = (os.environ.get(setting) or "").strip() or paths.setting(setting, required=False)
+    if value:
+        os.environ[setting] = value
+    return value or None
+
+
+def connection(target: str, read_only: bool = False) -> tuple[str, str]:
     """(JDBC URL, user) from the target's DSN file, after the refusals. Stops the process when the setting or the file is wrong, or when the server
-    is not the right one for the target. Nothing but the DSN's own connection is opened."""
+    is not the right one for the target. Nothing but the DSN's own connection is opened. `read_only` adds READ_ONLY_OPTIONS to the URL."""
     from psycopg.conninfo import conninfo_to_dict
 
     setting = TARGETS[target]["setting"]
+    setting_value(target)
     dsn = client.read_only_dsn(setting, MIGRATOR_ROLE)
     parts = conninfo_to_dict(dsn)
     dbname = parts.get("dbname") or ""
@@ -125,7 +149,8 @@ def connection(target: str) -> tuple[str, str]:
     if target == "warehouse":
         _require_warehouse_of_record(dsn, setting)
     jdbc_host = f"[{host}]" if ":" in host else host
-    return f"jdbc:postgresql://{jdbc_host}:{port}/{dbname}", parts["user"]
+    url = f"jdbc:postgresql://{jdbc_host}:{port}/{dbname}"
+    return (f"{url}?{READ_ONLY_OPTIONS}" if read_only else url), parts["user"]
 
 
 def _require_warehouse_of_record(dsn: str, setting: str) -> None:
@@ -160,8 +185,10 @@ def release_flags(command: str) -> tuple[str, ...]:
     return RELEASE_FLAGS.get(command, ())
 
 
-def flyway_argv(target: str, command: str, location: pathlib.Path, url: str, user: str, release: bool = False) -> list[str]:
-    """The Flyway command line: no shell, and no secret (the password is the pgpass file's). `release` adds release_flags(command)."""
+def flyway_argv(target: str, command: str, location: pathlib.Path, url: str, user: str, release: bool = False,
+                report: bool = False) -> list[str]:
+    """The Flyway command line: no shell, and no secret (the password is the pgpass file's). `release` adds release_flags(command), `report`
+    Flyway's JSON output."""
     return [
         "flyway",
         f"-configFiles={TARGETS[target]['config']}",
@@ -169,21 +196,78 @@ def flyway_argv(target: str, command: str, location: pathlib.Path, url: str, use
         f"-url={url}",
         f"-user={user}",
         *(release_flags(command) if release else ()),
+        *(("-outputType=json",) if report else ()),
         command,
     ]
+
+
+def state_label(state: str) -> str:
+    """A Flyway state as a gauge label: lower-cased, each run of characters outside freshness_rows.LABEL one `_`, none at either end."""
+    return re.sub(r"[^a-z0-9_-]+", "_", state.lower()).strip("_")
+
+
+def drift(doc: object) -> list[tuple[str, str]]:
+    """(state, version) of every migration of Flyway's `info` JSON whose state is not HEALTHY. ValueError for a document of another shape."""
+    migrations = doc.get("migrations") if isinstance(doc, dict) else None
+    if not isinstance(migrations, list) or not all(isinstance(m, dict) and isinstance(m.get("state"), str) for m in migrations):
+        raise ValueError("not Flyway's info JSON: no migrations list with a state on each")
+    return [(m["state"], str(m.get("version") or "")) for m in migrations if m["state"] not in HEALTHY]
+
+
+def report(target: str, stdout: str, send) -> int:
+    """The exit code of the report: one gauge per target and drifted state through `send(name)`, one line per drifted version. 0 on any verdict;
+    1 when `stdout` is not Flyway's info JSON or a state gives no label."""
+    from dt.publish import freshness_rows
+
+    try:
+        found = drift(json.loads(stdout))
+        states = sorted({state_label(s) for s, _ in found})
+        if not all(freshness_rows.LABEL.fullmatch(s) for s in states + [target]):
+            raise ValueError(f"a state of {sorted({s for s, _ in found})} gives no label")
+    except ValueError as e:
+        print(f"the migration report of {target} failed: {e}", file=sys.stderr)
+        return 1
+    for state, version in found:
+        print(f"drift: {target} {version or '(no version)'} {state}")
+    for state in states:
+        send(DRIFT_GAUGE.format(target, state))
+    print(f"{target}: {len(found)} migrations drifted, {len(states)} gauges sent")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="db/flyway/migrate.py", description=__doc__.split("\n\n")[0])
     ap.add_argument("--target", required=True, choices=sorted(TARGETS))
     ap.add_argument("--release", action="store_true", help="the release step's call: validate admits pending migrations (release_flags)")
+    ap.add_argument("--report", action="store_true", help="pgdt_verify's drift check, with info only: each drifted state is a gauge")
     ap.add_argument("command", choices=COMMANDS)
     args = ap.parse_args(argv)
+    if args.report and args.command != "info":
+        ap.error("--report is accepted with info only")
 
-    url, user = connection(args.target)
+    send = None
+    if args.report:
+        from dt.publish import freshness_rows
+
+        if args.target == "pub" and setting_value("pub") is None:
+            print(f"pub: {TARGETS['pub']['setting']} has no value on this host; skipped")
+            return 0
+        try:
+            send = freshness_rows.statsd_sender()
+        except freshness_rows.ReportError as e:
+            print(f"the migration report of {args.target} failed: {e}", file=sys.stderr)
+            return 1
+    url, user = connection(args.target, read_only=args.report)
     if shutil.which("flyway") is None:
         sys.exit("[FATAL] the flyway executable is not on PATH. Refusing.")
     with tempfile.TemporaryDirectory(prefix=f"flyway_{args.target}_") as tmp:
         location = pathlib.Path(tmp)
         stage(args.target, location)
-        return subprocess.run(flyway_argv(args.target, args.command, location, url, user, release=args.release), check=False).returncode
+        line = flyway_argv(args.target, args.command, location, url, user, release=args.release, report=args.report)
+        if send is None:
+            return subprocess.run(line, check=False).returncode
+        ran = subprocess.run(line, check=False, capture_output=True, text=True)
+    if ran.returncode != 0:
+        print(f"flyway info of {args.target} exited {ran.returncode}:\n{ran.stdout}{ran.stderr}", file=sys.stderr)
+        return 1
+    return report(args.target, ran.stdout, send)

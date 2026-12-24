@@ -1,7 +1,7 @@
 # The mapping of the Prometheus statsd_exporter v0.28.0 (quay.io/prometheus/statsd-exporter, the release the host setting
 # PGDT_STATSD_EXPORTER_IMAGE pins by digest), the unit pgdt-statsd-exporter.service of conf/deploy/host_tasks.yaml svc_host_services (#1349).
 # Airflow sends StatsD to it (orchestration/wsl/airflow_env.sh, prefix airflow); this file is the one filter of what reaches the metrics store.
-# It keeps eight series:
+# It keeps nine series:
 #   airflow.dagrun.duration.<status>.<dag_id>  a DAG run's duration, sent by the scheduler when the run ends (status success or failed),
 #                                              a histogram in seconds (the exporter converts StatsD's milliseconds), so its _count counts runs;
 #   airflow.scheduler_heartbeat                the scheduler's loop, a counter: the proof Airflow sends at all;
@@ -22,6 +22,10 @@
 #   pgdt.dbt_test_warned.<dag_id>.<test>       a dbt test of severity warn that warned, a gauge of 1 sent by the DAG's dbt task (estimate_run's
 #                                              check_outputs, dt/publish/freshness_rows.py --report-warnings, #2019); its ttl drops it a day and
 #                                              two hours after the last send, so a run whose output passes ends it;
+#   pgdt.migration_drift.<target>.<state>      a Flyway target whose schema history holds a migration in a state other than Success, Baseline
+#                                              or Below Baseline (pending, failed, missing...), a gauge of 1 sent by pgdt_verify's task
+#                                              migration_state (db/flyway/migrate.py --report info, #2061) each morning it lasts; its ttl drops it a
+#                                              day and two hours after the last send, so a deploy that applies it ends it;
 #   anything else                              dropped (task names, pools, executors), the cardinality bound: a new metric enters only here.
 # Read by tests/unit/test_observability_config.py; the rules that judge these series are the groups pgdt-airflow and pgdt-freshness of rules.yaml.
 defaults:
@@ -67,6 +71,12 @@ mappings:
     labels:
       dag_id: "$1"
       test: "$2"
+  - match: "pgdt.migration_drift.*.*"
+    name: pgdt_migration_drift
+    ttl: 26h
+    labels:
+      target: "$1"
+      state: "$2"
   - match: "."
     match_type: regex
     action: drop
