@@ -1848,8 +1848,9 @@ trial on the ESI server did. Agent workers clone inside the container for this r
 
 **What the egress allowlist allows.** At every start, `postStartCommand` runs `sudo /usr/local/bin/egress-allowlist.sh`, and the
 start waits for it. The container may then reach GitHub's published ranges (the `web`, `api` and `git` keys of
-`https://api.github.com/meta`), `api.anthropic.com`, `pypi.org`, `files.pythonhosted.org` and `registry.npmjs.org`, and DNS through
-its own resolvers. Everything else is refused at once, the server's LAN included. IPv6 is disabled at start
+`https://api.github.com/meta`), `api.anthropic.com`, `pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`, dbt's package
+registry `hub.getdbt.com` and `codeload.github.com`, where the registry's index points the package tarballs (for `dbt deps`; its
+address is in none of GitHub's published ranges), and DNS through its own resolvers. Everything else is refused at once, the server's LAN included. IPv6 is disabled at start
 (`--sysctl=net.ipv6.conf.all.disable_ipv6=1`); if it is still on and `ip6tables` cannot set DROP policies, the script stops. The
 script ends with a self-check (`example.com` must fail and `api.anthropic.com` must answer); if it fails, the start fails. `dev`
 may run that one command with sudo and nothing else. A name's addresses are resolved when the script runs; run the same command
@@ -1859,14 +1860,16 @@ again if a CDN moves one. The script needs the host kernel's `ip_set` and `xt_se
 
 - DNS to the container's resolvers is open, so a DNS query can carry data out.
 - GitHub's ranges allow any repository on GitHub, not only this one.
-- The PyPI and npm addresses are shared CDNs, which serve other sites too.
+- The PyPI, npm and dbt Hub addresses are shared CDNs, which serve other sites too; `codeload.github.com` serves any
+  repository's archive.
 - "No credential" holds for the image, not for a mounted checkout: its git-ignored files or `.git/config` may hold one. Agent
   workers therefore clone inside the container instead of mounting a checkout.
 
 **Change the list.** The egress allowlist is the two arrays at the top of `.devcontainer/egress-allowlist.sh`, `ALLOWED_NAMES` and
 `GITHUB_META_KEYS`. Edit them, change `AGREED_NAMES` or `AGREED_GITHUB_KEYS` in `tests/unit/test_devcontainer.py` in the same pull
 request, and rebuild the container ("Dev Containers: Rebuild Container", or `devcontainer up --remove-existing-container`). The
-image holds a root-owned copy of the script, so an edit in the checkout changes nothing until the rebuild.
+image holds a root-owned copy of the script, so an edit in the checkout changes nothing until the rebuild. The runner pool's image
+is rebuilt by the scaler once the change is on main ("Runner pool on ESI").
 The runner pool's image adds GitHub's published runner names to the same list, and only there ("Runner pool on ESI").
 
 ## A user-space host (no sudo) (2026-12-02)
@@ -1988,9 +1991,14 @@ job). It also carries the locked Python environment (`/opt/venv`, built from `re
 lock's sha256 beside it (`/opt/venv/.pgdt-lock-sha256`). `.github/actions/setup-pgdt` links the job's `.venv` to it when the checkout's
 lock has that sha256 and then installs only the repository (editable, without dependencies). Any other lock builds `.venv` from the lock
 and prints a warning that names both hashes, so the lock stays the only dependency truth and a stale image costs time, never correctness.
-The scaler rebuilds the image when a lock change merges (`--rebuild-image`: it compares main's lock with the baked sha256 every 5
-minutes); Docker's build cache keys the environment's layer on the lock's content, so only that layer and the ones after it are built
-again.
+The scaler rebuilds the image when a change to any of its build inputs merges (`--rebuild-image`): every 5 minutes it hashes main's
+entries for `IMAGE_INPUTS` in `orchestration/runners/scaler.py` (the Dockerfile, its `.dockerignore` and the three files the build
+context lets in: the lock, the egress allowlist script and the runner entrypoint; `git ls-tree`, so the hash keys on content) and
+compares the hash with the image's label `pgdt.runner-image.inputs`, which its build records. An image without the label, one built by
+hand, is rebuilt once. Docker's build cache keys each layer on what it copies, so only the layers from the first changed input on are
+built again. The scaler runs from the account's clone `~/pgdt/repo`, pinned to a release tag ("The clone of an ESI account"), and builds
+from `origin/main`: a merge reaches the image without a move of the clone, but a change to the scaler itself runs only once the clone is
+moved and the unit restarted.
 
 | part | where | what |
 |---|---|---|

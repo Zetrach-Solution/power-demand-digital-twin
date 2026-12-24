@@ -16,7 +16,7 @@ Each poll (poll; RUNBOOK, "What a poll does"): stops a pool container older than
 is offline with no running container; reads the queued jobs of the configured repositories a pool runner can take (queued_jobs), refusing
 a fork's run or another repository's; and, unless a refused run holds the label (fork safety), starts min(queued - idle,
 --max-database-runners - running) runners. A job queued past --stale-minutes with no idle online runner is logged `stale` and gets one more
-runner. --rebuild-image (the unit sets it) rebuilds the image when main's lock changes (ensure_image). Every runner mounts the scaler's copy
+runner. --rebuild-image (the unit sets it) rebuilds the image when one of its build inputs changes on main (ensure_image). Every runner mounts the scaler's copy
 of GitHub's `/meta` (GitHubMeta; RUNBOOK, "GitHub's addresses come from the scaler").
 
 Fork safety (RUNBOOK, "Fork safety"): while a refused run's queued job could be taken by a pool runner, no runner is registered, the idle
@@ -82,10 +82,14 @@ MAX_AGE_S = 6 * 3600
 STALE_MINUTES = 10                                                    # a job queued this long with no idle runner of its label: the watchdog
 IMAGE = "pgdt-runner"                                                 # docker buildx build --target runner -t pgdt-runner (RUNBOOK)
 DOCKERFILE = ".devcontainer/Dockerfile"
-LOCK_FILE = "requirements_lock.txt"
-BAKED_LOCK = "/opt/venv/.pgdt-lock-sha256"                            # the Dockerfile writes the lock's sha256 here
+# The image's build inputs: the Dockerfile and every file its build context lets in (Dockerfile.dockerignore), which are the files its
+# stages COPY from the context (a test holds the three lists equal). ensure_image hashes main's entries for them, mode and blob id, which
+# git keys on content, and the build records that hash as the image's label INPUTS_LABEL: a change to any of them rebuilds the image.
+IMAGE_INPUTS = (DOCKERFILE, ".devcontainer/Dockerfile.dockerignore", "requirements_lock.txt", ".devcontainer/egress-allowlist.sh",
+                "orchestration/runners/entrypoint.sh")
+INPUTS_LABEL = "pgdt.runner-image.inputs"                             # the sha256 of main's IMAGE_INPUTS entries the image was built from
 MAIN_REF = "origin/main"
-IMAGE_CHECK_S = 300                                                   # --rebuild-image looks at main's lock this often
+IMAGE_CHECK_S = 300                                                   # --rebuild-image looks at main's inputs this often
 IMAGE_BUILD_TIMEOUT_S = 3600
 CPUS = "6"
 MEMORY = "16g"
@@ -392,20 +396,25 @@ class Docker:
         if p.returncode:
             raise ScalerError(f"docker run {name} failed (exit {p.returncode}): {(p.stderr or '').strip()[:200]}")
 
-    def baked_lock(self, image):
-        """The lock sha256 baked into `image` (BAKED_LOCK), or None when there is no such image or file."""
-        p = self._run(["run", "--rm", "--entrypoint", "cat", image, BAKED_LOCK])
-        return (p.stdout or "").strip() or None if p.returncode == 0 else None
+    def built_inputs(self, image):
+        """The inputs hash `image` was built from (its label INPUTS_LABEL); "" for an image without it (one built by hand), None for no image."""
+        p = self._run(["image", "inspect", "--format", '{{ index .Config.Labels "' + INPUTS_LABEL + '" }}', image])
+        if p.returncode:
+            return None
+        value = (p.stdout or "").strip()
+        return "" if value == "<no value>" else value
 
-    def build(self, image, context, keep_previous):
-        """Builds the runner stage of DOCKERFILE from the tar `context` (stdin), as RUNBOOK's "Build the image" does; the build cache keys the
-        environment's layer on the lock, so only that layer and the ones after it run again. The old image is kept as <image>:prev first."""
+    def build(self, image, context, keep_previous, inputs):
+        """Builds the runner stage of DOCKERFILE from the tar `context` (stdin), as RUNBOOK's "Build the image" does, labelled INPUTS_LABEL=
+        `inputs`; the build cache keys each layer on what it copies, so only the layers from the first changed input on run again. The old
+        image is kept as <image>:prev first."""
         if keep_previous:
             p = self._run(["tag", f"{image}:latest", f"{image}:prev"])
             if p.returncode:
                 raise ScalerError(f"docker tag {image}:prev failed (exit {p.returncode}): {(p.stderr or '').strip()[:200]}")
         with open(context, "rb") as fh:
-            p = self._run_fn([self.exe, "buildx", "build", "--load", "--target", "runner", "-t", image, "-f", DOCKERFILE, "-"],
+            p = self._run_fn([self.exe, "buildx", "build", "--load", "--target", "runner", "-t", image, "--label", f"{INPUTS_LABEL}={inputs}",
+                              "-f", DOCKERFILE, "-"],
                              stdin=fh, capture_output=True, text=True, env=self._environ, timeout=IMAGE_BUILD_TIMEOUT_S)
         if p.returncode:
             raise ScalerError(f"docker build {image} failed (exit {p.returncode}): {(p.stderr or '').strip()[-200:]}")
@@ -417,9 +426,10 @@ class Docker:
 
 
 def ensure_image(cfg, docker, run, now, state):
-    """Rebuilds the runner image when main's requirements_lock.txt differs from the sha256 baked in it (--rebuild-image). Checked at most
-    every IMAGE_CHECK_S (`state` keeps the time); the checkout's `git fetch` and `git show` read main's lock, `git archive` makes the build
-    context from main's tree. A failure is one `image-failed` line, never raised: the pool goes on with the image it has."""
+    """Rebuilds the runner image when the hash of main's IMAGE_INPUTS differs from the one its label records (--rebuild-image). Checked at
+    most every IMAGE_CHECK_S (`state` keeps the time); the checkout's `git fetch` and `git ls-tree` read main's entries, `git archive` makes
+    the build context from main's tree. An image without the label, one built by hand, is rebuilt once. A failure is one `image-failed`
+    line, never raised: the pool goes on with the image it has."""
     if not cfg.rebuild_image or now - state.get("checked", -IMAGE_CHECK_S) < IMAGE_CHECK_S:
         return
     state["checked"] = now
@@ -431,8 +441,12 @@ def ensure_image(cfg, docker, run, now, state):
                 raise ScalerError(f"git {args[0]} failed (exit {p.returncode}): {(p.stderr or b'').decode(errors='replace').strip()[:200]}")
             return p
         g("fetch", "--quiet", "origin", "main")
-        wanted = hashlib.sha256(g("show", f"{MAIN_REF}:{LOCK_FILE}").stdout).hexdigest()
-        baked = docker.baked_lock(cfg.image)
+        entries = g("ls-tree", "--full-tree", MAIN_REF, "--", *IMAGE_INPUTS).stdout
+        missing = set(IMAGE_INPUTS) - {ln.split(b"\t", 1)[-1].decode(errors="replace") for ln in entries.splitlines()}
+        if missing:
+            raise ScalerError(f"{MAIN_REF} has no {', '.join(sorted(missing))}")
+        wanted = hashlib.sha256(entries).hexdigest()
+        baked = docker.built_inputs(cfg.image)
         if baked == wanted:
             return
         if cfg.dry_run:
@@ -442,8 +456,8 @@ def ensure_image(cfg, docker, run, now, state):
         with tempfile.TemporaryDirectory() as tmp:
             context = os.path.join(tmp, "context.tar")
             g("archive", "--format=tar", "-o", context, MAIN_REF)
-            docker.build(cfg.image, context, keep_previous=baked is not None)
-        log("image-built", image=cfg.image, lock=wanted)
+            docker.build(cfg.image, context, keep_previous=baked is not None, inputs=wanted)
+        log("image-built", image=cfg.image, inputs=wanted)
     except (ScalerError, OSError, subprocess.SubprocessError) as e:
         log("image-failed", why=str(e)[:300])
 
@@ -675,7 +689,7 @@ def parse(argv, environ):
                     help="the label whose queued jobs get a runner, the only one (the unit names it)")
     ap.add_argument("--image", default=IMAGE)
     ap.add_argument("--rebuild-image", action="store_true",
-                    help="rebuild --image from origin/main of the scaler's checkout when its requirements_lock.txt differs from the sha256 baked in the image")
+                    help="rebuild --image from origin/main of the scaler's checkout when the image's build inputs there differ from the hash its label records")
     ap.add_argument("--interval", type=float, default=INTERVAL_S, help="seconds between polls")
     ap.add_argument("--max-database-runners", type=int, default=MAX_DATABASE_RUNNERS, help="the most running containers")
     ap.add_argument("--database-credentials", default=str(database_dir(environ)),
