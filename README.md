@@ -5,6 +5,7 @@ hourly baselines of net flow, total demand and PV for every distribution substat
 in all ten utility areas, and scenario screening against them: how much added load
 or added generation each substation could take (indicative headroom). It is built
 for buyers who have no access to a utility's network model, from public data only.
+How to read a What-if run's KPIs: [docs/product/guides/what-if-results.md](docs/product/guides/what-if-results.md).
 
 The published estimate covers FY2024, hour by hour, for the register's substations;
 the count is `docs/key_numbers.json` `stations.headline`. Outside the calibration

@@ -1,0 +1,14 @@
+{
+  "base_case": {"model_name": "estimate", "weather_year": 2024},
+  "modifications": [
+    {"type": "add_pv", "station_id": "EXAMPLE/STATION_1", "size_kw": 3000},
+    {
+      "type": "add_storage",
+      "station_id": "EXAMPLE/STATION_1",
+      "power_kw": 500,
+      "duration_h": 4,
+      "round_trip_efficiency": 0.9,
+      "dispatch": "capture"
+    }
+  ]
+}

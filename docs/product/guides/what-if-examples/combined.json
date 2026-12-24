@@ -1,0 +1,8 @@
+{
+  "base_case": {"model_name": "estimate", "weather_year": 2024},
+  "modifications": [
+    {"type": "add_pv", "station_id": "EXAMPLE/STATION_1", "size_kw": 800},
+    {"type": "add_load", "station_id": "EXAMPLE/STATION_1", "size_kw": 600, "profile": "flat"},
+    {"type": "add_storage", "station_id": "EXAMPLE/STATION_1", "power_kw": 400, "duration_h": 4}
+  ]
+}
