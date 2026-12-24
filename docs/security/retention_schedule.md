@@ -8,14 +8,14 @@ scheduled deletion and never by hand (decision 0055). Industry pattern: a docume
 
 The table below is generated: `python dbt/catalogue_facts.py --write` rewrites it from the `retention` meta of the tables in
 `dbt/models/published/metadata.yml` and the `retention_schedule` of `dbt/catalogue_facts.yml`, and `--check` fails while it differs. A store
-whose "Enforced by" says "none yet" names the follow-up that will enforce it. The pgdt_pub rows are enforced daily by the DAG
+whose "Enforced by" says "none yet" names the follow-up that will enforce it. The access log's row is enforced daily by the DAG
 `pgdt_record_retention` (RUNBOOK.md, "Record retention").
 
 <!-- retention-schedule:begin: written by dbt/catalogue_facts.py --write; do not edit by hand -->
 | Store | Record | Period | Trigger | Legal basis | Enforced by |
 |---|---|---|---|---|---|
 | pgdt_pub | metadata.access_log | 365 days | the row's age | The project lead's ruling of 2026-12-24 on #1314: audit events are kept 1 year, by scheduled deletion (ISO/IEC 27001:2022 A.8.10; PCI DSS 10.5.1) | dt/publish/retention.py |
-| pgdt_pub | scenario.scenario_run | 365 days | the member's last request: none in metadata.access_log within the period | The project lead's ruling of 2026-12-24 on #1314: a member's personal data is deleted or anonymised 1 year after the member leaves, read here as a year with no request; the run and its results stay (APPI Article 22; ISO/IEC 27001:2022 A.8.10) | dt/publish/retention.py |
+| pgdt_pub | scenario.scenario_run | 365 days after the member leaves | the member leaves: recorded only in the identity provider, which pgdt_pub cannot read | The project lead's ruling of 2026-12-24 on #1314 (APPI Article 22; ISO/IEC 27001:2022 A.8.10) | none yet: (f) the Lead approves a trigger pgdt_pub can read (the member's leaving passed from the identity provider, or a period with no request), then the runs are anonymised by it; until then nothing is anonymised |
 | identity provider (conf/gateway/realm-pgdt.json) | users (username, email, first and last name) and their Organization memberships | 365 days after the member leaves | the member leaves: the user is disabled | The project lead's ruling of 2026-12-24 on #1314 (APPI Article 22; ISO/IEC 27001:2022 A.8.10) | none yet: (b) a Keycloak service-account client with only manage-users deletes users disabled for more than 365 days and their Organization memberships, through the admin API |
 | identity provider (conf/gateway/realm-pgdt.json) | login events | 365 days, the latest 90 days directly queryable (the realm: 90 days) | the event's age | The project lead's ruling of 2026-12-24 on #1314 (PCI DSS 10.5.1; ISO/IEC 27001:2022 A.8.10) | none yet: (a) the realm sets eventsExpiration and adminEventsExpiration to 31536000 seconds (conf/gateway/**) |
 | identity provider (conf/gateway/realm-pgdt.json) | admin events | 365 days, the latest 90 days directly queryable (the realm: none configured) | the event's age | The project lead's ruling of 2026-12-24 on #1314 (PCI DSS 10.5.1; ISO/IEC 27001:2022 A.8.10) | none yet: (a) the realm sets eventsExpiration and adminEventsExpiration to 31536000 seconds (conf/gateway/**) |

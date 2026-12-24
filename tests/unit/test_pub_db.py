@@ -59,9 +59,9 @@ def end_state(g=GRANTS):
     out = {}
     for role, spec in g["roles"].items():
         # column-level UPDATE is the scenario runner's, of a run's progress (migrate_pub_202612152230), the scenario writer's, of a run's name
-        # (migrate_pub_202612231700), the build role's, of the station roster's columns (migrate_pub_202612221500 and 202612222000), and retention's, of
-        # what anonymising writes (migrate_pub_202612242000); DELETE is the build role's and retention's alone
-        allowed = ({"login", "usage", "select", "insert"} | ({"update"} if role in ("pub_scenario_runner", "pub_scenario_w", "pub_build_w", "pub_retention") else set())
+        # (migrate_pub_202612231700), and the build role's, of the station roster's columns (migrate_pub_202612221500 and 202612222000); DELETE is the
+        # build role's and retention's alone (migrate_pub_202612242000)
+        allowed = ({"login", "usage", "select", "insert"} | ({"update"} if role in ("pub_scenario_runner", "pub_scenario_w", "pub_build_w") else set())
                    | ({"delete"} if role in ("pub_build_w", "pub_retention") else set()))
         assert not set(spec) - allowed, role
         # column-level SELECT, {table: [columns]} as `update` takes it, is the scenario runner's (migrate_pub_202612211300) and retention's (202612242000)
@@ -92,13 +92,11 @@ def end_state(g=GRANTS):
                                                                                         "radius_km"]}}
     assert not {"validation_tier", "rank_eligible_strict"} & set(out["pub_scenario_runner"]["columns"]["pub_internal.station_internal"])
     assert g["roles"]["pub_scenario_runner"]["update"] == {"scenario.scenario_run": ["status", "updated_at", "dag_run_id", "error", "base_build"]}   # base_build: 202612231900
-    assert all("scenario" not in out[r]["usage"] for r in out if r not in ("pub_scenario_w", "pub_scenario_runner", "pub_retention"))
-    # retention (migrate_pub_202612242000): reads the columns its two rules need, deletes the log's rows and anonymises runs, inserts nothing
-    assert out["pub_retention"] == {"usage": ["metadata", "scenario"], "select": ["metadata.access_log", "scenario.scenario_run"], "insert": [],
-                                    "columns": {"metadata.access_log": ["entry_id", "at", "subject"],
-                                                "scenario.scenario_run": ["run_id", "subject", "created_at", "spec_json", "anonymised_at"]}}
-    assert g["roles"]["pub_retention"]["update"] == {"scenario.scenario_run": ["subject", "display_name", "spec_json", "spec_hash", "anonymised_at"]}
-    assert g["roles"]["pub_retention"]["delete"] == ["metadata.access_log"]
+    assert all("scenario" not in out[r]["usage"] for r in out if r not in ("pub_scenario_w", "pub_scenario_runner"))
+    # retention (migrate_pub_202612242000): reads the two columns its rule needs and deletes the log's rows; inserts and updates nothing
+    assert out["pub_retention"] == {"usage": ["metadata"], "select": ["metadata.access_log"], "insert": [],
+                                    "columns": {"metadata.access_log": ["entry_id", "at"]}}
+    assert "update" not in g["roles"]["pub_retention"] and g["roles"]["pub_retention"]["delete"] == ["metadata.access_log"]
     # the publication build (migrate_pub_202612212000): replaces a run's rows of the tables dbt builds, merges a run's station roster (202612222000)
     # and areas (202612222201), inserts a run's legend scale from its series (202612222300), merges a run's typical days (202612230100), service areas (202612230300) and
     # frames (202612230400), both sets' ranks (202612230500), both sets' findings (202612230600), both lenses (202612230800) and the series and means
@@ -174,7 +172,7 @@ def test_the_member_tables_declared_columns_are_the_columns_their_migrations_cre
         assert [c["name"] for c in declared[rel]] == _migrated_columns(*rel.split(".")), rel
         assert all(c["config"]["meta"]["personal_data"] for c in declared[rel]), rel
     assert _migrated_columns("metadata", "access_log")[-2:] == ["subject", "response_bytes"]            # migrate_pub_007's ADD COLUMN was read
-    assert _migrated_columns("scenario", "scenario_run")[-3:] == ["display_name", "base_build", "anonymised_at"]   # and the three later ones of scenario_run
+    assert _migrated_columns("scenario", "scenario_run")[-2:] == ["display_name", "base_build"]         # and the two later ones of scenario_run
 
 
 def test_the_frozen_grants_migration_is_the_one_the_databases_record():

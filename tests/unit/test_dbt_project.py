@@ -811,7 +811,7 @@ def test_every_member_table_states_its_retention_as_configured_and_a_period_name
         if r["period_days"] is None:
             assert r == {"period_days": None, "enforced_by": None}, rel
         else:
-            assert set(r) == {"period_days", "enforced_by", "rule", "basis"} and r["rule"] in ("age", "last_request") and r["basis"].strip(), rel
+            assert set(r) == {"period_days", "enforced_by", "rule", "basis"} and r["rule"] == "age" and r["basis"].strip(), rel
             assert isinstance(r["period_days"], int) and r["period_days"] > 0 and (REPO / r["enforced_by"]).is_file(), rel
             assert rel in (REPO / r["enforced_by"]).read_text(encoding="utf-8"), rel
 
