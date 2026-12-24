@@ -27,6 +27,9 @@ RECORD_ID = "7715257019992313899"
 SCHEMAS = ["canonical", "grid", "public_data", "staging"]
 # The migrations that created a view over a dbt_prod relation before dbt owned them: history, frozen in Flyway's checksums. The set never grows.
 HISTORICAL = {"062", "063", "064", "066", "067", "069", "070", "071"}
+# A view of the fourteen whose reader model a later change deleted, with the migration that dropped the view: this file is history and still names it
+# (the pattern of DROPPED_LATER in test_migrate_065.py).
+DROPPED_LATER = {"staging.fit_pv_city_solar": "202612242000"}
 
 
 def _code(sql):
@@ -135,7 +138,10 @@ def test_the_files_lists_are_the_reader_models():
         _, ref = _select(name)
         expected[f"{config['schema']}.{config['alias']}"] = (f"dbt_prod.{ref}", ",".join(sorted(config["grants"]["select"])))
         assert name == f"reader_{config['alias']}", name
-    assert dict(zip(views, zip(reads, readers, strict=True), strict=True)) == expected
+    listed = dict(zip(views, zip(reads, readers, strict=True), strict=True))
+    for view, mig in DROPPED_LATER.items():                                        # the applied file keeps it; the folder no longer has its model
+        assert view in listed and view not in expected and any((REPO / "db").glob(f"migrate_{mig}_*.sql")), view
+    assert {v: r for v, r in listed.items() if v not in DROPPED_LATER} == expected
     for i, view in enumerate(views):
         assert reads[i] == "dbt_prod." + view.split(".")[1], view                  # the assertions read dbt_prod.<the view's name>
         grantees = readers[i].split(",")
@@ -145,7 +151,7 @@ def test_the_files_lists_are_the_reader_models():
 def test_every_view_a_migration_created_over_dbt_prod_is_a_reader_model_with_its_columns_types_contract_descriptions_and_grants():
     models = _models()
     by_view = {f"{m['config']['schema']}.{m['config']['alias']}": n for n, m in models.items()}
-    created = {view: (path, stmt) for path, view, stmt in _created_views() if re.search(r"\bdbt_prod\.", stmt)}
+    created = {view: (path, stmt) for path, view, stmt in _created_views() if re.search(r"\bdbt_prod\.", stmt) and view not in DROPPED_LATER}
     assert set(created) == set(by_view)
     pinned = set()
     for path in {p for p, _ in created.values()}:
@@ -182,7 +188,8 @@ def test_dbt_runner_may_create_in_exactly_the_reader_schemas_and_dbt_says_so():
     grants = yaml.safe_load((DBT / "grants.yml").read_text(encoding="utf-8"))
     assert grants["reader_schemas_by_migration"] == {VERSION: SCHEMAS}
     assert yaml.safe_load((DBT / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["reader_schemas"] == SCHEMAS
-    assert {m["config"]["schema"] for m in _models().values()} == set(SCHEMAS)
+    # staging lost its one reader model with DROPPED_LATER; dbt_runner's CREATE there and staging in reader_schemas end in a follow-up (#1965)
+    assert {m["config"]["schema"] for m in _models().values()} == set(SCHEMAS) - {v.split(".")[0] for v in DROPPED_LATER}
     tail = _code(SQL)[_code(SQL).rindex("DO $$"):]
     assert "has_schema_privilege('dbt_runner', s, 'CREATE')" in tail and "ARRAY['pgdt_transform', 'dbt_dev_runner']" in tail
 

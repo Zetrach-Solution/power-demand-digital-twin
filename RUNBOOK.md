@@ -124,8 +124,8 @@ reader outside dbt uses it today.
 
 After a load of an input of the residential PV allocation (the feed-in-tariff municipal sheet `public_data.fit_b_city`, the census
 mesh tables, the administrative boundaries or the national grid), trigger `pgdt_dbt` by hand too: its manual run refreshes
-`dbt_prod.mesh_city_map`, `dbt_prod.fit_pv_city_solar` and `dbt_prod.pv_mesh_1km`, which `canonical.mesh_city_map`,
-`staging.fit_pv_city_solar` and `public_data.pv_mesh_1km` are views over (migrate_066), and no scheduled run does.
+`dbt_prod.mesh_city_map`, `dbt_prod.fit_pv_city_solar` and `dbt_prod.pv_mesh_1km`, which `canonical.mesh_city_map` and
+`public_data.pv_mesh_1km` are views over (the city totals are read under their one name, `dbt_prod.fit_pv_city_solar`), and no scheduled run does.
 These inputs are reloaded in place, never dropped: the city totals read the one feed-in-tariff month pinned as `fit_data_month` in `dbt/dbt_project.yml`
 (the dbt test `fit_b_city_has_the_pinned_month` fails if a reload loses it); moving to a newer month is a change of that line plus a release note. The same
 manual run refreshes `dbt_prod.substation_pv`, which `canonical.substation_pv`, the engine's PV input, is a view over (migrate_070),

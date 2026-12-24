@@ -270,8 +270,8 @@ models:
           - not_null
           - accepted_values: {arguments: {values: [contains, nearest]}}
   - name: fit_pv_city_solar
-    description: "The feed-in-tariff solar totals of each city for the pinned data month (the project variable fit_data_month): certified capacity and number of certifications, below 10 kW (residential) and from 10 kW (commercial). Rows that are breakdowns of a parent row are left out, so nothing is counted twice. The rows readers get: staging.fit_pv_city_solar is a view over this relation as the prod target builds it, dbt_prod.fit_pv_city_solar (migrate_066). Public feed-in-tariff figures only."
-    # A materialized view, which a build refreshes in place; staging.fit_pv_city_solar is the view over it, which dbt builds too (models/reader_views/).
+    description: "The feed-in-tariff solar totals of each city for the pinned data month (the project variable fit_data_month): certified capacity and number of certifications, below 10 kW (residential) and from 10 kW (commercial). Rows that are breakdowns of a parent row are left out, so nothing is counted twice. Readers read it under this one name, dbt_prod.fit_pv_city_solar, as the prod target builds it. Public feed-in-tariff figures only."
+    # A materialized view, which a build refreshes in place; no reader view repeats it under another name (#1965).
     # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
     # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
     # A scheduled run of the DAG pgdt_dbt does not select it (it does not read the flow input): a manual run refreshes it, after a load of the feed-in-tariff municipal sheet (public_data.fit_b_city).
