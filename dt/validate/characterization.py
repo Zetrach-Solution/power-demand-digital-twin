@@ -93,10 +93,18 @@ FIELDS = ("net", "gross", "pv")
 # the evaluation files (`log_evaluation_files`): artifact folder -> {argument: file}; EVALUATION is also the input datasets' context
 EVALUATION, DBT = "evaluation", "dbt"
 FILES = {
-    EVALUATION: {"truth": "truth.parquet", "substations": "substations.parquet", "key_map": "key_map.parquet"},
+    EVALUATION: {
+        "truth": "truth.parquet",
+        "substations": "substations.parquet",
+        "key_map": "key_map.parquet",
+    },
     DBT: {"manifest": "manifest.json", "run_results": "run_results.json"},
 }
-MANIFEST_TAG, RUN_RESULTS_TAG, KEY_MAP_TAG = "dbt_manifest_sha256", "dbt_run_results_sha256", "key_map_sha256"
+MANIFEST_TAG, RUN_RESULTS_TAG, KEY_MAP_TAG = (
+    "dbt_manifest_sha256",
+    "dbt_run_results_sha256",
+    "key_map_sha256",
+)
 
 
 def _governance(name):
@@ -439,13 +447,18 @@ def attach(
     want = {
         RUN_RESULTS_TAG: _sha256(run_results_path),
         KEY_MAP_TAG: ES.key_map_digest(key_map),
-        **{f"dataset {n}": frame_digest(f) for n, f in (("truth", truth), ("substations", substations))},
+        **{
+            f"dataset {n}": frame_digest(f)
+            for n, f in (("truth", truth), ("substations", substations))
+        },
     }
     held = {**tags, **{f"dataset {n}": d for n, d in _logged_frames(run).items()}}
     if all(held.get(k) == v for k, v in want.items()):
         return False
     if RUN_RESULTS_TAG in tags or _logged_frames(run):
-        raise ValueError(f"baseline run {run_id} carries other evaluation files: they are never replaced")
+        raise ValueError(
+            f"baseline run {run_id} carries other evaluation files: they are never replaced"
+        )
     log_evaluation_files(
         run_id,
         truth,

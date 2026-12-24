@@ -4126,6 +4126,13 @@ a Parquet file of `utility`, `substation` and `key`, when the truth's columns ar
 member's register identifier). It refuses truth whose columns are not the set's members or whose hours are not the set's period, a
 failing invariant that names no issue, a named one that passes, and run results without that test's verdict; the run carries the tags
 `evaluation_set`, `evaluation_set_version` and `evaluation_set_run_id`. The release that pins it names the run id in its changelog entry.
+The run also carries its evaluation files, so a scorer needs only its run id: the artifacts `evaluation/truth.parquet`,
+`evaluation/substations.parquet` (and `evaluation/key_map.parquet` with a key map), `dbt/manifest.json` and `dbt/run_results.json`; the
+truth and substations as MLflow input datasets (context `evaluation`) with full-content digests; and the tags `dbt_run_results_sha256`
+and `key_map_sha256`. A baseline pinned before they existed takes them, once, as `pgdt-svc`: `MLFLOW_TRACKING_URI=<the server>
+.venv/bin/python -m dt baseline attach <baseline run> --truth T --substations S [--key-map M] --manifest F --run-results R`, with the files
+it was pinned with. It refuses (exit 2, nothing written) files whose evaluation set digest, manifest sha256 or capacity test verdict is not
+the run's, truth that is not the run's set, and files other than those already attached; the same files again exit 0 and write nothing.
 A candidate logs its invariants and golden samples in its evaluation run with `characterization.characterize`; then `python -m dt
 baseline compare <candidate run> <baseline run> [--byte-identical]` (exit 0 no regression, 1 a regression, 2 refused), or the gate with
 `--baseline <baseline run>`: a regression fails the gate, a known failure that now passes is tagged `cleared_pending_promotion` on the
@@ -4170,6 +4177,12 @@ is not predicted again; its evaluation run scores the rows the shadow run record
 `@challenger` holds, tagged with the `input_snapshot_sha256` of the folders given, holds every area's file, and every row carries its run id
 and version. The report's line "Challenger's output" names the shadow run, or says "predicted in the evaluation run". The release entry's
 third placeholder names that gate run and its verdict, and no KPI figure. Nothing moves `@champion`.
+The scheduled form, `python -m dt challenger shadow --estimate-run <shadow run> --baseline <baseline run>`, needs nothing else: the truth,
+substations, key map, set, protocol and dbt's files are the baseline run's evaluation files (above; each digest checked again, and an
+argument given is used as it is), the input snapshot is the shadow run's `input_snapshot_sha256` tag (its scratch folder is gone after
+`record`), and while `@champion` is unset the champion's run is the baseline run (`champion_source=baseline_run`). Once `@champion` is
+set it predicts, so the two-id form is refused (exit 2) unless `--inputs` and `--truth-folder` are given. It tags the shadow run
+`shadow_scored`, `promotion_gate_run_id` and `gate_verdict`, and exits 0 on either verdict.
 
 **A shadow run: `estimate_run`** (decision 0081 point 3, `orchestration/dags/estimate_run.py`, #1328): the generic batch inference DAG
 runs a registered version's image by digest, area by area, with Airflow's Docker provider, as one MLflow run. It needs, as `pgdt-svc`:

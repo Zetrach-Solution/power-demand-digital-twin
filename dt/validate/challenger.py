@@ -375,7 +375,8 @@ def score(
     if input_location is not None:
         hashes = input_hashes(input_location)
         snapshot = snapshot_digest(hashes)
-    elif estimate_run_id:  # the folders are gone (`record` empties them): the shadow run's own tag names its inputs
+    elif estimate_run_id:
+        # the folders are gone (`record` empties them): the shadow run's own tag names its inputs
         snapshot = client.get_run(estimate_run_id).data.tags.get(INPUT_SNAPSHOT_TAG, "")
         if not snapshot:
             raise ValueError(f"shadow run {estimate_run_id} carries no {INPUT_SNAPSHOT_TAG}")
