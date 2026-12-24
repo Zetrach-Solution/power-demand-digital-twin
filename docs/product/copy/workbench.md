@@ -807,6 +807,9 @@ the band words) are the Validator's to rule.
   3. "Monitoring, how to read, pipeline", then "Monitoring, how to read, current" and the checks tile's tooltip
      ("Monitoring, tile, checks, tooltip").
   No figure is typed in it, and the status words are not drawn in it: it is text, so it carries no status mark.
+- **A failed read is said, never drawn as nothing** ([#2080](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2080)): where the comparisons could not be read, Status and
+  Validation show "Monitoring, could not read" as an alert in place of the grid or the cards; while they are still
+  being read, the same place shows the grid's shape. How to read is text only and shows neither.
 
 | Key | EN |
 |---|---|
