@@ -83,6 +83,56 @@ describe("an arbitrage store's part", () => {
   });
 });
 
+describe("an area screening with arbitrage (#2118)", () => {
+  const stations = ["AREA_A/S01", "AREA_A/S02", "AREA_A/S03"];
+  it("sends the one file as the spec's price curve and no store carries its own, and nothing blocks Run", async () => {
+    const base = await createFixtureData("member").getScenarioBaseCase();
+    const curve = curveOf(fiscalYearHours(base.weather_year));
+    const parts = [pv, store({ price_yen_per_kwh: curve })];
+    const spec = specOf(base, stations, parts, true);
+    expect(spec.price_yen_per_kwh).toEqual(curve);
+    expect(spec.modifications).toHaveLength(stations.length * parts.length);
+    for (const m of spec.modifications!) expect(m).not.toHaveProperty("price_yen_per_kwh");
+    expect(spec.modifications!.filter((m) => m.type === "add_storage")).toMatchObject(
+      stations.map((station_id) => ({ station_id, dispatch: "arbitrage" })),
+    );
+    expect(blockers(parts, stations.length, true)).toEqual([]);
+  });
+  it("is blocked at the store while it has no file", () => {
+    expect(blockers([pv, store()], stations.length, true)).toEqual([{ position: 1, file: "price_yen_per_kwh" }]);
+  });
+  it("leaves a run at chosen substations as it was: each store sends its own curve and the spec none", async () => {
+    const base = await createFixtureData("member").getScenarioBaseCase();
+    const curve = curveOf(fiscalYearHours(base.weather_year));
+    const parts = [store({ price_yen_per_kwh: curve })];
+    for (const spec of [specOf(base, ["AREA_A/S01"], parts), specOf(base, stations, parts, false)]) {
+      expect(spec).not.toHaveProperty("price_yen_per_kwh");
+      for (const m of spec.modifications!) expect(m).toMatchObject({ dispatch: "arbitrage", price_yen_per_kwh: curve });
+    }
+    expect(specOf(base, stations, [pv], true)).not.toHaveProperty("price_yen_per_kwh");
+  });
+  it("runs on the stand-in, every store trading the run's curve, and its stores are listed without it", async () => {
+    const data = createFixtureData("member");
+    const base = await data.getScenarioBaseCase();
+    const curve = curveOf(fiscalYearHours(base.weather_year));
+    const { run_id } = await data.submitScenario(
+      specOf(base, stations.slice(0, 2), [store({ price_yen_per_kwh: curve })], true),
+    );
+    let run = await data.getScenarioRun(run_id);
+    while (run.status !== "succeeded") run = await data.getScenarioRun(run_id);
+    for (const m of run.modifications ?? []) expect(m).toMatchObject({ price_yen_per_kwh: undefined });
+    const rows: ScenarioKpiRow[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await data.getScenarioKpis(run_id, cursor);
+      rows.push(...page.rows);
+      cursor = page.next ?? undefined;
+    } while (cursor);
+    for (const s of stations.slice(0, 2))
+      expect(rows.find((r) => r.station_id === s && r.kpi === "arbitrage_revenue_yen")!.value).toBeGreaterThan(0);
+  });
+});
+
 describe("the revenue rows", () => {
   it("are rows of the fixture's arbitrage run, alone and as a part, in yen and hours, and of no other run", async () => {
     const data = createFixtureData("member");
@@ -143,5 +193,28 @@ describe("the revenue rows", () => {
     );
     expect(rows.find((r) => r.label === "What-if, dispatch")?.value).toBe("What-if, dispatch, arbitrage");
     expect(rows.find((r) => r.label === "What-if, price, file")?.value).toBe("What-if, price, own");
+  });
+  it("name the run's one price curve for a store that took it (#2118)", () => {
+    const t = ((k: string) => k) as never;
+    const store = {
+      type: "add_storage" as const,
+      station_id: "S1",
+      power_kw: 1,
+      duration_h: 1,
+      round_trip_efficiency: 1,
+      dispatch: "arbitrage" as const,
+    };
+    const rows = assumptionsOf(
+      { base_case: null, spec_hash: "h", modifications: [store, { ...store, station_id: "S2" }] },
+      null,
+      undefined,
+      [],
+      t,
+      { lang: "en" },
+    );
+    expect(rows.filter((r) => r.label === "What-if, price, file").map((r) => r.value)).toEqual([
+      "What-if, price, shared",
+      "What-if, price, shared",
+    ]);
   });
 });

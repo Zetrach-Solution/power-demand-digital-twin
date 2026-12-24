@@ -74,6 +74,7 @@ import {
   partOf,
   partRows,
   profileBlocked,
+  sharedPriceOf,
   projectOf,
   projectsAt,
   refreshedLine,
@@ -350,6 +351,8 @@ export function WhatIfTab() {
     ? areaStations(units, focus)
     : [focus, ...sites.filter((s) => s !== focus)].slice(0, STATIONS_MAX);
   const blocked = blockers(parts, stations.length, area);
+  // In an area screening the first arbitrage store's file is the run's one price curve (#2118): no other store draws one.
+  const sharedPrice = sharedPriceOf(parts, area);
   const combined = parts.length > 1;
   // The control a blocker points at: its field's input, a custom profile's select when one run would carry too many, the profile or dispatch select of a
   // part an area screening cannot send, or for a problem of the order the part's kind or dispatch select.
@@ -427,7 +430,7 @@ export function WhatIfTab() {
     }
     if (!base.data) return;
     setTried(false);
-    submit.mutate(specOf(base.data, stations, parts));
+    submit.mutate(specOf(base.data, stations, parts, area));
   };
 
   return (
@@ -478,6 +481,7 @@ export function WhatIfTab() {
             misordered={orderBlocked.flatMap((b) => (b.position === i ? [orderControl(b.rule)] : []))}
             reasonId={`${id}-reason`}
             combined={combined}
+            priceFile={sharedPrice < 0 || sharedPrice === i}
             tried={tried}
             year={base.data?.weather_year}
             refusedRows={shapeRefused?.parts.get(i) ?? []}
@@ -640,6 +644,7 @@ function PartFields({
   misordered,
   reasonId,
   combined,
+  priceFile,
   tried,
   year,
   refusedRows,
@@ -656,6 +661,8 @@ function PartFields({
   misordered: ("kind" | "dispatch")[];
   reasonId: string;
   combined: boolean;
+  /** Whether an arbitrage store draws its price file: always, but in an area screening only the first, whose file is the run's one curve (#2118). */
+  priceFile: boolean;
   tried: boolean;
   /** The served base case's weather year: its fiscal year's hours are the rows a custom profile needs. */
   year: number | undefined;
@@ -755,7 +762,7 @@ function PartFields({
             ))}
           </select>
           {dispatch === "schedule" && year !== undefined && profileFile(year, SCHEDULE_FILE)}
-          {dispatch === "arbitrage" && year !== undefined && profileFile(year, PRICE_FILE)}
+          {dispatch === "arbitrage" && priceFile && year !== undefined && profileFile(year, PRICE_FILE)}
         </>
       )}
       {combined && (

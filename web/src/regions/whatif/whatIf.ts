@@ -261,17 +261,28 @@ function modificationOf(
   // The schedule goes only with its dispatch, which the API refuses without it and every other dispatch refuses with it (#1968).
   if (dispatch === "schedule") return { ...store, dispatch, schedule_kw } as Modification;
   // The price curve likewise goes only with the arbitrage dispatch (#2048).
-  if (dispatch === "arbitrage") return { ...store, dispatch, price_yen_per_kwh } as Modification;
+  // A store left without one takes the run's one curve (#2118).
+  if (dispatch === "arbitrage")
+    return { ...store, dispatch, ...(price_yen_per_kwh ? { price_yen_per_kwh } : {}) } as Modification;
   return (dispatch === NEW_PART.dispatch ? store : { ...store, dispatch }) as Modification;
 }
 
 /**
  * The spec of the parts at each station on the served base case: at every station the same parts in the order shown, the engine applying each to the year the
  * parts before it leave and running each station on its own base case (decision 0081 point 1; multi-site screening, #1940). The member names no alias: the
- * base case is the API's.
+ * base case is the API's. In an area screening (`area`) with arbitrage (#2118), the first arbitrage store's file (`sharedPriceOf`) is the run's one price
+ * curve, the spec's `price_yen_per_kwh`, and no store carries its own: one curve for every substation, not a year of prices per station.
  */
-export function specOf(base: ScenarioBaseCase, stations: readonly string[], parts: Part[]): ScenarioSpec {
-  return { base_case: base, modifications: stations.flatMap((s) => parts.map((p) => modificationOf(s, p))) };
+export function specOf(base: ScenarioBaseCase, stations: readonly string[], parts: Part[], area = false): ScenarioSpec {
+  const shared = sharedPriceOf(parts, area);
+  const sent =
+    shared < 0
+      ? parts
+      : parts.map((p) => (hourlyFileOf(p) === PRICE_FILE ? { ...p, price_yen_per_kwh: undefined } : p));
+  const modifications = stations.flatMap((s) => sent.map((p) => modificationOf(s, p)));
+  return shared < 0
+    ? { base_case: base, modifications }
+    : { base_case: base, modifications, price_yen_per_kwh: parts[shared]!.price_yen_per_kwh };
 }
 
 /**
@@ -301,6 +312,13 @@ export const hourlyFileOf = (p: Pick<Part, "kind" | "profile" | "dispatch">): Ho
       : p.kind === "add_storage" && p.dispatch === "arbitrage"
         ? PRICE_FILE
         : null;
+
+/**
+ * The part whose price file is an area screening's one price curve (#2118): its first arbitrage store, whose file every arbitrage store of the run takes;
+ * -1 outside an area screening or with no arbitrage store.
+ */
+export const sharedPriceOf = (parts: Pick<Part, "kind" | "profile" | "dispatch">[], area: boolean) =>
+  area ? parts.findIndex((p) => hourlyFileOf(p) === PRICE_FILE) : -1;
 
 /** The hourly series the spec carries, which the API's CUSTOM_PROFILES_MAX bounds together: one per part with a file at each station. */
 const profilesOf = (parts: Part[], stations: number) => parts.filter((p) => hourlyFileOf(p) !== null).length * stations;
@@ -389,18 +407,22 @@ const orderOf = (parts: Part[]) =>
  * Every field of every part that `outOfRange` refuses, an empty or unreadable one included, in the order the form draws them (#1632, #1710), and a custom
  * profile with no hours to send (`profileBlocked`, #1930); then every problem of the parts' order (`orderProblems`), so the form spares a member the API's
  * refusal (#1857); and, screened at `stations` stations (#1940), more custom profiles than one spec carries, at the first custom-profile part. In an area
- * screening (`area`, #2022) every part with an hourly file is refused instead, as each would carry a year of hours per station.
+ * screening (`area`, #2022) every custom profile and schedule is refused instead, as each would carry a year of hours per station; its arbitrage stores
+ * share one price curve (#2118), the first one's file, which blocks as any file does when it has no hours to send.
  */
 export const blockers = (parts: Part[], stations = 1, area = false): Blocker[] => {
   const profiles = profilesOf(parts, stations);
   const first = parts.findIndex((p) => hourlyFileOf(p) !== null);
+  const shared = sharedPriceOf(parts, area);
   return [
     ...parts.flatMap((p, position): Blocker[] => [
       ...fieldsOf(p)
         .filter((f) => outOfRange(p.values[f], boundOf(p.kind, f), p.unreadable[f]) !== null)
         .map((field) => ({ position, field })),
-      ...(profileBlocked(p) && !area ? [{ position, file: hourlyFileOf(p)! }] : []),
-      ...(area && hourlyFileOf(p) !== null ? [{ position, area: hourlyFileOf(p)! }] : []),
+      ...(profileBlocked(p) && (!area || position === shared) ? [{ position, file: hourlyFileOf(p)! }] : []),
+      ...(area && hourlyFileOf(p) !== null && hourlyFileOf(p) !== PRICE_FILE
+        ? [{ position, area: hourlyFileOf(p)! }]
+        : []),
     ]),
     ...(profiles > CUSTOM_PROFILES_MAX && !area ? [{ position: first, profiles }] : []),
     ...orderProblems(orderOf(parts)),
@@ -1064,8 +1086,18 @@ export function assumptionsOf(
           "",
           entered,
         ),
-        // An arbitrage store's prices are the member's own (#2048), never a market price the project serves.
-        ...(m.dispatch === "arbitrage" ? [row(t("What-if, price, file"), t("What-if, price, own"), "", entered)] : []),
+        // An arbitrage store's prices are the member's own (#2048), never a market price the project serves; a store with none of its own took the
+        // run's one curve (#2118).
+        ...(m.dispatch === "arbitrage"
+          ? [
+              row(
+                t("What-if, price, file"),
+                t(m.price_yen_per_kwh ? "What-if, price, own" : "What-if, price, shared"),
+                "",
+                entered,
+              ),
+            ]
+          : []),
       ];
     const size = row(t("What-if, assumptions, size"), nf(m.size_kw, lang, 0), kw, entered);
     if (m.type === "add_load")

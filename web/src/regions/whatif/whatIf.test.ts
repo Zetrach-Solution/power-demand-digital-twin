@@ -1058,6 +1058,14 @@ describe("area screening (#2022)", () => {
     expect(blockers([{ ...custom, shape_kw: undefined }], 2500, true)).toEqual([{ position: 0, area: "shape_kw" }]);
     expect(blockers([part("add_load"), part("add_pv")], 2500, true)).toEqual([]);
   });
+  it("takes an arbitrage store's one price file for the whole run (#2118): no area refusal, the file blocks only while missing", () => {
+    const arbitrage: Part = { ...part("add_storage"), dispatch: "arbitrage" };
+    expect(blockers([{ ...arbitrage, price_yen_per_kwh: [5, 30] }], 2500, true)).toEqual([]);
+    expect(blockers([arbitrage], 2500, true)).toEqual([{ position: 0, file: "price_yen_per_kwh" }]);
+    // a second arbitrage store takes the first one's file: only the first is asked for one
+    expect(blockers([arbitrage, arbitrage], 2500, true)).toEqual([{ position: 0, file: "price_yen_per_kwh" }]);
+    expect(blockers([{ ...arbitrage, price_yen_per_kwh: [5, 30] }, arbitrage], 2500, true)).toEqual([]);
+  });
   it("names the area only for a run at every counted unit of it", () => {
     expect(areaScreened(units, ["A/4", "A/1", "A/3"])).toBe("A");
     expect(areaScreened(units, ["A/1", "A/2", "A/3", "A/4"])).toBe("A"); // one not counted beside them
