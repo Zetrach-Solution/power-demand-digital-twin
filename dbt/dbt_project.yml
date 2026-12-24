@@ -167,7 +167,6 @@ vars:
         v_estimation_features: estimation
       metadata:
         access_log: platform
-        table_doc: platform
       public_data:
         future_pop_mesh_1km: data_engineer
         grid_capacity_norm: data_engineer
