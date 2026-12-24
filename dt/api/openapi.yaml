@@ -837,14 +837,16 @@ paths:
         Multi-site screening (#1940): one project screened at several substations in one run, each on its own base case, read back as one row per
         station. `counted` is whether the substation is among the counted substations (the register's `rank_eligible_member`); `reason` is its flag's
         code when it is not, null otherwise, and null for a key the register does not hold, which is not counted. Each of the four constraint KPIs is the
-        KPI route's base, scenario and change, paired as the result file pairs them; null where the run serves none. Counted substations come first, by
-        the scenario value of `order` ascending, a station without one after them, ties by key in byte order; then the substations not counted, by key.
+        KPI route's base, scenario and change, paired as the result file pairs them; null where the run serves none. `firm_size_kw` is the first
+        part's own firm size (#2022), the largest of its shape that adds no hour over the operating margin; null for a storage part or where the run
+        has none. Counted substations come first, by the scenario value of `order` ascending, or with `order=firm_size_kw` by the firm size
+        descending (an area screening's order), a station without one after them, ties by key in byte order; then the substations not counted, by key.
         The ranking is the server's: a client never orders the rows. A screening delta, never a verdict. The organisation, the 403, the one 404, the 409
-        `not_ready` and the 503 are the KPI route's; any other parameter, a repeat or an `order` outside the four is the one fixed 400. Declared grain
+        `not_ready` and the 503 are the KPI route's; any other parameter, a repeat or an `order` outside the five is the one fixed 400. Declared grain
         station_summary.
       parameters:
         - {$ref: "#/components/parameters/ScenarioRunId"}
-        - {name: order, in: query, required: false, schema: {$ref: "#/components/schemas/ScenarioScreenKpi"}}
+        - {name: order, in: query, required: false, schema: {$ref: "#/components/schemas/ScenarioScreenOrder"}}
       responses:
         "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRunStations"}}}}
         "400": {$ref: "#/components/responses/Error"}
@@ -907,16 +909,17 @@ paths:
         `compare` with `format=geojson` the fixed 400. The name is `pddt_whatif_compare_<station>_<data date>_<hash A, 8>_<hash B, 8>.csv`; the audit
         names both spec hashes.
 
-        With `order`, one of the four constraint KPIs, the file is the multi-site screening (#1957): the stations route's rows in its order, as one CSV,
-        one row per station. Columns `position` (1, 2, ... over the counted substations, empty for one not counted), `station_key`, `station_name`,
-        `area`, `counted`, `note` (the grid's member sentence for a substation not counted, never a flag code), then `<kpi>_without_project`,
-        `<kpi>_with_project` and `<kpi>_change` for each constraint KPI; a null is empty, never zero. The header is the result file's with the order,
+        With `order`, one of the four constraint KPIs or `firm_size_kw`, the file is the multi-site screening (#1957): the stations route's rows in its
+        order, as one CSV, one row per station. Columns `position` (1, 2, ... over the counted substations, empty for one not counted), `station_key`,
+        `station_name`, `area`, `counted`, `note` (the grid's member sentence for a substation not counted, never a flag code), then
+        `<kpi>_without_project`, `<kpi>_with_project` and `<kpi>_change` for each constraint KPI, and `firm_size_kw`, the stations route's (#2022); a
+        null is empty, never zero. The header is the result file's with the order,
         the scope line and the thermal-only caveat before the closing rows. `order` with `format=geojson` or with `compare` is the fixed 400. The name
         is `pddt_whatif_screening_<order>_<station>_<data date>_<spec hash, 8>.csv`; the audit names the order.
       parameters:
         - {$ref: "#/components/parameters/ScenarioRunId"}
         - {name: format, in: query, required: false, schema: {type: string, enum: [csv, geojson], default: csv}}
-        - {name: order, in: query, required: false, schema: {$ref: "#/components/schemas/ScenarioScreenKpi"}}
+        - {name: order, in: query, required: false, schema: {$ref: "#/components/schemas/ScenarioScreenOrder"}}
         - {name: lang, in: query, required: false, schema: {type: string, enum: [en, ja], default: en}}
         - name: compare
           in: query
@@ -1431,7 +1434,8 @@ components:
         limit: {type: integer}
         truncated: {type: boolean, description: True when the run has more rows after this page.}
         next: {type: [string, "null"], description: "The cursor of the next page; null on the last."}
-    ScenarioScreenKpi: {type: string, enum: [overload_hours, overload_energy_kwh, reverse_flow_hours, curtailed_energy_kwh], default: overload_hours, description: "A constraint KPI a multi-site screening is ordered by."}
+    ScenarioScreenKpi: {type: string, enum: [overload_hours, overload_energy_kwh, reverse_flow_hours, curtailed_energy_kwh], description: "A constraint KPI of a multi-site screening's stations."}
+    ScenarioScreenOrder: {type: string, enum: [overload_hours, overload_energy_kwh, reverse_flow_hours, curtailed_energy_kwh, firm_size_kw], default: overload_hours, description: "What a multi-site screening is ordered by: a constraint KPI ascending, or the first part's firm size descending (#2022)."}
     ScenarioScreenedValue:
       type: object
       additionalProperties: false
@@ -1447,14 +1451,15 @@ components:
       properties:
         run_id: {type: string, format: uuid}
         spec_hash: {type: string, description: "The run's scenario version, the hash of its specification."}
-        order: {$ref: "#/components/schemas/ScenarioScreenKpi"}
+        order: {$ref: "#/components/schemas/ScenarioScreenOrder"}
         stations:
           type: array
           items:
             type: object
             additionalProperties: false
-            required: [station_id, counted, reason, kpis]
+            required: [station_id, counted, reason, kpis, firm_size_kw]
             properties:
+              firm_size_kw: {type: [number, "null"], description: "The first part's own firm size in kW; null for a storage part or where the run has none."}
               station_id: {type: string, description: "The register key."}
               counted: {type: boolean, description: "Among the counted substations (rank_eligible_member)."}
               reason: {type: [string, "null"], description: "Why it is not counted, as the bundle's flagReason code; null when counted or not given."}
