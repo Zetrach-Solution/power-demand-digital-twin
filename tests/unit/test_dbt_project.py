@@ -1240,8 +1240,8 @@ def test_the_verify_read_target_refuses_another_command_dag_user_or_schema_and_s
 
 def test_the_label_tests_are_tagged_and_enabled_for_the_ci_read_and_verify_read_targets_alone():
     """No other target has them, so the production build, the prod target's nightly test and the ci target's selection never run them as a role that
-    may not read labels. The folder holds the three contracts, each naming its contract, and reads no ref(). pgdt_verify runs them nightly (#1482), so
-    the runner holds none of the three."""
+    may not read labels. The folder holds the three contracts, each naming the one it is to replace, and reads no ref(). pgdt_verify runs them nightly
+    (#1482), but no CI step runs them on the development copy yet, so the runner keeps the three contracts."""
     runner = (REPO / "governance" / "check_contracts.py").read_text(encoding="utf-8")
     cfg = yaml.safe_load(_text("dbt_project.yml"))["data_tests"]["pgdt"]["label_contracts"]
     assert cfg == {"+tags": ["label_tests"], "+enabled": "{{ (target.name in ('ci_read', 'verify_read')) | as_bool }}"}
@@ -1253,8 +1253,8 @@ def test_the_label_tests_are_tagged_and_enabled_for_the_ci_read_and_verify_read_
     for p, cid in zip(tests, ("C1", "C33", "C34"), strict=True):
         text = p.read_text(encoding="utf-8")
         assert text.startswith(f"-- Contract {cid}:") and "ref(" not in re.sub(r"--[^\n]*", "", text), p.name
-        assert described[p.stem].startswith(f"Contract {cid}:"), p.name
-        assert f"\n# {cid} " not in runner and "governance/check_contracts.py" not in described[p.stem], cid      # the dbt test is the contract's one form
+        assert described[p.stem].startswith(f"Contract {cid}, also in governance/check_contracts.py"), p.name
+        assert f"\n# {cid} " in runner, cid                        # the runner keeps it until a CI step runs the test too
         assert f"| {cid} | `{p.name}` |" in readme, p.name
     assert "dbt test --target ci_read --select tag:label_tests" in readme and "dbt test --target verify_read --select tag:label_tests" in readme
     contracts = DBT / "tests" / "contracts"

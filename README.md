@@ -104,7 +104,7 @@ is held to the runner by contract C27, a unit test.
 
 | | value, or where it is generated |
 |---|---|
-| contracts | 2 |
+| contracts | 5 |
 | tests | `make tests` reports the count of the run |
 | substations (published headline) | `docs/key_numbers.json` `stations.headline` |
 | substations with station-level measured validation | `docs/key_numbers.json` `valid_tiers.T1_measured` |

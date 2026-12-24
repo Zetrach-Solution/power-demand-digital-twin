@@ -1,5 +1,5 @@
--- Contract C1: the estimation input holds no device of the answer key and no year that is undecided or held. This test is the contract's one form
--- (#1230), run nightly by pgdt_verify's dbt_label_contracts (#1482). The estimation input is the production model's own input definition (decision 0069): the view
+-- Contract C1: the estimation input holds no device of the answer key and no year that is undecided or held. This test is to replace the runner's C1
+-- (governance/check_contracts.py, #1230), which stays until a CI step runs this one too; pgdt_verify's dbt_label_contracts runs it nightly (#1482). The estimation input is the production model's own input definition (decision 0069): the view
 -- public_data.flow_estimation_input, which leaves out every device of validation.flow_truth_membership (decision 0020, migrate_028), every device of
 -- public_data.flow_input_hold (migrate_029) and every year that validation.flow_truth_year does not declare, or declares held (migrate_041). This
 -- holds the view to that definition, against the ledger and not a flag. A year with no row in flow_truth_year is closed, not open.

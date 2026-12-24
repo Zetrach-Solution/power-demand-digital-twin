@@ -56,32 +56,25 @@ def test_the_launcher_is_in_front_of_the_first_check_and_runs_the_cut_source_onc
     assert '("--changed-from" in sys.argv or _STATE_OFF) and "_FAST_TIER" not in globals()' in head and "_cs.cut(_src, _skip, state_ids=" in head and "sys.exit(0)" in head
 
 
-STATE = {"C14"}     # the runner holds no state contract since C1, C33 and C34 became dbt tests (#1482): the state cut is proved with C14 planted as one
+STATE = {"C1", "C33", "C34"}                      # C30 left the runner for dbt (#945)
 
 
-@pytest.fixture
-def state(monkeypatch):
-    monkeypatch.setattr(cs, "STATE_CONTRACTS", frozenset(STATE))
-    return STATE
+def test_the_state_contracts_are_exactly_the_three_and_database_contracts():
+    assert cs.STATE_CONTRACTS == STATE and STATE <= cs.DB_CONTRACTS
 
 
-def test_the_runner_holds_no_state_contract():
-    assert cs.STATE_CONTRACTS == frozenset() and cs.state_inputs(SRC) == set()
-    assert cs.plan(SRC, ["dt/api/app.py"], state=True, fast=False)[0] == []                  # so a pull request cuts nothing for state
-
-
-def test_on_a_pull_request_the_state_contracts_and_nothing_else_are_cut_whatever_the_change_is(state):
+def test_on_a_pull_request_the_state_contracts_and_nothing_else_are_cut_whatever_the_change_is():
     skip, why = cs.plan(SRC, ["dt/api/app.py"], state=True, fast=False)
     assert set(skip) == STATE and "pull request" in why
     assert set(cs.plan(SRC, ["dt/engine/estimate/v6_5.py", "db/migrate_043.sql"], state=True, fast=False)[0]) == STATE
-    assert "C42" not in skip                                                                   # a database contract that is not a state contract still runs
+    assert "C14" not in skip                                                                   # a database contract that is not a state contract still runs
 
 
-def test_without_a_pull_request_nothing_is_cut_for_state(state):
+def test_without_a_pull_request_nothing_is_cut_for_state():
     assert cs.plan(SRC, None)[0] == [] and cs.plan(SRC, ["dt/x.py"])[0] == []                 # main, the daily run and a manual run
 
 
-def test_a_documentary_change_on_a_pull_request_cuts_both_sets_and_keeps_what_a_kept_section_reads(state):
+def test_a_documentary_change_on_a_pull_request_cuts_both_sets_and_keeps_what_a_kept_section_reads():
     skip, _ = cs.plan(SRC, ["web/src/App.tsx"], state=True)
     assert STATE <= set(skip)
     deps = cs.dependencies(SRC, cs.sections(SRC))
@@ -89,7 +82,7 @@ def test_a_documentary_change_on_a_pull_request_cuts_both_sets_and_keeps_what_a_
     assert all(not (deps.get(c, set()) & set(skip)) for c in kept)
 
 
-def test_a_cut_state_contract_says_it_is_state_and_where_it_runs_and_the_count_does_not_move(state):
+def test_a_cut_state_contract_says_it_is_state_and_where_it_runs_and_the_count_does_not_move():
     skip, _ = cs.plan(SRC, ["dt/api/app.py"], state=True, fast=False)
     out = cs.cut(SRC, skip, state_ids=cs.STATE_CONTRACTS)
     ast.parse(out)
@@ -98,32 +91,38 @@ def test_a_cut_state_contract_says_it_is_state_and_where_it_runs_and_the_count_d
         assert f'check("{cid} (database state, not run on a pull request: it runs when the database is written and daily on main)"' in out
 
 
+def test_the_values_the_cut_sections_hand_on_are_defined_outside_them():
+    header = SRC[:SRC.index("# C1 ")]
+    assert "\ndef q(sql, params=None):" in header and "\ndef check(name, ok, detail=" in header and "_fy" not in header.split("print(", 1)[1]
+    assert "import flow_year as _fy" in SRC[SRC.index("# C1 "):SRC.index("# C14 ")]
+
+
 def test_the_runner_turns_the_state_cut_on_for_a_pull_request_in_ci_and_on_request():
     head = SRC.split("# The container the contracts read", 1)[0]
     assert "_cs0.state_off(sys.argv, _ev)" in head and "_cs.run_plan(_src, sys.argv, _ev," in head      # run_plan asks state_off itself, with the same argv and environment
     assert "git" not in head.split("_cs.run_plan(", 1)[0].split("import contract_scope as _cs\n", 1)[1]  # the change is listed in contract_scope, never by a copy here
 
 
-def test_an_edit_to_a_state_contract_itself_makes_it_run_on_the_pull_request(state):
-    # the planted state section lives in the runner; the judgement module is what it calls
-    for planted in ("governance/check_contracts.py", "governance/contract_scope.py", "governance/empty_keys.py", "dt/db/client.py"):
+def test_an_edit_to_a_state_contract_itself_makes_it_run_on_the_pull_request():
+    # C1's section and its self-test live in the runner; the judgement modules are what they call
+    for planted in ("governance/check_contracts.py", "governance/contract_scope.py", "governance/flow_year.py", "governance/hold_rows.py", "dt/db/client.py"):
         skip, why = cs.plan(SRC, ["dt/api/app.py", planted], state=True, fast=False)
         assert STATE.isdisjoint(skip), (planted, skip)
         assert "they run" in why
 
 
-def test_the_modules_a_state_contract_calls_are_found_in_its_source_and_the_ones_they_import_too(state):
+def test_the_modules_a_state_contract_calls_are_found_in_its_source_and_the_ones_they_import_too():
     inputs = cs.state_inputs(SRC)
-    assert "governance/empty_keys.py" in inputs
+    assert {"governance/flow_year.py", "governance/hold_rows.py"} <= inputs
     assert "governance/check_contracts.py" not in inputs                        # that one is in STATE_ALWAYS_INPUTS
     assert not inputs & {"web/", "dt/api/app.py"}
 
 
-def test_a_new_import_in_a_state_section_widens_the_inputs_without_anyone_editing_a_list(state, tmp_path):
+def test_a_new_import_in_a_state_section_widens_the_inputs_without_anyone_editing_a_list(tmp_path):
     (tmp_path / "governance").mkdir()
     (tmp_path / "governance" / "m1.py").write_text("import m2" + chr(10), encoding="utf-8")
     (tmp_path / "governance" / "m2.py").write_text("x = 1" + chr(10), encoding="utf-8")
-    src = chr(10).join(["# C14 a", "import m1 as _m", "check('C14', True)", "# C16 b", "import other", "check('C16', True)", "# end of contracts", ""])
+    src = chr(10).join(["# C1 a", "import m1 as _m", "check('C1', True)", "# C16 b", "import other", "check('C16', True)", "# end of contracts", ""])
     assert cs.state_inputs(src, tmp_path) == {"governance/m1.py", "governance/m2.py"}
 
 
@@ -142,7 +141,7 @@ def test_a_full_run_is_never_cut_by_a_variable_it_inherited():
     leaked = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_ACTIONS": "true", "PGDT_CONTRACTS_FULL": "1"}
     assert not cs.state_off([], leaked) and not cs.state_off(["--skip-state"], leaked)
     skip, _ = cs.plan(SRC, ["dt/api/app.py"], state=cs.state_off([], leaked), fast=False)
-    assert skip == []                                                                   # every contract runs
+    assert skip == []                                                                   # all five run
 
 
 def test_the_change_is_listed_against_the_base_branch_for_a_pull_request_and_the_previous_head_for_a_push_in_actions(tmp_path):
@@ -161,9 +160,9 @@ def test_the_change_is_listed_against_the_base_branch_for_a_pull_request_and_the
         assert cs.change_base(push) == "", text
 
 
-def test_a_push_that_asks_for_the_state_cut_runs_the_state_contracts_when_its_merge_touches_their_inputs_and_in_doubt(state):
+def test_a_push_that_asks_for_the_state_cut_runs_the_state_contracts_when_its_merge_touches_their_inputs_and_in_doubt():
     skip, why = cs.plan(SRC, ["docs/decisions/0052.md", "dt/api/app.py"], state=cs.state_off(["--skip-state"], {"GITHUB_EVENT_NAME": "push"}), fast=False)
-    assert STATE <= set(skip) and not (set(skip) & (cs.DB_CONTRACTS - STATE)) and "database state" in why      # only the state ones, never another database contract
+    assert STATE <= set(skip) and not (set(skip) & (cs.DB_CONTRACTS - STATE)) and "database state" in why      # only the five, never another database contract
     assert STATE.isdisjoint(cs.plan(SRC, ["dt/db/client.py"], state=True, fast=False)[0])
     assert cs.plan(SRC, None, state=True, fast=False)[0] == []                          # no base (change_base gave ''): nothing is cut
     assert not cs.state_off([], {"GITHUB_EVENT_NAME": "push", "GITHUB_ACTIONS": "true"})  # a push without the flag is never cut
@@ -194,7 +193,7 @@ def test_the_change_is_listed_against_changed_from_or_else_change_base_and_only_
 
 @pytest.mark.parametrize("args, event, changed, runs", [  # (the runner's arguments, the event, the changed files, do the state contracts run)
     ([], "pull_request", ["governance/check_contracts.py"], True),              # the runner itself
-    ([], "pull_request", ["governance/empty_keys.py", "web/src/App.tsx"], True),  # a module a state section imports
+    ([], "pull_request", ["governance/flow_year.py", "web/src/App.tsx"], True),   # a module a state section imports
     ([], "pull_request", ["web/src/App.tsx", "docs/product/x.md"], False),       # the front end and documents only: cut
     ([], "pull_request", ["dt/api/app.py"], False),                              # a database contract's input, not a state contract's
     ([], "pull_request", None, True),                                             # the change cannot be listed: they run
@@ -202,7 +201,7 @@ def test_the_change_is_listed_against_changed_from_or_else_change_base_and_only_
     (["--skip-state"], "push", ["dt/db/client.py"], True),
     ([], "workflow_dispatch", ["docs/x.md"], True),                                          # a manual run runs every contract
 ])
-def test_run_plan_cuts_the_state_contracts_by_the_runners_arguments_and_the_change(monkeypatch, state, args, event, changed, runs):
+def test_run_plan_cuts_the_state_contracts_by_the_runners_arguments_and_the_change(monkeypatch, args, event, changed, runs):
     monkeypatch.setattr(cs, "run_paths", lambda argv, env, root=None: changed)
     env = {"GITHUB_EVENT_NAME": event, "GITHUB_ACTIONS": "true", "GITHUB_BASE_REF": "main"}
     skip, _ = cs.run_plan(SRC, ["check_contracts.py"] + args, env)
@@ -211,7 +210,7 @@ def test_run_plan_cuts_the_state_contracts_by_the_runners_arguments_and_the_chan
 
 
 @pytest.mark.parametrize("diff, runs", [(["docs/decisions/0052.md"], False), (["dt/db/client.py"], True)])
-def test_a_push_run_with_skip_state_lists_its_merge_against_the_previous_head_and_cuts_by_it(monkeypatch, state, tmp_path, diff, runs):
+def test_a_push_run_with_skip_state_lists_its_merge_against_the_previous_head_and_cuts_by_it(monkeypatch, tmp_path, diff, runs):
     """The runner's own path on a push (#371): run_plan with the runner's arguments lists the change through change_base and git, nothing stubbed but git."""
     before = "5" * 40
     event = tmp_path / "event.json"

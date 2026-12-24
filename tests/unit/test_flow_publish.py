@@ -25,6 +25,8 @@ import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "governance"))
+import flow_year as fy  # noqa: E402
 
 from dt.ingest import flow_declaration as fd  # noqa: E402
 from dt.ingest import flow_publish as fp  # noqa: E402
@@ -128,6 +130,12 @@ def test_the_audit_passes_and_c01_and_c33_stay_green_when_the_undeclared_year_is
     assert con.execute(_one("label_contracts", "c01_")).fetchall() == []
     input_years = con.execute("SELECT DISTINCT utility, fiscal_year FROM public_data.flow_estimation_input").fetchall()
     assert input_years == [(UTIL, LAST)]                                       # FY2025 is published and not in the input
+    # the runner's judgement agrees: loaded and undeclared is no fault of C33's, and C1 has nothing to say while the year stays out
+    loaded = set(con.execute("SELECT DISTINCT utility, fiscal_year FROM public_data.flow_measured").fetchall())
+    problems = fy.judge(loaded=loaded, declared={(UTIL, LAST): ("chubu_explicit", "explicit_list")},
+                        member_count={(UTIL, LAST): 1}, input_years=set(input_years),
+                        rule_kind={(UTIL, "chubu_explicit"): "explicit_list"})
+    assert fy.bad(problems, fy.C33_NAMES) == [] and fy.bad(problems, fy.C1_NAMES) == []
 
 
 def test_c01_still_fails_when_an_undeclared_year_reaches_the_estimation_input(warehouse):

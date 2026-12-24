@@ -1,9 +1,9 @@
 # The data tests that read labelled data
 
 Contracts C1, C33 and C34 read labelled data: the answer-key membership, the years and rules it is declared under, the holds and the flag on the
-measured rows. They left `governance/check_contracts.py` for dbt (#1230, #1482; the decision on #492 of 2026-12-16) as these singular tests, which
-run under a separate read-only test identity, never under the production transform role. The nightly `pgdt_verify` runs them on the warehouse of
-record in its task `dbt_label_contracts`; on the development copy they run by hand:
+measured rows. They move from `governance/check_contracts.py` to dbt (#1230, #1482; the decision on #492 of 2026-12-16) as these singular tests,
+which run under a separate read-only test identity, never under the production transform role. The nightly `pgdt_verify` runs them on the warehouse
+of record in its task `dbt_label_contracts`; on the development copy they run by hand:
 
 ```bash
 dbt test --target verify_read --select tag:label_tests   # pgdt_verify's dbt_label_contracts, nightly (orchestration/dags/pgdt_verify.py)
@@ -31,7 +31,7 @@ dbt test --target ci_read --select tag:label_tests       # the development copy
 | C33 | `c33_the_truth_membership_agrees_with_the_flag_the_rule_and_the_years.sql` | a device flagged `is_lt_truth` is not a member, or a member is not flagged; a TEPCO FY2023 device of scope `KT` or `LL6` is not a member, or a TEPCO FY2023 member is not such a device; a member has no rule with its `rule_version`; a year with members is not declared (a loaded year with no declaration is C1's concern); a year declared `empty` has members; a loaded year declared `derived` or `explicit_list` has none; a kind is unknown or is not its rule's; or the view shows no measured device |
 | C34 | `c34_held_devices_are_not_members_do_not_reach_the_input_and_say_why.sql` | a held device is a member, or reaches the estimation input; a hold matches no row of `public_data.flow_measured`; a hold's reason or decider is blank (whitespace or U+3000 alone), or its year is null or outside 2000 to 2100; a hold's year is not declared; a held year's rule has a blank description, or the rule is missing |
 
-That no member reaches the estimation input, the last part of the old runner's C33, is C1's first predicate: the input's devices are measured
+That no member reaches the estimation input, the last part of the runner's C33, is C1's first predicate: the input's devices are measured
 devices, so the runner counted the same rows twice.
 
 **Retirement checks** (`retirement/`, the same tag and target, by inheritance): before a migration drops a legacy relation of `validation`, a test
@@ -41,5 +41,6 @@ here shows that its successor holds every row of it. They are not contracts and 
 |---|---|---|
 | `validation.lt_truth_ts` (#1249) | `retirement/legacy_lt_truth_ts_is_covered_by_flow_measured.sql` | a device and hour of the legacy series has no TEPCO row of `public_data.flow_measured` with the same `equipment_id` and `ts`, or one whose flow differs by more than 0.001 MW (a null flow matches only a null); or the legacy series shows no row |
 
-The nightly run is the one scheduled path: the gates workflow's database job runs on request only (#656) and has no `ci_read` step. A failed test
-fails `dbt_label_contracts`, and so the night (RUNBOOK, "The tests that read labelled data").
+A failed test fails `dbt_label_contracts`, and so the night. The nightly run is the only automated path: the gates workflow's database job has no
+`ci_read` step, so nothing runs these tests on the development copy after a write. Until it has one, `governance/check_contracts.py` keeps C1, C33
+and C34 and runs them as before (RUNBOOK, "The tests that read labelled data").
