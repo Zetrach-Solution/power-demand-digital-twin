@@ -36,13 +36,15 @@ def _areas(module, plan, model="substation-load"):
     return module.areas(_Out(module.plan, lambda: json.dumps(plan)), model).resolve()
 
 
-def test_scheduled_on_the_champions_estimate_alone(monkeypatch):
+def test_scheduled_on_the_champions_estimate_or_the_daily_clock(monkeypatch):
     """#1431: the challenger runs on the champion's trigger, the `estimate` task's outlet `estimated_demand`; never `estimation_run`,
-    which publish_capture writes every day, and no other task emits the asset."""
+    which publish_capture writes every day, and no other task emits the asset. #2054: or on CADENCE, 21:00 Tokyo time, whichever is first."""
     tasks, _ = _load_dag_files(monkeypatch, [ORCH / "dags" / "pgdt_pipeline.py", DAG_FILE])
     schedule = tasks["estimate_run.plan"].dag.kw["schedule"]
+    assert type(schedule).__name__ == "_AssetOrTime" and schedule.timetable.cron == "0 21 * * *" == _module(monkeypatch).CADENCE
+    assert schedule.timetable.timezone == "Asia/Tokyo"
     estimate = [a for a in tasks["pgdt_pipeline.estimate"].kw["outlets"] if a.name.endswith(".estimated_demand")]
-    assert len(estimate) == 1 and [(a.name, a.uri) for a in schedule] == [(estimate[0].name, estimate[0].uri)]
+    assert len(estimate) == 1 and [(a.name, a.uri) for a in schedule.assets] == [(estimate[0].name, estimate[0].uri)]
     emitters = [n for n, t in tasks.items() if estimate[0].uri in {a.uri for a in t.kw.get("outlets") or ()}]
     assert emitters == ["pgdt_pipeline.estimate"]
 
@@ -66,8 +68,9 @@ def test_one_dag_with_the_five_params(monkeypatch):
 
 def test_the_tasks_and_their_order(monkeypatch):
     tasks, _ = _load(monkeypatch)
-    assert set(tasks) == {"plan", "areas", "score_area", "check_outputs", "record", "score", "fail", "close_skipped"}
-    assert tasks["areas"].upstream == ["plan"]
+    assert set(tasks) == {"plan", "due", "areas", "score_area", "check_outputs", "record", "score", "fail", "close_skipped"}
+    assert tasks["due"].upstream == ["plan"] and tasks["due"].kw["ignore_downstream_trigger_rules"] is True
+    assert sorted(tasks["areas"].upstream) == ["due", "plan"]
     assert tasks["score_area"].upstream == ["areas"]
     assert tasks["check_outputs"].upstream == ["score_area"]  # before record, which empties the scratch folder the tests read
     assert tasks["record"].upstream == ["check_outputs"]
@@ -111,7 +114,7 @@ def test_every_run_is_recorded_after_its_tests_passed_or_closed_failed_with_the_
     tasks, _ = _load(monkeypatch)
     given = {"plan": plan, "score_area": score_area, "check_outputs": check_outputs, "record": "success"}
     state = {}
-    for name in ("plan", "areas", "score_area", "check_outputs", "record", "score", *CLOSING):
+    for name in ("plan", "due", "areas", "score_area", "check_outputs", "record", "score", *CLOSING):
         rule = tasks[name].kw.get("trigger_rule", "all_success")
         verdict = _trigger(rule, [state[u] for u in tasks[name].upstream]) if tasks[name].upstream else "run"
         state[name] = (given.get(name) or "success") if verdict == "run" else verdict
@@ -125,6 +128,22 @@ def test_every_run_is_recorded_after_its_tests_passed_or_closed_failed_with_the_
     assert leaves == {*CLOSING, "score"}                    # Airflow judges the DAG run by its leaves
     assert (state["score"] == "success") == recorded        # only a recorded run is scored
     assert any(state[name] in {"failed", "upstream_failed"} for name in leaves) == (not recorded)
+
+
+def test_every_task_but_plan_follows_due(monkeypatch):
+    """#2054: `due` short-circuits everything after it, the closing tasks included, so a run with nothing to do is green."""
+    tasks, _ = _load(monkeypatch)
+
+    def before(name):
+        return {u for up in tasks[name].upstream for u in (up, *before(up))}
+
+    assert {name for name in tasks if name != "plan" and "due" not in before(name)} == {"due"}
+
+
+@pytest.mark.parametrize("line, want", [(json.dumps({"due": False, "reason": "nothing new"}), False), (json.dumps(PLAN), True)])
+def test_due_is_false_only_for_plans_due_false(monkeypatch, line, want):
+    module = _module(monkeypatch)
+    assert module.due(_Out(module.plan, lambda: line)).resolve() is want
 
 
 def test_the_closing_tasks_fail_after_closing_the_run(monkeypatch):
