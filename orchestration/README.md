@@ -18,8 +18,10 @@ dags/                  the DAGs Airflow loads, its DAG bundle (a LocalDagBundle,
   pgdt_pipeline.py       the production pipeline of RUNBOOK.md in one run: the estimate (a param, skipped by default), canonical,
                          capture, a run of pgdt_dbt, blind validation, published figures, claims accounts, contracts; daily at
                          07:00 Tokyo time, and by hand for a run that replaces the estimate
-  estimate_run.py        one shadow run of a registered model version (decision 0081 point 3), triggered with its Params: plan, score_area
-                         mapped over the areas (the version's image by digest, DockerOperator), record or fail; its output only MLflow holds
+  estimate_run.py        one shadow run of a registered model version (decision 0081 point 3), after each champion estimate (the asset
+                         estimates.estimated_demand) or triggered with its Params: plan, score_area mapped over the areas (the version's
+                         image by digest, DockerOperator), record or fail, then score (the gate's verdict on the shadow run); its output
+                         only MLflow holds
   scenario_run.py        one submitted scenario run (decision 0081 point 3), triggered with its run id: plan, run_area mapped over the areas,
                          kpi_snapshot, serve (dbt build --target lake: the KPIs into pgdt_pub), succeed or fail (pddt_scenarios.job);
                          writes the results to Iceberg, its two result tables the asset outlets
