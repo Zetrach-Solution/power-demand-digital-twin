@@ -3,8 +3,9 @@
 Signing out of the web page is RP-initiated logout: the page redirects to Keycloak's end-session endpoint, which ends the session and its refresh token.
 Keycloak then posts a logout token to the back-channel logout URL of each client of that session, which is this API's
 POST /v1/session/backchannel-logout (dt/api/routes/session.py). `LogoutTokens.accept` validates the token as the specification's section 2.6 requires:
-signed by the realm's key (RS256 only), `iss` the issuer, `aud` the web client, `iat` present and not in the future, `jti` present, `events` holding the
-back-channel logout event, a `sid` or a `sub`, and no `nonce`. It then records the session in `EndedSessions`, and the access token verifier
+signed by the realm's key (RS256 only), `iss` the issuer, `aud` the web client, `iat` present and not in the future, `jti` present, the header's `typ`
+`logout+jwt` (RFC 8725 section 3.11), `iat` at most LOGOUT_TOKEN_MAX_AGE_SECONDS plus the leeway old, `events` holding the back-channel logout event, a
+`sid` or a `sub`, and no `nonce` (ASVS 5.0 V10.5.5). It then records the session in `EndedSessions`, and the access token verifier
 (dt/api/tokens.py) refuses every token that session holds, with the access log's word `unauthorised:session-ended`.
 
 An entry is kept for ACCESS_TOKEN_LIFESPAN_SECONDS plus tokens.LEEWAY_SECONDS from its logout, by the wall clock PyJWT uses: no access token the
@@ -32,6 +33,8 @@ ACCESS_TOKEN_LIFESPAN_SECONDS = 300  # the realm's accessTokenLifespan (conf/gat
 LOGOUT_AUDIENCE = "pgdt-web"  # the client whose session ends: Keycloak addresses the logout token to the client the back-channel URL is set on
 LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout"
 LOGOUT_REQUIRED = ["iss", "aud", "iat", "jti", "events"]
+LOGOUT_TYPES = {"logout+jwt", "application/logout+jwt"}  # OpenID Connect Back-Channel Logout 1.0 section 2.4, compared case-insensitively
+LOGOUT_TOKEN_MAX_AGE_SECONDS = 120  # ASVS 5.0 V10.5.5 recommends a short expiration of two minutes: a replayed token ends nothing after that
 log = logging.getLogger(__name__)
 
 
@@ -106,7 +109,7 @@ class LogoutTokens:
     def accept(self, token: str) -> str | None:
         """None when the token is valid and its session is recorded, otherwise the reason it was refused (logged by kind only)."""
         try:
-            claims = jwt.decode(
+            verified = jwt.decode_complete(
                 token,
                 self.key_for(token),
                 algorithms=tokens.ALGORITHMS,
@@ -118,8 +121,17 @@ class LogoutTokens:
         except Exception as e:  # a token that is wrong, or a key lookup that failed: never a claim or the exception's text in the log
             log.info("logout token refused: %s", type(e).__name__)
             return "invalid"
+        header, claims = verified["header"], verified["payload"]
+        typ, iat = header.get("typ"), claims.get("iat")
         events, sid, sub = claims.get("events"), claims.get("sid"), claims.get("sub")
-        if not (isinstance(events, dict) and isinstance(events.get(LOGOUT_EVENT), dict)):
+        if not (isinstance(typ, str) and typ.lower() in LOGOUT_TYPES):  # an access or ID token (typ JWT) is never a logout token
+            reason = "typ"
+        elif not (
+            isinstance(iat, int | float)
+            and self.ended.clock() - iat <= LOGOUT_TOKEN_MAX_AGE_SECONDS + self.leeway
+        ):
+            reason = "stale"
+        elif not (isinstance(events, dict) and isinstance(events.get(LOGOUT_EVENT), dict)):
             reason = "events"
         elif "nonce" in claims:  # an ID token is never a logout token
             reason = "nonce"

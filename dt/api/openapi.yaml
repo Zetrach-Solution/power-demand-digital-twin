@@ -662,7 +662,8 @@ paths:
         Called by Keycloak, not by the web page: when a session ends (the member signs out, or the session times out), Keycloak posts a logout token here, and
         every access token of that session is refused from then on, 401 like any other refused token, until it would have expired anyway (ASVS 5.0 V7.4.1).
         No bearer token: the logout token, signed by the realm's key, is the credential, and it is validated as the specification's section 2.6 requires
-        (issuer, audience the web client, `iat`, `jti`, the back-channel logout event, a `sid` or `sub`, and no `nonce`). 200 with no body when the session is
+        (issuer, audience the web client, `iat`, `jti`, the back-channel logout event, a `sid` or `sub`, and no `nonce`), typed `logout+jwt` in its header
+        and issued at most two minutes before, plus the leeway (ASVS 5.0 V10.5.5). 200 with no body when the session is
         recorded; 400 for a body that is not exactly one `logout_token` or a token that fails validation; 503 when the API runs without the logout validator.
         Declared grain area_hourly, the coarsest: the route reads and serves no data.
       security: []
