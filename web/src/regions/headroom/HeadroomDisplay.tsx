@@ -12,7 +12,7 @@ import { SeriesDownload } from "@/components/SeriesDownload";
 import { HeadroomNational } from "./HeadroomNational";
 import { useBundle, useOutline, useHeadroom, useHeadroomMap, useHeadroomSeries, useReachedShare } from "@/data/hooks";
 import type { Headroom, Lang } from "@/data/types";
-import { focusInspectorName } from "@/inspector/InspectorFrame";
+import { focusInspectorName } from "@/inspector/inspectorName";
 import { sampleCurve } from "@/lib/curveOption";
 import { niceTicks } from "@/lib/ticks";
 import { button } from "@/lib/controlStyles";
