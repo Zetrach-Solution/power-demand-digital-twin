@@ -45,6 +45,7 @@ REFS = {"stg_pub__area_price": "stg_pub__area_price", "stg_pub__area": "stg_pub_
 COLUMNS = ("utility", "price_area", "delivery_date", "slot", "price_yen_per_kwh")
 YEARS, RUN_YEAR = (2023, 2024), 2024
 FUNCTION = "metadata.key_number_build_refuses_sealed_run()"
+SPOT = "public_data.jepx_spot"                                                      # the export's table, created here only in an in-memory DuckDB
 
 
 def _load(name, path):
@@ -75,11 +76,11 @@ def lines():
     con.execute("create schema public_data")
     areas = ", ".join(f"({i}, '{a}')" for i, a in enumerate(jepx_spot.AREAS))
     first, last = fiscal_calendar.fiscal_year_start(YEARS[0]).date(), fiscal_calendar.fiscal_year_start(YEARS[-1] + 1).date()
-    con.execute(f"""create table public_data.jepx_spot as
+    con.execute(f"""create table {SPOT} as
         select cast(g.d as date) as delivery_date, cast(r.s as smallint) as slot, a.area,
                cast(1 + ((a.i * 7 + r.s * 13 + dayofyear(g.d)) % 3000) / 100.0 as decimal(10, 2)) as price_yen_per_kwh
           from generate_series(date '{first}', date '{last}' - 1, interval 1 day) g(d), range(1, {jepx_spot.SLOTS + 1}) r(s), (values {areas}) a(i, area)""")
-    assert con.execute("select count(*) from public_data.jepx_spot").fetchone()[0] == 2 * len(jepx_spot.AREAS) * sum(hours(y) for y in YEARS)
+    assert con.execute(f"select count(*) from {SPOT}").fetchone()[0] == 2 * len(jepx_spot.AREAS) * sum(hours(y) for y in YEARS)
     return [r[0] for r in con.execute(export_select()).fetchall()]
 
 

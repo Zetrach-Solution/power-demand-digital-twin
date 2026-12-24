@@ -52,7 +52,8 @@ def test_each_extract_runs_as_the_read_layers_login_never_the_superuser():
         text = (PUB / name).read_text(encoding="utf-8")
         assert "-U postgres" not in text, name
         header = text[: text.index("BEGIN READ ONLY;")]
-        assert re.search(rf"^--\s+.*docker exec -i pgdt-db psql -U pgdt_ops_ro -d lab_database -X .*< {re.escape(name)}\b", header, re.M), name
+        # the database by its physical name, or by its host setting where the retired-names hook reads the file (area_price_input.sql, #2082)
+        assert re.search(rf'^--\s+.*docker exec -i pgdt-db psql -U pgdt_ops_ro -d (?:lab_database|"\$PGDT_DB_NAME") -X .*< {re.escape(name)}\b', header, re.M), name
         assert "pgdt_ops_ro (db/migrate_202612181620)" in header, name
         assert flat(name).lstrip().startswith("BEGIN READ ONLY;") and flat(name).rstrip().endswith("ROLLBACK;"), name
 
