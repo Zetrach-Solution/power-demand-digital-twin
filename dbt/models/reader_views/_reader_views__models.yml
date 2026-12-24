@@ -103,29 +103,6 @@ models:
       - {name: city_key, data_type: text, description: "The prefecture name followed by the city name; a designated city's wards share the city's key."}
       - {name: method, data_type: text, description: "How the cell was assigned: contains (its centre is inside the city) or nearest (a coastal cell: the nearest city)."}
 
-  - name: reader_source_catalog
-    description: "The documents the register's values rest on, one row per source id, under the name its readers use: the rows of the seed source_catalog (dbt_prod.source_catalog), the id each src_* column of canonical.haihen_roster holds with its kind, title, publisher, document date, page address and the path of the copy held. Built by dbt (models/reader_views)."
-    config:
-      meta:
-        sensitivity: "public"
-        usage: null
-        owner: "pgdt"
-        update_freq: null
-        source: "migrate_071"
-      schema: canonical
-      alias: source_catalog
-      grants:
-        select: [pgdt_estimation, pgdt_ingest, pgdt_read, pgdt_service_ro]
-    columns:
-      - {name: source_id, data_type: text, description: "The id a src_* column of the register holds."}
-      - {name: kind, data_type: text, description: "Where the document comes from: official (the utility's own publication), internal, thirdparty or geocode."}
-      - {name: title, data_type: text, description: "The document's name, in the publisher's language; in English where we describe a document that has no publisher of its own."}
-      - {name: publisher, data_type: text, description: "Who publishes it, in the publisher's language."}
-      - {name: doc_date, data_type: date, description: "The date the document states; empty where it states none."}
-      - {name: url, data_type: text, description: "The page it is published on; empty for a source with no public page."}
-      - {name: local_path, data_type: text, description: "Where the copy that was read is held, under the repository; empty where none is held."}
-      - {name: note, data_type: text, description: "What the register reads from it, in the roster build's words; a source with no redistribution right opens with \"Not redistributed\" and the reason."}
-
   - name: reader_input_coverage
     description: "What the estimation input holds, one row per utility and fiscal year, under the name its readers use: the rows of the model input_coverage (dbt_prod.input_coverage), read by the data freshness page and by the key `freshness` of docs/key_numbers.json (contract C15). Built by dbt (models/reader_views). Counts and times only: no measured value, no answer key, no held device."
     config:
