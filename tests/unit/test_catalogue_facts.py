@@ -841,3 +841,56 @@ def test_the_log_inventory_check_bites_an_unnamed_sink_a_caddy_log_directive_and
     gaps = _log_gaps(entries, writers, switches)
     assert len(gaps) == 1 and {"sink": "dt/api/sessions.py", "caddy": "log is on", "dropped": "dt/api/store.py", "uvicorn": "dt/api/main.py"}[plant] in gaps[0]
 
+
+def test_every_contract_operation_open_path_and_the_logout_route_falls_in_exactly_one_authorisation_family(reg_fresh):
+    """V8.1.1 (#2111): each (method, path) of dt/api/openapi.yaml, each OPEN_PATHS GET and the back-channel logout POST matches one family."""
+    reg, _ = reg_fresh
+    ops = cf.operations()
+    assert {("GET", "/docs"), ("POST", "/v1/session/backchannel-logout"), ("PATCH", "/v1/scenarios/runs/{run_id}")} <= ops
+    assert cf.matrix_problems(reg["authorisation_matrix"], ops) == []
+    text = cf.AUTH_MATRIX.read_text(encoding="utf-8")
+    assert cf.matrix_text(text, reg) == text, "run dbt/catalogue_facts.py --write"
+    assert "complian" not in text.lower()
+
+
+def test_every_refusal_word_of_the_matrix_is_a_key_of_refusals_and_every_anchor_is_found_in_its_file(reg_fresh):
+    reg, _ = reg_fresh
+    words = cf.constant_keys("dt/api/app.py:REFUSALS")
+    for f in reg["authorisation_matrix"]:
+        for w in f["refusals"]:
+            assert (w in words) if not w.endswith("*") else any(k.startswith(w[:-1]) for k in words), f"{f['family']}: {w} is no key of REFUSALS"
+        for a in f.get("anchors", []):
+            path, symbol = a.split(":")
+            assert (REPO / path).is_file() and re.search(rf"\b{re.escape(symbol)}\b", (REPO / path).read_text(encoding="utf-8")), a
+
+
+def test_the_patterns_match_one_segment_or_a_trailing_subtree_and_a_planted_route_needs_no_edit():
+    assert cf.path_matches("/v1/scenarios/runs/{run_id}/**", "/v1/scenarios/runs/{run_id}")
+    assert cf.path_matches("/v1/scenarios/runs/{run_id}/**", "/v1/scenarios/runs/{run_id}/stations/{key}/hourly")
+    assert not cf.path_matches("/v1/stations/**", "/v1/station-statistics")
+    assert cf.path_matches("/v1/lens/*", "/v1/lens/{lens}") and not cf.path_matches("/v1/lens/*", "/v1/lens/{lens}/frame")
+
+
+@pytest.mark.parametrize("plant", ["unmatched", "dropped", "new-under-a-family"])
+def test_the_authorisation_matrix_check_bites_an_unmatched_operation_and_a_dropped_family(reg_fresh, plant):
+    reg, _ = reg_fresh
+    families, ops = list(reg["authorisation_matrix"]), cf.operations()
+    if plant == "unmatched":
+        ops.add(("GET", "/v1/admin/users"))
+    elif plant == "dropped":
+        families = [f for f in families if f["family"] != "rename a scenario run"]
+    else:
+        ops.add(("GET", "/v1/scenarios/runs/{run_id}/summary"))
+    problems = cf.matrix_problems(families, ops)
+    want = {"unmatched": "GET /v1/admin/users matches 0", "dropped": "PATCH /v1/scenarios/runs/{run_id} matches 0"}.get(plant)
+    assert problems == [] if want is None else len(problems) == 1 and want in problems[0]
+    twice = cf.matrix_problems(families + [{"family": "copy", "paths": ["/v1/copy"], "methods": ["GET"]}], cf.operations())
+    assert any(p.startswith("GET /v1/copy matches 2") for p in twice)
+
+
+def test_the_check_names_a_stale_authorisation_matrix(tmp_path, monkeypatch, capsys):
+    planted = tmp_path / "authorisation_matrix.md"
+    planted.write_text(cf.AUTH_MATRIX.read_text(encoding="utf-8").replace("run-not-owned, ", "", 1), encoding="utf-8")
+    monkeypatch.setattr(cf, "AUTH_MATRIX", planted)
+    assert cf.main(["--check"]) == 1 and "authorisation_matrix.md is not what" in capsys.readouterr().err
+

@@ -33,6 +33,7 @@ attribute the register does not classify or one the realm lacks.
 docs/security/retention_schedule.md has one marked block (#1974): the retention schedule, one row per store that holds a member's data, from
 the tables' `retention` meta and the register's `retention_schedule`, with the realm's two periods read from the realm.
 docs/security/log_inventory.md has one of the same kind (#2097): the log inventory, one row per log sink of the register's `log_inventory`.
+docs/security/authorisation_matrix.md has one (#2111): the authorisation matrix, one row per route family of the register's `authorisation_matrix`.
 """
 import argparse
 import ast
@@ -519,13 +520,25 @@ def log_switches(reg, caddyfile=None):
 
 
 def constant_keys(ref):
-    """The keys (a dict) or the items (a tuple or list) of the module-level constant `<path>:<NAME>`, read with ast, never imported."""
+    """The keys (a dict), the items (a tuple or list) or the sorted members (a set or frozenset) of the module-level constant `<path>:<NAME>`, read
+    with ast, never imported; an item that names a module-level string constant is its value."""
     path, name = ref.split(":")
-    for node in ast.parse((REPO / path).read_text(encoding="utf-8")).body:
+    body = ast.parse((REPO / path).read_text(encoding="utf-8")).body
+    strings = {t.id: n.value.value for n in body if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
+               for t in n.targets if isinstance(t, ast.Name)}
+
+    def item(k):
+        return strings[k.id] if isinstance(k, ast.Name) else ast.literal_eval(k)
+
+    for node in body:
         target = node.target if isinstance(node, ast.AnnAssign) else node.targets[0] if isinstance(node, ast.Assign) else None
         if isinstance(target, ast.Name) and target.id == name and node.value is not None:
             value = node.value
-            return [ast.literal_eval(k) for k in value.keys] if isinstance(value, ast.Dict) else list(ast.literal_eval(value))
+            if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id in ("frozenset", "set") and len(value.args) == 1:
+                value = value.args[0]
+            if isinstance(value, ast.Set):
+                return sorted(item(k) for k in value.elts)
+            return [item(k) for k in value.keys] if isinstance(value, ast.Dict) else list(ast.literal_eval(value))
     raise ValueError(f"{ref}: no module-level constant of that name")
 
 
@@ -566,6 +579,97 @@ def log_block(reg):
 def log_text(text, reg):
     """docs/security/log_inventory.md's `text` with the lines between its markers rewritten; refused when a marker is missing."""
     return _marked(text, LOG_INVENTORY.name, LOG_BEGIN, LOG_END, log_block(reg))
+
+
+AUTH_MATRIX = REPO / "docs" / "security" / "authorisation_matrix.md"
+AUTH_BEGIN = "<!-- authorisation-matrix:begin: written by dbt/catalogue_facts.py --write; do not edit by hand -->"
+AUTH_END = "<!-- authorisation-matrix:end -->"
+API_SPEC = REPO / "dt" / "api" / "openapi.yaml"
+
+
+def _spec(spec=None):
+    return spec if spec is not None else yaml.safe_load(API_SPEC.read_text(encoding="utf-8"))
+
+
+def body_fields(op, spec=None):
+    """The top-level properties of the request body of the contract operation `<METHOD> <path>`, its first media type's schema, $ref resolved."""
+    spec = _spec(spec)
+    method, path = op.split(" ", 1)
+    schema = next(iter(spec["paths"][path][method.lower()]["requestBody"]["content"].values()))["schema"]
+    if "$ref" in schema:
+        schema = spec["components"]["schemas"][schema["$ref"].rsplit("/", 1)[1]]
+    return list(schema["properties"])
+
+
+def _fact(v, spec=None):
+    """A matrix cell from the register: text as written, `{from: ref}` the constant's items, `{body: op}` its body's fields; a list joined by spaces."""
+    if isinstance(v, list):
+        return " ".join(_fact(x, spec) for x in v).replace(" ;", ";")
+    if isinstance(v, dict) and "from" in v:
+        return ", ".join(constant_keys(v["from"])) + f" ({v['from']})"
+    if isinstance(v, dict) and "body" in v:
+        return ", ".join(body_fields(v["body"], spec)) + f" (dt/api/openapi.yaml, the request body of {v['body']})"
+    return v
+
+
+def family_paths(family):
+    """The family's path patterns: its list, or the items of the constant its `{from: ref}` names."""
+    p = family["paths"]
+    return constant_keys(p["from"]) if isinstance(p, dict) else list(p)
+
+
+def path_matches(pattern, template):
+    """Whether a contract path template matches a pattern: `*` is one segment, a trailing `/**` none or more, anything else is literal."""
+    rx = re.escape(pattern).replace(r"/\*\*", "(/[^/]+)*").replace(r"\*", "[^/]+")
+    return re.fullmatch(rx, template) is not None
+
+
+def operations(spec=None):
+    """Every (METHOD, path) the matrix must cover: each operation of the contract, OPEN_PATHS' GETs and the back-channel logout POST."""
+    ops = {(m.upper(), p) for p, item in _spec(spec)["paths"].items() for m in item if m in ("get", "post", "put", "patch", "delete")}
+    ops |= {("GET", p) for p in constant_keys("dt/api/app.py:OPEN_PATHS")}
+    return ops | {("POST", ast.literal_eval(_constant_node("dt/api/app.py", "BACKCHANNEL_LOGOUT_PATH")))}
+
+
+def _constant_node(path, name):
+    for node in ast.parse((REPO / path).read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+            return node.value
+    raise ValueError(f"{path}:{name}: no module-level constant of that name")
+
+
+def matrix_problems(families, ops):
+    """Each operation that no family or more than one family matches, named; empty when every operation falls in exactly one."""
+    out = []
+    for method, path in sorted(ops, key=lambda o: (o[1], o[0])):
+        hit = [f["family"] for f in families if method in f["methods"] and any(path_matches(p, path) for p in family_paths(f))]
+        if len(hit) != 1:
+            out.append(f"{method} {path} matches {len(hit)} authorisation_matrix families" + (f" ({', '.join(hit)})" if hit else ""))
+    return out
+
+
+def authorisation_matrix(reg, spec=None):
+    """[(paths, methods, function level, data level, field level, refusal words)] of each family of the register's `authorisation_matrix` (#2111)."""
+    rows = []
+    for f in reg["authorisation_matrix"]:
+        paths = _fact(f["paths"]) if isinstance(f["paths"], dict) else ", ".join(f["paths"])
+        data = f["data_level"] + (f" ({'; '.join(f['anchors'])})" if f.get("anchors") else "")
+        fields = f"read: {_fact(f['field_level']['read'], spec)}; write: {_fact(f['field_level']['write'], spec)}"
+        rows.append((paths, ", ".join(f["methods"]), f["function_level"], data, fields, ", ".join(f["refusals"])))
+    return rows
+
+
+def matrix_block(reg):
+    """The lines between the authorisation matrix's markers: the table, then the one sentence on HEAD."""
+    lines = ["| Paths | Methods | Function level | Data level | Field level (read; write) | Refusal words |", "|---|---|---|---|---|---|"]
+    lines += ["| " + " | ".join(_cell(c) for c in row) + " |" for row in authorisation_matrix(reg)]
+    return lines + ["", "HEAD is served as GET, through the same rules. A pattern's `*` is one path segment and a trailing `/**` none or more; "
+                    "`unauthorised:*` is every refusal word of a token that does not verify."]
+
+
+def matrix_text(text, reg):
+    """docs/security/authorisation_matrix.md's `text` with the lines between its markers rewritten; refused when a marker is missing."""
+    return _marked(text, AUTH_MATRIX.name, AUTH_BEGIN, AUTH_END, matrix_block(reg))
 
 
 def docs_text(reg, fresh):
@@ -651,11 +755,14 @@ def main(argv=None):
     schedule = schedule_text(schedule_old, reg)
     logs_old = LOG_INVENTORY.read_text(encoding="utf-8")
     logs = log_text(logs_old, reg)
+    matrix_old = AUTH_MATRIX.read_text(encoding="utf-8")
+    matrix = matrix_text(matrix_old, reg)
     if a.write:
         SOURCES.write_text(new, encoding="utf-8", newline="\n")
         DOCS.write_text(docs, encoding="utf-8", newline="\n")
         SCHEDULE.write_text(schedule, encoding="utf-8", newline="\n")
         LOG_INVENTORY.write_text(logs, encoding="utf-8", newline="\n")
+        AUTH_MATRIX.write_text(matrix, encoding="utf-8", newline="\n")
         for path, _, new_exposures in exposures:
             path.write_text(new_exposures, encoding="utf-8", newline="\n")
         return 0
@@ -669,6 +776,8 @@ def main(argv=None):
             bad.append("docs/security/retention_schedule.md is not what the tables' retention and dbt/catalogue_facts.yml produce")
         if logs != logs_old:
             bad.append("docs/security/log_inventory.md is not what dbt/catalogue_facts.yml and the code and configuration it reads produce")
+        if matrix != matrix_old:
+            bad.append("docs/security/authorisation_matrix.md is not what dbt/catalogue_facts.yml and the code and contract it reads produce")
         bad.extend(f"dbt/models/{path.name} is not what the API routes' x-reads and the pages' calls produce"
                    for path, old, new_exposures in exposures if new_exposures != old)
         bad.extend(f"the description of {r} does not end with {doc_call(r)}" for r in reg["tables"] if not description_refers_to_doc(text, r))
