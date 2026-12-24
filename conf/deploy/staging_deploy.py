@@ -60,7 +60,7 @@ GW = ROOT / "conf" / "gateway"
 NL = chr(10)
 
 ENVIRONMENT = "staging"                 # the default profile (PROFILES)
-PORT = "18443"
+PORT, BIND = "18443", "127.0.0.1"      # the loopback address and port production serves on with no certificate
 ORIGIN = f"https://localhost:{PORT}"
 
 
