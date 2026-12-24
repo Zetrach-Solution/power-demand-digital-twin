@@ -31,7 +31,8 @@ publication database (migrate_pub_202612152201). A run of this DAG takes that ro
    running run only, and a member reads the rows of a succeeded run only, so no member sees half a run. The run id and the snapshot reach
    dbt as environment variables; the runner's DSN is read from its file inside the task's shell, never written in the DAG.
 6. **succeed** (trigger rule none_failed_min_one_success, so a spec with no station still succeeds): logs the run's summary metrics to its MLflow run,
-   then the row becomes `succeeded`. Its outlets are the two result tables, so an asset event means a whole run's results are written.
+   then the row becomes `succeeded`. Its outlets are the two Iceberg result tables, so an asset event means a whole run's results are
+   written, and the run row.
 7. **fail** (trigger rule one_failed, downstream of every step but areas): a row still `running` becomes `failed`. A step that raised has
    already marked the row with its error; this covers a task stopped at its time limit or by a lost worker, which records nothing itself,
    and kpi_snapshot and serve, which do not mark the row. A row succeed already marked `succeeded` is left as it is.
@@ -47,7 +48,9 @@ MLflow: `MLFLOW_TRACKING_URI`, the host setting that orchestration/wsl/airflow_e
 start without it. The base cases: the `BaseCaseSource` installed in the entry-point group `pddt.base_cases`, given the model version plan
 resolved: the published build of that version in the publication database (`pddt_scenarios.pub_source`).
 
-**The asset URIs.** `iceberg://scenario/<table>`: the Iceberg namespace and table, in whichever catalogue PyIceberg's configuration names.
+**The asset URIs.** `iceberg://scenario/<table>`: the Iceberg namespace and table, in whichever catalogue PyIceberg's configuration names. The
+publication database's tables each step reads and writes are named by `pgdt_loaders.asset_name` and `asset_uri` (`pgdt_pub.<schema>.<table>`), so a
+served result traces in Marquez through serve and the Iceberg tables to run_area and the published build it read.
 
 **How it runs.** In Ubuntu, in the Linux clone and its `.venv`, whose `-e .` install holds `pddt_scenarios` (orchestration/wsl/install_linux_env.sh),
 never through WSL interop (decision 0009). Each task is judged by its exit code alone.
@@ -65,6 +68,7 @@ from airflow.sdk import DAG, Asset, Param, task
 # The pins (checkout, Linux environment, the pinned variables, the task helper) are shared with the other DAGs and live in
 # orchestration/pgdt_pins.py, which is not a DAG file.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import pgdt_loaders  # noqa: E402
 from pgdt_pins import ENV as PINS_ENV  # noqa: E402
 from pgdt_pins import LAKE_TARGET, OWNER, dbt_task, enable, paths  # noqa: E402
 from pgdt_pins import PINNED as PINS_PINNED  # noqa: E402
@@ -135,8 +139,21 @@ def tier_of(run_id, base_run):
 
 
 def step(name, args=RUN_ID, **kw):
-    """The keyword arguments of one step of pddt_scenarios.job, `<name>_main`, for BashOperator."""
-    return pinned_task(name, f"{JOB}:{name}_main", MINUTES[name], args=args, env=ENV, **kw)
+    """The keyword arguments of one step of pddt_scenarios.job, `<name>_main`, for BashOperator, with the publication database's tables it reads
+    and writes as its inlets and outlets (pgdt_loaders.SCRIPTS), each given only when it names a table."""
+    run = f"{JOB}:{name}_main"
+    return {**pinned_task(name, run, MINUTES[name], args=args, env=ENV, **kw), **declared(run)}
+
+
+def declared(run, inlets=(), outlets=()):
+    """`inlets` and `outlets` of the task that runs `run` (a key of pgdt_loaders.SCRIPTS, else none), with the given assets after them; an empty
+    list is left out."""
+    lineage = pgdt_loaders.lineage(Asset, run) if run in pgdt_loaders.SCRIPTS else {}
+    both = {
+        "inlets": lineage.get("inlets", []) + list(inlets),
+        "outlets": lineage.get("outlets", []) + list(outlets),
+    }
+    return {k: v for k, v in both.items() if v}
 
 
 with DAG(
@@ -181,7 +198,7 @@ with DAG(
             args=f'--base-run "${BASE_RUN_VAR}"',
             env=ENV,
         ),
-        outlets=HEADROOM_OUTLETS,
+        **declared(HEADROOM, outlets=HEADROOM_OUTLETS),
     )
     plan = BashOperator(**step("plan"))
     chosen >> plan
@@ -211,13 +228,19 @@ with DAG(
         KPI_SNAPSHOT_VAR: "{{ ti.xcom_pull(task_ids='kpi_snapshot') or '' }}",  # rendered into the environment, never the command
         "WSLENV": ":".join((serve_env["WSLENV"], RUN_ID_VAR, KPI_SNAPSHOT_VAR)),
     }
-    serve = BashOperator(**serve_kw, trigger_rule=AFTER_AREAS)
+    # serve reads the Iceberg results and appends the served ones in pgdt_pub (pgdt_loaders.SCRIPTS, keyed by its dbt command)
+    serve = BashOperator(
+        **serve_kw, trigger_rule=AFTER_AREAS, **declared(f"dbt {SERVE}", inlets=OUTLETS)
+    )
 
-    succeed = BashOperator(**step("succeed"), trigger_rule=AFTER_AREAS, outlets=OUTLETS)
+    succeed_kw = step("succeed")
+    succeed_kw["outlets"] = succeed_kw.get("outlets", []) + OUTLETS
+    succeed = BashOperator(**succeed_kw, trigger_rule=AFTER_AREAS)
     fail = BashOperator(**step("fail"), trigger_rule="one_failed")
 
     [plan, run_area] >> kpi_snapshot
     kpi_snapshot >> serve >> succeed
     [plan, run_area, kpi_snapshot, serve, succeed] >> fail
-    # the provider sends each task run, the result tables and its code version to Marquez; no step reads or writes the warehouse
+    # the provider sends each task run, its code version and its assets to Marquez: the publication database's tables each step reads and writes
+    # (pgdt_loaders.SCRIPTS: the run row, the published build, the served results) and the Iceberg results; no step reads or writes the warehouse
     enable(dag)
