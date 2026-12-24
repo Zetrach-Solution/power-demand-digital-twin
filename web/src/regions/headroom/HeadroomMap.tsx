@@ -334,8 +334,9 @@ export function HeadroomMapRegion() {
       data-selected={focus ?? ""}
       data-shown={shown.length}
       data-screened={screening.length}
-      data-layer={firm ? "firm-size" : "headroom"}
-      data-layer-cap={firm ? String(firm.cap) : String(scale)}
+      // What the fill draws and its ramp's top (#2034): "data-fill", as a member page carries no "data-layer" (headroom.spec.ts, the estimate layer).
+      data-fill={firm ? "firm-size" : "headroom"}
+      data-fill-cap={firm ? String(firm.cap) : String(scale)}
       data-focus-value={focusValue !== undefined && Number.isFinite(focusValue) ? String(focusValue) : ""}
     >
       <div

@@ -4,6 +4,7 @@ import { expect, test, type Page } from "./base";
 import { JAPANESE_NAME, createFixtureData } from "../src/data/fixture";
 import { SERVED_COPY } from "../src/data/strings.served";
 import type { ScenarioScreenOrder } from "../src/data/types";
+import { nf } from "../src/lib/time";
 import { open, openKey, show, signInWithOrganisation } from "./helpers";
 
 /** The form's bound of chips and of rows shown before "Show all": the API's x-screening, as the page reads it. */
@@ -33,6 +34,11 @@ async function stations(): Promise<[string, string, string]> {
 
 /** The stations of the same project's run, in the fixture route's order by `order`. */
 async function served(keys: string[], order: ScenarioScreenOrder): Promise<string[]> {
+  return (await servedRows(keys, order)).map((s) => s.station_id);
+}
+
+/** The route's rows of the same project's run, in its order by `order`. */
+async function servedRows(keys: string[], order: ScenarioScreenOrder) {
   const base_case = await data.getScenarioBaseCase();
   const modifications = keys.map((station_id) => ({
     type: "add_load" as const,
@@ -43,7 +49,7 @@ async function served(keys: string[], order: ScenarioScreenOrder): Promise<strin
   }));
   const { run_id } = await data.submitScenario({ base_case, modifications });
   for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
-  return (await data.getScenarioStations(run_id, order)).stations.map((s) => s.station_id);
+  return (await data.getScenarioStations(run_id, order)).stations;
 }
 
 const rowKeys = (page: Page) =>
@@ -247,6 +253,72 @@ for (const lang of ["en", "ja"] as const) {
       page.locator(`[data-testid="whatif-screened-row"][data-key="${key}"]`).getByTestId("whatif-screened-open"),
     ).toHaveAttribute("aria-current", "true");
     await expect(page.getByTestId("whatif-hourly")).toBeVisible({ timeout: 30_000 });
+
+    // The firm-size layer (#2034): the map coloured by the first part's firm size at every row of the run, on its own ramp to the run's largest counted firm
+    // size, with its own key; pressed again, or once the run is left, the headroom map again. Then the same rows as GeoJSON, in the table's order.
+    const controls = SERVED_COPY["workbench-controls"]![lang]!;
+    const kw = (v: number) => `${nf(v, lang, 0)} ${rows["What-if, unit, power"]!}`;
+    const region = page.getByTestId("map-region");
+    const listed = await servedRows(keys, "firm_size_kw");
+    const counted = listed.filter((s) => s.counted && s.firm_size_kw !== null).map((s) => s.firm_size_kw!);
+    const cap = Math.max(...counted);
+    expect(new Set(counted).size).toBeGreaterThan(1); // the fixture's firm sizes span a range
+    await expect(region).toHaveAttribute("data-fill", "headroom");
+    const toggle = page.getByTestId("whatif-screened-firm-layer");
+    await expect(toggle).toHaveText(rows["What-if, sites, colour by firm size"]!);
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(toggle).toBeFocused();
+    await expect(region).toHaveAttribute("data-fill", "firm-size");
+    await expect(region).toHaveAttribute("data-fill-cap", String(cap));
+    const key_ = page.getByTestId("legend-body");
+    await expect(key_).toContainText(controls["Legend, firm size, demand"]!);
+    await expect(page.getByTestId("legend-ends")).toHaveText(`0${kw(cap)}`);
+    const layered = info.outputPath(`area-layer-${lang}-${info.project.name}.png`);
+    await page.screenshot({ path: layered });
+    await info.attach(`area-layer-${lang}-${info.project.name}.png`, { path: layered, contentType: "image/png" });
+    await toggle.click();
+    await expect(region).toHaveAttribute("data-fill", "headroom");
+    await expect(key_).not.toContainText(controls["Legend, firm size, demand"]!);
+
+    const geo = page.getByTestId("whatif-screened-geojson");
+    await expect(geo).toHaveText(rows["What-if, sites, download, geojson"]!);
+    await expect(geo).toHaveAccessibleName(rows["What-if, sites, download, geojson, name"]!);
+    const [download] = await Promise.all([page.waitForEvent("download"), geo.click()]);
+    expect(download.suggestedFilename()).toMatch(
+      /^pddt_whatif_screening_firm_kw_[A-Za-z0-9_-]+_[0-9-]+_[0-9a-f]{8}\.geojson$/,
+    );
+    const features = (
+      JSON.parse(readFileSync((await download.path())!, "utf-8")) as {
+        features: { properties: { station_key: string; firm_size_kw: number | null } }[];
+      }
+    ).features;
+    expect(features.map((f) => f.properties.station_key)).toEqual(await rowKeys(page));
+    expect(features.map((f) => f.properties.firm_size_kw)).toEqual(listed.map((s) => s.firm_size_kw));
+    await expect(geo).toBeFocused();
+
+    await toggle.click();
+    await expect(region).toHaveAttribute("data-fill", "firm-size");
+    if (info.project.name === "desktop") {
+      // An arrow-key step says the substation and its firm size, or the layer's no-value row where hatched.
+      const from = await region.getAttribute("data-selected");
+      await page.getByRole("application").focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(region).not.toHaveAttribute("data-selected", from ?? "");
+      const at = await region.getAttribute("data-selected");
+      const stepped = listed.find((s) => s.station_id === at);
+      const status = page.getByTestId("map-step-status");
+      if (stepped?.counted && stepped.firm_size_kw !== null)
+        await expect(status).toContainText(
+          controls["Map, step, firm size"]!.replace("{value}", kw(stepped.firm_size_kw)),
+        );
+      else if (stepped) await expect(status).toContainText(controls["Legend mark, firm size, no value"]!);
+    }
+    // Leaving the run, here for the inspector's headroom tab, gives the headroom map back.
+    await page.getByTestId("inspector-tab-headroom").click();
+    await expect(region).toHaveAttribute("data-fill", "headroom");
+    await expect(region).toHaveAttribute("data-screened", "0");
   });
 }
 
