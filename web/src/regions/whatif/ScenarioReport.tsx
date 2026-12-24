@@ -1,12 +1,21 @@
 import { useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { useBuild, useBundle, useHeadroom, useRegisterSources, useScenarioHourly, useYear } from "@/data/hooks";
+import {
+  useBuild,
+  useBundle,
+  useHeadroom,
+  useRegisterSources,
+  useScenarioHourly,
+  useScenarioStations,
+  useYear,
+} from "@/data/hooks";
 import type { Lang, ScenarioBaseCase, ScenarioKpiRow, ScenarioRunListed } from "@/data/types";
 import { builtDate } from "@/lib/caveat";
 import { button } from "@/lib/controlStyles";
 import { pageFooterCss, printedName, usePrintTitle } from "@/lib/methodPdf";
 import { longDate, nf } from "@/lib/time";
+import { ReportScreened, openingOrder } from "./ReportScreened";
 import { DurationTable } from "./ScenarioHourly";
 import {
   KIND_ROW,
@@ -15,6 +24,7 @@ import {
   hourlyWithProject,
   refreshedLine,
   reportOf,
+  stationsOf,
   type Assumption,
   type ReportSection,
 } from "./whatIf";
@@ -297,10 +307,20 @@ export function ScenarioReport({
   const built = useBuild();
   const sources = useRegisterSources();
   const bundle = useBundle();
+  // A run at more than one substation also prints "Substations screened" (#2128), read in the screen's opening order: the same query, so no second request.
+  const multi = stationsOf(run?.modifications).length > 1;
+  const first = run?.modifications?.[0]?.type;
+  const screened = useScenarioStations(runId, openingOrder(first), multi);
   const capacityMw = load.data?.operatingCapacityMw ?? reverse.data?.operatingCapacityMw ?? null;
   // It waits for every answer it reads (or its refusal), so no section is guessed.
   const waiting =
-    hourly.isPending || sources.isPending || load.isPending || reverse.isPending || built.isPending || year.isPending;
+    hourly.isPending ||
+    sources.isPending ||
+    load.isPending ||
+    reverse.isPending ||
+    built.isPending ||
+    year.isPending ||
+    (multi && screened.isPending);
   const sections = useMemo(() => {
     if (!run || !kpis || waiting) return null;
     const unit = bundle.data?.units.find((u) => u.key === station);
@@ -374,6 +394,7 @@ export function ScenarioReport({
           {sections.map((s) => (
             <Section key={s.kind} s={s} lang={lang} />
           ))}
+          {multi && <ReportScreened runId={runId} first={first} focus={station} lang={lang} />}
         </div>,
         document.body,
       )}
