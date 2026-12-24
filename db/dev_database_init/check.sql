@@ -4,7 +4,7 @@
 -- The container's environment gives the database's name, the number of TABLE entries in the dump's table of contents, and the CI role's
 -- password, which psql binds as a quoted literal (:'name') and never prints. The warehouse of record (the profile record) runs this file
 -- too, between record_hba.sh and record_check.sql, and passes no CI role's password: over TCP it admits dbt_runner, pgdt_migrator,
--- pgdt_engine and dbt_dev_runner alone (record_hba.sh), so the CI role is left without one there, and its database without the copy's marks below: the record is a warehouse, not the development copy.
+-- pgdt_engine, dbt_dev_runner and pgdt_verify_ro alone (record_hba.sh), so the CI role is left without one there, and its database without the copy's marks below: the record is a warehouse, not the development copy.
 -- devdb's copy also gets the time it is as of (PGDT_COPY_AS_OF, from the restore drill's manifest: the copy's last replayed transaction, UTC);
 -- without it, devdb's check fails.
 \getenv db PGDT_DEV_DB_NAME

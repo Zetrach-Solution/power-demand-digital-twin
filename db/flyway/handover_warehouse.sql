@@ -326,10 +326,11 @@ BEGIN
     RAISE EXCEPTION 'handover_warehouse: pgdt_migrator does not hold ADMIN on pgdt_ci_ro, or holds more than ADMIN';
   END IF;
   -- but the ADMIN-only row PostgreSQL 16 gives a CREATEROLE role, granted by the bootstrap superuser (oid 10), on each role it creates: only on the
-  -- roles the migrations above the baseline create as pgdt_migrator (078, 079, 080, 081, 202612181600, 202612181620), never on any other role
+  -- roles the migrations above the baseline create as pgdt_migrator (078, 079, 080, 081, 202612181600, 202612181620, 202612241900), never on any other role
   SELECT string_agg(m.roleid::regrole::text, ', ') INTO bad FROM pg_auth_members m
    WHERE m.member = 'pgdt_migrator'::regrole AND m.roleid NOT IN ('dbt_runner'::regrole, 'pgdt_ci_ro'::regrole)
-     AND NOT (pg_get_userbyid(m.roleid) IN ('pgdt_ingest', 'pgdt_read', 'pgdt_transform', 'pgdt_engine', 'dbt_dev_runner', 'pgdt_projection', 'pgdt_ops_ro')
+     AND NOT (pg_get_userbyid(m.roleid) IN ('pgdt_ingest', 'pgdt_read', 'pgdt_transform', 'pgdt_engine', 'dbt_dev_runner', 'pgdt_projection', 'pgdt_ops_ro',
+                                              'pgdt_verify_ro')
               AND m.grantor = 10 AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option);
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'handover_warehouse: pgdt_migrator is a member of other roles: %', bad;

@@ -97,10 +97,11 @@ dt/db/retired_names.py gives it until the cut-over), and another is refused. Wha
     warehouse's lasting server settings on its command line (RECORD_SETTINGS: docker-compose.yml's command for the warehouse, held
     equal by a test);
   - its init files add record_hba.sh first (pg_hba.conf: the local socket as the image made it; over TCP the roles of TCP_ROLE_LINES,
-    dbt_runner, pgdt_migrator, pgdt_engine and dbt_dev_runner, alone, by scram-sha-256, and every other role rejected) and record_check.sql
+    dbt_runner, pgdt_migrator, pgdt_engine, dbt_dev_runner and pgdt_verify_ro, alone, by scram-sha-256, and every other role rejected) and record_check.sql
     last (dbt_runner's password, then the 14 row-security policies of substation_master and estimation_run, row security on both, dbt_runner
     able to log in, and pg_hba.conf as record_hba.sh wrote it). pgdt_migrator (Flyway's), pgdt_engine (the published estimate's login,
-    with its four policies, migrate_080) and dbt_dev_runner (dbt's dev target's login, migrate_081) are made later, through Flyway.
+    with its four policies, migrate_080), dbt_dev_runner (dbt's dev target's login, migrate_081) and pgdt_verify_ro (the nightly test
+    identity, migrate_202612241900) are made later, through Flyway.
     check.sql runs between them as for devdb, less the CI role's password, its work_mem and the copy's marks, which the record does not set;
   - its last source was the Windows warehouse frozen at T0 (db/e13_freeze.py). The dump of the allowlist carries no database-level setting
     or comment, so neither the freeze's default_transaction_read_only nor its comment arrives; its roles file carries dbt_runner NOLOGIN,
@@ -125,7 +126,7 @@ which no step touches:
   - the repository volume is made here, never removed by code; its contents are pruned by pgBackRest's `expire`.
 
 `record admit-tcp-roles` (#552, decision 0064; #807, decision 0075; #808) admits pgdt_migrator, the role Flyway runs as, pgdt_engine, the
-published estimate's login, and dbt_dev_runner, dbt's dev target's login, over TCP on the running pgdt-db, whose pg_hba.conf record_hba.sh wrote at its first start, before it had
+published estimate's login, dbt_dev_runner, dbt's dev target's login, and pgdt_verify_ro, the nightly test identity (#1973), over TCP on the running pgdt-db, whose pg_hba.conf record_hba.sh wrote at its first start, before it had
 their lines: admit_tcp_roles inserts each of record_hba.sh's lines (TCP_ROLE_LINES) the file lacks before the reject, in record_hba.sh's
 order, reloads the server's configuration, and reads the file back through pg_hba_file_rules with record_check.sql's own rule
 (hba_rule_sql). A second run changes nothing. db/pub/restore_drill.py --rehearse-handover calls the same function on its copy, after
@@ -260,13 +261,14 @@ TOC_PUBLIC = re.compile(r"^SCHEMA - public \S+$")
 CHECK_PASSED = re.compile(r"^pgdt-dev-db check passed: (\d+) tables, as the table of contents lists; "
                           r"the extensions; [1-9]\d* rows in \S+$")   # the line check.sql prints when every check passed, and only then
 RECORD_PASSED = re.compile(r"^pgdt-db record check passed: 14 row-security policies on substation_master and estimation_run; "
-                           r"TCP admits dbt_runner, pgdt_migrator, pgdt_engine and dbt_dev_runner alone, by scram-sha-256$")   # record_check.sql's line, printed when its checks passed
+                           r"TCP admits dbt_runner, pgdt_migrator, pgdt_engine, dbt_dev_runner and pgdt_verify_ro alone, by scram-sha-256$")   # record_check.sql's line, printed when its checks passed
 CHECK_LINE = re.compile(r"pgdt-dev-db check|pgdt-db record check")   # any line of either check, passed or failed
 # The TCP lines record_hba.sh writes before the reject, in its order (a test holds them equal): dbt_runner's, then those of db/flyway/migrate.py's
-# MIGRATOR_ROLE, dt/db's ENGINE_ROLE (tests hold both names equal) and DBT_DEV_ROLE. `record admit-tcp-roles` (#552, #807, #808) inserts each one a
-# record's pg_hba.conf lacks before the line that rejects every other TCP connection, on a record whose pg_hba.conf predates it.
+# MIGRATOR_ROLE, dt/db's ENGINE_ROLE (tests hold both names equal), DBT_DEV_ROLE and pgdt_verify_ro (dt/db/logins.py, #1973). `record
+# admit-tcp-roles` (#552, #807, #808, #1973) inserts each one a record's pg_hba.conf lacks before the line that rejects every other TCP
+# connection, on a record whose pg_hba.conf predates it.
 TCP_ROLE_LINES = ("host all dbt_runner all scram-sha-256", "host all pgdt_migrator all scram-sha-256", "host all pgdt_engine all scram-sha-256",
-                  f"host all {DBT_DEV_ROLE} all scram-sha-256")
+                  f"host all {DBT_DEV_ROLE} all scram-sha-256", "host all pgdt_verify_ro all scram-sha-256")
 HBA_REJECT = "host all all all reject"
 HBA_WRITE = 'umask 077 && cat > "$1.pgdt-new" && mv "$1.pgdt-new" "$1"'   # as postgres in the container: the new text from stdin, renamed into place
 

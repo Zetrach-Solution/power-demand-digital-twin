@@ -50,7 +50,8 @@ def test_the_migration_has_the_house_shape_and_its_number_is_the_highest():
         int(re.match(r"migrate_(\d+)_", p.name).group(1))
         for p in (REPO / "db").glob("migrate_*.sql")
     )
-    assert numbers[-1] == int(ID) and numbers.count(int(ID)) == 1
+    # Flyway runs with outOfOrder off: a later migration's pull request changes max(numbers) here to the greatest version below its own.
+    assert max(n for n in numbers if n < 202612241900) == int(ID) and numbers.count(int(ID)) == 1
     assert b"\r" not in FILE.read_bytes() and SQL.isascii()
     assert (
         f"-- Reversal: ALTER TABLE {PARENT} DETACH PARTITION {LEAF};" in SQL

@@ -1863,6 +1863,8 @@ def _migrate_both(monkeypatch, tmp_path, fail=None, refuse=None):
 
     monkeypatch.setattr(ht, "migrator_dsn", dsn)
     lock, ran = _Lock(), []
+    from dt.db import logins
+    monkeypatch.setattr(logins, "apply", lambda dsns, say=print: ran.append(("logins", tuple(dsns))) or 0)   # its own tests below
 
     def run(argv, env):
         target = argv[argv.index("--target") + 1]
@@ -1876,7 +1878,7 @@ def _migrate_both(monkeypatch, tmp_path, fail=None, refuse=None):
 def test_migrate_runs_every_declared_target_in_order_each_under_its_own_lock(monkeypatch, tmp_path, capsys):
     rc, ran, lock = _migrate_both(monkeypatch, tmp_path)
     steps = list(ht.MIGRATE_STEPS)
-    assert rc == 0 and ran == [("warehouse", s) for s in steps] + [("pub", s) for s in steps]
+    assert rc == 0 and ran == [("warehouse", s) for s in steps] + [("pub", s) for s in steps] + [("logins", ("warehouse", "pub"))]
     acquired = [c[1] for c in lock.calls if c[0] == "acquire"]
     assert acquired == ["host=127.0.0.1 port=5432 dbname=warehouse user=pgdt_migrator", "host=127.0.0.1 port=5432 dbname=pub user=pgdt_migrator"]
     assert [c[0] for c in lock.calls] == ["acquire", "release", "acquire", "release"]
@@ -1887,7 +1889,7 @@ def test_migrate_runs_every_declared_target_in_order_each_under_its_own_lock(mon
 @pytest.mark.parametrize("fail", [("warehouse", "validate"), ("warehouse", "info"), ("pub", "migrate")])
 def test_a_failure_on_one_target_stops_the_step_and_names_the_target(monkeypatch, tmp_path, capsys, fail):
     rc, ran, lock = _migrate_both(monkeypatch, tmp_path, fail=fail)
-    assert rc == 1 and ran[-1] == fail
+    assert rc == 1 and ran[-1] == fail                                           # the logins' step runs only after every Flyway step passed
     out = capsys.readouterr().out
     assert f"failed: flyway {fail[1]} on {fail[0]} exited 1" in out and f"the release's migration stopped at {fail[0]}" in out
     if fail[0] == "warehouse":
@@ -1899,3 +1901,113 @@ def test_a_refused_pub_dsn_stops_the_step_before_any_target_is_migrated(monkeypa
     rc, ran, lock = _migrate_both(monkeypatch, tmp_path, refuse="pub")
     assert rc == 2 and ran == [] and lock.calls == []
     assert "refused: the DSN of pub is not this host's" in capsys.readouterr().out
+
+
+# ---- migrate's last step: the machine logins' passwords (dt/db/logins.py, #1973), over a fake connection
+
+WH_DSN = "host=127.0.0.1 port=15432 dbname=w user=pgdt_migrator"
+
+
+class _Session:
+    """A psycopg connection as logins.py uses it: pgconn.encrypt_password, execute, and the context manager."""
+
+    def __init__(self, server, kw):
+        self.server, self.kw = server, kw
+        self.pgconn = types.SimpleNamespace(encrypt_password=self._encrypt)
+
+    @staticmethod
+    def _encrypt(password, user, algorithm):
+        import hashlib
+        assert algorithm == b"scram-sha-256"
+        return b"SCRAM-SHA-256$4096:c2FsdA==$" + hashlib.sha256(user + password).hexdigest().encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, statement):
+        self.server.statements.append((self.kw.get("user", "pgdt_migrator"), statement))
+        if statement.startswith("ALTER ROLE") and self.server.deny:
+            import psycopg
+            raise psycopg.errors.InsufficientPrivilege("permission denied to alter role")
+        return types.SimpleNamespace(fetchone=lambda: (self.kw["user"], "on"))
+
+
+class _Server:
+    def __init__(self, deny=False, hba=False):
+        self.deny, self.hba, self.statements, self.sessions = deny, hba, [], []
+
+    def connect(self, dsn, **kw):
+        assert dsn == WH_DSN
+        self.sessions.append({k: v for k, v in kw.items() if k != "password"})
+        if "password" in kw and self.hba:
+            import psycopg
+            raise psycopg.OperationalError('no pg_hba.conf entry for host "127.0.0.1", user "pgdt_verify_ro"')
+        return _Session(self, kw)
+
+
+def _apply(tmp_path, server, file=None):
+    from dt.db import logins
+    said = []
+    target = file or tmp_path / "cfg" / "verify_ro" / "password"
+    rc = logins.apply({"warehouse": WH_DSN}, connect=server.connect, say=said.append, setting=lambda name: str(target))
+    return rc, said, target
+
+
+def test_the_password_file_is_made_owner_only_then_reused_and_the_server_gets_only_a_verifier(tmp_path, capsys):
+    pytest.importorskip("psycopg")
+    server = _Server()
+    rc, said, f = _apply(tmp_path, server)
+    password = f.read_text(encoding="utf-8").strip()
+    assert rc == 0 and len(password) >= 43
+    assert f.stat().st_mode & 0o777 == 0o600 and f.parent.stat().st_mode & 0o777 == 0o700
+    assert said == ["pgdt_verify_ro: password file made; password set as pgdt_migrator; probe passed (current_user, read-only)"]
+    alter = [s for who, s in server.statements if s.startswith("ALTER ROLE")]
+    assert alter and alter[0].startswith("ALTER ROLE pgdt_verify_ro PASSWORD 'SCRAM-SHA-256$") and password not in alter[0]
+    assert server.sessions[0] == {"autocommit": True} and server.sessions[1] == {"user": "pgdt_verify_ro"}   # as pgdt_migrator, then the probe
+    rc, said, _ = _apply(tmp_path, server)                                          # a second release reuses the file and sets it again
+    assert rc == 0 and f.read_text(encoding="utf-8").strip() == password and "password file reused" in said[0]
+    assert len([s for _, s in server.statements if s.startswith("ALTER ROLE")]) == 2
+    out = capsys.readouterr()
+    assert password not in out.out + out.err + "".join(said)
+    f.write_text("", encoding="utf-8")                                              # an empty file is made again
+    assert _apply(tmp_path, server)[0] == 0 and f.read_text(encoding="utf-8").strip() not in ("", password)
+
+
+def test_a_symlinked_or_group_readable_password_file_is_refused_and_left_untouched(tmp_path):
+    pytest.importorskip("psycopg")
+    real = tmp_path / "real"
+    real.write_text("kept\n", encoding="utf-8")
+    real.chmod(0o600)
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    server = _Server()
+    rc, said, _ = _apply(tmp_path, server, file=link)
+    assert rc == 2 and said[0].startswith("refused: pgdt_verify_ro:") and "symlink" in said[0]
+    real.chmod(0o640)
+    rc, said, _ = _apply(tmp_path, server, file=real)
+    assert rc == 2 and "group or other access" in said[0]
+    assert real.read_text(encoding="utf-8") == "kept\n" and server.statements == [] and server.sessions == []
+
+
+def test_permission_denied_on_alter_role_exits_1_naming_the_superusers_one_time_grant(tmp_path):
+    pytest.importorskip("psycopg")
+    rc, said, _ = _apply(tmp_path, _Server(deny=True))
+    assert rc == 1 and said[0].startswith("failed: pgdt_verify_ro: pgdt_migrator may not set pgdt_verify_ro's password")
+    assert "GRANT pgdt_verify_ro TO pgdt_migrator WITH ADMIN TRUE, INHERIT FALSE, SET FALSE" in said[0]
+
+
+def test_a_pg_hba_refusal_of_the_probe_is_a_warning_naming_admit_tcp_roles(tmp_path):
+    pytest.importorskip("psycopg")
+    rc, said, _ = _apply(tmp_path, _Server(hba=True))
+    assert rc == 0 and "warning: pg_hba.conf refuses pgdt_verify_ro over TCP" in said[0] and "record admit-tcp-roles" in said[0]
+
+
+def test_the_login_is_skipped_when_its_target_was_not_migrated_and_its_setting_is_a_host_setting(tmp_path):
+    from dt.db import logins
+    assert logins.apply({"pub": WH_DSN}, connect=None, say=None, setting=lambda name: None) == 0
+    assert logins.password_file("pgdt_verify_ro", lambda name: None) == pathlib.Path("~/.config/pgdt/verify_ro/password").expanduser()
+    assert logins.password_file("pgdt_verify_ro", lambda name: str(tmp_path / "p")) == tmp_path / "p"
+    assert {e["setting"] for e in logins.MACHINE_LOGINS.values()} <= ht.host_setting_names()
