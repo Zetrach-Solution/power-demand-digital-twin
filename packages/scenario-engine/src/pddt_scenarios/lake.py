@@ -23,6 +23,7 @@ the hourly snapshot's summary (`KPI_SNAPSHOT_PROPERTY`): a read at an hourly sna
 from __future__ import annotations
 
 import getpass
+import itertools
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
@@ -31,6 +32,7 @@ import numpy as np
 import pyarrow as pa
 from pyiceberg.catalog import Catalog
 from pyiceberg.expressions import And, BooleanExpression, EqualTo, In
+from pyiceberg.io.pyarrow import _dataframe_to_data_files
 from pyiceberg.partitioning import PartitionField, PartitionSpec
 from pyiceberg.schema import Schema
 from pyiceberg.table import Table
@@ -58,6 +60,11 @@ HEADROOM_TABLE = (NAMESPACE, "base_case_headroom")
 
 KPI_SNAPSHOT_PROPERTY = "pddt.kpi-snapshot-id"
 """The hourly snapshot's summary property that names the KPI table's snapshot written with it."""
+
+STATION_BATCH = 125
+"""The most stations whose hourly rows `write_result` holds in memory at once (#2113); the run is still one snapshot. PyIceberg's
+writer holds about 9 MB a station of a batch at its peak (measured under 0.12), so 125 stations keep a 2,500-station write near 1.2 GB
+above its inputs."""
 
 _SERIES = ("net_flow_kw", "demand_kw", "pv_kw")
 _CURTAILED = ("pv_curtailed_kw", "load_curtailed_kw")
@@ -370,22 +377,47 @@ def write_result(catalog: Catalog, version: str, run: str, deltas: Sequence[Delt
         )
     kpi_snapshot = kpi.current_snapshot()
 
+    properties = (
+        {} if kpi_snapshot is None else {KPI_SNAPSHOT_PROPERTY: str(kpi_snapshot.snapshot_id)}
+    )
+    # One snapshot of the whole run, its data files written a batch of stations at a time: the fast append that Transaction.append opens,
+    # given each batch's files as PyIceberg's own writer makes them, so the run's rows are never in memory at once (#2113).
+    counter = itertools.count()
+    with (
+        hourly.transaction() as tx,
+        tx.update_snapshot(snapshot_properties=properties).fast_append() as append,
+    ):
+        for start in range(0, len(deltas), STATION_BATCH):
+            rows = _hourly_rows(hourly, version, run, deltas[start : start + STATION_BATCH])
+            for data_file in _dataframe_to_data_files(
+                table_metadata=tx.table_metadata,
+                df=rows,
+                io=hourly.io,
+                write_uuid=append.commit_uuid,
+                counter=counter,
+            ):
+                append.append_data_file(data_file)
+            del rows
+    written = hourly.current_snapshot()
+    assert written is not None
+    return written.snapshot_id
+
+
+def _hourly_rows(hourly: Table, version: str, run: str, deltas: Sequence[Delta]) -> pa.Table:
+    """The hourly table's rows of `deltas`, station by station and hour by hour.
+
+    The version and run columns are plain strings: PyIceberg 0.12's writer casts a dictionary-encoded column to the schema's string type
+    before it writes, so a dictionary of the constant columns measured no lower peak (#2113)."""
     n = HOURS * len(deltas)
     columns: dict[str, pa.Array | list[object]] = {
         "scenario_version": [version] * n,
         "run_id": [run] * n,
-        "station_id": [s for s in stations for _ in range(HOURS)],
+        "station_id": [d.station_id for d in deltas for _ in range(HOURS)],
         "hour": pa.array(np.tile(np.arange(HOURS, dtype=np.int32), len(deltas))),
     }
     for s in (*_SERIES, *_OPTIONAL):
         columns[s] = pa.array(np.concatenate([getattr(d, s) for d in deltas]))
-    properties = (
-        {} if kpi_snapshot is None else {KPI_SNAPSHOT_PROPERTY: str(kpi_snapshot.snapshot_id)}
-    )
-    hourly.append(_arrow(hourly, columns, n), snapshot_properties=properties)
-    written = hourly.current_snapshot()
-    assert written is not None
-    return written.snapshot_id
+    return _arrow(hourly, columns, n)
 
 
 def read_result(

@@ -278,8 +278,8 @@ def test_an_area_screening_at_2500_stations_of_one_area_runs_in_one_run_area_wit
 
 
 ARBITRAGE_AREA_LIMIT_S = 30 * 60  # #2073's stop rule at AREA_STATIONS: half the DAG's limit, so a slower host still fits
-# A tenth of an area (#2077): run_area's one append of AREA_STATIONS stations' hourly rows peaks near 15 GB, so a second such test beside the one above,
-# on another xdist worker, outgrew the 16 GB runner and stalled the unit job. Each station runs alone (`station_spec`), so the wall time scales by station.
+# A tenth of an area (#2077): each station runs alone (`station_spec`), so the wall time scales by station. lake.write_result writes a run in station
+# batches (#2113), so the test above no longer holds the run's hourly rows in memory at once.
 ARBITRAGE_STATIONS = AREA_STATIONS // 10
 
 

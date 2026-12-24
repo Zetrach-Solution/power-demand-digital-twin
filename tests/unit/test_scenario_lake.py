@@ -243,6 +243,67 @@ def test_a_live_hourly_table_of_the_nine_field_schema_gains_the_storage_profile_
     assert np.array_equal(old_s1.net_flow_kw, _delta("s1", 1).net_flow_kw) and not np.any(old_s1.storage_soc_kwh)
 
 
+def test_a_run_of_several_station_batches_is_one_snapshot_of_every_value(catalog: SqlCatalog, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(lake, "STATION_BATCH", 2)
+    version = lake.register(catalog, _spec(), "utility-a", registered_by="tester")
+    written = [_delta(f"s{i}", i, {"k": float(i)}) for i in range(5)]                    # three batches: 2, 2 and 1 stations
+    snapshot = lake.write_result(catalog, version, "run-1", written)
+    hourly = catalog.load_table(lake.HOURLY_TABLE)
+    assert [s.snapshot_id for s in hourly.snapshots()] == [snapshot]
+    assert len(list(hourly.scan().plan_files())) == 3
+    read = lake.read_result(catalog, version, "run-1")
+    assert [d.station_id for d in read] == [d.station_id for d in written]
+    assert all(_same(r, w) for r, w in zip(read, written, strict=True))
+
+
+# A 2,500-station area screening's write (#2113), run in a fresh interpreter so its peak resident memory is its own and not an earlier test's on
+# the same xdist worker. The stations' deltas are distinct arrays, as run_area's are: about 1.3 GB of the peak is the input itself.
+_AREA_WRITE = """
+import json, resource, sys
+from pathlib import Path
+import numpy as np
+from pyiceberg.catalog.sql import SqlCatalog
+from pddt_scenarios import lake
+from pddt_scenarios.base_case import HOURS, Delta
+from pddt_scenarios.spec import ScenarioSpec
+
+folder, stations = Path(sys.argv[1]), int(sys.argv[2])
+cat = SqlCatalog("test", uri=f"sqlite:///{folder / 'catalog.db'}", warehouse=(folder / "warehouse").as_uri())
+lake.ensure_tables(cat)
+spec = ScenarioSpec.model_validate({"base_case": {"model_name": "m", "weather_year": 2024},
+                                    "modifications": [{"type": "add_pv", "station_id": "s1", "size_kw": 1.5}]})
+version = lake.register(cat, spec, "utility-a", registered_by="tester")
+zero = np.zeros(HOURS)
+deltas = [Delta(f"kanto-{i}", zero + i, zero, zero, kpis={"k": float(i)}) for i in range(stations)]
+lake.write_result(cat, version, "r" * 64, deltas)
+print(json.dumps({"peak_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}))
+"""
+AREA_STATIONS = 2500
+AREA_WRITE_PEAK_BYTES = 4 * 1024**3
+
+
+def test_a_2500_station_result_is_one_snapshot_written_within_4_gb(tmp_path: Path):
+    import json
+    import subprocess
+    import sys
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("ru_maxrss is in KiB on Linux only")
+    (tmp_path / "warehouse").mkdir()
+    done = subprocess.run(
+        [sys.executable, "-c", _AREA_WRITE, str(tmp_path), str(AREA_STATIONS)], capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    peak = json.loads(done.stdout.strip().splitlines()[-1])["peak_kib"] * 1024
+    print(f"write_result at {AREA_STATIONS} stations: peak resident memory {peak / 1024**3:.2f} GiB")
+    cat = SqlCatalog("test", uri=f"sqlite:///{tmp_path / 'catalog.db'}", warehouse=(tmp_path / "warehouse").as_uri())
+    hourly = cat.load_table(lake.HOURLY_TABLE)
+    (snapshot,) = hourly.snapshots()
+    assert snapshot.summary is not None and int(snapshot.summary["total-records"]) == AREA_STATIONS * HOURS
+    assert hourly.scan(selected_fields=("hour",)).to_arrow().num_rows == AREA_STATIONS * HOURS
+    assert peak < AREA_WRITE_PEAK_BYTES
+
+
 # --- the served KPIs: dbt/models/scenario/scenario_result_kpi.sql (#1400) ------------------------------------------------------------------------------
 # The model rendered with jinja2 and a stand-in dbt context, as dbt-duckdb would compile it for the lake target, and run in DuckDB. The Iceberg table is
 # read by PyIceberg from the SqlCatalog fixture into DuckDB under the name the source renders to (DuckDB's own iceberg extension reads the REST catalog in
