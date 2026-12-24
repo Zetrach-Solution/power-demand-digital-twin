@@ -591,6 +591,18 @@ def test_a_table_inherits_catalogue_only_from_its_source_and_its_own_flag_wins()
     assert not cf.catalogue_only(flagged, {"name": "a", "config": {"meta": {"catalogue_only": False}}})
 
 
+def test_the_columns_the_pv_potential_and_headroom_builds_select_from_public_data_are_declared_columns():
+    """#2119: the columns dt/foundation/pv_potential.py selects from msm_site, and dt/foundation/hc_engine.py from grid_capacity_norm, are
+    declared columns of those tables in sources.yml. Both files are read as text: hc_engine queries the database when it is imported."""
+    public = {t["name"]: t for s in yaml.safe_load(_text("models/sources.yml"))["sources"] if s["name"] == "public_data" for t in s["tables"]}
+    for path, table in (("dt/foundation/pv_potential.py", "msm_site"), ("dt/foundation/hc_engine.py", "grid_capacity_norm")):
+        code = re.sub(r'"\s+"', " ", (REPO / path).read_text(encoding="utf-8"))          # join adjacent string literals
+        (selected,) = re.findall(rf"SELECT\s+([\w\s,]+?)\s+FROM\s+public_data\.{table}\b", code)
+        read = [c.strip() for c in selected.split(",")]
+        declared = [c["name"] for c in (public.get(table) or {}).get("columns") or []]
+        assert read and not set(read) - set(declared), (table, sorted(set(read) - set(declared)))
+
+
 CATALOGUE_FACTS = ("sensitivity", "usage", "owner", "update_freq", "source")
 
 
