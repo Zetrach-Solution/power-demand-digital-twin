@@ -28,6 +28,7 @@ from pydantic import (
 )
 
 from pddt_scenarios.contract import DISCRIMINATOR, modification_types
+from pddt_scenarios.d3_added_storage import PriceValue
 from pddt_scenarios.limits import (
     ALIAS_MAX,
     CUSTOM_PROFILES_MAX,
@@ -173,7 +174,8 @@ ParameterValue = (
 
 
 class ScenarioSpec(BaseModel):
-    """A scenario: the base case it changes, its modifications in the order they apply, and its parameters."""
+    """A scenario: the base case it changes, its modifications in the order they apply, its parameters, and the run's one price curve
+    (`price_yen_per_kwh`), which `engine.run` gives every arbitrage store that carries none of its own."""
 
     model_config = _FROZEN
 
@@ -192,6 +194,16 @@ class ScenarioSpec(BaseModel):
         json_schema_extra={
             "propertyNames": {"maxLength": PARAMETER_NAME_MAX, "pattern": PARAMETER_NAME_PATTERN}
         },
+    )
+    price_yen_per_kwh: list[PriceValue] | None = Field(
+        default=None,
+        max_length=SHAPE_HOURS_MAX,
+        exclude_if=lambda price: price is None,
+        description=(
+            "The run's one price curve, shared by every arbitrage store that carries none of its own: the developer's own price in yen "
+            "per kWh in each hour of the weather year's fiscal year from its first hour; a negative price is allowed. Only with an "
+            "arbitrage store, and left out of the canonical JSON when absent."
+        ),
     )
 
     @field_validator("parameters")
@@ -219,19 +231,21 @@ class ScenarioSpec(BaseModel):
     @model_validator(mode="after")
     def _custom_profiles_span_the_weather_year(self) -> Self:
         # A custom load profile (D2's shape_kw), a storage operating schedule and a price curve (D3's schedule_kw and price_yen_per_kwh)
-        # are each one value per hour of the year.
+        # are each one value per hour of the year, and so is the run's one price curve.
         hours = _fiscal_year_hours(self.base_case.weather_year)
         what = {
             "shape_kw": "custom profile",
             "schedule_kw": "storage operating schedule",
             "price_yen_per_kwh": "price curve",
         }
-        custom = [
+        custom: list[tuple[int | None, str, list[float]]] = [
             (i, name, s)
             for i, m in enumerate(self.modifications)
             for name in what
             if (s := getattr(m, name, None)) is not None
         ]
+        if self.price_yen_per_kwh is not None:  # the run's one curve counts once, however many stores take it
+            custom.append((None, "price_yen_per_kwh", self.price_yen_per_kwh))
         if len(custom) > CUSTOM_PROFILES_MAX:
             raise ValueError(
                 f"{len(custom)} custom load profiles, storage operating schedules and price curves, over the {CUSTOM_PROFILES_MAX} one spec carries "
@@ -239,9 +253,34 @@ class ScenarioSpec(BaseModel):
             )
         for position, name, shape in custom:
             if len(shape) != hours:
+                where = "the run's" if position is None else f"modification {position}: the"
                 raise ValueError(
-                    f"modification {position}: the {what[name]} has {len(shape)} hourly values, and fiscal year "
+                    f"{where} {what[name]} has {len(shape)} hourly values, and fiscal year "
                     f"{self.base_case.weather_year} has {hours} hours"
+                )
+        return self
+
+    @model_validator(mode="after")
+    def _one_price_curve_for_each_arbitrage_store(self) -> Self:
+        # An arbitrage store trades its own price curve or the run's, never both; the run's curve is only for arbitrage stores.
+        arbitrage = [
+            (i, m) for i, m in enumerate(self.modifications) if getattr(m, "dispatch", None) == "arbitrage"
+        ]
+        shared = self.price_yen_per_kwh is not None
+        if shared and not arbitrage:
+            raise ValueError(
+                "price_yen_per_kwh is the arbitrage dispatch's: the spec holds no arbitrage store to take it"
+            )
+        for position, m in arbitrage:
+            own = getattr(m, "price_yen_per_kwh", None) is not None
+            if own and shared:
+                raise ValueError(
+                    f"modification {position}: the arbitrage store carries its own price_yen_per_kwh and the spec carries one: give one"
+                )
+            if not own and not shared:
+                raise ValueError(
+                    f"modification {position}: the arbitrage dispatch needs price_yen_per_kwh, the price curve in each hour of the "
+                    "year, on the store or on the spec"
                 )
         return self
 

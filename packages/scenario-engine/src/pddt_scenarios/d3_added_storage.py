@@ -17,6 +17,8 @@ The dispatch is a rule-based screening dispatch, not an optimisation, in one of 
   the store does not read the frame's flow, only its own state of charge, which clips the plan;
 - `arbitrage` (`arbitrage`): arbitrage dispatch on the developer's own price curve (`price_yen_per_kwh`, yen per kWh, one per hour), as
   a price taker: each day it plans to charge in the cheapest hours and discharge in the dearest, and the operating margin clips the plan.
+  The curve is the store's own or, when the store carries none, the run's one curve (`ScenarioSpec.price_yen_per_kwh`), which
+  `engine.run` puts on the store before it applies it; so `apply` always reads the store's.
 
 Reverse-flow dispatch. The store is a stack of layers of power: the layer at depth `x` kW, for every `x` from 0 up to `power`, is a store of its own at the same duration and efficiency
 that serves only the part of the flow deeper than `x`. Hour by hour, in order, with `net` and `pv` the frame's net flow and PV in kW:
@@ -148,8 +150,9 @@ class AddStorage(BaseModel):
         max_length=SHAPE_HOURS_MAX,
         exclude_if=lambda price: price is None,
         description=(
-            "With the arbitrage dispatch only, and required with it: the price curve, the developer's own price in yen per kWh in each "
-            "hour of the weather year's fiscal year from its first hour; a negative price is allowed."
+            "With the arbitrage dispatch only: the store's own price curve, the developer's own price in yen per kWh in each hour of the "
+            "weather year's fiscal year from its first hour; a negative price is allowed. Absent, the store takes the spec's "
+            "price_yen_per_kwh, the run's one curve; the spec carries exactly one of the two."
         ),
     )
 
@@ -171,15 +174,11 @@ class AddStorage(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _a_price_curve_exactly_with_the_arbitrage_dispatch(self) -> Self:
-        if self.dispatch != "arbitrage":
-            if self.price_yen_per_kwh is not None:
-                raise ValueError(
-                    f"price_yen_per_kwh is the arbitrage dispatch's: the {self.dispatch} dispatch takes none"
-                )
-        elif self.price_yen_per_kwh is None:
+    def _a_price_curve_only_with_the_arbitrage_dispatch(self) -> Self:
+        # An arbitrage store with no curve of its own takes the run's (`ScenarioSpec.price_yen_per_kwh`): the spec checks it has one.
+        if self.dispatch != "arbitrage" and self.price_yen_per_kwh is not None:
             raise ValueError(
-                "the arbitrage dispatch needs price_yen_per_kwh, the price curve in each hour of the year"
+                f"price_yen_per_kwh is the arbitrage dispatch's: the {self.dispatch} dispatch takes none"
             )
         return self
 
@@ -387,7 +386,10 @@ def arbitrage_plan(frame: BaseCase, spec: AddStorage) -> Series:
     """The arbitrage dispatch's planned flow from the grid in kW, charge positive, before any clipping: in each calendar day, `power_kw` in
     its kept cheapest hours and `-power_kw` in its kept dearest ones (the module's arbitrage dispatch); zero in every other hour.
 
-    Raises ValueError when the price curve has not one value for each of the frame's hours."""
+    Raises ValueError when the store carries no price curve (`engine.run` gives it the spec's) or one that has not one value for each of
+    the frame's hours."""
+    if spec.price_yen_per_kwh is None:
+        raise ValueError(f"station {frame.station_id!r}: the arbitrage store carries no price curve")
     price = np.asarray(spec.price_yen_per_kwh, dtype=np.float64)
     if price.shape != frame.net_flow_kw.shape or price.size % 24:
         raise ValueError(

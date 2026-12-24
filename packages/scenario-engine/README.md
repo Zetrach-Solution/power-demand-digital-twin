@@ -33,7 +33,10 @@ Airflow DAG `scenario_run` calls its steps and it imports nothing of Airflow.
   year: each day it plans `power_kw` in its `ceil(duration_h)` cheapest hours and `-power_kw` in its dearest, a pair kept only while
   `efficiency * dear > cheap`, then clipped by the state of charge as `schedule` is and by the operating margin both ways; `arbitrage`,
   which also reports `arbitrage_revenue_yen`, `arbitrage_revenue_unconstrained_yen` with no margin clip, their difference
-  `arbitrage_revenue_lost_to_margin_yen` and `arbitrage_hours_limited`). It changes the net flow only. A spec lists every `add_pv`
+  `arbitrage_revenue_lost_to_margin_yen` and `arbitrage_hours_limited`). An arbitrage store carries its own curve or takes the run's
+  one curve, the spec's `price_yen_per_kwh`, never both: a run of many stations sends the curve once, `engine.run` puts it on each
+  arbitrage store that carries none before applying it, and it counts once towards `CUSTOM_PROFILES_MAX`; a spec curve with no
+  arbitrage store is refused, and an absent one is left out of the canonical JSON. It changes the net flow only. A spec lists every `add_pv`
   before a peak-shaving, capture or arbitrage store, and holds at most one capture store, after an `add_pv`; a schedule store reads no
   flow of the frame and adds no order rule.
 - The storage sizing hint (`pddt_scenarios.sizing`, not a modification type): `storage_hint(frame, efficiency)`, the battery that keeps a

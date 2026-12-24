@@ -34,6 +34,9 @@ duration and efficiency rows move its state of charge, and so the energy the pla
 A store in D3's `arbitrage` mode trades the developer's price curve and reads the frame's flow only to clip its plan at the margin. It
 discharges in a day's dearest hours, PV hours included, so it takes the peak-shaving store's order rule: every `add_pv` is listed before
 it. `sweep` scales its power; the duration row moves how many hours a day it trades, and the efficiency row which round trips earn.
+Its price curve is its own or the run's one curve (`ScenarioSpec.price_yen_per_kwh`, sent once for every station of an area screening):
+`run` puts the spec's curve on each arbitrage store that carries none (`model_copy`) before it applies the parts, so `sweep`,
+`one_at_a_time` and `job.station_spec`, which keep the spec's curve, give the same KPIs as a store carrying the curve itself.
 
 So a store listed after a part cannot lift that part's own firm size. When a spec holds added storage, each added PV and added load also
 reports its storage-backed firm size (`sizing.storage_backed_firm_size`) on the frame it is given: the largest size of its shape that a
@@ -106,6 +109,18 @@ def _storage_backed(
     )
 
 
+def _priced(modification: BaseModel, spec: ScenarioSpec) -> BaseModel:
+    """The modification, or an arbitrage store that carries no price curve with the run's one curve (`ScenarioSpec.price_yen_per_kwh`)."""
+    if (
+        isinstance(modification, AddStorage)
+        and modification.dispatch == "arbitrage"
+        and modification.price_yen_per_kwh is None
+        and spec.price_yen_per_kwh is not None
+    ):
+        return modification.model_copy(update={"price_yen_per_kwh": spec.price_yen_per_kwh})
+    return modification
+
+
 def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
     """The scenario delta of `spec` at the base case's station: its modifications composed in order (the module's composition rule).
 
@@ -133,8 +148,9 @@ def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
     kpis: dict[str, float] = {}
     curtailed = 0.0
     load_curtailed: float | None = None
-    stores = [m for m in spec.modifications if isinstance(m, AddStorage)]
-    for position, modification in enumerate(spec.modifications):
+    modifications = [_priced(m, spec) for m in spec.modifications]
+    stores = [m for m in modifications if isinstance(m, AddStorage)]
+    for position, modification in enumerate(modifications):
         given = frame
         delta = apply_modification(frame, modification)
         frame = apply_delta(frame, delta)

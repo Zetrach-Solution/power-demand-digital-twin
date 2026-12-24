@@ -455,7 +455,6 @@ def test_a_price_curve_of_another_length_than_the_base_case_is_refused():
 @pytest.mark.parametrize(
     "fields, match",
     [
-        ({"dispatch": "arbitrage"}, "needs price_yen_per_kwh"),
         ({"price_yen_per_kwh": [1.0, 2.0]}, "reverse_flow dispatch takes none"),
         ({"dispatch": "schedule", "schedule_kw": [1.0], "price_yen_per_kwh": [1.0]}, "takes none"),
         ({"dispatch": "arbitrage", "price_yen_per_kwh": [1.0, float("inf")]}, "finite"),
@@ -463,11 +462,19 @@ def test_a_price_curve_of_another_length_than_the_base_case_is_refused():
         ({"dispatch": "arbitrage", "price_yen_per_kwh": [1.0, PRICE_YEN_PER_KWH_MAX + 1]}, "less than or equal"),
     ],
 )
-def test_a_price_curve_is_refused_without_its_mode_and_its_mode_without_it(fields, match):
+def test_a_price_curve_is_refused_without_its_mode(fields, match):
     with pytest.raises(ValueError, match=match):
         AddStorage.model_validate({"station_id": "S1", "power_kw": 1.0, "duration_h": 2.0} | fields)
     # a negative price is a price, and a store of no power trades nothing
     AddStorage(station_id="S1", power_kw=0, duration_h=2, dispatch="arbitrage", price_yen_per_kwh=[-PRICE_YEN_PER_KWH_MAX])
+
+
+def test_an_arbitrage_store_without_a_curve_is_a_model_the_spec_completes_and_apply_refuses_alone():
+    # The store may take the run's curve (ScenarioSpec.price_yen_per_kwh, put on it by engine.run); applied bare, it has none to trade.
+    store = AddStorage(station_id="S1", power_kw=30, duration_h=2, dispatch="arbitrage")
+    assert "price_yen_per_kwh" not in store.model_dump(mode="json")
+    with pytest.raises(ValueError, match="carries no price curve"):
+        apply(_far_below(), store)
 
 
 def test_a_modification_for_another_station_is_refused():

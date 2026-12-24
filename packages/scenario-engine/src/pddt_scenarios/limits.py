@@ -87,8 +87,9 @@ mostly refused, and no hour's revenue overflows a KPI's sum over the year. A neg
 
 CUSTOM_PROFILES_MAX = 8
 """The most added loads with a custom profile (`profile: "custom"`), stores with a storage operating schedule (`dispatch: "schedule"`) and
-stores with a price curve (`dispatch: "arbitrage"`) together, each one value per hour of the year (about 200 kB of JSON at most), one spec
-carries: a site screening's handful of candidate parts, while the spec stays within `SPEC_JSON_BYTES_MAX`."""
+stores with a price curve of their own (`dispatch: "arbitrage"`) together, plus the run's one price curve (`ScenarioSpec.price_yen_per_kwh`,
+counted once however many stores take it), each one value per hour of the year (about 200 kB of JSON at most), one spec carries:
+a site screening's handful of candidate parts, while the spec stays within `SPEC_JSON_BYTES_MAX`."""
 
 SPEC_JSON_BYTES_MAX = 8 * 1024 * 1024
 """The most bytes a valid spec's canonical JSON (`canonical_json`) takes, 8 MiB, what the bounds above imply.
