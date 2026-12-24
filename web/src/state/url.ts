@@ -116,23 +116,27 @@ export function onlyCursorDiffers(a: URLSearchParams, b: URLSearchParams): boole
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * The scenario run the address names (`run`), so a reload resumes polling it; null when absent or not a UUID. `compare` names the second run of a scenario
- * comparison (#1488), read alike. Not shareable keys: `toParams` keeps them as they are.
+ * The scenario run the address names (`run`), so a reload resumes polling it; null when absent or not a UUID. `compare` names a scenario comparison's other
+ * runs (#1488), read alike: this reads the first of them, `scenarioComparesOf` them all. Not shareable keys: `toParams` keeps them as they are.
  */
 export function scenarioRunOf(p: URLSearchParams, key: "run" | "compare" = "run"): string | null {
   const run = p.get(key);
   return run && UUID.test(run) ? run : null;
 }
 
+/** Every run a repeated `compare` names (`?compare=<b>&compare=<c>`), in the order written; one not a UUID is left out. */
+export const scenarioComparesOf = (p: URLSearchParams): string[] => p.getAll("compare").filter((r) => UUID.test(r));
+
 /**
- * The address with a scenario run on it: `run` set, `compare` set or dropped when null, every other key as it was. Handed to the router's `setSearchParams`, the
- * page's one writer of the address, so the router's params name the run and a store write that follows keeps it.
+ * The address with a scenario run on it: `run` set, `compare` written once per other run of a comparison in the order given (none for an empty list), every
+ * other key as it was. Handed to the router's `setSearchParams`, the page's one writer of the address, so the router's params name the run and a store write
+ * that follows keeps it.
  */
-export function withRun(prev: URLSearchParams, runId: string, compare: string | null): URLSearchParams {
+export function withRun(prev: URLSearchParams, runId: string, compare: string[]): URLSearchParams {
   const p = new URLSearchParams(prev);
   p.set("run", runId);
-  if (compare === null) p.delete("compare");
-  else p.set("compare", compare);
+  p.delete("compare");
+  for (const c of compare) p.append("compare", c);
   return p;
 }
 

@@ -508,13 +508,20 @@ export const shownParts = (
 export const tickable = (r: ScenarioRunListed, station: string | null) =>
   r.status === "succeeded" && projectsAt(r, station).length > 0;
 
+/** The most runs a scenario comparison sets side by side (#2062): the first ticked and up to two others. */
+export const COMPARE_MAX = 3;
+
+/** The picks after a run's tick: a ticked run is unticked, else it is added last and a tick past `COMPARE_MAX` drops the oldest. */
+export const nextPicks = (picks: string[], runId: string): string[] =>
+  picks.includes(runId) ? picks.filter((x) => x !== runId) : [...picks, runId].slice(-COMPARE_MAX);
+
 /**
- * The run whose tick takes focus when a comparison ends and its view, the focused button with it, is gone (WCAG 2.4.3): the second pick if the list still
- * draws its tick, else the first, else null, the "My scenarios" heading.
+ * The run whose tick takes focus when a comparison ends and its view, the focused button with it, is gone (WCAG 2.4.3): the last pick if the list still
+ * draws its tick, else the one before it, and so on; else null, the "My scenarios" heading.
  */
 export function focusAfterCompare(picks: string[], listed: ScenarioRunListed[], station: string | null): string | null {
-  const drawn = (id: string | undefined) => listed.some((r) => r.run_id === id && tickable(r, station));
-  return [picks[1], picks[0]].find(drawn) ?? null;
+  const drawn = (id: string) => listed.some((r) => r.run_id === id && tickable(r, station));
+  return [...picks].reverse().find(drawn) ?? null;
 }
 
 /**

@@ -10,14 +10,17 @@ import type { CompareRunsPartRow, CompareRunsRow } from "./compare";
 import { CAPTION, ColumnsTable, PAGE_BOX, PAGE_CSS, RowsTable, TABLE, usePrintAlone } from "./ScenarioReport";
 import { KIND_ROW, figuresOf } from "./whatIf";
 
-/** One run of the comparison as the report heads it: its "What-if, file, first run" or "second run" row and its project lines, in the order entered. */
+/** One run of the comparison as the report heads it: its "What-if, file, first run", "second run" or "third run" row and its project lines, in order entered. */
 export interface ComparedRunHead {
   heading: string;
   lines: string[];
 }
 
+/** Each other run's difference heading, in the order ticked. */
+const DIFFERENCE_ROW = ["What-if, compare, difference", "What-if, compare, difference, third"] as const;
+
 /**
- * The comparison report (#1767): the scenario comparison on screen printed as one A4 page, in the scenario report's page shell. The title, the substation,
+ * The comparison report (#1767, #2062): the comparison of two or three runs on screen printed as one A4 page, in the scenario report's page shell. The title, the substation,
  * the data date, each run's project lines, the comparison table at the station, the headroom once, the caveat and the footer. Every value is one the view
  * already holds; no mark picks a value and no row is ordered by one.
  */
@@ -30,7 +33,7 @@ export function CompareReport({
   createdAt,
   lang,
 }: {
-  runs: [ComparedRunHead, ComparedRunHead];
+  runs: ComparedRunHead[];
   rows: CompareRunsRow[];
   parts: CompareRunsPartRow[];
   headroom: [string, string][];
@@ -66,9 +69,12 @@ export function CompareReport({
         {t(`What-if, kpi, ${r.kpi}`)}
       </th>
       <td>{"base" in r ? cell(r.base, r.kpi) : ""}</td>
-      <td>{cell(r.first, r.kpi)}</td>
-      <td>{cell(r.second, r.kpi)}</td>
-      <td>{r.difference === null ? "" : change(r.difference, r.kpi)}</td>
+      {r.values.map((v, i) => (
+        <td key={`v${i}`}>{cell(v, r.kpi)}</td>
+      ))}
+      {r.differences.map((d, i) => (
+        <td key={`d${i}`}>{d === null ? "" : change(d, r.kpi)}</td>
+      ))}
     </>
   );
   const groups = [...new Set(parts.map((p) => `${p.position} ${p.type}`))];
@@ -107,7 +113,11 @@ export function CompareReport({
                     ))}
                   </th>
                 ))}
-                <th scope="col">{t("What-if, compare, difference")}</th>
+                {runs.slice(1).map((_, i) => (
+                  <th key={i} scope="col">
+                    {t(DIFFERENCE_ROW[i]!)}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -121,7 +131,7 @@ export function CompareReport({
               return (
                 <tbody key={g}>
                   <tr>
-                    <th scope="rowgroup" colSpan={5} className="pt-0.5 font-medium">
+                    <th scope="rowgroup" colSpan={1 + runs.length * 2} className="pt-0.5 font-medium">
                       {`${t("What-if, part", { n: nf(position + 1, lang, 0) })} ${t(KIND_ROW[type])}`}
                     </th>
                   </tr>

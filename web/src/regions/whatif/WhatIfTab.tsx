@@ -28,7 +28,7 @@ import { downloadFile } from "@/lib/export";
 import { hourParts, nf } from "@/lib/time";
 import { withMW } from "@/lib/units";
 import { useGrid } from "@/state/store";
-import { scenarioRunOf, withRun } from "@/state/url";
+import { scenarioComparesOf, scenarioRunOf, withRun } from "@/state/url";
 import { Assumptions } from "./Assumptions";
 import {
   CAPACITY_ROW,
@@ -63,6 +63,8 @@ import {
   figuresOf,
   flagsKept,
   focusAfterCompare,
+  COMPARE_MAX,
+  nextPicks,
   focusAfterParts,
   hourlyFileOf,
   loadConnectionsOf,
@@ -113,7 +115,7 @@ import {
   type ShapeBounds,
 } from "./customProfile";
 import { ScenarioHourly } from "./ScenarioHourly";
-import { CompareReport, type ComparedRunHead } from "./CompareReport";
+import { CompareReport } from "./CompareReport";
 import { ScenarioReport } from "./ScenarioReport";
 import { SensitivityCurve } from "./SensitivityCurve";
 import { ScreenedStations, SitesField } from "./Sites";
@@ -176,11 +178,11 @@ const FILE_BOUNDS: Record<HourlyFile, ShapeBounds> = {
   price_yen_per_kwh: PRICE_BOUNDS,
 };
 
-/** The two runs the address names for a comparison, in the order ticked; none when it does not name two. */
+/** The two or three runs the address names for a comparison, in the order ticked; none when it does not name two different ones. */
 function picksOf(p: URLSearchParams): string[] {
   const first = scenarioRunOf(p);
-  const second = scenarioRunOf(p, "compare");
-  return first && second && first !== second ? [first, second] : [];
+  const picks = [...new Set([first, ...scenarioComparesOf(p)])].slice(0, COMPARE_MAX);
+  return first && picks.length > 1 ? (picks as string[]) : [];
 }
 
 type Translate = ReturnType<typeof useTranslation>["t"];
@@ -232,7 +234,7 @@ export function WhatIfTab() {
     retry: false,
     staleTime: Infinity,
   });
-  // ?run=<uuid> on the address, so a reload resumes the run, and ?compare=<uuid> for a comparison's second run (#1488), written through the router, the
+  // ?run=<uuid> on the address, so a reload resumes the run, and ?compare=<uuid> once per other run of a comparison (#1488, #2062), written through the router, the
   // address's one writer: a store write that follows keeps them (#1719).
   const [params, setParams] = useSearchParams();
   const [parts, setParts] = useState<Part[]>([NEW_PART]);
@@ -250,7 +252,7 @@ export function WhatIfTab() {
   const [again, setAgain] = useState(false);
   // Set by a Run tried while a field blocks it: from then on every blocking field shows its range, an empty one included (#1632).
   const [tried, setTried] = useState(false);
-  // A scenario comparison's two runs, in the order ticked (#1488); a third tick replaces the older one.
+  // A scenario comparison's two or three runs, in the order ticked (#1488, #2062); a fourth tick drops the oldest.
   const [picks, setPicks] = useState(() => picksOf(params));
   const listed = useMyScenarioRuns();
   const built = useBuild();
@@ -263,7 +265,7 @@ export function WhatIfTab() {
       setRunId(a.run_id);
       setAgain(alreadyRun(a));
       setPicks([]);
-      setParams((prev) => withRun(prev, a.run_id, null), { replace: true });
+      setParams((prev) => withRun(prev, a.run_id, []), { replace: true });
       void queries.invalidateQueries({ queryKey: SCENARIO_RUNS });
     },
   });
@@ -286,28 +288,28 @@ export function WhatIfTab() {
     setAgain(false);
     setPicks([]);
     setRunId(r.run_id);
-    setParams((prev) => withRun(prev, r.run_id, null), { replace: true });
+    setParams((prev) => withRun(prev, r.run_id, []), { replace: true });
   };
-  // Ticking a run for a comparison: two ticked set them side by side, the first on ?run= and the second on ?compare=.
+  // Ticking a run for a comparison: two or three ticked set them side by side, the first on ?run= and each other on its own ?compare=.
   const pick = (r: ScenarioRunListed) => {
-    const next = picks.includes(r.run_id) ? picks.filter((x) => x !== r.run_id) : [...picks, r.run_id].slice(-2);
+    const next = nextPicks(picks, r.run_id);
     submit.reset();
     setPicks(next);
-    if (next.length === 2) {
+    if (next.length > 1) {
       setAgain(false);
       setRunId(next[0]!);
-      setParams((prev) => withRun(prev, next[0]!, next[1]!), { replace: true });
-    } else if (runId) setParams((prev) => withRun(prev, runId, null), { replace: true });
+      setParams((prev) => withRun(prev, next[0]!, next.slice(1)), { replace: true });
+    } else if (runId) setParams((prev) => withRun(prev, runId, []), { replace: true });
   };
   const all = listed.data?.pages.flatMap((p) => p.runs) ?? [];
-  const pair = picks.flatMap((x) => all.filter((r) => r.run_id === x));
+  const compared = picks.flatMap((x) => all.filter((r) => r.run_id === x));
   // Where focus goes once an ended comparison's view, its focused button with it, is gone: a run's tick, null for the "My scenarios" heading, undefined
   // when no comparison has just ended (WCAG 2.4.3).
   const refocus = useRef<string | null | undefined>(undefined);
   const endCompare = () => {
     refocus.current = focusAfterCompare(picks, all, focus);
     setPicks([]);
-    if (runId) setParams((prev) => withRun(prev, runId, null), { replace: true });
+    if (runId) setParams((prev) => withRun(prev, runId, []), { replace: true });
   };
   useEffect(() => {
     const target = refocus.current;
@@ -395,7 +397,7 @@ export function WhatIfTab() {
   const status = run.data?.status;
   const rows = kpis.data ? compareRows(kpis.data, focus) : [];
   const own = kpis.data ? partRows(kpis.data, focus) : [];
-  const comparing = pair.length === 2;
+  const comparing = compared.length > 1;
   // The run shown, from its own status answer, never from the list's loaded pages: a run opened from its address need not be on them (#1726).
   const shown = shownParts(submitted, run.data, focus);
   const loads = kpis.data ? loadConnectionsOf(kpis.data, focus, shown) : [];
@@ -539,8 +541,8 @@ export function WhatIfTab() {
       )}
       {comparing && (
         <CompareRunsView
-          first={pair[0]!}
-          second={pair[1]!}
+          first={compared[0]!}
+          others={compared.slice(1)}
           station={focus}
           served={base.data}
           lang={lang}
@@ -1325,21 +1327,27 @@ function Compare({ rows, lang }: { rows: CompareRow[]; lang: Lang }) {
   );
 }
 
+/** Each run's column test id and "What-if, file" row, in the order ticked; each other run's difference column test id and heading. */
+const RUN_COLUMN = ["whatif-first", "whatif-second", "whatif-third"] as const;
+const RUN_ROW = ["What-if, file, first run", "What-if, file, second run", "What-if, file, third run"] as const;
+const DIFFERENCE_COLUMN = ["whatif-difference", "whatif-difference-third"] as const;
+const DIFFERENCE_ROW = ["What-if, compare, difference", "What-if, compare, difference, third"] as const;
+
 /**
- * A scenario comparison (#1488): two of the member's succeeded runs at the station, each read through its own status and KPI routes, side by side. The
- * station's indicative headroom is shown once with each project's share of it; then the year without the project, each run, and the second less the first.
- * Runs on different base cases are not set side by side. No mark picks a value; a value a run lacks is empty, never zero.
+ * A scenario comparison (#1488, #2062): two or three of the member's succeeded runs at the station, each read through its own status and KPI routes, side
+ * by side. The station's indicative headroom is shown once with each project's share of it; then the year without the project, each run, and each other
+ * run less the first. Runs on different base cases are not set side by side. No mark picks a value; a value a run lacks is empty, never zero.
  */
 function CompareRunsView({
   first,
-  second,
+  others,
   station,
   served,
   lang,
   onEnd,
 }: {
   first: ScenarioRunListed;
-  second: ScenarioRunListed;
+  others: ScenarioRunListed[];
   station: string;
   served: ScenarioBaseCase | undefined;
   lang: Lang;
@@ -1347,26 +1355,20 @@ function CompareRunsView({
 }) {
   const { t } = useTranslation("headroom");
   const heading = useId();
-  const a = useScenarioRun(first.run_id);
-  const b = useScenarioRun(second.run_id);
-  const same = sameBaseCase(first.base_case, second.base_case);
-  const refused = a.run.error ?? a.kpis.error ?? b.run.error ?? b.kpis.error;
-  const rows: CompareRunsRow[] | null =
-    same && a.kpis.data && b.kpis.data
-      ? compareRuns(
-          { kpis: a.kpis.data, base_case: first.base_case },
-          { kpis: b.kpis.data, base_case: second.base_case },
-          station,
-        )
-      : null;
-  const parts: CompareRunsPartRow[] =
-    same && a.kpis.data && b.kpis.data
-      ? (compareRunParts(
-          { kpis: a.kpis.data, base_case: first.base_case },
-          { kpis: b.kpis.data, base_case: second.base_case },
-          station,
-        ) ?? [])
-      : [];
+  const runs = [first, ...others];
+  // One query pair per run: the hooks are called for every place, an empty one with no run.
+  const results = [
+    useScenarioRun(first.run_id),
+    useScenarioRun(others[0]?.run_id ?? null),
+    useScenarioRun(others[1]?.run_id ?? null),
+  ].slice(0, runs.length);
+  const same = others.every((o) => sameBaseCase(first.base_case, o.base_case));
+  const refused = results.map((r) => r.run.error ?? r.kpis.error).find((e) => e != null);
+  const kpis = results.map((r) => r.kpis.data);
+  const loaded = same && kpis.every((k) => k !== undefined);
+  const compared = loaded ? runs.map((r, i) => ({ kpis: kpis[i]!, base_case: r.base_case })) : [];
+  const rows: CompareRunsRow[] | null = loaded ? compareRuns(compared[0]!, compared.slice(1), station) : null;
+  const parts: CompareRunsPartRow[] = loaded ? (compareRunParts(compared[0]!, compared.slice(1), station) ?? []) : [];
   // Each run headed by its parts' project rows, in the order entered.
   const head = (r: ScenarioRunListed) =>
     projectsAt(r, station).map((m, i) => (
@@ -1374,11 +1376,27 @@ function CompareRunsView({
         {projectText(t, m, lang)}
       </span>
     ));
-  const projects = [first, second].flatMap((r) => headroomProjects(t, projectsAt(r, station), lang, true));
+  const projects = runs.flatMap((r) => headroomProjects(t, projectsAt(r, station), lang, true));
   const kinds = sidesOf(projects.map((p) => p.kind));
   const { figure, change } = figuresOf(t, lang);
   const cell = (v: number | null, kpi: string) => (v === null ? "" : figure(v, kpi));
-  // The file and the printed page (#1767): the same two runs, the headroom once and each run's project lines.
+  const cells = (r: CompareRunsRow | CompareRunsPartRow) => (
+    <>
+      {r.values.map((v, i) => (
+        <td key={`v${i}`} data-testid={RUN_COLUMN[i]}>
+          {cell(v, r.kpi)}
+        </td>
+      ))}
+      {r.differences.map((d, i) => (
+        <td key={`d${i}`} data-testid={DIFFERENCE_COLUMN[i]}>
+          {d === null ? "" : change(d, r.kpi)}
+        </td>
+      ))}
+    </>
+  );
+  // The file names one other run (#1767): offered for two runs only. The printed page takes every run.
+  const second = others[0]!;
+  const fileable = others.length === 1;
   const load = useHeadroom(station, "load").data;
   const reverse = useHeadroom(station, "reverse").data;
   const [failed, setFailed] = useState(false);
@@ -1391,10 +1409,10 @@ function CompareRunsView({
       setFailed(true);
     }
   };
-  const runHeads = ([first, second] as const).map((r, i) => ({
-    heading: t(i === 0 ? "What-if, file, first run" : "What-if, file, second run", { hash: r.spec_hash }),
+  const runHeads = runs.map((r, i) => ({
+    heading: t(RUN_ROW[i]!, { hash: r.spec_hash }),
     lines: projectsAt(r, station).map((m) => projectText(t, m, lang)),
-  })) as [ComparedRunHead, ComparedRunHead];
+  }));
   const headroomLines = kinds.map((k): [string, string] => {
     const h = k === "load" ? load : reverse;
     return [t(HEADROOM_ROW[k]), h ? withMW(h.reached90, lang) : t("What-if, headroom, none")];
@@ -1414,7 +1432,7 @@ function CompareRunsView({
       ) : (
         <p data-testid="whatif-compare-different">{t("What-if, compare, different base case")}</p>
       )}
-      {rows && rows.length > 0 && <ScopeLine runs={[first, second]} station={station} served={served} lang={lang} />}
+      {rows && rows.length > 0 && <ScopeLine runs={runs} station={station} served={served} lang={lang} />}
       {rows && rows.length > 0 && (
         // A table wider than the tab scrolls sideways: the scrolling region takes the keyboard focus, so it can be scrolled without a pointer (WCAG 2.1.1).
         <div
@@ -1428,9 +1446,16 @@ function CompareRunsView({
               <tr>
                 <td />
                 <th scope="col">{t("What-if, column, base")}</th>
-                <th scope="col">{head(first)}</th>
-                <th scope="col">{head(second)}</th>
-                <th scope="col">{t("What-if, compare, difference")}</th>
+                {runs.map((r) => (
+                  <th key={r.run_id} scope="col">
+                    {head(r)}
+                  </th>
+                ))}
+                {others.map((r, i) => (
+                  <th key={r.run_id} scope="col">
+                    {t(DIFFERENCE_ROW[i]!)}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -1440,9 +1465,7 @@ function CompareRunsView({
                     {t(`What-if, kpi, ${r.kpi}`)}
                   </th>
                   <td data-testid="whatif-base">{cell(r.base, r.kpi)}</td>
-                  <td data-testid="whatif-first">{cell(r.first, r.kpi)}</td>
-                  <td data-testid="whatif-second">{cell(r.second, r.kpi)}</td>
-                  <td data-testid="whatif-difference">{r.difference === null ? "" : change(r.difference, r.kpi)}</td>
+                  {cells(r)}
                 </tr>
               ))}
             </tbody>
@@ -1454,7 +1477,7 @@ function CompareRunsView({
                 data-type={type}
               >
                 <tr>
-                  <th scope="rowgroup" colSpan={5} className="pt-2 font-medium">
+                  <th scope="rowgroup" colSpan={1 + runs.length * 2} className="pt-2 font-medium">
                     {partHead(t, lang, position, type, [])}
                   </th>
                 </tr>
@@ -1466,11 +1489,7 @@ function CompareRunsView({
                         {t(`What-if, kpi, ${r.kpi}`)}
                       </th>
                       <td data-testid="whatif-base" />
-                      <td data-testid="whatif-first">{cell(r.first, r.kpi)}</td>
-                      <td data-testid="whatif-second">{cell(r.second, r.kpi)}</td>
-                      <td data-testid="whatif-difference">
-                        {r.difference === null ? "" : change(r.difference, r.kpi)}
-                      </td>
+                      {cells(r)}
                     </tr>
                   ))}
               </tbody>
@@ -1481,19 +1500,22 @@ function CompareRunsView({
       {rows && rows.length > 0 && (
         <div className="space-y-1" data-testid="whatif-compare-download">
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={button()} onClick={() => void save()} data-testid="whatif-compare-csv">
-              {t("What-if, compare, download")}
-            </button>
+            {fileable && (
+              <button type="button" className={button()} onClick={() => void save()} data-testid="whatif-compare-csv">
+                {t("What-if, compare, download")}
+              </button>
+            )}
             <CompareReport
               runs={runHeads}
               rows={rows}
               parts={parts}
               headroom={headroomLines}
               station={station}
-              createdAt={second.created_at}
+              createdAt={runs[runs.length - 1]!.created_at}
               lang={lang}
             />
           </div>
+          {!fileable && <p data-testid="whatif-compare-csv-two">{t("What-if, compare, download, two runs")}</p>}
           {failed && (
             <p role="alert" data-testid="whatif-compare-download-failed">
               {t("Export, not created", { ns: "workbench-controls" })}

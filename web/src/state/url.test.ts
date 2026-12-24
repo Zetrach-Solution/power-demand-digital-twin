@@ -6,6 +6,7 @@ import {
   fromParams,
   fromParamsFull,
   onlyCursorDiffers,
+  scenarioComparesOf,
   scenarioRunOf,
   toParams,
   withRun,
@@ -39,12 +40,12 @@ test("a reload resumes a scenario comparison's second run, UUID-checked like the
 test("withRun sets and replaces run, adds and drops compare, and leaves every other key alone", () => {
   const [a, b, c] = ["1", "2", "3"].map((n) => `00000000-0000-4000-8000-00000000000${n}`) as [string, string, string];
   const base = new URLSearchParams("t=4739&st=AREA_A%2FS01&tab=whatif&lang=ja");
-  const first = withRun(base, a, null);
+  const first = withRun(base, a, []);
   expect(first.get("run")).toBe(a);
   expect(first.has("compare")).toBe(false);
-  const pair = withRun(first, b, c);
+  const pair = withRun(first, b, [c]);
   expect([pair.get("run"), pair.get("compare")]).toEqual([b, c]);
-  const ended = withRun(pair, b, null);
+  const ended = withRun(pair, b, []);
   expect(ended.get("run")).toBe(b);
   expect(ended.has("compare")).toBe(false);
   for (const k of ["t", "st", "tab", "lang"]) expect(ended.get(k)).toBe(base.get(k));
@@ -52,9 +53,21 @@ test("withRun sets and replaces run, adds and drops compare, and leaves every ot
   expect(base.has("run")).toBe(false);
 });
 
+test("a comparison of none, two or three runs round-trips through the address in the order ticked, and a state write keeps it", () => {
+  const [a, b, c] = ["1", "2", "3"].map((n) => `00000000-0000-4000-8000-00000000000${n}`) as [string, string, string];
+  for (const others of [[], [b], [c, b]]) {
+    const written = withRun(new URLSearchParams("lang=en&compare=" + a), a, others);
+    const p = toParams({ ...initialState, cursor: 7 }, new URLSearchParams(written.toString()));
+    expect([scenarioRunOf(p), ...scenarioComparesOf(p)]).toEqual([a, ...others]);
+    expect(scenarioRunOf(p, "compare")).toBe(others[0] ?? null);
+  }
+  expect(withRun(new URLSearchParams(), a, [b, c]).toString()).toBe(`run=${a}&compare=${b}&compare=${c}`);
+  expect(scenarioComparesOf(new URLSearchParams(`compare=${b}&compare=../runs&compare=${c}`))).toEqual([b, c]);
+});
+
 test("a state write after the router's params took the run keeps it (#1719)", () => {
   const run = "00000000-0000-4000-8000-000000000001";
-  const p = toParams({ ...initialState, direction: "load" }, withRun(new URLSearchParams("lang=en"), run, null));
+  const p = toParams({ ...initialState, direction: "load" }, withRun(new URLSearchParams("lang=en"), run, []));
   expect(scenarioRunOf(p)).toBe(run);
   expect(p.get("dir")).toBe("load");
 });

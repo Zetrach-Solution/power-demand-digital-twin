@@ -145,7 +145,7 @@ def test_data_tables_and_fences_of_other_languages_are_skipped_whole_not_mistake
 
 
 # The row counts of every real file, pinned: a row the reader drops would change a count (and a silent drop is what this reader exists to prevent).
-REAL_COUNTS = {"account": (13, 13), "claims": (2, 2), "grid-web": (29, 24), "headroom": (401, 389), "workbench": (413, 406), "workbench-controls": (199, 193), "area-lines": (10, 10), "data-platform": (27, 1), "development-preview": (2, 2), "freshness": (19, 20), "grid-page": (15, 15), "hourly-lead-view": (61, 61),
+REAL_COUNTS = {"account": (13, 13), "claims": (2, 2), "grid-web": (29, 24), "headroom": (404, 392), "workbench": (413, 406), "workbench-controls": (199, 193), "area-lines": (10, 10), "data-platform": (27, 1), "development-preview": (2, 2), "freshness": (19, 20), "grid-page": (15, 15), "hourly-lead-view": (61, 61),
                "register": (52, 52), "shell": (63, 69), "station-card": (26, 26)}
 
 
