@@ -380,74 +380,82 @@ def test_the_page_and_terms_links_of_a_row_are_not_the_same_words(reg_fresh):
 
 # ---- the utilities' pages and terms (load_published): each fact written once -------------------------------------------------------------------
 
-def _catalogue(tmp_path, utilities, checked="2026-10-20"):
-    """A sources.yml with the flow source alone and its `published_through` record, in the shape dbt/models/sources.yml carries it."""
+def _flow_meta():
+    """config.meta of the flow source in dbt/models/sources.yml."""
+    d = yaml.safe_load(cf.freshness_rows.CATALOGUE.read_text(encoding="utf-8"))
+    [flow] = [t for s in d["sources"] if s["name"] == "public_data" for t in s["tables"] if t["name"] == "flow_estimation_input"]
+    return flow["config"]["meta"]
+
+
+def _catalogue(tmp_path, utilities, checked="2026-10-20", pages=None):
+    """A sources.yml with the flow source alone, its `published_through` record and its `release.pages`, in the shape dbt/models/sources.yml carries them."""
     f = tmp_path / "sources.yml"
-    table = {"name": "flow_estimation_input", "config": {"meta": {"published_through": {"checked": checked, "utilities": utilities}}}}
+    pages = {u: f"https://{u.lower()}/" for u in utilities} if pages is None else pages
+    meta = {"published_through": {"checked": checked, "utilities": utilities}, "release": {"pages": pages}}
+    table = {"name": "flow_estimation_input", "config": {"meta": meta}}
     f.write_text(yaml.safe_dump({"version": 2, "sources": [{"name": "public_data", "tables": [table]}]}), encoding="utf-8")
     return f
 
 
+def _collection(tmp_path, utilities):
+    """A data/flow_sources.yaml with its `collection` block alone."""
+    d = tmp_path / "flow_sources.yaml"
+    d.write_text(yaml.safe_dump({"collection": utilities}), encoding="utf-8")
+    return d
+
+
+TEPCO_TERMS = {"TEPCO": {"terms": "https://x/terms", "terms_read": "2026-10-29T12:22:49+09:00"}}
+
+
 def test_a_missing_or_malformed_checked_date_in_the_catalogue_record_is_refused(tmp_path):
-    f = tmp_path / "p.yaml"
-    f.write_text("utilities:\n  TEPCO: {page: 'https://x/'}\n", encoding="utf-8")
+    d = _collection(tmp_path, TEPCO_TERMS)
     for checked, tepco in ((None, {"fiscal_year": 2024}), ("2026-10-20", {"fiscal_year": 2024, "checked": "later"})):
         with pytest.raises(ValueError, match="checked"):
-            cf.load_published(f, catalogue=_catalogue(tmp_path, {"TEPCO": tepco}, checked))
+            cf.load_published(d, catalogue=_catalogue(tmp_path, {"TEPCO": tepco}, checked))
 
 
-def test_the_year_and_its_date_are_read_from_the_catalogue_and_a_typed_copy_or_a_missing_year_is_refused(tmp_path):
-    """Decision 0049: the year each utility's page lists is a fact of the catalogue, held once in dbt/models/sources.yml."""
+def test_every_utility_has_one_page_and_one_collection_entry_and_each_page_is_https(tmp_path):
+    """Decision 0049: the page beside the year in the flow source's record, the terms in data/flow_sources.yaml's collection; nothing else carries them."""
+    meta = _flow_meta()
+    years, pages = meta["published_through"]["utilities"], meta["release"]["pages"]
+    collection = yaml.safe_load(cf.FLOW_SOURCES.read_text(encoding="utf-8"))["collection"]
+    assert set(pages) == set(years) == set(collection)
+    assert all(isinstance(v, str) and v.startswith("https://") for v in pages.values())
     checked, shipped = cf.load_published()
-    catalogue = yaml.safe_load(cf.freshness_rows.CATALOGUE.read_text(encoding="utf-8"))
-    [flow] = [t for s in catalogue["sources"] if s["name"] == "public_data" for t in s["tables"] if t["name"] == "flow_estimation_input"]
-    record = flow["config"]["meta"]["published_through"]
-    assert record["checked"] == str(checked)
-    assert {u: i["published_through"] for u, i in shipped.items()} == {u: v["fiscal_year"] for u, v in record["utilities"].items()}
-    typed = [line for line in cf.PUBLISHED.read_text(encoding="utf-8").splitlines() if not line.startswith("#")]
-    assert not any("published_through" in line or "checked" in line for line in typed)          # the published file carries neither
-    one = _catalogue(tmp_path, {"TEPCO": {"fiscal_year": 2024}})
-    f = tmp_path / "p.yaml"
-    for text in ("checked: 2026-10-20\nutilities:\n  TEPCO: {page: 'https://x/'}\n",                 # a typed date, for the file
-                 "utilities:\n  TEPCO: {published_through: 2024, page: 'https://x/'}\n",                # a typed year
-                 "utilities:\n  TEPCO: {checked: '2026-10-20', page: 'https://x/'}\n"):                  # a typed date, for one utility
-        f.write_text(text, encoding="utf-8")
-        with pytest.raises(ValueError, match="is typed in p.yaml; it lives in dbt/models/sources.yml"):
-            cf.load_published(f, catalogue=one)
-    f.write_text("utilities:\n  TEPCO: {page: 'https://x/'}\n  KYUSHU: {page: 'https://y/'}\n", encoding="utf-8")
-    with pytest.raises(ValueError, match=r"differ: \['KYUSHU'\]"):                                        # a utility with no year on record
-        cf.load_published(f, catalogue=one)
+    assert checked == meta["published_through"]["checked"]
+    assert {u: i["page"] for u, i in shipped.items()} == pages
+    assert {u: i["published_through"] for u, i in shipped.items()} == {u: v["fiscal_year"] for u, v in years.items()}
+    one = {"TEPCO": {"fiscal_year": 2024}}
+    d = _collection(tmp_path, TEPCO_TERMS)
+    for bad_pages in ({}, {"TEPCO": "https://x/", "KYUSHU": "https://y/"}):                      # a utility missing from the pages, or one extra there
+        with pytest.raises(ValueError, match="release.pages"):
+            cf.load_published(d, catalogue=_catalogue(tmp_path, one, pages=bad_pages))
+    with pytest.raises(ValueError, match=r"collection of data/flow_sources.yaml .*\['KYUSHU'\]"):          # a utility with no collection entry
+        cf.load_published(d, catalogue=_catalogue(tmp_path, {**one, "KYUSHU": {"fiscal_year": 2024}}))
     for bad in ({"TEPCO": {}}, {"TEPCO": {"fiscal_year": "2024"}}, {"TEPCO": {"fiscal_year": True}}, {"TEPCO": 2024},
                 {"TEPCO": {"fiscal_year": 2024, "page": "x"}}, {}):
         with pytest.raises(ValueError, match="flow_estimation_input"):
-            cf.load_published(f, catalogue=_catalogue(tmp_path, bad))
-    f.write_text("utilities:\n  TEPCO: {page: 'https://x/'}\n", encoding="utf-8")
-    checked, got = cf.load_published(f, catalogue=_catalogue(tmp_path, {"TEPCO": {"fiscal_year": 2025, "checked": "2026-11-02"}}))
-    assert checked == "2026-10-20" and got["TEPCO"]["published_through"] == 2025 and got["TEPCO"]["checked"] == "2026-11-02"
+            cf.load_published(d, catalogue=_catalogue(tmp_path, bad))
+    checked, got = cf.load_published(d, catalogue=_catalogue(tmp_path, {"TEPCO": {"fiscal_year": 2025, "checked": "2026-11-02"}}))
+    assert checked == "2026-10-20" and got["TEPCO"] == {"page": "https://tepco/", "published_through": 2025, "checked": "2026-11-02",
+                                                        "terms": "https://x/terms", "terms_read": "2026-10-29"}
+    with pytest.raises(ValueError, match="collection.TEPCO needs both"):                                    # terms with no read date, not shown blank
+        cf.load_published(_collection(tmp_path, {"TEPCO": {"terms": "https://x/terms"}}), catalogue=_catalogue(tmp_path, one))
 
 
-def test_the_shipped_file_carries_the_four_ruled_conditions_and_all_ten_terms_urls(tmp_path):
-    checked, published = cf.load_published()
-    assert all(str(v.get("terms", "")).startswith("https://") and v.get("terms_read") == "2026-10-16" for v in published.values())
-    # the terms address is written once, in data/flow_sources.yaml's collection block, and the loader takes it from there
+def test_releases_gives_each_flow_row_the_page_release_pages_holds():
+    pages = _flow_meta()["release"]["pages"]
+    flow = [r for r in cf.releases() if r["inventory"] == "flow"]
+    assert sorted(r["utility"] for r in flow) == sorted(pages)
+    assert all(r["page"] == pages[r["utility"]] for r in flow)
+
+
+def test_terms_and_terms_read_are_the_collection_record_and_its_date():
+    _, published = cf.load_published()
     collection = yaml.safe_load(cf.FLOW_SOURCES.read_text(encoding="utf-8"))["collection"]
-    assert {u: v["terms"] for u, v in published.items()} == {u: collection[u]["terms"] for u in published}
-    assert "terms:" not in "\n".join(line for line in cf.PUBLISHED.read_text(encoding="utf-8").splitlines() if not line.startswith("#"))
-    one = _catalogue(tmp_path, {"TEPCO": {"fiscal_year": 2024}})
-    f = tmp_path / "p.yaml"                                                                      # a typed copy is refused, not merged
-    f.write_text("utilities:\n  TEPCO: {page: 'https://x/', terms: 'https://x/terms'}\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="collection.TEPCO.terms"):
-        cf.load_published(f, catalogue=one)
-    f.write_text("utilities:\n  TEPCO: {page: 'https://x/', terms_read: '2026-10-16'}\n", encoding="utf-8")
-    d = tmp_path / "flow_sources.yaml"                                                           # a read date with no address is refused, not shown blank
-    d.write_text("collection:\n  TEPCO: {}\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="no collection.TEPCO.terms"):
-        cf.load_published(f, declared=d, catalogue=one)
-    cond = {u: v["condition"] for u, v in published.items() if v.get("condition")}
-    assert cond == {"TEPCO": "prior written consent required",
-                    "KANSAI": "licence obtained beforehand; the utility's copyright notice must be shown unchanged",
-                    "CHUBU": "derived works named as needing permission",
-                    "KYUSHU": "mechanical collection requires prior approval"}
+    for u, v in published.items():
+        assert v["terms"] == collection[u]["terms"] and v["terms"].startswith("https://"), u
+        assert v["terms_read"] == str(collection[u]["terms_read"])[:10] and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v["terms_read"]), u
 
 
 # ---- the source inventory (#1401): one row per public source, in config.meta of the source table its loader writes -----------------------------
@@ -538,7 +546,7 @@ def test_every_inventory_row_has_a_release_rule_and_the_flow_source_one_per_util
     flow = [r for r in rows if r["inventory"] == "flow"]
     published = next(t for _, t in cf.inventory() if t["config"]["meta"]["inventory"] == "flow")["config"]["meta"]["published_through"]
     assert sorted(r["utility"] for r in flow) == sorted(published["utilities"])                   # one rule per utility's page
-    assert all(r["page"].startswith("https://") for r in flow)                                    # its page, from freshness_published.yaml
+    assert all(r["page"].startswith("https://") for r in flow)                                    # its page, from the flow source's release.pages
     assert all(type(r["held"]) is int for r in flow)                                              # the year held, from docs/key_numbers.json
     for r in rows:
         rule = r["release"]
