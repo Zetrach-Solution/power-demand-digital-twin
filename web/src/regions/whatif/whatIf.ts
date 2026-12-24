@@ -1087,12 +1087,12 @@ export function assumptionsOf(
           entered,
         ),
         // An arbitrage store's prices are the member's own (#2048), never a market price the project serves; a store with none of its own took the
-        // run's one curve (#2118).
+        // run's one curve (#2118). Each key is its own literal t() call, so the build's copy check (scripts/copyReads.ts) sees both.
         ...(m.dispatch === "arbitrage"
           ? [
               row(
                 t("What-if, price, file"),
-                t(m.price_yen_per_kwh ? "What-if, price, own" : "What-if, price, shared"),
+                m.price_yen_per_kwh ? t("What-if, price, own") : t("What-if, price, shared"),
                 "",
                 entered,
               ),
