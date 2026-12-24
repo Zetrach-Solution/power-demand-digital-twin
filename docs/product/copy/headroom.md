@@ -689,7 +689,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
   order" (`{kpi}`, the chosen "What-if, kpi" row) before the scope line and the caveat. While the table is shown, the
   headroom map rings its substations (`workbench-controls.md`, "Legend mark, screened"), and "What-if, sites, show on
   map" beside the download fits the map to them; its accessible name is "What-if, sites, show on map, name" (`{n}`,
-  the substations screened). No row says fits, suitable, best, recommended, candidate or passes.
+  the substations screened), which begins with the button's own words (WCAG 2.5.3). No row says fits, suitable, best, recommended, candidate or passes.
 
 | Key | EN |
 |---|---|
@@ -930,7 +930,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, sites, caveat | Thermal screening only: each substation's flow against its operating margin, with no N-1 contingency and no voltage check. The order is one of screening figures, not of where a project can connect. |
 | What-if, sites, download | Download the substations screened (CSV) |
 | What-if, sites, show on map | Show on map |
-| What-if, sites, show on map, name | Show the {n} substations screened on the map |
+| What-if, sites, show on map, name | Show on map: the {n} substations screened |
 | What-if, file, order | Substations in the order of the table: the counted substations first, by {kpi} with the project, the lowest first. |
 | What-if, rename | Rename |
 | What-if, rename, field | Scenario name (up to {max} characters) |
