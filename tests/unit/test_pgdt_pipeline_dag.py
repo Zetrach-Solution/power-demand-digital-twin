@@ -683,7 +683,7 @@ def test_key_numbers_reads_the_first_line_of_the_dsn_file_and_hands_it_to_the_sc
     monkeypatch.setenv("PGDT_PUB_DSN_RO_FILE", dsn.as_posix())
     r, calls = _run(monkeypatch, tmp_path, "key_numbers", SEEN=seen.as_posix(), PGDT_PUB_DSN_RO="POISON-FROM-THE-SCHEDULER")
     assert r.returncode == 0, r.stderr
-    assert calls == ["ALLOW_DB_WRITE= dt/publish/gen_key_numbers.py"]
+    assert calls == ["ALLOW_DB_WRITE= dt/publish/gen_key_numbers.py --fiscal-year current"]   # the current year: the nightly refresh never moves the published year
     assert seen.read_bytes() == b"x"                                                    # exported, the BOM and CR/LF stripped
     assert "POISON" not in r.stdout + r.stderr
 
