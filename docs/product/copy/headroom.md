@@ -537,6 +537,11 @@ first. The rows live here, not in a file of their own, because the tab is part o
   which names the two storage operating profile columns
   ([#1832](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1832)), and "What-if, hourly, different
   base case" when the run's base case is not the served one.
+- **The run link** ([#2091](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2091)): "What-if, link,
+  copy" sits beside the downloads and copies the page's address, which names the run, the station and the language;
+  "What-if, link, copied" is its polite status line. Where the browser refuses the clipboard, "What-if, link, field"
+  labels a read-only field holding the address, selected. A run the status route answers with `own` false is a
+  colleague's: "What-if, link, colleague" sits above its scope line.
 - **My scenarios** ([#1478](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1478)): "What-if, my
   scenarios" heads the member's own runs, newest first, from GET /v1/scenarios/runs. Each row is the run's date (the
   page's date format), its "What-if, status" row and "What-if, my scenarios, project" once per modification (`{kind}` a
@@ -851,6 +856,10 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, download, csv | Download the result (CSV) |
 | What-if, download, geojson | Download the result (GeoJSON) |
 | What-if, download, hourly | Download the hours (CSV) |
+| What-if, link, copy | Copy link |
+| What-if, link, copied | Link copied. A colleague in your organisation who opens it sees this run. |
+| What-if, link, field | Link to this run. Copy it to share it with a colleague in your organisation. |
+| What-if, link, colleague | A colleague in your organisation ran this screening. You can read, print and download it. It is not in My scenarios, and only the colleague who ran it can rename it. |
 | What-if, file, title | What-if screening result. Data as of {built}. |
 | What-if, file, project | Project as entered: {kind} at {station}, {size} {unit}. |
 | What-if, file, spec | Scenario spec {hash}. |
@@ -1168,6 +1177,10 @@ JA UI copy:
 | What-if, download, csv | 結果をダウンロード(CSV) |
 | What-if, download, geojson | 結果をダウンロード(GeoJSON) |
 | What-if, download, hourly | 1時間ごとの値をダウンロード(CSV) |
+| What-if, link, copy | リンクをコピー |
+| What-if, link, copied | リンクをコピーしました。同じ組織の方がこのリンクを開くと、この試算を見られます。 |
+| What-if, link, field | この試算のリンクです。コピーして、同じ組織の方に共有してください。 |
+| What-if, link, colleague | この試算は、同じ組織の別の方が行ったものです。閲覧、印刷、ダウンロードができます。「自分の試算」には表示されず、名前を変えられるのは試算した方だけです。 |
 | What-if, file, title | 事業の試算結果です。{built}時点のデータによります。 |
 | What-if, file, project | 入力した事業:{station}の{kind}、{size} {unit}。 |
 | What-if, file, spec | 試算の条件:{hash}。 |
