@@ -297,6 +297,73 @@ def test_the_ledger_is_appended_with_one_header_and_a_second_hash_shows_as_a_rev
     assert len(cfs.revisions(rows)) == 1
 
 
+# ---- --land (#2025): the declared files the data root lacks, against a fake getter and a temporary root --------------------------------------
+
+def _landing():
+    """Two years of one utility: a held verbatim copy, a `held_as`, a `same_bytes_as`, two files to land, and one shared by both blocks."""
+    return {"collection": {"X": {"status": "allowed"}}, "sources": [
+        {"utility": "X", "fiscal_year": 2024, "download_base": "https://e/24/", "fetch_dir": "x/raw/fy2024", "files": [
+            {"filename": "held.csv"}, {"filename": "renamed.csv", "held_as": "x/raw/old.csv"}, {"filename": "new24.csv"}]},
+        {"utility": "X", "fiscal_year": 2025, "download_base": "https://e/25/", "fetch_dir": "x/raw/fy2024", "files": [
+            {"filename": "new24.csv"}, {"filename": "copy.csv", "same_bytes_as": "x/raw/copy_old.csv"},
+            {"filename": "new25.xlsx", "download_base": "https://e/other"}]},
+    ]}
+
+
+def _root(tmp_path):
+    data = tmp_path / "data"
+    for p in ("x/raw/fy2024/held.csv", "x/raw/old.csv", "x/raw/copy_old.csv"):
+        (data / p).parent.mkdir(parents=True, exist_ok=True)
+        (data / p).write_bytes(b"held\n")
+    return tmp_path
+
+
+def _files(root):
+    return {str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()}
+
+
+def test_land_fetches_only_the_unheld_files_once_and_a_second_run_requests_nothing(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(ff, "append_ledger", lambda *a, **k: pytest.fail("--land never writes the tracked retrieval log"))
+    root, seen = _root(tmp_path), []
+    before = _files(root)
+    get = lambda url: (seen.append(url) or b"a,b\n1,2\n", {"etag": "e"})
+    landed, refused = ff.land(_landing(), root=root, get=get)
+    assert refused == [] and seen == ["https://e/24/new24.csv", "https://e/other/new25.xlsx"]   # held, held_as, same_bytes_as and the shared file: once
+    fy = "data/x/raw/fy2024/"
+    assert _files(root) - before == {fy + n for n in ("new24.csv", "new24.csv.json", "new25.xlsx", "new25.xlsx.json")}   # nothing tracked
+    rec = json.loads((root / fy / "new25.xlsx.json").read_text(encoding="utf-8"))
+    assert set(rec) == set(cfs.LEDGER_COLUMNS) and rec["method"] == "fetch_flow_sources --land" and rec["fiscal_year"] == 2025
+    assert [p.name for p in landed] == ["new24.csv", "new25.xlsx"]
+    assert ff.land(_landing(), root=root, get=get) == ([], []) and len(seen) == 2                 # a second run makes no request
+
+
+def test_land_refuses_a_404_or_an_html_page_by_name_writes_nothing_of_it_and_exits_1(tmp_path, monkeypatch):
+    root = _root(tmp_path)
+    before = _files(root)
+
+    def get(url):
+        if url.endswith("new24.csv"):
+            raise RuntimeError(f"{url}: HTTP 404")
+        raise RuntimeError(f"{url}: an HTML page, not the declared file")
+
+    landed, refused = ff.land(_landing(), root=root, get=get)
+    assert landed == [] and _files(root) == before
+    assert len(refused) == 2 and "new24.csv" in refused[0] and "404" in refused[0] and "new25.xlsx" in refused[1]
+    monkeypatch.setattr(ff.cfs, "load_declared", _landing)
+    monkeypatch.setattr(ff, "land", lambda declared: ([], refused))
+    assert ff.main(["--land"]) == 1
+    with pytest.raises(SystemExit):
+        ff.main(["--land", "X", "2025"])                                                           # --land takes no positional argument
+
+
+def test_land_asks_every_blocks_collection_before_any_request(tmp_path):
+    declared = _landing()
+    declared["collection"]["X"]["status"] = "refused"
+    with pytest.raises(SystemExit, match="nothing is fetched"):
+        ff.land(declared, root=_root(tmp_path), get=lambda url: pytest.fail("no request before the terms are allowed"))
+
+
 def test_rest_loader_takes_hokuriku_page_from_the_declaration():
     src = (ROOT / "dt" / "ingest" / "ingest_flow_measured_rest.py").read_text(encoding="utf-8")
     seg = src[src.index("def declared_page"):src.index("def scope_of")]

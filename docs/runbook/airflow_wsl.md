@@ -308,7 +308,7 @@ loader ran by hand; none was in a DAG, a workflow, a host task or the Makefile.
 
 | Loader | Writes | Now | Cadence (catalogue) |
 |---|---|---|---|
-| `ingest_flow_measured_fy2024.py`, `_rest.py`, `_tepco.py`, each `--stage --fiscal-year N` and its utilities; then `flow_publish.py` | `public_data.flow_measured_audit`; `public_data.flow_measured` by the publish | `pgdt_load_flow`; its `publish` starts `pgdt_dbt` | irregular |
+| `fetch_flow_sources.py --land` (lands every file `data/flow_sources.yaml` declares that the data root does not hold, verbatim under its `fetch_dir`, each with a `<filename>.json` retrieval record; a refused file is named and fails the task; no database, no stage), then `ingest_flow_measured_fy2024.py`, `_rest.py`, `_tepco.py`, each `--stage --fiscal-year N` and its utilities; then `flow_publish.py` | none by the landing; `public_data.flow_measured_audit`; `public_data.flow_measured` by the publish | `pgdt_load_flow`; its `publish` starts `pgdt_dbt` | irregular |
 | `jepx_spot.py --fetch` (lands each ended fiscal year the JEPX spot page names after the newest held one, through the page's download form, as `spot_summary_<FY>.csv` with one appended line in `retrievals.jsonl`; no database; the file waits for a reviewed pin in `data/MANIFEST.yaml`), then `jepx_spot.py --load` | none by the landing; `public_data.jepx_spot` by the load | `pgdt_load_jepx` | yearly in April |
 | `national_holidays.py --load` (through dlt: needs a DSN, `DT_DSN` or a role's DSN file, and migrate_202612152330) | `public_data.national_holiday`; dlt's `public_data._dlt_loads`, `_dlt_version`, `_dlt_pipeline_state` and its staging copy `staging.national_holiday` | `pgdt_load_holidays` | yearly in March |
 | `ksj_railway.py`, its `main` with `--load` (through dlt, as the holidays: needs a DSN and migrate_202612161200; the zips pinned under `data/railway/ksj/` with a `retrieval.json`) | `public_data.ksj_railway_line`, `ksj_railway_station`, `ksj_station_ridership` and the four `ksj_*` code lists; dlt's own tables and the seven staging copies `staging.ksj_*` | `pgdt_load_railway` | irregular |
@@ -331,7 +331,7 @@ loader ran by hand; none was in a DAG, a workflow, a host task or the Makefile.
 | `ingest_matsuo_capacity.py` | `haihen_capacity` | by hand: a person names the file, and the area | |
 | `db/flyway/migrate.py`, `db/e13_freeze.py`, `db/tuning.py`, `db/dev_database.py` | the schema, the server's settings, a whole copy | the release step, or by hand: not public-data loads | |
 
-The fetchers (`fetch_flow_sources.py`, `fetch_flow_fy2024.py`) write files, not the warehouse, and `db/pub/` writes the publication
+The fetcher `fetch_flow_fy2024.py` writes files, not the warehouse, and `db/pub/` writes the publication
 database. A loader whose module is in neither list fails `tests/unit/test_pgdt_loaders.py`.
 
 To load a family now, whatever its cadence: **Dags → pgdt_load_<family> → Trigger**. Or:
