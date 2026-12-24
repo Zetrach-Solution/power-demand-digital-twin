@@ -17,7 +17,8 @@
 --      engine_c  = canonical.haihen_roster: equip_mw where positive, else opcap_mw (the engine's rule), joined on name_norm = the estimate's station_id; where several
 --                  roster rows share a key, the largest capacity (the engine's rule for norm2 collisions).
 --      (cap_kva is not used: the engine never reads it. An earlier revision compared opcap with cap_kva / 1000; the Validator ruled that pair wrong.)
---    Two readings, both on the reverse direction of the station's FY2024 hourly net flow (demand_net_mw, run stage2_pvaware_fy2024_<area>):
+--    Two readings, both on the reverse direction of the station's FY2024 hourly net flow (demand_net_mw, of the area's champion run:
+--    canonical.v_champion_run, migrate_202612250000; #2101):
 --      exceeds  : the unfloored reverse headroom is below zero, C + p10(net) < 0 (the contract's exceedsCapacity; the map's mark);
 --      (The any-hour reading, some hour with -net > C, is not shipped as a mark and is not a build value: the Validator's ruling on Zetrach-Solution/power-grid-dt-history#800. The first run, kept as
 --      a dated record in build_values_out_2026-10-22.txt, still carries those rows.)
@@ -61,7 +62,8 @@ lf_rows AS (
 cap_est AS (
   SELECT e.utility, e.station_id, percentile_cont(0.10) WITHIN GROUP (ORDER BY e.demand_net_mw) AS p10_net, min(e.demand_net_mw) AS min_net
     FROM lab_data.estimated_demand_fy2024 e
-   WHERE e.run_id = 'stage2_pvaware_fy2024_' || lower(e.utility) AND e.demand_net_mw IS NOT NULL
+    JOIN canonical.v_champion_run c ON c.utility = e.utility AND c.run_id = e.run_id
+   WHERE e.demand_net_mw IS NOT NULL
    GROUP BY 1, 2
 ),
 cap_master AS (
