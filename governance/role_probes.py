@@ -20,8 +20,8 @@ Each probe is (what, expect, sql). "ok" passes when the statement succeeds;
 only an owner may run (COMMENT ON), so a probe that breaks for any other reason fails.
 Every statement runs inside BEGIN ... ROLLBACK and leaves nothing.
 
-pgdt_engine (db/migrate_080) is the estimate's own login, pgdt_projection (migrate_202612181600) the projection's, pgdt_ops_ro
-(migrate_202612181620) the read layer's docker exec login: the probes of each run only once the role exists, and are skipped, loudly, until then.
+pgdt_engine (db/migrate_080) is the estimate's own login, pgdt_projection (migrate_202612181600) the projection's, pgdt_ops_ro (migrate_202612181620)
+the read layer's docker exec login, pgdt_verify_ro (migrate_202612241900) the nightly tests' read login: the probes of each run only once the role exists, and are skipped, loudly, until then.
 """
 
 import re
@@ -39,7 +39,7 @@ def _on_estimates(template):
     return _sql.SQL(template).format(s=_sql.Identifier(ESTIMATES)).as_string(None)
 
 
-EST, PLAT, CI_RO, OPS_RO = "pgdt_estimation", "pgdt_platform", "pgdt_ci_ro", "pgdt_ops_ro"   # OPS_RO: read-only production jobs, migrate_202612181620
+EST, PLAT, CI_RO, OPS_RO, VERIFY_RO = "pgdt_estimation", "pgdt_platform", "pgdt_ci_ro", "pgdt_ops_ro", "pgdt_verify_ro"   # OPS_RO: read-only production jobs, migrate_202612181620; VERIFY_RO: pgdt_verify's dbt tests (verify_read), migrate_202612241900 (#1973)
 # The published estimate's login (db/migrate_080): reads what the estimate and its calibration step read (migrate_202612181410), writes the estimate,
 # its run records and the run registry, creates nothing, and joins no layer role. Until migrate_080 is applied its probes are skipped, loudly.
 ENGINE = "pgdt_engine"
@@ -49,7 +49,7 @@ PROJECTION = "pgdt_projection"
 
 # Decision 0065: a login role holds its privileges through its layer's NOLOGIN group role, which it joins with INHERIT (db/migrate_078, 079, 081),
 # and holds no privilege of its own but what it owns and DECLARED_DIRECT: dbt_dev_runner's on dbt_dev (migrate_081), dbt_runner's on the reader schemas (migrate_202612181610; dbt/grants.yml).
-LAYERS = {PLAT: "pgdt_ingest", CI_RO: "pgdt_read", OPS_RO: "pgdt_read", "dbt_runner": "pgdt_transform", "dbt_dev_runner": "pgdt_transform"}
+LAYERS = {PLAT: "pgdt_ingest", CI_RO: "pgdt_read", OPS_RO: "pgdt_read", VERIFY_RO: "pgdt_read", "dbt_runner": "pgdt_transform", "dbt_dev_runner": "pgdt_transform"}
 # What the four publication extracts read (db/pub/build_values.sql and the three db/pub/*_input.sql): pgdt_ops_ro reads each through pgdt_read.
 EXTRACT_READS = ("canonical.haihen_roster", "canonical.mesh_substation_allocation", "canonical.substation_voronoi", f"{ESTIMATES}.estimated_demand_fy2024",
                  f"{ESTIMATES}.estimation_run", f"{ESTIMATES}.substation_master", "public_data.census_mesh_1km", "validation.station_key_map")
@@ -60,14 +60,14 @@ DIRECT_HOLDERS = {ENGINE: "decision 0065 point 4, 0075", EST: "decision 0065 poi
                   PROJECTION: "decision 0065 point 4, as 0083 applies it"}
 DIRECT_READS = {PROJECTION: "pgdt_read"}
 
-# Each schema, relation, column and routine a login of LAYERS holds a grant on directly, not as owner: 'role:kind object' per line; a missing role errs.
-DIRECT_GRANTS_SQL = bind("""SELECT coalesce(string_agg(DISTINCT x.grantee::regrole::text || ':' || o.name, E'\\n'), '')
+# Each schema, relation, column and routine the logins bound to %s (of LAYERS) hold a grant on directly, not as owner: 'role:kind object' per line; a missing role errs.
+DIRECT_GRANTS_SQL = ("""SELECT coalesce(string_agg(DISTINCT x.grantee::regrole::text || ':' || o.name, E'\\n'), '')
           FROM (SELECT 'schema ' || oid::regnamespace::text, nspowner, nspacl FROM pg_namespace
                 UNION ALL SELECT 'relation ' || oid::regclass::text, relowner, relacl FROM pg_class
                 UNION ALL SELECT 'column ' || a.attrelid::regclass::text || '.' || quote_ident(a.attname), c.relowner, a.attacl
                             FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid WHERE a.attnum > 0 AND NOT a.attisdropped
                 UNION ALL SELECT 'routine ' || oid::regprocedure::text, proowner, proacl FROM pg_proc) o(name, owner, acl), aclexplode(o.acl) x
-         WHERE x.grantee = ANY(%s::regrole[]) AND x.grantee <> o.owner""", [list(LAYERS)])
+         WHERE x.grantee = ANY(%s::regrole[]) AND x.grantee <> o.owner""")
 
 # The schemas each role reads. Row-level security can show a granted role no rows, without an error (IWA-86, 2026-09-11), so both sides of the
 # checker also ask, for every row-secured table in these schemas, whether the role actually sees its rows.
@@ -103,6 +103,7 @@ GATES = {
               "migrate_202612181410 is not applied yet: validation.v_tepco_truth_key does not exist, nor pgdt_engine's grants on TEPCO's truth"),
     "projection": (rf'\bSET ROLE "{PROJECTION}"', f"SELECT to_regrole('{PROJECTION}') IS NOT NULL", f"the role {PROJECTION} does not exist yet: migrate_202612181600"),
     "ops": (rf'\bSET ROLE "{OPS_RO}"', f"SELECT to_regrole('{OPS_RO}') IS NOT NULL", f"the role {OPS_RO} does not exist yet: migrate_202612181620"),
+    "verify": (rf'\bSET ROLE "{VERIFY_RO}"', f"SELECT to_regrole('{VERIFY_RO}') IS NOT NULL", f"the role {VERIFY_RO} does not exist yet: migrate_202612241900"),
 }
 
 
@@ -111,14 +112,10 @@ def needs(gate, sql):
 
 
 GRID_PROBES = [
-    ("reads the grid registry (migrate_026)", "ok",
-     "SELECT count(*) FROM (SELECT mesh_code FROM grid.cell_500m LIMIT 1) s;"),
-    ("reads the grid crosswalks (migrate_027)", "ok",
-     "SELECT count(*) FROM (SELECT mesh_code FROM grid.crosswalk_substation LIMIT 1) s;"),
-    ("cannot write the grid registry", "denied",
-     "DELETE FROM grid.cell_500m WHERE false;"),
-    ("cannot write a grid crosswalk", "denied",
-     "DELETE FROM grid.crosswalk_substation WHERE false;"),
+    ("reads the grid registry (migrate_026)", "ok", "SELECT count(*) FROM (SELECT mesh_code FROM grid.cell_500m LIMIT 1) s;"),
+    ("reads the grid crosswalks (migrate_027)", "ok", "SELECT count(*) FROM (SELECT mesh_code FROM grid.crosswalk_substation LIMIT 1) s;"),
+    ("cannot write the grid registry", "denied", "DELETE FROM grid.cell_500m WHERE false;"),
+    ("cannot write a grid crosswalk", "denied", "DELETE FROM grid.crosswalk_substation WHERE false;"),
 ]
 
 
@@ -193,15 +190,13 @@ PROBES = {
          "SELECT 1 FROM metadata.raw_ingestion LIMIT 1;"),
     ],
     PLAT: [
-        ("cannot create tables in exp_estimation", "denied",
-         "CREATE TABLE exp_estimation._probe(x int);"),
+        ("cannot create tables in exp_estimation", "denied", "CREATE TABLE exp_estimation._probe(x int);"),
         ("writes an ingested source", "ok",
          "DELETE FROM public_data.area_demand_by_voltage WHERE false;"),
         ("writes measured flows through the partition parent", "ok",
          "DELETE FROM public_data.flow_measured WHERE false;"),
         # the projection's writes are pgdt_projection's (migrate_202612181600); the naming bridge's INSERT goes in the superuser's step after it
-        ("cannot rebuild canonical.demand", "denied",
-         "DELETE FROM canonical.demand WHERE false;"),
+        ("cannot rebuild canonical.demand", "denied", "DELETE FROM canonical.demand WHERE false;"),
         ("cannot write the estimate", "denied",
          "DELETE FROM lab_data.estimated_demand WHERE false;"),
         ("cannot update t2_capture_pct on the run register", "denied",
@@ -216,8 +211,7 @@ PROBES = {
          "DELETE FROM validation.station_key_map WHERE false;"),
         ("creates a scratch table in staging", "ok",
          "CREATE TABLE staging._probe(x int); DROP TABLE staging._probe;"),
-        ("cannot write release", "denied",
-         "DELETE FROM release.v63_run_meta WHERE false;"),
+        ("cannot write release", "denied", "DELETE FROM release.v63_run_meta WHERE false;"),
         ("reads the run registrations", "ok",
          "SELECT count(*) FROM (SELECT 1 FROM lab_data.run_registration LIMIT 1) s;"),
         ("reads the run inputs", "ok",
@@ -266,6 +260,9 @@ PROBES = {
              # a login takes ALTER ROLE ... SET at connection and SET ROLE does not, so its rolconfig is read: 1 / 0 fails when it is not on
              ("its session is read-only", "ok", "SELECT 1 / count(*) FROM pg_roles WHERE rolname = current_user AND 'default_transaction_read_only=on' = ANY(rolconfig);")],
 }
+
+# The nightly tests' login: ops_ro's probes but the extracts' reads (migrate_202612241900): the register, no write, a read-only session
+PROBES[VERIFY_RO] = [p for p in PROBES[OPS_RO] if not p[0].endswith("which a publication extract reads")]
 
 for _role in (EST, PLAT):
     PROBES[_role] = PROBES[_role] + GRID_PROBES

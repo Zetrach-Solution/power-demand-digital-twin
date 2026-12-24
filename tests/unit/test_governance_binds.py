@@ -24,7 +24,7 @@ import check_role_grants as c  # noqa: E402
 import golden  # noqa: E402
 import role_probes as rp  # noqa: E402
 
-from dt.db import sql  # noqa: E402
+from dt.db import bind, sql  # noqa: E402
 from dt.db.client import ESTIMATES_SCHEMA as E  # noqa: E402  named once: the naming registry retires it
 
 EST, PLAT, ENGINE = rp.EST, rp.PLAT, rp.ENGINE
@@ -166,9 +166,10 @@ def test_golden_binds_the_run_prefix_with_the_same_text(monkeypatch):
 def test_direct_grants_bind_the_login_roles_as_one_array():
     old_list = "IN (" + ", ".join(f"'{r}'::regrole" for r in rp.LAYERS) + ")"
     new_list = "= ANY(" + array(rp.LAYERS, "regrole[]") + ")"
-    assert rp.DIRECT_GRANTS_SQL.count(new_list) == 1
+    bound = bind(rp.DIRECT_GRANTS_SQL, [list(rp.LAYERS)])           # a template: check_role_grants binds the logins it finds present
+    assert bound.count(new_list) == 1
     tail = "WHERE x.grantee " + old_list + " AND x.grantee <> o.owner"
-    assert rp.DIRECT_GRANTS_SQL.endswith(tail.replace(old_list, new_list))
+    assert bound.endswith(tail.replace(old_list, new_list))
 
 
 def old_stray(role):
@@ -223,8 +224,8 @@ def test_login_coverage_binds_the_two_agent_roles_with_the_same_text():
 
 
 def test_each_probe_takes_its_role_as_an_identifier_and_is_otherwise_the_same_text():
-    short = {**c.SHORT, ENGINE: "engine", rp.PROJECTION: "projection", rp.OPS_RO: "ops_ro"}   # a role without a SHORT name: its own, without pgdt_
-    roles = (EST, PLAT, ENGINE, rp.PROJECTION, rp.OPS_RO)
+    short = {**c.SHORT, ENGINE: "engine", rp.PROJECTION: "projection", rp.OPS_RO: "ops_ro", rp.VERIFY_RO: "verify_ro"}   # else its own, without pgdt_
+    roles = (EST, PLAT, ENGINE, rp.PROJECTION, rp.OPS_RO, rp.VERIFY_RO)
     old = [(f"{short[role]} {what}", expect, f"SET ROLE {role}; {q}") for role in roles for what, expect, q in rp.PROBES[role]]
     old += [("platform sees a table estimation created", "ok",
              f"SET ROLE {EST}; CREATE TABLE exp_estimation.{rp.PROBE}(x int); RESET ROLE; SET ROLE {PLAT}; SELECT * FROM exp_estimation.{rp.PROBE};"),

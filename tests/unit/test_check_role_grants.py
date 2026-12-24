@@ -34,8 +34,11 @@ from role_probes import (  # noqa: E402
     PLAT,
     PROJECTION,
     READS,
+    VERIFY_RO,
     needs,
 )
+
+from dt.db import bind  # noqa: E402
 
 KV = "host=localhost port=5432 dbname=lab_database user=pgdt_estimation"
 
@@ -199,7 +202,8 @@ def test_the_statement_is_closed_before_rollback(sql):
 
 
 def test_each_login_role_has_the_layer_role_of_decision_0065():
-    assert LAYERS == {PLAT: "pgdt_ingest", CI_RO: "pgdt_read", OPS_RO: "pgdt_read", "dbt_runner": "pgdt_transform", "dbt_dev_runner": "pgdt_transform"}
+    assert LAYERS == {PLAT: "pgdt_ingest", CI_RO: "pgdt_read", OPS_RO: "pgdt_read", VERIFY_RO: "pgdt_read", "dbt_runner": "pgdt_transform",
+                      "dbt_dev_runner": "pgdt_transform"}
     assert EST not in LAYERS                                   # the research lane's role joins no layer role
 
 
@@ -212,7 +216,7 @@ def test_the_transform_logins_and_the_declared_direct_grant_are_the_ones_dbt_gra
 
 
 def test_the_direct_grant_query_reads_schema_relation_column_and_routine_grants_of_the_login_roles_and_leaves_out_what_they_own():
-    sql = DIRECT_GRANTS_SQL
+    sql = bind(DIRECT_GRANTS_SQL, [list(LAYERS)])                       # the checker binds the logins it finds present
     for kind, owner, acl in (("schema", "nspowner", "nspacl"), ("relation", "relowner", "relacl"), ("column", "c.relowner", "a.attacl"),
                              ("routine", "proowner", "proacl")):
         assert re.search(rf"SELECT '{kind} ' \|\| .+, {owner}, {acl}\s", sql), kind
@@ -223,14 +227,18 @@ def test_the_direct_grant_query_reads_schema_relation_column_and_routine_grants_
     assert "string_agg(DISTINCT x.grantee::regrole::text || ':' || o.name, E'\\n')" in sql      # one per line: a routine's name has spaces
 
 
-def _layer_run(member, direct):
-    """A stand-in for the superuser's run(sql): pg_has_role answers from `member`, the direct-grant query with `direct`."""
+def _layer_run(member, direct, logins=tuple(LAYERS)):
+    """A stand-in for the superuser's run(sql): pg_has_role answers from `member`, the direct-grant query of `logins` with `direct`."""
     def run(sql):
         if sql.startswith("SELECT pg_has_role"):
             return member[sql.split("'")[1]]
-        assert sql == DIRECT_GRANTS_SQL + ";"
+        assert sql == bind(DIRECT_GRANTS_SQL, [list(logins)]) + ";"
         return direct
     return run
+
+
+def _cover(run, report, present=None):
+    c.layer_coverage(run, report, present or {gate: True for gate in GATES})
 
 
 def _report():
@@ -244,11 +252,13 @@ DEV = "dbt_dev_runner"
 
 def test_a_login_role_with_its_layer_and_no_direct_grant_passes():
     seen, report = _report()
-    c.layer_coverage(_layer_run(MEMBERS, (0, "")), report)
-    assert len(seen) == 11 and all(ok for ok, _, _ in seen)
+    _cover(_layer_run(MEMBERS, (0, "")), report)
+    assert len(seen) == 13 and all(ok for ok, _, _ in seen)
     assert [what for _, what, _ in seen][4:] == [
         f"{OPS_RO} inherits the privileges of its layer role pgdt_read",
         f"{OPS_RO} holds no direct privilege: all of it comes through pgdt_read",
+        f"{VERIFY_RO} inherits the privileges of its layer role pgdt_read",
+        f"{VERIFY_RO} holds no direct privilege: all of it comes through pgdt_read",
         "dbt_runner inherits the privileges of its layer role pgdt_transform",
         "dbt_runner holds no direct privilege: all of it comes through pgdt_transform",
         f"{DEV} inherits the privileges of its layer role pgdt_transform",
@@ -258,28 +268,28 @@ def test_a_login_role_with_its_layer_and_no_direct_grant_passes():
 
 def test_the_declared_direct_grant_of_the_dev_login_passes():
     seen, report = _report()
-    c.layer_coverage(_layer_run(MEMBERS, (0, f"{DEV}:schema dbt_dev")), report)
-    assert len(seen) == 11 and all(ok for ok, _, _ in seen)
+    _cover(_layer_run(MEMBERS, (0, f"{DEV}:schema dbt_dev")), report)
+    assert len(seen) == 13 and all(ok for ok, _, _ in seen)
 
 
 @pytest.mark.parametrize("grant", ["schema dbt_prod", "relation dbt_dev.some_model", "schema dbt_dev_other", "routine dbt_dev.f(integer)"])
 def test_any_other_direct_grant_on_the_dev_login_fails_and_the_declared_one_is_not_named(grant):
     seen, report = _report()
-    c.layer_coverage(_layer_run(MEMBERS, (0, f"{DEV}:schema dbt_dev\n{DEV}:{grant}")), report)
+    _cover(_layer_run(MEMBERS, (0, f"{DEV}:schema dbt_dev\n{DEV}:{grant}")), report)
     assert [(what, detail) for ok, what, detail in seen if not ok] == [
         (f"{DEV} holds no direct privilege: all of it comes through pgdt_transform", grant)]
 
 
 def test_the_dev_logins_declared_grant_is_not_admitted_for_the_prod_login():
     seen, report = _report()
-    c.layer_coverage(_layer_run(MEMBERS, (0, "dbt_runner:schema dbt_dev")), report)
+    _cover(_layer_run(MEMBERS, (0, "dbt_runner:schema dbt_dev")), report)
     assert [(what, detail) for ok, what, detail in seen if not ok] == [
         ("dbt_runner holds no direct privilege: all of it comes through pgdt_transform", "schema dbt_dev")]
 
 
 def test_a_direct_grant_left_on_a_login_role_fails_and_is_named_for_that_role_only_whatever_the_object():
     seen, report = _report()
-    c.layer_coverage(_layer_run(MEMBERS,
+    _cover(_layer_run(MEMBERS,
                                 (0, f"{CI_RO}:relation public_data.some_table\n{PLAT}:routine public_data.f(integer, text)\n"
                                     f"{CI_RO}:column metadata.raw_ingestion.status\n{CI_RO}:schema validation")), report)
     failed = [(what, detail) for ok, what, detail in seen if not ok]
@@ -291,15 +301,43 @@ def test_a_direct_grant_left_on_a_login_role_fails_and_is_named_for_that_role_on
 @pytest.mark.parametrize("answer", [(0, "f"), (1, 'ERROR:  role "pgdt_read" does not exist')])
 def test_a_login_role_outside_its_layer_or_a_missing_layer_fails(answer):
     seen, report = _report()
-    c.layer_coverage(_layer_run({**MEMBERS, CI_RO: answer}, (0, "")), report)
+    _cover(_layer_run({**MEMBERS, CI_RO: answer}, (0, "")), report)
     assert [what for ok, what, _ in seen if not ok] == [f"{CI_RO} inherits the privileges of its layer role pgdt_read"]
 
 
 def test_a_direct_grant_query_that_errors_fails_for_every_login_role():
     seen, report = _report()
-    c.layer_coverage(_layer_run(MEMBERS, (1, 'ERROR:  role "dbt_dev_runner" does not exist')), report)
+    _cover(_layer_run(MEMBERS, (1, 'ERROR:  role "dbt_dev_runner" does not exist')), report)
     assert [what for ok, what, _ in seen if not ok] == [f"{role} holds no direct privilege: all of it comes through {layer}"
                                                         for role, layer in LAYERS.items()]
+
+
+def test_without_the_nightly_login_its_layer_rows_are_skipped_left_out_of_the_query_and_nothing_fails(capsys):
+    """migrate_202612241900 is not applied (the development copy): the login is SKIP, by its gate, and the other logins are still checked."""
+    seen, report = _report()
+    others = {role: answer for role, answer in MEMBERS.items() if role != VERIFY_RO}       # pg_has_role on it would err: it is never asked
+    _cover(_layer_run(others, (0, ""), logins=[r for r in LAYERS if r != VERIFY_RO]), report, _present("verify"))
+    assert len(seen) == 11 and all(ok for ok, _, _ in seen) and not [what for _, what, _ in seen if what.startswith(VERIFY_RO)]
+    assert f"  SKIP  {VERIFY_RO} inherits the privileges of its layer role pgdt_read and holds no direct privilege " \
+           f"(the role {VERIFY_RO} does not exist yet: migrate_202612241900)" in capsys.readouterr().out.splitlines()
+    seen, report = _report()
+    assert c.login_coverage(_logins(*(r for r in LAYERS if r != VERIFY_RO), *DIRECT_HOLDERS), report) is True
+    assert all(ok for ok, _, _ in seen)
+
+
+def test_the_nightly_login_without_its_membership_fails():
+    seen, report = _report()
+    _cover(_layer_run({**MEMBERS, VERIFY_RO: (0, "f")}, (0, "")), report)
+    assert [what for ok, what, _ in seen if not ok] == [f"{VERIFY_RO} inherits the privileges of its layer role pgdt_read"]
+
+
+def test_only_a_gated_login_is_skipped_and_an_ungated_one_that_is_missing_still_fails():
+    seen, report = _report()
+    _cover(_layer_run({**MEMBERS, PLAT: (1, f'ERROR:  role "{PLAT}" does not exist')}, (0, ""), logins=[r for r in LAYERS if r not in (OPS_RO, VERIFY_RO)]), report,
+           _present(*GATES))
+    skipped = {role for role in {**LAYERS, **DIRECT_READS} if not any(what.startswith(role + " ") for _, what, _ in seen)}
+    assert skipped == {OPS_RO, VERIFY_RO, PROJECTION}                                    # the logins a gate names, and no other
+    assert [what for ok, what, _ in seen if not ok] == [f"{PLAT} inherits the privileges of its layer role pgdt_ingest"]
 
 
 # ---- every login role of the cluster: a layer member or a declared direct holder (#479) -----------------------------------------------
@@ -408,6 +446,16 @@ def test_the_read_logins_probes_alone_are_skipped_while_its_role_is_absent_and_n
     reasons = {what: c.skip_reason(sql, _present("ops")) for what, _, sql in c.PROBES}
     assert {what for what, why in reasons.items() if why} == mine
     assert set(filter(None, reasons.values())) == {f"the role {OPS_RO} does not exist yet: migrate_202612181620"}
+
+
+def test_the_nightly_logins_probes_alone_are_skipped_while_its_role_is_absent_and_named_as_verify_ro():
+    """migrate_202612241900 creates pgdt_verify_ro: until then its probes are skipped through the gate, loudly, and no other probe is."""
+    mine = {what for what, _, sql in c.PROBES if sql.startswith(c.as_role(VERIFY_RO, ""))}
+    assert mine and all(what.startswith("verify_ro ") for what in mine) and len(mine) == len(c.ROLE_PROBES[VERIFY_RO])
+    reasons = {what: c.skip_reason(sql, _present("verify")) for what, _, sql in c.PROBES}
+    assert {what for what, why in reasons.items() if why} == mine
+    assert set(filter(None, reasons.values())) == {f"the role {VERIFY_RO} does not exist yet: migrate_202612241900"}
+    assert not any(c.skip_reason(sql, _present()) for _, _, sql in c.PROBES)
 
 
 CALIB_REASON = ("migrate_202612181410 is not applied yet: validation.v_tepco_truth_key does not exist, "

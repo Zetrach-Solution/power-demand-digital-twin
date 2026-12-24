@@ -118,11 +118,16 @@ def hidden_rows(run, role, schemas):
     return bad, len(tables)
 
 
-def layer_coverage(run, report):
+def layer_coverage(run, report, present):
     """Decision 0065 (db/migrate_078, 082): each login of LAYERS inherits its layer role and holds directly on a schema, relation, column or routine
-    only its DECLARED_DIRECT; each of DIRECT_READS inherits its read layer. `run(sql)` runs as the superuser; a missing role fails."""
-    rc_direct, direct = run(DIRECT_GRANTS_SQL + ";")
+    only its DECLARED_DIRECT; each of DIRECT_READS inherits its read layer. `run(sql)` runs as the superuser; a missing role fails, but for a
+    login whose gate of GATES is false in `present` (gate -> bool, skip_reason's): its rows are SKIP, and it leaves the direct-grant query."""
+    skip = {role: why for role in {**LAYERS, **DIRECT_READS} if (why := skip_reason(as_role(role, ""), present))}
+    rc_direct, direct = run(_db.bind(DIRECT_GRANTS_SQL, [[role for role in LAYERS if role not in skip]]) + ";")
     for role, layer in {**LAYERS, **DIRECT_READS}.items():
+        if role in skip:
+            print(f"  SKIP  {role} inherits the privileges of its layer role {layer} and holds no direct privilege ({skip[role]})")
+            continue
         rc, out = run(f"SELECT pg_has_role('{role}', '{layer}', 'USAGE');")
         report(rc == 0 and out == "t", f"{role} inherits the privileges of its layer role {layer}", "" if rc == 0 and out == "t" else out[:160])
         mine = (o.split(":", 1)[1] for o in sorted(direct.splitlines()) if o.startswith(role + ":"))
@@ -324,10 +329,8 @@ def superuser_main(container):
           AND a.privilege_type IN ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE');""")
     report(rc == 0 and out == "", "no lab_data view grants a write privilege beyond its owner "
            "(IWA-100; a migration that creates a view must revoke them, as migrate_024 does)", out[:300])
-    layer_coverage(run, report)
-
-    present = {gate: run(q) for gate, (_, q, _) in GATES.items()}
-    present = {gate: rc == 0 and out.strip() == "t" for gate, (rc, out) in present.items()}
+    present = {gate: rc == 0 and out.strip() == "t" for gate, (rc, out) in ((gate, run(q)) for gate, (_, q, _) in GATES.items())}
+    layer_coverage(run, report, present)
 
     print("=== row visibility (row-level security, IWA-86)")
     for role in (EST, PLAT, ENGINE):
