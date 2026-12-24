@@ -299,6 +299,11 @@ def test_a_rollback_without_a_reason_a_snapshot_or_with_a_malformed_reason_write
     assert db.scripts == [] and db.writes == [] and db.sealed
 
 
+def test_the_reason_allowlist_still_refuses_a_quote_before_anything_is_bound():
+    with pytest.raises(SystemExit, match="the reason must be"):
+        seal_run.history_insert("r1", "rollback", "the Lead's GO, recorded on #345")
+
+
 def test_sealing_a_run_that_was_reopened_needs_a_reason_and_records_it_with_the_seal(env, snapshots):
     before, _ = snapshots
     before.write_text(json.dumps(tiny_snapshot()), encoding="utf-8")
