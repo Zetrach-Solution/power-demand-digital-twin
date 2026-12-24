@@ -166,7 +166,7 @@ jobs:
           set -euo pipefail
           files="$(npx tsc -p tsconfig.build.json --listFilesOnly)"
           outside="$(grep -v '/node_modules/' <<<"$files" | grep -Ev "^${GITHUB_WORKSPACE}/(web|docs/product/copy|dt|db/pub)/" || true)"
-          [ -z "$outside" ] || { sed 's/^/::error::outside the web image build context: /' <<<"$outside"; exit 1; }
+          [ -z "$outside" ] || { p='::error::outside the web image build context: '; printf '%s\n' "$p${outside//$'\n'/$'\n'$p}"; exit 1; }
 
       - name: lint
         run: npm run lint
