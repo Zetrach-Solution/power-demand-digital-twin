@@ -1935,13 +1935,29 @@ sources:
   # four, tables of metadata in sources.yml (#1542).
   - name: raw_data
     schema: raw_data
-    description: "Catalogued relations of raw_data that dbt does not read: the one the catalogue has a row for, an evaluation_only relation, declared for the catalogue alone. dbt holds nothing on raw_data (dbt/grants.yml, no_access)."
+    description: "The raw intake tables of raw_data, as loaded, that dbt does not read: declared for the catalogue and contract C43 alone, evaluation_only where they hold measured values. dbt holds nothing on raw_data (dbt/grants.yml, no_access)."
     meta: {catalogue_only: true}
     tables:
+      - name: estat_econ_census
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: null, source: "not recorded"}
+        description: "e-Stat's Economic Census on the mesh: the raw intake, one value per mesh, category and area. No code in the repository reads or writes it."
+      - name: estat_mesh_pop
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: null, source: "not recorded"}
+        description: "e-Stat's population census on the mesh: the raw intake, one value per mesh, category and area. No code in the repository reads or writes it."
+      - name: kyudenflow_tr
+        config:
+          meta: {sensitivity: "public", usage: "evaluation_only", owner: "platform", update_freq: null, source: "not recorded"}
+        description: "Kyushu Electric Power Transmission and Distribution's measured hourly flows by transformer: the raw intake, in long form. No code in the repository reads or writes it."
       - name: occto_area_demand
         config:
           meta: {sensitivity: "public", usage: "evaluation_only", owner: "platform", update_freq: null, source: "migrate_028"}
         description: "OCCTO area demand: the intake table as loaded (examiner statistics)."
+      - name: tepcoflow
+        config:
+          meta: {sensitivity: "public", usage: "evaluation_only", owner: "platform", update_freq: null, source: "not recorded"}
+        description: "TEPCO Power Grid's measured hourly flows by station and circuit: the raw intake, in long form. No code in the repository reads or writes it."
   - name: release
     schema: release
     description: "Catalogued relations of release that dbt does not read: declared for the catalogue and contract C43 alone."
@@ -1961,7 +1977,7 @@ sources:
         description: "publication surface: served to sponsors via release"
   - name: staging
     schema: staging
-    description: "Catalogued relations of staging that dbt does not read: dlt's staging copies of the tables its loaders write into public_data, each catalogued with usage source by the migration that created it. Declared for the catalogue alone; C43 leaves a source relation out, and dbt holds no grant on any of them (dbt/grants.yml)."
+    description: "Relations of staging that dbt does not read: dlt's staging copies of the tables its loaders write into public_data, each catalogued with usage source by the migration that created it, and the feed-in-tariff crosswalk fit_city_xwalk, which dbt reads only through the view canonical.v_fit_city_xwalk. Declared for the catalogue and contract C43 alone; dbt holds no grant on any of them (dbt/grants.yml)."
     meta: {catalogue_only: true}
     tables:
       - name: _dlt_version
@@ -2020,6 +2036,19 @@ sources:
         config:
           meta: {sensitivity: "public", usage: "source", owner: "platform", update_freq: null, source: "migrate_202612162200"}
         description: "dlt's staging copy of public_data.estat_pop_census_2020_mesh500_labour_commuting. dbt never reads it."
+      - name: fit_city_xwalk
+        config:
+          meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: null, source: "not recorded"}
+        description: "The pinned crosswalk from a feed-in-tariff sheet's municipality name to the city, with no generator (IWA-94): dbt reads it only through canonical.v_fit_city_xwalk."
+        columns:
+          - name: fit_name
+            description: "The municipality name as the feed-in-tariff sheet writes it."
+          - name: pref_name
+            description: "The prefecture's name."
+          - name: city_name
+            description: "The city's name."
+          - name: rule
+            description: "How the sheet name was matched to the city: 1 and 2 are the two matching rules of the crosswalk's maker, 9 a manual assignment."
       - name: ksj_institution_type
         config:
           meta: {sensitivity: "public", usage: "source", owner: "platform", update_freq: null, source: "migrate_202612161200"}
