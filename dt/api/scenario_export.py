@@ -570,7 +570,8 @@ def _projects(copy: Mapping[str, str], spec: Mapping[str, Any]) -> list[tuple[st
             projects.append(
                 (f"dispatch{i}", f"{sle.fill(copy['What-if, dispatch'])}: {sle.fill(copy[mode])}")
             )
-            if m.get("dispatch") == "arbitrage":  # the price curve is the member's own (#2048), never one the project serves
+            # The price curve is the member's own (#2048), never one the project serves.
+            if m.get("dispatch") == "arbitrage":
                 projects.append((f"price{i}", sle.fill(copy[PRICE_CURVE])))
     return projects
 

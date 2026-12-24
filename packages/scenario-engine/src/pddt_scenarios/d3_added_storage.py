@@ -67,6 +67,7 @@ from dataclasses import replace
 from typing import Annotated, Literal, Self
 
 import numpy as np
+import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from pddt_scenarios.base_case import BaseCase, Delta, Series, apply_delta, flow_kpis
@@ -405,7 +406,7 @@ def arbitrage_plan(frame: BaseCase, spec: AddStorage) -> Series:
     return plan.reshape(-1)
 
 
-def _trimmed(room: Series, past: Callable[[Series], Series]) -> Series:
+def _trimmed(room: Series, past: Callable[[Series], npt.NDArray[np.bool_]]) -> Series:
     """`room` with each value whose flow `past` finds beyond the margin trimmed by its last digit until none is, as in `peak_shave`."""
     over = past(room) & (room > 0)
     while over.any():
