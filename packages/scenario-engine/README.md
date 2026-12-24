@@ -99,7 +99,8 @@ Each table carries fixed Iceberg field ids and a `comment` property naming decis
 - `register(catalog, spec, org, parent=None)` registers a spec under its hash and returns the hash; a hash already there is returned and
   nothing is written. A parent must be registered first.
 - `write_result(catalog, version, run, deltas)` appends one run's deltas of a registered version and returns the hourly table's new
-  snapshot id. A station is written once per run.
+  snapshot id. A station is written once per run. The hourly rows are written `STATION_BATCH` stations at a time, as data files of one
+  fast append in one transaction, so a run is one snapshot and its rows are never all in memory at once.
 - `read_result(catalog, version, run, snapshot_id=None)` reads them back as `Delta`s, at the current snapshot or at an earlier one.
 
 Iceberg commits one table at a time, so `write_result` appends the KPIs first and names the KPI snapshot in the hourly snapshot's
