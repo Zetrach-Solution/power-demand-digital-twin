@@ -20,12 +20,14 @@ import {
   type Status,
   windowRange,
 } from "@/lib/stationGrid";
+import { queryState, type QueryState } from "@/lib/queryState";
 import { returnFocusTo } from "@/lib/returnFocus";
 import { useModal } from "@/lib/useModal";
 import { longDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { nf } from "@/lib/time";
 import { PlaceName } from "@/components/PlaceName";
+import { PanelSkeleton, Skeleton } from "@/components/Skeleton";
 import { StationExport } from "@/components/StationExport";
 import { HeadroomDisplayRegion } from "@/regions/headroom/HeadroomDisplay";
 import { useBand } from "@/shell/band";
@@ -49,9 +51,15 @@ export default function DataModule() {
   const { t, i18n } = useTranslation("workbench-controls");
   const lang = i18n.language as Lang;
   const has = (k: string) => i18n.exists(k, { ns: "workbench-controls" });
-  const bundle = useBundle().data;
-  const load = useHeadroomMap("load").data;
-  const generation = useHeadroomMap("reverse").data;
+  const { t: ts } = useTranslation("shell");
+  // Each query's state (#2157): a bundle or a headroom map still loading, or one that failed, is never drawn as "nothing" or as "no value".
+  const bundleQuery = useBundle();
+  const bundle = bundleQuery.data;
+  const loadQuery = useHeadroomMap("load");
+  const generationQuery = useHeadroomMap("reverse");
+  const load = loadQuery.data;
+  const generation = generationQuery.data;
+  const sides = { load: queryState(loadQuery), generation: queryState(generationQuery) };
   const share = useReachedShare();
   // The card's full caveat, as a visible line above the grid: one source for both.
   const { t: th } = useTranslation("headroom");
@@ -89,7 +97,29 @@ export default function DataModule() {
   const setTicked = (s: ReadonlySet<string>) => useGrid.getState().setTicked([...s]);
   const navigate = useNavigate();
   const [sheet, setSheet] = useState<"filters" | "sort" | null>(null);
-  if (!bundle || !has("Grid, heading")) return null;
+  if (!has("Grid, heading")) return null;
+  if (!bundle) {
+    const failed = queryState(bundleQuery) === "error";
+    return (
+      <div className="flex min-h-0 flex-1 flex-col" data-testid="data-module">
+        <DataTabs />
+        <div {...dataPanel("register")} aria-busy={failed ? undefined : "true"} className="p-4 md:p-6">
+          {failed ? (
+            <p role="alert" className="text-sm" data-testid="grid-could-not-load">
+              {ts("Shell, load failed")}
+            </p>
+          ) : (
+            <PanelSkeleton />
+          )}
+        </div>
+      </div>
+    );
+  }
+  // A filter on the reverse-flow side, or an order by a headroom side, while that side's map is unsettled: the list is replaced by the busy shape or the alert, never sorted on nothing.
+  const sortSide = sort?.column === "load" || sort?.column === "generation" ? sides[sort.column] : "value";
+  const blocking = [state.status ? sides.generation : "value", sortSide];
+  const blocked = blocking.includes("error") ? "error" : blocking.includes("pending") ? "pending" : null;
+  const headroomFailed = sides.load === "error" || sides.generation === "error";
   const areaName = (a: string) => bundle.areaNames[a]?.[lang] ?? a;
   const built = bundle.opening.asOf ? longDate(bundle.opening.asOf, lang) : undefined;
   // The municipalities offered are those of the chosen areas (every area's when none is chosen): one of another area would only give an empty list.
@@ -233,7 +263,7 @@ export default function DataModule() {
             ))}
           </div>
         )}
-        {counts && orderServed && (
+        {counts && orderServed && !blocked && (
           <div className="text-xs text-mute" data-testid="grid-order-lines">
             <p data-testid="grid-order-key">{t("Grid, order, headroom, key")}</p>
             <p data-testid="grid-order-count">
@@ -248,7 +278,7 @@ export default function DataModule() {
             </p>
           </div>
         )}
-        {has("Grid, count") && built && (
+        {has("Grid, count") && built && !blocked && (
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-xs text-mute" data-testid="grid-count">
               {t("Grid, count", { shown: nf0(shown.length, lang), total: nf0(rows.length, lang), date: built })}
@@ -281,7 +311,14 @@ export default function DataModule() {
             {th("Headroom, caveat, member, lead")}
           </p>
         )}
-        {shown.length === 0 && rows.length > 0 ? (
+        {headroomFailed && (
+          <p role="alert" className="text-sm" data-testid="grid-headroom-could-not-load">
+            {ts("Shell, load failed")}
+          </p>
+        )}
+        {blocked === "pending" ? (
+          <PanelSkeleton />
+        ) : blocked === "error" ? null : shown.length === 0 && rows.length > 0 ? (
           <div className="space-y-2" data-testid="grid-empty">
             {has("Grid, empty") && <p className="text-sm">{t("Grid, empty", { filters: filterLabels.join(", ") })}</p>}
             {has("Grid, empty, clear") && (
@@ -315,10 +352,12 @@ export default function DataModule() {
                 setTicked={setTicked}
                 showOnMap={showOnMap}
                 active={drawer}
+                sides={sides}
               />
             </div>
             <CardList
               rows={shown}
+              sides={sides}
               lang={lang}
               t={t}
               has={has}
@@ -432,10 +471,21 @@ const columnLabel = (c: SortColumn, t: T): string => {
   }
 };
 
+/** Each headroom side's map state: a cell of a side still loading is a skeleton, of a side that failed is empty (the page's one alert line says why), never "no value". */
+type Sides = Record<"load" | "generation", QueryState>;
+
 /** A headroom value with its unit, or the hatched no-value state (the legend's own row, so the grid and the map say it the same way). */
-function valueText(v: number | undefined, lang: Lang, t: T) {
+function valueText(v: number | undefined, lang: Lang, t: T, side: QueryState): ReactNode {
+  if (side === "pending") return <CellLoading />;
+  if (side === "error") return "";
   return v === undefined ? t("Legend, no value") : nf(v, lang, 1, true);
 }
+
+const CellLoading = () => (
+  <span className="inline-block align-middle" data-testid="grid-value-loading">
+    <Skeleton className="h-3 w-12" />
+  </span>
+);
 
 /**
  * A filter's popover: a disclosure that closes on Escape (focus returns to its button), on a click or a focus outside it (so it never stays open over the grid when a row opens
@@ -611,8 +661,10 @@ export function Table({
   setTicked,
   showOnMap,
   active,
+  sides,
 }: {
   rows: Row[];
+  sides: Sides;
   total: number;
   lang: Lang;
   t: T;
@@ -784,10 +836,10 @@ export function Table({
                 {r.unit.operatingCapacityMw !== null ? nf(r.unit.operatingCapacityMw, lang, 1, true) : ""}
               </td>
               <td className="px-3 tabular-nums">
-                <Value v={r.load} lang={lang} t={t} />
+                <Value v={r.load} lang={lang} t={t} side={sides.load} />
               </td>
               <td className="px-3 tabular-nums">
-                <Value v={r.generation} lang={lang} t={t} />
+                <Value v={r.generation} lang={lang} t={t} side={sides.generation} />
               </td>
               {has("Grid, column, caveat") && (
                 <td className="px-3 text-xs text-mute">{has("Card, screening") ? t("Card, screening") : ""}</td>
@@ -820,7 +872,9 @@ export function Table({
   );
 }
 
-function Value({ v, lang, t }: { v: number | undefined; lang: Lang; t: T }) {
+function Value({ v, lang, t, side }: { v: number | undefined; lang: Lang; t: T; side: QueryState }) {
+  if (side === "pending") return <CellLoading />;
+  if (side === "error") return null;
   if (v !== undefined) return <>{nf(v, lang, 1, true)}</>;
   return (
     <span
@@ -836,6 +890,7 @@ function Value({ v, lang, t }: { v: number | undefined; lang: Lang; t: T }) {
 /** The phone's list: one card per row, windowed by its fixed slot height so the whole register scrolls and only the cards in view are drawn. */
 function CardList({
   rows,
+  sides,
   lang,
   t,
   has,
@@ -846,6 +901,7 @@ function CardList({
   showOnMap,
 }: {
   rows: Row[];
+  sides: Sides;
   lang: Lang;
   t: T;
   has: (k: string) => boolean;
@@ -924,14 +980,14 @@ function CardList({
               <span className="block truncate text-xs">
                 {has("Grid, column, headroom, demand side") && (
                   <>
-                    {t("Grid, column, headroom, demand side")}: {valueText(r.load, lang, t)}
+                    {t("Grid, column, headroom, demand side")}: {valueText(r.load, lang, t, sides.load)}
                   </>
                 )}
               </span>
               <span className="block truncate text-xs">
                 {has("Grid, column, headroom, generation side") && (
                   <>
-                    {t("Grid, column, headroom, generation side")}: {valueText(r.generation, lang, t)}
+                    {t("Grid, column, headroom, generation side")}: {valueText(r.generation, lang, t, sides.generation)}
                   </>
                 )}
               </span>
