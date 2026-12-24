@@ -198,6 +198,8 @@ function SitesChips({
  * Where the first part is an added load or PV, the firm-size order is offered and is the default (#2022). Past STATIONS_MAX rows, the first STATIONS_MAX
  * are shown in the API's order with "Show all", which moves focus to the first row it adds; the rings follow the rows shown. A run at every counted
  * substation of one area names the area in the scope line.
+ * Where the firm-size order is offered, "Colour the map by firm size" (aria-pressed) sets the store's `screeningLayer` from every row of the run (#2034),
+ * which the headroom map draws in place of its fill; "Download GeoJSON" fetches the same file as GeoJSON for a GIS.
  */
 export function ScreenedStations({
   runId,
@@ -251,6 +253,20 @@ export function ScreenedStations({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keysKey, setScreening]);
   useEffect(() => () => setScreening([]), [runId, setScreening]);
+  // The map's firm-size layer (#2034): every row of the run, not only the rows shown, while the toggle is pressed; leaving the run clears it with the rings.
+  const layer = useGrid((s) => s.screeningLayer);
+  const setLayer = useGrid((s) => s.setScreeningLayer);
+  const layerOffered = firmRow !== null && all.length > 1;
+  const toggleLayer = () =>
+    setLayer(
+      layer !== null || !first
+        ? null
+        : {
+            values: Object.fromEntries(all.map((r) => [r.station_id, r.firm_size_kw])),
+            counted: Object.fromEntries(all.map((r) => [r.station_id, r.counted])),
+            part: first,
+          },
+    );
   const fly = useMapCommand((s) => s.fly);
   const fit = useMapCommand((s) => s.fit);
   const showOnMap = () => {
@@ -259,12 +275,13 @@ export function ScreenedStations({
     if (view?.kind === "fly") fly(view.to);
     else if (view) fit(view.box);
   };
-  // The file is the data side's, in the stations route's order for the control's KPI (#1957); the button acted on keeps focus.
-  const save = async () => {
+  // The file is the data side's, in the stations route's order for the control's KPI (#1957), as CSV or GeoJSON for a GIS (#2034); the button acted on
+  // keeps focus.
+  const save = async (format: "csv" | "geojson") => {
     setFailed(false);
     try {
-      const file = await gridData.getScenarioExport(runId, "csv", lang, undefined, order);
-      downloadFile(file.filename, file.text, "text/csv");
+      const file = await gridData.getScenarioExport(runId, format, lang, undefined, order);
+      downloadFile(file.filename, file.text, format === "csv" ? "text/csv" : "application/geo+json");
     } catch {
       setFailed(true);
     }
@@ -365,8 +382,22 @@ export function ScreenedStations({
       )}
       {rows.length > 0 && (
         <div className="flex flex-wrap gap-1">
-          <button type="button" className={button()} onClick={() => void save()} data-testid="whatif-screened-download">
+          <button
+            type="button"
+            className={button()}
+            onClick={() => void save("csv")}
+            data-testid="whatif-screened-download"
+          >
             {t("What-if, sites, download")}
+          </button>
+          <button
+            type="button"
+            className={button()}
+            onClick={() => void save("geojson")}
+            aria-label={t("What-if, sites, download, geojson, name")}
+            data-testid="whatif-screened-geojson"
+          >
+            {t("What-if, sites, download, geojson")}
           </button>
           <button
             type="button"
@@ -377,6 +408,17 @@ export function ScreenedStations({
           >
             {t("What-if, sites, show on map")}
           </button>
+          {layerOffered && (
+            <button
+              type="button"
+              className={button()}
+              aria-pressed={layer !== null}
+              onClick={toggleLayer}
+              data-testid="whatif-screened-firm-layer"
+            >
+              {t("What-if, sites, colour by firm size")}
+            </button>
+          )}
         </div>
       )}
       {failed && (

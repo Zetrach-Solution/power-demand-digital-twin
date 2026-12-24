@@ -83,7 +83,7 @@ describe("the scenario routes over the contract mock", () => {
     ).toEqual(["AREA_A/S01", "AREA_A/S02"]);
   });
 
-  it("gives a multi-site screening as one file in the stations route's order for every order, CSV only", async () => {
+  it("gives a multi-site screening as one file in the stations route's order for every order, as CSV or GeoJSON", async () => {
     const { run_id, spec_hash } = await api.submitScenario(spec(800)); // the run above, succeeded: the list below still reads it newest
     const orders = ["overload_hours", "overload_energy_kwh", "reverse_flow_hours", "curtailed_energy_kwh"] as const;
     for (const order of orders) {
@@ -112,9 +112,17 @@ describe("the scenario routes over the contract mock", () => {
       let n = 0;
       expect(cells.map((c) => c[0])).toEqual(served.map((s) => (s.counted ? String(++n) : "")));
     }
-    const refused = await api
-      .getScenarioExport(run_id, "geojson", "en", undefined, "overload_hours")
-      .catch((e: unknown) => e);
+    // As GeoJSON (#2034): one feature per station in the same order, the firm size a null where the route's is
+    const geo = await api.getScenarioExport(run_id, "geojson", "en", undefined, "firm_size_kw");
+    expect(geo.filename).toMatch(/^pddt_whatif_screening_firm_kw_.*\.geojson$/);
+    const features = (
+      JSON.parse(geo.text) as { features: { properties: { station_key: string; firm_size_kw: number | null } }[] }
+    ).features;
+    const served = (await api.getScenarioStations(run_id, "firm_size_kw")).stations;
+    expect(features.map((f) => [f.properties.station_key, f.properties.firm_size_kw])).toEqual(
+      served.map((s) => [s.station_id, s.firm_size_kw]),
+    );
+    const refused = await api.getScenarioExport(run_id, "csv", "en", run_id, "overload_hours").catch((e: unknown) => e);
     expect((refused as ApiError).status).toBe(400);
   });
 

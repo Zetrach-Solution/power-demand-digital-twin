@@ -88,6 +88,11 @@ export interface GlobalState {
    * run's table ("Substations screened"); a pick keeps it, as the member opens the run's rows one by one. Never in the URL, never part of `stations`.
    */
   screening: string[];
+  /**
+   * The screening's firm-size layer (#2034), while "Colour the map by firm size" is pressed: every row of the run, the first part's firm size and whether
+   * counted by register key, and the first part's kind. The headroom map draws it in place of the headroom fill. Cleared with `screening`; never in the URL.
+   */
+  screeningLayer: { values: Record<string, number | null>; counted: Record<string, boolean>; part: string } | null;
   /** The rows ticked in the station grid, by register key: kept while the person is on the map and comes back to the grid. Not the selection; nothing reads it but the grid. */
   ticked: string[];
   /** A municipality the member picked in the search: its name and its substations' keys, listed in the panel until a station is chosen. */
@@ -145,8 +150,10 @@ export interface Actions {
   setFocus: (key: string) => void;
   /** Send stations to the map to be ringed and fitted to; they are not the selection. */
   show: (keys: string[]) => void;
-  /** The multi-site run's substations, or none. */
+  /** The multi-site run's substations, or none; none also clears the firm-size layer. */
   setScreening: (keys: string[]) => void;
+  /** The screening's firm-size layer, or null for the headroom fill. */
+  setScreeningLayer: (layer: GlobalState["screeningLayer"]) => void;
   setTicked: (keys: string[]) => void;
   setPlace: (place: { name: string; keys: string[] } | null) => void;
   setLayer: (name: keyof Layers, on: boolean) => void;
@@ -184,6 +191,7 @@ export const initialState: GlobalState & ViewState & Bookkeeping = {
   focus: null,
   shown: [],
   screening: [],
+  screeningLayer: null,
   ticked: [],
   place: null,
   year: null,
@@ -259,7 +267,8 @@ export const useGrid = create<GridState>((set) => ({
       return { stations: [...s.stations, key], focus: key, picks: s.picks + 1 };
     }),
   show: (shown) => set({ shown }),
-  setScreening: (screening) => set({ screening }),
+  setScreening: (screening) => set(screening.length === 0 ? { screening, screeningLayer: null } : { screening }),
+  setScreeningLayer: (screeningLayer) => set({ screeningLayer }),
   setTicked: (ticked) => set({ ticked }),
   setFocus: (key) => set((s) => (s.stations.includes(key) ? { focus: key } : {})),
   setLayer: (name, on) => set((s) => ({ layers: { ...s.layers, [name]: on } })),
