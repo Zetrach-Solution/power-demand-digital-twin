@@ -4178,12 +4178,14 @@ is not predicted again; its evaluation run scores the rows the shadow run record
 `@challenger` holds, tagged with the `input_snapshot_sha256` of the folders given, holds every area's file, and every row carries its run id
 and version. The report's line "Challenger's output" names the shadow run, or says "predicted in the evaluation run". The release entry's
 third placeholder names that gate run and its verdict, and no KPI figure. Nothing moves `@champion`.
-The scheduled form, `python -m dt challenger shadow --estimate-run <shadow run> --baseline <baseline run>`, needs nothing else: the truth,
+The scheduled form, `python -m dt challenger shadow --estimate-run <shadow run>` (`estimate_run`'s `score` task, below), needs nothing
+else: `--baseline` defaults to the newest characterization baseline run (refused, exit 2, when none is pinned), the truth,
 substations, key map, set, protocol and dbt's files are the baseline run's evaluation files (above; each digest checked again, and an
 argument given is used as it is), the input snapshot is the shadow run's `input_snapshot_sha256` tag (its scratch folder is gone after
 `record`), and while `@champion` is unset the champion's run is the baseline run (`champion_source=baseline_run`). Once `@champion` is
 set it predicts, so the two-id form is refused (exit 2) unless `--inputs` and `--truth-folder` are given. It tags the shadow run
-`shadow_scored`, `promotion_gate_run_id` and `gate_verdict`, and exits 0 on either verdict.
+`shadow_scored`, `promotion_gate_run_id` and `gate_verdict`, and exits 0 on either verdict. A shadow run whose param `fiscal_year` is
+not the evaluation set's year is refused (exit 2), naming both years.
 
 **A shadow run: `estimate_run`** (decision 0081 point 3, `orchestration/dags/estimate_run.py`, #1328): the generic batch inference DAG
 runs a registered version's image by digest, area by area, with Airflow's Docker provider, as one MLflow run. It needs, as `pgdt-svc`:
@@ -4192,15 +4194,22 @@ the provider pins in Airflow's venv (`bash ~/pgdt/repo/orchestration/wsl/install
 `PGDT_ENGINE_TRUTH_DIR`, the truth folder; `~/.mlflow/credentials` holding the `airflow` account's MLflow login (mounted read-only into the
 container, never passed through Airflow); and what plan needs: the host setting `PGDT_ENGINE_DSN_FILE` (plan runs as `pgdt_engine`, the
 one role the engine input models are granted to, by `pgdt_dbt`'s build of the prod target), a complete input export and a version at
-`substation-load-candidates@challenger`. Unpause it (the next `pgdt_verify`'s `dag_states` reads it back) and trigger it with `model=substation-load`, `alias=challenger` (the default; the
-areas default to all ten). plan opens the MLflow run, `score_area` runs the image once per area, one at a time, `check_outputs` runs
+`substation-load-candidates@challenger`, and a pinned characterization baseline with its files (`dt baseline attach`). Unpause it (the next
+`pgdt_verify`'s `dag_states` reads it back): it then runs after each champion estimate, on the asset `estimates.estimated_demand` that
+`pgdt_pipeline`'s `estimate` task emits (a skipped estimate emits none), with the Params' defaults (`model=substation-load`,
+`alias=challenger`, all ten areas, the newest complete year). A hand trigger takes the same Params. plan opens the MLflow run, `score_area` runs the image once per area, one at a time, `check_outputs` runs
 dbt's tests on the run's files (`dbt build --select tag:estimate_outputs package:elementary --target estimate`, `dbt/models/estimate_outputs/`;
 the DuckDB file `<PGDT_DAG_STATE_DIR>/estimate_run/observability.duckdb` keeps the area totals of past runs and elementary's history, so never
 delete it by hand; a failing test fails the run, and the task's log names the failing test, whose name names the area), and record logs every
 area's `hourly_<AREA>.parquet` and `derived_<AREA>.json` under the run's `hourly/` artifacts, with `outputs.json`, and tags it
 `estimate_outputs=complete`. A run that is not recorded (a task failed, or an area was skipped and so nothing was tested) is tagged
-`failed` and ended by `fail` or `close_skipped`, which then fail, so the DAG run fails and its alert fires. That output stays in MLflow: only `challenger compare --estimate-run` (above)
-reads it, no table is written and the DAG has no outlets.
+`failed` and ended by `fail` or `close_skipped`, which then fail, so the DAG run fails and its alert fires. After record, `score` runs
+`challenger shadow --estimate-run <run>` (above): one gate run against the champion (the baseline run while `@champion` is unset). To
+read it, open the shadow run in MLflow: its tag `gate_verdict` is `passed` or `failed`, `promotion_gate_run_id` names the gate run (its
+`promotion_gate/report.md` is the comparison report) and `shadow_scored` the challenger's evaluation run, with the eight KPIs. A failed
+gate is a result and the task succeeds; a refusal (exit 2) fails the task and the DAG run, whose alert fires; `alias=champion` skips it.
+That output stays in MLflow: only `challenger shadow` and `challenger compare --estimate-run` (above) read it, no table is written, the
+DAG has no outlets and no alias moves.
 
 **The year a shadow run scores** (#1510): the Param `fiscal_year` names it; left empty, plan asks the warehouse once for the newest fiscal
 year in which every rows-required input covers every requested area (`model_inputs.ROWS_REQUIRED`, the export's own rule: the line flows

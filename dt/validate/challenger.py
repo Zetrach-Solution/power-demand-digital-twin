@@ -50,13 +50,14 @@ the same version on other inputs is scored again.
 report (`promotion_gate/comparison.json`, `promotion_gate/report.md`) and the tag `champion_source`, `registry`, or `baseline_run` while
 `@champion` is unset and the champion's run is the baseline run. With `estimate_run_id` (`--estimate-run`), `@challenger` does not
 predict: its evaluation run scores the rows a shadow run of `estimate_run` recorded (`shadow_rows`; the run must be complete, of the
-version `@challenger` holds and on the input snapshot given) and is tagged `estimate_run_id`, which the gate's report names. The verdict is
+version `@challenger` holds, of the evaluation set's fiscal year and on the input snapshot given) and is tagged `estimate_run_id`, which the gate's report names. The verdict is
 the promotion recommendation the release names; nothing here writes `@champion`.
 
 `python -m dt challenger shadow ... --estimate-run <run>` (`shadow_main`, the task callable `dt.validate.challenger:shadow_main`) is that
-comparison as a scheduled task: it records the verdict on the shadow run (`shadow_scored`, `gate_verdict`, `promotion_gate_run_id`) and
-exits 0 on either verdict, 2 when refused and 99 (skipped) for `--alias champion`. `--estimate-run` and `--baseline` are enough: the
-other files are the baseline run's (`characterization.evaluation_files`), the shadow run's tag is the input snapshot, and while
+comparison as the `score` task of `estimate_run` (orchestration/dags/estimate_run.py): it records the verdict on the shadow run
+(`shadow_scored`, `gate_verdict`, `promotion_gate_run_id`) and exits 0 on either verdict, 2 when refused and 99 (skipped) for
+`--alias champion`. `--estimate-run` is enough: the baseline is the newest pinned run (`tracking.baseline_run_id`), the other files are
+the baseline run's (`characterization.evaluation_files`), the shadow run's tag is the input snapshot, and while
 `@champion` is unset the baseline run is the champion's run.
 """
 
@@ -290,16 +291,22 @@ def reusable(client, filters: Mapping[str, str | None]) -> str | None:
 
 
 def shadow_rows(
-    estimate_run_id: str, areas, *, holder: str, version, snapshot: str, client
+    estimate_run_id: str, areas, *, holder: str, version, snapshot: str, fiscal_year: int, client
 ) -> pd.DataFrame:
     """The hourly rows a shadow run of `estimate_run` recorded for `areas` (its artifacts `hourly/hourly_<AREA>.parquet`). ValueError
-    unless the run is `estimate_outputs=complete`, of `holder` version `version`, on the input snapshot `snapshot`, holds every area's
-    file, and every row carries the run's id and that version."""
+    unless the run is `estimate_outputs=complete`, of `holder` version `version`, on the input snapshot `snapshot`, of the param
+    `fiscal_year` the evaluation set's year `fiscal_year`, holds every area's file, and every row carries the run's id and that version."""
     from mlflow.artifacts import download_artifacts
 
     from dt.registry import estimate_job as J
 
-    tags = client.get_run(estimate_run_id).data.tags
+    data = client.get_run(estimate_run_id).data
+    tags = data.tags
+    if data.params.get("fiscal_year") != str(fiscal_year):
+        raise ValueError(
+            f"shadow run {estimate_run_id} scored FY{data.params.get('fiscal_year')}, "
+            f"the evaluation set is FY{fiscal_year}"
+        )
     want = {
         J.OUTPUTS_TAG: J.COMPLETE,
         MODEL_NAME_TAG: holder,
@@ -410,6 +417,7 @@ def score(
             holder=key[MODEL_NAME_TAG],
             version=version,
             snapshot=key[INPUT_SNAPSHOT_TAG],
+            fiscal_year=fiscal_year_of(truth.index),
             client=client,
         )
         if estimate_run_id
@@ -605,7 +613,7 @@ FROM_BASELINE = ("truth", "substations", "evaluation_set", "protocol", "manifest
 
 def _arguments(ap: argparse.ArgumentParser, required: bool = True) -> None:
     """The arguments the onboarding and `compare` share: the engine's folders, the evaluation set and its truth, the protocol, dbt's
-    artifacts and the baseline run. With `required=False`, every one but `--baseline` may be left out."""
+    artifacts and the baseline run. With `required=False`, every one may be left out."""
     ap.add_argument(
         "--inputs", required=required, help="the engine's input folder (dt model-inputs export)"
     )
@@ -633,7 +641,12 @@ def _arguments(ap: argparse.ArgumentParser, required: bool = True) -> None:
     ap.add_argument(
         "--run-results", required=required, help="dbt's run results (dbt/target/run_results.json)"
     )
-    ap.add_argument("--baseline", required=True, help="the characterization baseline's run id")
+    ap.add_argument(
+        "--baseline",
+        required=required,
+        help="the characterization baseline's run id"
+        + ("" if required else " (default: the newest pinned)"),
+    )
 
 
 def _from_baseline(a, dest, client) -> None:
@@ -722,7 +735,8 @@ def shadow_main(argv=None):
     """`python -m dt challenger shadow`, the task callable `dt.validate.challenger:shadow_main` (#1431): score a complete shadow run of
     @challenger on the evaluation set and record the verdict on the shadow run (MLflow tags), never acting on it.
 
-    Arguments: `--estimate-run` (the shadow run) and `--baseline` (the characterization baseline's run), both required; `--alias` (the
+    Arguments: `--estimate-run` (the shadow run), required; `--baseline` (the characterization baseline's run), by default the newest
+    pinned one (`tracking.baseline_run_id`, refused when none is); `--alias` (the
     alias the shadow run served, `challenger` by default); and, each optional, `compare`'s others. The truth, the substations, the key
     map, the set, the protocol and dbt's artifacts left out are the baseline run's evaluation files (`characterization.evaluation_files`,
     which `pin` or `baseline attach` logged); one given is used as it is. Without `--inputs` and `--truth-folder` the shadow run's own
@@ -744,6 +758,8 @@ def shadow_main(argv=None):
     a = ap.parse_args(argv)
     from mlflow.exceptions import MlflowException
 
+    from dt.registry import tracking
+
     if a.alias == R.CHAMPION:
         print(f"challenger shadow skipped: @{R.CHAMPION} serves, it has no shadow run to score")
         return 99
@@ -756,6 +772,8 @@ def shadow_main(argv=None):
                 f"gate run {tags.get(R.GATE_RUN_TAG)}: {tags[GATE_VERDICT_TAG]}"
             )
             return 0
+        # the newest pinned baseline, the one a production run copies its KPIs from
+        a.baseline = a.baseline or tracking.baseline_run_id()
         with tempfile.TemporaryDirectory(prefix="shadow_evaluation_") as tmp:
             _from_baseline(a, tmp, client)
             kwargs = _common(a)
@@ -768,7 +786,7 @@ def shadow_main(argv=None):
                 client=client,
                 **kwargs,
             )
-    except (ValueError, MlflowException) as exc:
+    except (ValueError, MlflowException, tracking.MissingField) as exc:
         print(f"challenger shadow refused: {exc}", file=sys.stderr)
         return 2
     client.set_tag(a.estimate_run, SHADOW_SCORED_TAG, result.challenger_run_id)
