@@ -196,57 +196,55 @@ def closing(task_id, trigger_rule):
     )
 
 
-with (
-    DAG(
-        dag_id=DAG_ID,
-        description="Run a registered model version's image by digest, area by area, as one shadow run whose output only MLflow holds",
-        schedule=pgdt_loaders.assets(Asset, CHAMPION_ESTIMATE),  # the champion's trigger (decision 0080 point 2)
-        start_date=pendulum.datetime(2026, 12, 21, tz="Asia/Tokyo"),
-        catchup=False,
-        max_active_runs=1,  # the scratch folder is the DAG's alone
-        params={
-            "model": Param(
-                "substation-load",
-                type="string",
-                enum=list(MODELS),
-                title="model",
-                description="The registered model whose version runs.",
-            ),
-            "alias": Param(
-                "challenger",
-                type="string",
-                enum=["challenger", "champion"],
-                title="alias",
-                description="The alias whose version runs, resolved once by plan.",
-            ),
-            "areas": Param(
-                list(AREAS),
-                type="array",
-                items={"type": "string", "enum": list(AREAS)},
-                minItems=1,
-                uniqueItems=True,
-                title="areas",
-                description="The areas to score, one at a time.",
-            ),
-            "kpi_run": Param(
-                "",
-                type="string",
-                pattern="^[0-9a-f]*$",
-                title="KPI run",
-                description="The evaluation run whose KPIs the run records; empty: the version's newest.",
-            ),
-            "fiscal_year": Param(
-                None,
-                type=["null", "integer"],
-                title="fiscal year",
-                description="The fiscal year to score; empty: the newest in which every rows-required input covers every requested area.",
-            ),
-        },
-        default_args={"owner": OWNER},
-        tags=["pgdt", "model"],
-        doc_md=__doc__,
-    ) as dag
-):
+with DAG(
+    dag_id=DAG_ID,
+    description="Run a registered model version's image by digest, area by area, as one shadow run whose output only MLflow holds",
+    schedule=pgdt_loaders.assets(Asset, CHAMPION_ESTIMATE),  # the champion's trigger (0080.2)
+    start_date=pendulum.datetime(2026, 12, 21, tz="Asia/Tokyo"),
+    catchup=False,
+    max_active_runs=1,  # the scratch folder is the DAG's alone
+    params={
+        "model": Param(
+            "substation-load",
+            type="string",
+            enum=list(MODELS),
+            title="model",
+            description="The registered model whose version runs.",
+        ),
+        "alias": Param(
+            "challenger",
+            type="string",
+            enum=["challenger", "champion"],
+            title="alias",
+            description="The alias whose version runs, resolved once by plan.",
+        ),
+        "areas": Param(
+            list(AREAS),
+            type="array",
+            items={"type": "string", "enum": list(AREAS)},
+            minItems=1,
+            uniqueItems=True,
+            title="areas",
+            description="The areas to score, one at a time.",
+        ),
+        "kpi_run": Param(
+            "",
+            type="string",
+            pattern="^[0-9a-f]*$",
+            title="KPI run",
+            description="The evaluation run whose KPIs the run records; empty: the version's newest.",
+        ),
+        "fiscal_year": Param(
+            None,
+            type=["null", "integer"],
+            title="fiscal year",
+            description="The fiscal year to score; empty: the newest in which every rows-required input covers every requested area.",
+        ),
+    },
+    default_args={"owner": OWNER},
+    tags=["pgdt", "model"],
+    doc_md=__doc__,
+) as dag:
     plan = BashOperator(
         **{
             **pinned_task("plan", f"{JOB}:plan_main", MINUTES["plan"], env=PLAN_ENV),
