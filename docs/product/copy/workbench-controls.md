@@ -546,7 +546,7 @@ Monitoring reads it.
 | Legend mark, firm size, no value | Not counted, or no firm size |
 | Map, step, firm size | Firm size: {value} |
 | Legend, revenue | Trading revenue of the first store in this run, on your own price curve (yen) |
-| Legend mark, revenue, no value | Not counted, or no trading revenue above zero |
+| Legend mark, revenue, no value | Not counted, no trading revenue, or a revenue below zero |
 | Map, step, revenue | Trading revenue: {value} |
 | Legend, method link | How to read this map |
 | Legend, ramp title, headroom | Headroom in at least {share}% of hours (MW) |
@@ -569,7 +569,7 @@ JA UI copy:
 | Legend mark, firm size, no value | 集計対象外、またはファーム容量なし |
 | Map, step, firm size | ファーム容量:{value} |
 | Legend, revenue | この試算での1つ目の蓄電池の売買収益(利用者自身の価格カーブによる、円) |
-| Legend mark, revenue, no value | 集計対象外、または売買収益がゼロ以下 |
+| Legend mark, revenue, no value | 集計対象外、売買収益なし、または売買収益がマイナス |
 | Map, step, revenue | 売買収益:{value} |
 | Legend, method link | この地図の読み方 |
 | Legend, ramp title, headroom | 時間の{share}%以上で確保される余地(MW) |
