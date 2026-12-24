@@ -10,15 +10,17 @@
 # is refused. A run that made no commit (no bundle, or `no_commit` in result.json) publishes nothing: this job comments on the issue as the
 # agents App (fixed text with the run's link, nothing the model wrote), removes `agent:work` and fails (issue #756). Commits that no longer
 # apply to main as it is now send the issue back to the queue once (#1333), so the dispatcher runs it again on the current main; a second such
-# refusal adds `needs-human`. A private key block and the value of
-# CLAUDE_CODE_OAUTH_TOKEN are refused here; any other secret is left to GitHub's push protection, which is on for this repository. A reusable
+# refusal adds `needs-human`. A run whose model job ran and then failed, was cancelled or timed out (#1924: the job's 60-minute limit cancels
+# it, and no later step of that job runs, so only a run that follows the completed one can report it) publishes nothing; the same step queues
+# its issue again once, with a marker of its own, then adds `needs-human`, so no issue keeps `agent:work` with no run behind it. A private
+# key block and the value of CLAUDE_CODE_OAUTH_TOKEN are refused here; any other secret is left to GitHub's push protection, which is on for this repository. A reusable
 # workflow called from those runs did not receive the environment's secret (#729); a top-level job does. A run of claude_db.yml starts this
 # workflow only because the agents App dispatched it (claude.yml's `database`): the completion of a run that a GITHUB_TOKEN started starts no workflow.
 
 name: claude publish
 
 on:
-  workflow_run:  # zizmor: ignore[dangerous-triggers] main's copy; publishes only a successful main run of this repository, its artifact read as data
+  workflow_run:  # zizmor: ignore[dangerous-triggers] main's copy; publishes only a successful main run of this repository, its artifact read as data; reports a stopped one
     workflows: [claude, "claude (database)"]   # the `name:` of claude.yml and of claude_db.yml
     types: [completed]
 
@@ -26,10 +28,11 @@ permissions: {}
 
 jobs:
   publish:
-    # Only after a run that succeeded, of this repository's main: the environment's deployment branches are main only, and this run's own ref
-    # is always main, so the clause keeps out a run of a branch's edited copy of either workflow.
+    # Only after a run of this repository's main: the environment's deployment branches are main only, and this run's own ref is always main,
+    # so the clause keeps out a run of a branch's edited copy of either workflow. Only a run that succeeded publishes (the step `artifact`
+    # finds its artifact on success alone); one that failed, was cancelled or timed out can only be reported.
     if: >-
-      github.event.workflow_run.conclusion == 'success' &&
+      contains(fromJSON('["success", "failure", "cancelled", "timed_out"]'), github.event.workflow_run.conclusion) &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.head_branch == github.event.repository.default_branch
     runs-on: ubuntu-latest
@@ -42,15 +45,45 @@ jobs:
     env:
       RUN: ${{ github.event.workflow_run.id }}
     steps:
-      - name: the triggering run's artifact, if it made one (none when no agent job ran, as for claude.yml's dispatch to claude_db.yml)
+      # `found`: a run that succeeded made the artifact (none when no agent job ran, as for claude.yml's dispatch to claude_db.yml). `stopped`:
+      # a run that did not succeed, whose model job had a runner and failed, was cancelled (its time limit, or by hand) or timed out; `how` and
+      # `minutes` are GitHub's record of that job, never anything the model wrote. A model job cancelled while it waited in the issue's
+      # concurrency group never had a runner, and the run that replaced it is on its way: nothing to report. The model's job, picked by its
+      # name, is written to model_job.json for the dating of admit's record below.
+      - name: the triggering run's artifact if it succeeded, or whether its model job stopped early
         id: artifact
         env:
           GH_TOKEN: ${{ github.token }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          WF_PATH: ${{ github.event.workflow_run.path }}
+          AGENT_JOB: agent                                          # claude.yml's job `agent`, which has no name of its own
+          DB_JOB_PREFIX: "agent job: the model's work on issue #"   # claude_db.yml's job `work` (scaler.py's AGENT_WORK_JOB_PREFIX), then the number
         run: |
           set -euo pipefail
-          n="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN}/artifacts?name=agent-${RUN}" --jq '[.artifacts[] | select(.expired | not)] | length')"
-          if [ "$n" -gt 0 ]; then echo "found=true" >> "$GITHUB_OUTPUT"
-          else echo "run ${RUN} made no artifact agent-${RUN}: nothing to publish"; echo "found=false" >> "$GITHUB_OUTPUT"; fi
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN}/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+          # shellcheck disable=SC2016 # $a and $p are jq variables, not the shell's
+          case "${WF_PATH%%@*}" in
+            .github/workflows/claude.yml) sel='.name == $a' ;;
+            .github/workflows/claude_db.yml) sel='(.name | startswith($p)) and (.name[($p | length):] | test("^[0-9]+$"))' ;;
+            *) echo "::error::run ${RUN} is of ${WF_PATH}, not claude.yml or claude_db.yml"; exit 1 ;;
+          esac
+          jq -c --arg a "$AGENT_JOB" --arg p "$DB_JOB_PREFIX" "[.jobs[] | select(${sel})]" "$RUNNER_TEMP/jobs.json" > "$RUNNER_TEMP/model_job.json"
+          found=false; stopped=false
+          if [ "$CONCLUSION" = "success" ]; then
+            n="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN}/artifacts?name=agent-${RUN}" --jq '[.artifacts[] | select(.expired | not)] | length')"
+            if [ "$n" -gt 0 ]; then found=true; else echo "run ${RUN} made no artifact agent-${RUN}: nothing to publish"; fi
+          else
+            job="$(jq -c '[.[] | select((.runner_name // "") != "" and (.conclusion | IN("failure", "cancelled", "timed_out")))]
+              | if length == 1 then .[0] else empty end' "$RUNNER_TEMP/model_job.json")"
+            if [ -n "$job" ]; then
+              stopped=true
+              how="$(jq -r '.conclusion' <<< "$job")"
+              minutes="$(jq -r 'try ((((.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601)) / 60) | floor) catch ""' <<< "$job")"
+              [[ "$minutes" =~ ^[0-9]{1,4}$ ]] || minutes=""
+              { echo "how=${how}"; echo "minutes=${minutes}"; } >> "$GITHUB_OUTPUT"
+            else echo "run ${RUN} concluded ${CONCLUSION} and no model job of it ran and stopped: nothing to report"; fi
+          fi
+          { echo "found=${found}"; echo "stopped=${stopped}"; } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         if: steps.artifact.outputs.found == 'true'
         with:
@@ -68,12 +101,9 @@ jobs:
       # that name and was created before the model's job started; it is then downloaded by that id, never by name.
       - name: admit's record is one artifact, made before the model's job started
         id: admit
-        if: steps.artifact.outputs.found == 'true'
+        if: steps.artifact.outputs.found == 'true' || steps.artifact.outputs.stopped == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          WF_PATH: ${{ github.event.workflow_run.path }}
-          AGENT_JOB: agent                                          # claude.yml's job `agent`, which has no name of its own
-          DB_JOB_PREFIX: "agent job: the model's work on issue #"   # claude_db.yml's job `work` (scaler.py's AGENT_WORK_JOB_PREFIX), then the number
         run: |
           set -euo pipefail
           fail() { echo "::error::refused, nothing pushed: $*"; exit 1; }
@@ -84,14 +114,7 @@ jobs:
           jq -e '.[0].expired | not' <<< "$arts" > /dev/null || fail "${name} has expired"
           id="$(jq -r '.[0].id' <<< "$arts")"; created="$(jq -r '.[0].created_at' <<< "$arts")"
           [[ "$id" =~ ^[1-9][0-9]*$ ]] || fail "${name} has no artifact id"
-          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN}/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
-          # shellcheck disable=SC2016 # $a and $p are jq variables, not the shell's
-          case "${WF_PATH%%@*}" in
-            .github/workflows/claude.yml) sel='.name == $a' ;;
-            .github/workflows/claude_db.yml) sel='(.name | startswith($p)) and (.name[($p | length):] | test("^[0-9]+$"))' ;;
-            *) fail "run ${RUN} is of ${WF_PATH}, not claude.yml or claude_db.yml" ;;
-          esac
-          jobs="$(jq -c --arg a "$AGENT_JOB" --arg p "$DB_JOB_PREFIX" "[.jobs[] | select(${sel})]" "$RUNNER_TEMP/jobs.json")"
+          jobs="$(cat "$RUNNER_TEMP/model_job.json")"   # the step `artifact` picked the model's job by its name
           [ "$(jq 'length' <<< "$jobs")" -eq 1 ] || fail "run ${RUN} has $(jq 'length' <<< "$jobs") model jobs, not one: admit's record cannot be dated against it"
           started="$(jq -r '.[0].started_at // empty' <<< "$jobs")"
           [ -n "$started" ] || fail "the model's job of run ${RUN} has no start time"
@@ -100,7 +123,7 @@ jobs:
           echo "id=${id}" >> "$GITHUB_OUTPUT"
       # admit's record, by the id just checked and in a folder of its own: nothing of the model's artifact can stand in for it.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
-        if: steps.artifact.outputs.found == 'true'
+        if: steps.artifact.outputs.found == 'true' || steps.artifact.outputs.stopped == 'true'
         with:
           artifact-ids: ${{ steps.admit.outputs.id }}
           merge-multiple: true   # the files straight into the folder, as a download by name puts them
@@ -109,7 +132,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: the issue's number and the revision flag, from admit's record of the event alone, validated as data
         id: result
-        if: steps.artifact.outputs.found == 'true'
+        if: steps.artifact.outputs.found == 'true' || steps.artifact.outputs.stopped == 'true'
         env:
           A: ${{ runner.temp }}/agent
           ADMIT: ${{ runner.temp }}/admit/admit.json
@@ -241,10 +264,13 @@ jobs:
       # Approval: the project lead, 2026-12-11, recorded on #756 (issuecomment-7605345714): issues: write is used only for a fixed-text comment
       # and the agent:work label removal on a no-commit run; no model output is posted. #1333 adds the same fixed-text use on a stale base (below),
       # with agent:ready or needs-human added once agent:work is removed. That wider use (the App re-queues an issue once) was approved by
-      # the project lead on 2026-12-21, recorded on #1336 (issuecomment-7897604768).
-      - name: a token for the agents App to write to the issue, only on a run that made no commit or whose commits no longer apply to main
+      # the project lead on 2026-12-21, recorded on #1336 (issuecomment-7897604768). #1924 applies that same re-queue, fixed text and the run's
+      # link only, to a run whose model job failed, was cancelled or timed out.
+      - name: a token for the agents App to write to the issue, only on a run that made no commit, whose commits no longer apply to main, or that stopped
         id: app_issue
-        if: steps.artifact.outputs.found == 'true' && (steps.result.outputs.no_commit == 'true' || (failure() && steps.check.outputs.stale == 'true'))
+        if: >-
+          (steps.artifact.outputs.stopped == 'true' && success()) ||
+          (steps.artifact.outputs.found == 'true' && (steps.result.outputs.no_commit == 'true' || (failure() && steps.check.outputs.stale == 'true')))
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc   # v3.4.0
         with:
           app-id: "4929812"
@@ -266,32 +292,62 @@ jobs:
           gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/${N}/labels/agent%3Awork" > /dev/null || echo "::warning::#${N} did not carry agent:work"
           echo "::error::#${N}: the agent run ${url} made no commit; the issue has a comment saying so and agent:work is removed"
           exit 1
-      # Stale base (#1333): main moved during the run and the commits no longer apply to it; the work may be sound. The first time, the issue
-      # goes back to the queue (`agent:work` off, then `agent:ready` on, by the agents App, whom the dispatcher trusts), so the job runs again on
-      # main as it is then; any later time it gets `needs-human`. The count is GitHub's own record: the agents App's comments on the issue that
-      # carry the marker, as the revision loop counts its rounds (governance/review_decision.py). Fixed text and the run's link only.
-      - name: the commits no longer apply to main; queue the issue again once, then ask a person
-        id: stale
-        if: steps.artifact.outputs.found == 'true' && failure() && steps.check.outputs.stale == 'true'
+      # Stale base (#1333): main moved during the run and the commits no longer apply to it; the work may be sound. Stopped run (#1924): the
+      # model's job failed, was cancelled or timed out, so nothing of it reached this job. Either way, the first time the issue goes back to the
+      # queue (`agent:work` off, then `agent:ready` on, by the agents App, whom the dispatcher trusts), so the job runs again on main as it is
+      # then; any later time of the same reason it gets `needs-human`. The count is GitHub's own record: the agents App's comments on the issue
+      # that carry that reason's marker, as the revision loop counts its rounds (governance/review_decision.py). Only an open issue that still
+      # carries `agent:work` is relabelled: a pull request's revision run, or an issue a person has taken off the queue, gets the comment alone.
+      # Fixed text, the run's link and GitHub's record of the stopped job only.
+      - name: nothing published (stale base, or a model job that stopped); queue the issue again once, then ask a person
+        id: requeue
+        if: >-
+          (steps.artifact.outputs.stopped == 'true' && success()) ||
+          (steps.artifact.outputs.found == 'true' && failure() && steps.check.outputs.stale == 'true')
         env:
           GH_TOKEN: ${{ steps.app_issue.outputs.token }}
           N: ${{ steps.result.outputs.number }}
           BOT: pgdt-agents[bot]
+          STOPPED: ${{ steps.artifact.outputs.stopped }}
+          HOW: ${{ steps.artifact.outputs.how }}
+          MINUTES: ${{ steps.artifact.outputs.minutes }}
         run: |
           set -euo pipefail
           url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${RUN}"
-          marker='<!-- pgdt-stale-base-requeue -->'
+          if [ "$STOPPED" = "true" ]; then
+            marker='<!-- pgdt-stopped-run-requeue -->'; such='such stop'
+            after=""; [[ ! "$MINUTES" =~ ^[0-9]+$ ]] || after=" after ${MINUTES} minutes"
+            case "$HOW" in
+              cancelled) what="This agent run was cancelled${after} (the job's time limit, or by hand) and published nothing" ;;
+              timed_out) what="This agent run timed out${after} and published nothing" ;;
+              failure) what="This agent run failed${after} and published nothing" ;;
+              *) echo "::error::'${HOW}' is not a conclusion this step reports"; exit 1 ;;
+            esac
+            first="${what}: ${url}"; again="${what}, a second time on this issue: ${url}"
+          else
+            marker='<!-- pgdt-stale-base-requeue -->'; such='such refusal'
+            first="The commits of this agent run no longer apply to main, which moved during the run: ${url}"
+            again="The commits of this agent run no longer apply to main, a second time: ${url}"
+          fi
           seen="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${N}/comments" \
             --jq ".[] | select(.user.login == \"${BOT}\" and (.body | contains(\"${marker}\"))) | .id" | wc -l)"
+          at_work="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${N}" \
+            --jq 'select(.state == "open" and .pull_request == null) | .labels[].name | select(. == "agent:work")')"
           # shellcheck disable=SC2016 # the backticks are Markdown code spans in the comment
-          if [ "$seen" -eq 0 ]; then
+          if [ -z "$at_work" ]; then
+            label=''
+            printf '%s\n\nNothing was published. This is not an open issue carrying `agent:work`, so its labels are left as they are: on a pull request, a comment that begins `@claude` asks again; on an issue, `agent:ready` queues it again.\n' "$first" > "$RUNNER_TEMP/requeue.md"
+          elif [ "$seen" -eq 0 ]; then
             label='agent:ready'
-            printf 'The commits of this agent run no longer apply to main, which moved during the run: %s\n\nNothing was published. The issue is queued again (`agent:ready`), so the job runs once more on main as it is now; a second such refusal adds `needs-human`.\n\n%s\n' "$url" "$marker" > "$RUNNER_TEMP/stale.md"
+            printf '%s\n\nNothing was published. The issue is queued again (`agent:ready`), so the job runs once more on main as it is now; a second %s adds `needs-human`.\n\n%s\n' "$first" "$such" "$marker" > "$RUNNER_TEMP/requeue.md"
           else
             label='needs-human'
-            printf 'The commits of this agent run no longer apply to main, a second time: %s\n\nNothing was published and the issue is not queued again; it carries `needs-human`. A person resolves it, or labels the issue `agent:ready` again once main is quieter.\n' "$url" > "$RUNNER_TEMP/stale.md"
+            printf '%s\n\nNothing was published and the issue is not queued again; it carries `needs-human`. A person resolves it, narrows its scope, or labels the issue `agent:ready` again.\n' "$again" > "$RUNNER_TEMP/requeue.md"
           fi
-          gh api "repos/${GITHUB_REPOSITORY}/issues/${N}/comments" -F "body=@${RUNNER_TEMP}/stale.md" > /dev/null
-          gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/${N}/labels/agent%3Awork" > /dev/null || echo "::warning::#${N} did not carry agent:work"
-          gh api "repos/${GITHUB_REPOSITORY}/issues/${N}/labels" -f "labels[]=${label}" > /dev/null
-          echo "::error::#${N}: the commits of ${url} no longer apply to main; the issue now carries ${label}"
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${N}/comments" -F "body=@${RUNNER_TEMP}/requeue.md" > /dev/null
+          if [ -n "$label" ]; then
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/${N}/labels/agent%3Awork" > /dev/null || echo "::warning::#${N} did not carry agent:work"
+            gh api "repos/${GITHUB_REPOSITORY}/issues/${N}/labels" -f "labels[]=${label}" > /dev/null
+          fi
+          echo "::error::#${N}: ${first}; label added: ${label:-none}"
+          exit 1

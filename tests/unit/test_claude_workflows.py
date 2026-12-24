@@ -1,7 +1,9 @@
 """The agent job's workflows (decision 0066; RUNBOOK.md, "Agent jobs"): who may start one, and what publish refuses. Read as YAML; nothing runs."""
+import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 
 import pytest
@@ -85,13 +87,23 @@ def test_publish_is_a_workflow_run_workflow_of_both_agent_workflows_and_neither_
     assert on["workflow_run"]["types"] == ["completed"]
     job = doc["jobs"]["publish"]
     cond = " ".join(job["if"].split())
-    assert "github.event.workflow_run.conclusion == 'success'" in cond and " || " not in cond
+    # A run that succeeded, failed, was cancelled or timed out (#1924), of main only; never a skipped, neutral or startup-failed one.
+    assert cond.startswith("""contains(fromJSON('["success", "failure", "cancelled", "timed_out"]'), github.event.workflow_run.conclusion) && """)
+    assert " || " not in cond
     assert job["environment"] == "agent-job" and job["runs-on"] == "ubuntu-latest"
     assert job["permissions"] == {"actions": "read", "contents": "read", "pull-requests": "read"}
     get = next(s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/download-artifact@"))["with"]
     assert get["run-id"] == "${{ github.event.workflow_run.id }}" and get["github-token"] == "${{ github.token }}"
-    # Every step after the artifact's lookup runs only when the triggering run made one: a run with no agent job ends green.
-    assert job["steps"][0]["id"] == "artifact" and all(s["if"].startswith("steps.artifact.outputs.found == 'true'") for s in job["steps"][1:])
+    # Only a run that succeeded is published: `found` is set on success alone.
+    first = job["steps"][0]
+    assert first["id"] == "artifact" and first["env"]["CONCLUSION"] == "${{ github.event.workflow_run.conclusion }}"
+    assert 'if [ "$CONCLUSION" = "success" ]; then' in first["run"] and first["run"].count("found=true") == 1
+    # Every later step runs only when the triggering run made the artifact, or its model job stopped: a run with neither ends green.
+    later = [" ".join(s["if"].split()) for s in job["steps"][1:]]
+    assert all(c.startswith(("steps.artifact.outputs.found == 'true'", "(steps.artifact.outputs.stopped == 'true'")) for c in later), later
+    # A stopped run takes no step that pushes: the checkout, the model's artifact, the check, the push and the no-commit branch need `found`.
+    stopped = [s.get("id") or s.get("uses", "").split("@")[0] for s in job["steps"][1:] if "stopped" in s["if"]]
+    assert stopped == ["admit", "actions/download-artifact", "result", "app_issue", "requeue"], stopped
     for name in ("claude.yml", "claude_db.yml"):
         text = (WF / name).read_text(encoding="utf-8")
         assert "publish" not in _load(name)["jobs"] and "claude_publish.yml" not in str(_load(name)["jobs"]), name
@@ -147,7 +159,7 @@ def test_publish_reads_its_number_and_revision_from_the_admit_artifact_never_fro
     assert "'.number' \"$A/result.json\"" not in run and "'.revision' \"$A/result.json\"" not in run
     assert "names another issue than admit's" in run                         # a number of the model's that differs is refused
     readers = [s for s in steps if "N" in (s.get("env") or {})]
-    assert [s.get("id") for s in readers] == ["check", None, "no_commit", "stale"]   # the check, the push, the no-commit and stale-base branches
+    assert [s.get("id") for s in readers] == ["check", None, "no_commit", "requeue"]   # the check, the push, the no-commit and re-queue branches
     for s in readers:
         assert s["env"]["N"] == "${{ steps.result.outputs.number }}"
         assert s["env"].get("REVISION", "${{ steps.result.outputs.revision }}") == "${{ steps.result.outputs.revision }}"
@@ -165,15 +177,18 @@ def test_publish_dates_admit_s_record_before_the_model_s_job_and_downloads_it_by
     check = steps[at["admit"]]
     run = check["run"]
     assert 'artifacts?name=${name}' in run and "-eq 1 ] || fail" in run and ".expired | not" in run           # exactly one, not expired
-    assert "actions/runs/${RUN}/jobs" in run and '[ "$c" -lt "$s" ] || fail' in run                           # created strictly before the job started
+    assert '"$RUNNER_TEMP/model_job.json"' in run and '[ "$c" -lt "$s" ] || fail' in run                      # created strictly before the job started
     assert 'echo "id=${id}" >> "$GITHUB_OUTPUT"' in run and "refused, nothing pushed" in run
-    # The model's job of each workflow, by its name: claude.yml's `agent`, and claude_db.yml's `work` as the scaler knows it.
+    # The model's job of each workflow, by its name: claude.yml's `agent`, and claude_db.yml's `work` as the scaler knows it. The step
+    # `artifact` picks it, from GitHub's jobs of the run, since a stopped run is told apart by that job too (#1924).
+    pick = steps[at["artifact"]]
     scaler = (ROOT / "orchestration" / "runners" / "scaler.py").read_text(encoding="utf-8")
     prefix = re.search(r'^AGENT_WORK_JOB_PREFIX = "(.+)"$', scaler, re.M).group(1)
-    assert check["env"]["AGENT_JOB"] == "agent" and "name" not in _load("claude.yml")["jobs"]["agent"]
-    assert check["env"]["DB_JOB_PREFIX"] == prefix
+    assert pick["env"]["AGENT_JOB"] == "agent" and "name" not in _load("claude.yml")["jobs"]["agent"]
+    assert pick["env"]["DB_JOB_PREFIX"] == prefix
     assert _load("claude_db.yml")["jobs"]["work"]["name"] == prefix + "${{ inputs.issue }}"
-    assert ".github/workflows/claude.yml)" in run and ".github/workflows/claude_db.yml)" in run
+    assert "actions/runs/${RUN}/jobs" in pick["run"] and '> "$RUNNER_TEMP/model_job.json"' in pick["run"]
+    assert ".github/workflows/claude.yml)" in pick["run"] and ".github/workflows/claude_db.yml)" in pick["run"]
     # Nothing before the dating step reads admit's record.
     assert all("admit.json" not in str(s) and "admit-" not in str(s.get("with", "")) for s in steps[: at["admit"]])
 
@@ -238,8 +253,10 @@ def test_a_run_that_made_no_commit_fails_on_its_issue_and_loses_agent_work():
     # by the same pin and App id as the push's token.
     app, token = steps[at["app"]], steps[at["app_issue"]]
     assert at["result"] < at["app_issue"] < at["no_commit"]
-    assert token["if"] == ("steps.artifact.outputs.found == 'true' && (steps.result.outputs.no_commit == 'true' || "
-                           "(failure() && steps.check.outputs.stale == 'true'))")      # the stale-base branch (#1333) uses the same token
+    # The stale-base (#1333) and stopped-run (#1924) branches use the same token; a stopped run's only after every step before it passed.
+    assert " ".join(token["if"].split()) == ("(steps.artifact.outputs.stopped == 'true' && success()) || "
+                                            "(steps.artifact.outputs.found == 'true' && (steps.result.outputs.no_commit == 'true' || "
+                                            "(failure() && steps.check.outputs.stale == 'true')))")
     assert token["uses"] == app["uses"] and token["with"]["app-id"] == app["with"]["app-id"]
     assert {k: v for k, v in token["with"].items() if k.startswith("permission-")} == {"permission-issues": "write", "permission-pull-requests": "write"}
     step = steps[at["no_commit"]]
@@ -266,26 +283,32 @@ def test_a_pull_request_links_its_issue_by_a_closing_keyword_from_the_template_o
     assert "kw=Closes;" in run and "printf '\\n\\n%s #%s\\n' \"$kw\" \"$N\"" in run
 
 
-def _stale_base_run(tmp_path, seen):
-    """Run the stale-base step's script under bash, `gh` replaced by a function that logs its arguments and lists `seen` earlier re-queues."""
+def _bash():
     from bash_support import usable_bash
     bash = usable_bash()
     if not bash:
         pytest.skip("no usable bash")
-    step = next(s for s in _load("claude_publish.yml")["jobs"]["publish"]["steps"] if s.get("id") == "stale")
+    return bash
+
+
+def _requeue_run(tmp_path, seen, at_work=True, **env):
+    """Run the re-queue step's script under bash, `gh` replaced by a function that logs its arguments, lists `seen` earlier re-queues of the
+    reason's marker, and shows the issue at work (open, `agent:work`) when `at_work`."""
+    step = next(s for s in _load("claude_publish.yml")["jobs"]["publish"]["steps"] if s.get("id") == "requeue")
     log = tmp_path / "gh.log"
     fake = ('gh() { printf \'%s\\n\' "$*" >> "' + log.as_posix() + '"; case "$*" in *--paginate*) '
-            'for ((i = 0; i < ' + str(seen) + '; i++)); do echo "$((i + 1))"; done ;; esac; }\n')
+            'for ((i = 0; i < ' + str(seen) + '; i++)); do echo "$((i + 1))"; done ;; '
+            '*"issues/1303 --jq"*) ' + ("echo agent:work" if at_work else ":") + ' ;; esac; }\n')
     env = {**os.environ, "N": "1303", "RUN": "42", "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "o/r",
-           "RUNNER_TEMP": tmp_path.as_posix(), "BOT": step["env"]["BOT"], "GH_TOKEN": "x"}
-    r = subprocess.run([bash, "-c", fake + step["run"]], env=env, capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stderr
-    return log.read_text(encoding="utf-8").splitlines(), (tmp_path / "stale.md").read_text(encoding="utf-8")
+           "RUNNER_TEMP": tmp_path.as_posix(), "BOT": step["env"]["BOT"], "GH_TOKEN": "x", "STOPPED": "false", "HOW": "", "MINUTES": "", **env}
+    r = subprocess.run([_bash(), "-c", fake + step["run"]], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 1, r.stderr                                        # the publish run concludes failure, loud where it happened
+    return log.read_text(encoding="utf-8").splitlines(), (tmp_path / "requeue.md").read_text(encoding="utf-8")
 
 
 def test_commits_that_no_longer_apply_to_main_requeue_the_issue_once_then_ask_a_person(tmp_path):
     """Issue #1333: #1303's commits did not apply to a main that six merges had moved, and nothing asked again for 41 hours. The replay's
-    refusal marks the check step `stale`; the step `stale` then moves `agent:work` back to `agent:ready` once, and adds `needs-human` the
+    refusal marks the check step `stale`; the step `requeue` then moves `agent:work` back to `agent:ready` once, and adds `needs-human` the
     next time. The count is the agents App's comments that carry the marker, GitHub's own record (no label to declare)."""
     steps = _load("claude_publish.yml")["jobs"]["publish"]["steps"]
     at = {s.get("id"): i for i, s in enumerate(steps)}
@@ -293,28 +316,102 @@ def test_commits_that_no_longer_apply_to_main_requeue_the_issue_once_then_ask_a_
     assert ('|| { echo "stale=true" >> "$GITHUB_OUTPUT"; fail "the commits do not apply to ${base} as it is now: '
             'the issue is queued again once, then needs-human"; }') in check
     assert check.count("stale=true") == 1                                     # only the replay's refusal; every other refusal stays final
-    stale = steps[at["stale"]]
-    assert at["check"] < at["app_issue"] < at["no_commit"] < at["stale"] == len(steps) - 1
-    assert stale["if"] == "steps.artifact.outputs.found == 'true' && failure() && steps.check.outputs.stale == 'true'"
-    assert stale["env"] == {"GH_TOKEN": "${{ steps.app_issue.outputs.token }}", "N": "${{ steps.result.outputs.number }}", "BOT": "pgdt-agents[bot]"}
+    step = steps[at["requeue"]]
+    assert at["check"] < at["app_issue"] < at["no_commit"] < at["requeue"] == len(steps) - 1
+    assert " ".join(step["if"].split()) == ("(steps.artifact.outputs.stopped == 'true' && success()) || "
+                                           "(steps.artifact.outputs.found == 'true' && failure() && steps.check.outputs.stale == 'true')")
+    assert step["env"] == {"GH_TOKEN": "${{ steps.app_issue.outputs.token }}", "N": "${{ steps.result.outputs.number }}", "BOT": "pgdt-agents[bot]",
+                           "STOPPED": "${{ steps.artifact.outputs.stopped }}", "HOW": "${{ steps.artifact.outputs.how }}",
+                           "MINUTES": "${{ steps.artifact.outputs.minutes }}"}
     gate = yaml.safe_load((ROOT / "governance" / "policies" / "merge_gate.yaml").read_text(encoding="utf-8"))
-    assert stale["env"]["BOT"] == gate["bot_login"]                           # the account the dispatcher trusts to have added agent:ready
-    run = stale["run"]
+    assert step["env"]["BOT"] == gate["bot_login"]                           # the account the dispatcher trusts to have added agent:ready
+    run = step["run"]
     assert run.startswith("set -euo pipefail\n") and "${{" not in run
     assert 'select(.user.login == \\"${BOT}\\" and (.body | contains(\\"${marker}\\")))' in run    # only the App's own marked comments count
     for model_output in ("$A", "result.json", "work.bundle"):
         assert model_output not in run, model_output
 
     (tmp_path / "first").mkdir()
-    calls, body = _stale_base_run(tmp_path / "first", 0)
-    assert calls[0].startswith("api --paginate repos/o/r/issues/1303/comments")
-    assert calls[1:] == ["api repos/o/r/issues/1303/comments -F body=@" + (tmp_path / "first").as_posix() + "/stale.md",
+    calls, body = _requeue_run(tmp_path / "first", 0)
+    assert calls[0].startswith("api --paginate repos/o/r/issues/1303/comments") and calls[1].startswith("api repos/o/r/issues/1303 --jq")
+    assert calls[2:] == ["api repos/o/r/issues/1303/comments -F body=@" + (tmp_path / "first").as_posix() + "/requeue.md",
                          "api -X DELETE repos/o/r/issues/1303/labels/agent%3Awork",           # off first: the dispatcher skips an issue still at work
                          "api repos/o/r/issues/1303/labels -f labels[]=agent:ready"]
     assert "https://github.com/o/r/actions/runs/42" in body and "<!-- pgdt-stale-base-requeue -->" in body
+    assert "no longer apply to main" in body and "a second such refusal adds `needs-human`" in body
 
     (tmp_path / "second").mkdir()
-    calls, body = _stale_base_run(tmp_path / "second", 1)
+    calls, body = _requeue_run(tmp_path / "second", 1)
     assert calls[-2:] == ["api -X DELETE repos/o/r/issues/1303/labels/agent%3Awork", "api repos/o/r/issues/1303/labels -f labels[]=needs-human"]
     assert not any("agent:ready" in c for c in calls)
     assert "<!-- pgdt-stale-base-requeue -->" not in body and "needs-human" in body   # the count stays at one: later refusals ask a person
+
+
+def test_a_model_job_that_stopped_reports_on_its_issue_and_requeues_it_once_then_asks_a_person(tmp_path):
+    """Issue #1924: the database job of run 51412254124 reached its 60-minute limit and was cancelled; no later step of a job runs after its
+    own time limit, so the run left no comment, no branch, and `agent:work` on the issue. The run that follows the completed one reports
+    it: the same step as the stale base, with a marker of its own, so one stop re-queues the issue and the next asks a person."""
+    (tmp_path / "first").mkdir()
+    calls, body = _requeue_run(tmp_path / "first", 0, STOPPED="true", HOW="cancelled", MINUTES="60")
+    assert calls[0].startswith("api --paginate repos/o/r/issues/1303/comments") and "pgdt-stopped-run-requeue" in calls[0]
+    assert calls[-2:] == ["api -X DELETE repos/o/r/issues/1303/labels/agent%3Awork", "api repos/o/r/issues/1303/labels -f labels[]=agent:ready"]
+    assert body.startswith("This agent run was cancelled after 60 minutes (the job's time limit, or by hand) and published nothing: "
+                           "https://github.com/o/r/actions/runs/42\n")
+    assert "<!-- pgdt-stopped-run-requeue -->" in body and "<!-- pgdt-stale-base-requeue -->" not in body   # a budget of its own
+
+    (tmp_path / "failed").mkdir()
+    calls, body = _requeue_run(tmp_path / "failed", 0, STOPPED="true", HOW="failure", MINUTES="")
+    assert body.startswith("This agent run failed and published nothing: https://github.com/o/r/actions/runs/42\n")
+
+    (tmp_path / "second").mkdir()
+    calls, body = _requeue_run(tmp_path / "second", 1, STOPPED="true", HOW="timed_out", MINUTES="61")
+    assert calls[-1] == "api repos/o/r/issues/1303/labels -f labels[]=needs-human" and not any("agent:ready" in c for c in calls)
+    assert body.startswith("This agent run timed out after 61 minutes and published nothing, a second time on this issue:")
+    assert "<!-- pgdt-stopped-run-requeue -->" not in body
+
+    # A pull request's revision run, or an issue a person took off the queue: the comment alone, no label, no retry spent.
+    (tmp_path / "off").mkdir()
+    calls, body = _requeue_run(tmp_path / "off", 0, at_work=False, STOPPED="true", HOW="cancelled", MINUTES="60")
+    assert not any("/labels" in c for c in calls) and calls[-1].startswith("api repos/o/r/issues/1303/comments -F")
+    assert "<!-- pgdt-stopped-run-requeue -->" not in body and "labels are left as they are" in body
+
+
+def _artifact_step(tmp_path, conclusion, jobs, artifacts=0, path=".github/workflows/claude_db.yml"):
+    """Run the step `artifact` under bash, `gh` answering the run's jobs and its agent artifact count; returns its outputs."""
+    step = next(s for s in _load("claude_publish.yml")["jobs"]["publish"]["steps"] if s.get("id") == "artifact")
+    (tmp_path / "api_jobs.json").write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
+    fake = ('gh() { case "$*" in *"/jobs?"*) cat "' + (tmp_path / "api_jobs.json").as_posix() + '" ;; '
+            '*"/artifacts?"*) echo ' + str(artifacts) + ' ;; esac; }\n')
+    out = tmp_path / "out"
+    env = {**os.environ, "RUN": "42", "GITHUB_REPOSITORY": "o/r", "RUNNER_TEMP": tmp_path.as_posix(), "GITHUB_OUTPUT": out.as_posix(),
+           "GH_TOKEN": "x", "CONCLUSION": conclusion, "WF_PATH": path, "AGENT_JOB": step["env"]["AGENT_JOB"],
+           "DB_JOB_PREFIX": step["env"]["DB_JOB_PREFIX"]}
+    r = subprocess.run([_bash(), "-c", fake + step["run"]], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return dict(line.split("=", 1) for line in out.read_text(encoding="utf-8").splitlines())
+
+
+@pytest.mark.skipif(not shutil.which("jq"), reason="the jq CLI, as on GitHub's ubuntu-latest runner")
+def test_the_artifact_step_tells_a_published_run_from_a_stopped_one_by_github_s_record_of_the_model_job(tmp_path):
+    db = "agent job: the model's work on issue #1924"
+    ran = {"name": db, "runner_name": "esi-db-1", "conclusion": "cancelled",
+           "started_at": "2026-12-23T01:00:00Z", "completed_at": "2026-12-23T02:00:05Z"}
+    admit = {"name": "admit / admit", "runner_name": "GitHub Actions 1", "conclusion": "success"}
+    cases = {
+        "published": ("success", [admit, {**ran, "conclusion": "success"}], 1, {"found": "true", "stopped": "false"}),
+        "no artifact": ("success", [admit], 0, {"found": "false", "stopped": "false"}),
+        "time limit": ("cancelled", [admit, ran], 0, {"found": "false", "stopped": "true", "how": "cancelled", "minutes": "60"}),
+        "failed": ("failure", [admit, {**ran, "conclusion": "failure"}], 0, {"found": "false", "stopped": "true", "how": "failure", "minutes": "60"}),
+        # cancelled while it waited in the issue's concurrency group: no runner, and the run that replaced it is on its way
+        "never ran": ("cancelled", [admit, {**ran, "runner_name": None, "started_at": None}], 0, {"found": "false", "stopped": "false"}),
+        # admit refused the sender: the model's job was skipped, and an untrusted comment must not move the issue's labels
+        "refused": ("failure", [{**admit, "conclusion": "failure"}, {**ran, "conclusion": "skipped", "runner_name": ""}], 0,
+                    {"found": "false", "stopped": "false"}),
+    }
+    for name, (conclusion, jobs, artifacts, want) in cases.items():
+        (tmp_path / name).mkdir()
+        assert _artifact_step(tmp_path / name, conclusion, jobs, artifacts) == want, name
+    # claude.yml's model job is `agent`, by that name alone.
+    (tmp_path / "hosted").mkdir()
+    got = _artifact_step(tmp_path / "hosted", "cancelled", [admit, {**ran, "name": "agent"}], path=".github/workflows/claude.yml")
+    assert got["stopped"] == "true"
