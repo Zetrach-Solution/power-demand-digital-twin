@@ -407,7 +407,8 @@ function shapeErrors(mods: NonNullable<ScenarioSpec["modifications"]>, year: num
         : m.type === "add_storage" && m.dispatch === "schedule"
           ? ["schedule_kw", SCHEDULE_BOUNDS, (m.schedule_kw ?? []) as unknown[]]
           : m.type === "add_storage" && m.dispatch === "arbitrage"
-            ? ["price_yen_per_kwh", PRICE_BOUNDS, (m.price_yen_per_kwh ?? []) as unknown[]]
+            ? // with no curve the store trades its area's price (#2102): nothing to check
+              ["price_yen_per_kwh", PRICE_BOUNDS, (m.price_yen_per_kwh ?? null) as unknown[] | null]
             : [null, SHAPE_BOUNDS, null];
     if (!shape) return [];
     const bad = shape.flatMap((v, h) =>
@@ -517,6 +518,10 @@ function followOf(m: Modification & { type: "add_storage" }, target: number[], u
   return { kw, soc, cut };
 }
 
+/** The stand-in's area price (#2102), invented: one day's shape, cheap at midday and dear in the evening, every day of the year, in yen per kWh. */
+const AREA_DAY = [10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 2, 1, 2, 10, 10, 10, 10, 30, 40, 30, 10, 10, 10];
+const AREA_PRICE = Array.from({ length: HOURS }, (_, h) => AREA_DAY[h % 24]!);
+
 /**
  * An arbitrage store's flow and state of charge (#2048), by d3_added_storage.arbitrage's stated rule on the fixture's year: each day's `ceil(duration_h)`
  * cheapest hours of the price curve paired with its dearest, a pair kept while the efficiency times the dearer is above the cheaper, at the power, then
@@ -524,7 +529,7 @@ function followOf(m: Modification & { type: "add_storage" }, target: number[], u
  * hours the margin cut. The rule restated, never the engine itself.
  */
 function arbitrageOf(m: Modification & { type: "add_storage" }, y: Year) {
-  const price = m.price_yen_per_kwh ?? [];
+  const price = m.price_yen_per_kwh ?? AREA_PRICE;
   const pairs = Math.min(Math.ceil(m.duration_h), 12);
   const target = new Array<number>(HOURS).fill(0);
   for (let d = 0; d < HOURS / 24; d++) {
@@ -693,7 +698,23 @@ function firstFirmSize(rows: ScenarioKpiRow[], key: string): number | null {
  * first part's firm size the largest first (#2022), one without it after them, ties by key; then those not counted, by key. The data side ranks; the page
  * never does.
  */
-function screenedOf(rows: ScenarioKpiRow[], units: Unit[], order: ScenarioScreenOrder) {
+/**
+ * The curve that priced a station's first arbitrage store (scenario_export.price_curve, #2102): uploaded when the spec or the store carries one; else the
+ * area's JEPX price, where the fixture's invented AREA_C stands for an area JEPX does not price (as OKINAWA), so its stations have no market price.
+ */
+function priceCurveOf(spec: ScenarioSpec, key: string, area: string | undefined) {
+  const store = (spec.modifications ?? []).find(
+    (m) => m.station_id === key && m.type === "add_storage" && m.dispatch === "arbitrage",
+  );
+  const none = { price_curve: null, price_area: null, fiscal_year: null };
+  if (!store) return none;
+  if (spec.price_yen_per_kwh || (store.type === "add_storage" && store.price_yen_per_kwh))
+    return { ...none, price_curve: "uploaded" as const };
+  if (area === undefined || area === "AREA_C") return { ...none, price_curve: "no_market_price_area" as const };
+  return { price_curve: "jepx" as const, price_area: area.toLowerCase(), fiscal_year: spec.base_case.weather_year };
+}
+
+function screenedOf(rows: ScenarioKpiRow[], units: Unit[], order: ScenarioScreenOrder, spec: ScenarioSpec) {
   const byKey = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   const stations = [...new Set(rows.map((r) => r.station_id))].sort(byKey).map((key) => {
     const u = units.find((x) => x.key === key);
@@ -716,6 +737,7 @@ function screenedOf(rows: ScenarioKpiRow[], units: Unit[], order: ScenarioScreen
       kpis,
       firm_size_kw,
       ...revenue,
+      ...priceCurveOf(spec, key, u?.area),
     };
   });
   const place = (s: (typeof stations)[number]) => {
@@ -1235,7 +1257,7 @@ export function createFixtureData(
       if (r.run.status !== "succeeded")
         throw new ApiError(409, { code: "not_ready", message: "not ready", status: r.run.status });
       const rows = specKpisOf(r.spec.modifications ?? [], (s) => years[at(s)]!);
-      return { run_id: id, spec_hash: r.run.spec_hash, order, stations: screenedOf(rows, units, order) };
+      return { run_id: id, spec_hash: r.run.spec_hash, order, stations: screenedOf(rows, units, order, r.spec) };
     },
     // A stand-in for the data side's hourly file: the title row, the column row, then every hour of each station the run names, in register order; without
     // and with only on the fixture's base case, empty otherwise; the name as the route gives it.
@@ -1302,7 +1324,7 @@ export function createFixtureData(
       };
       if (order !== undefined) {
         if (other) throw new ApiError(400, { code: "bad-request", message: "bad request" });
-        const found = screenedOf(rows, units, order);
+        const found = screenedOf(rows, units, order, r.spec);
         const counted = found.filter((s) => s.counted).length;
         const reason: Record<string, string> = {
           "series-shared": "memberReason.noOwnSeries",

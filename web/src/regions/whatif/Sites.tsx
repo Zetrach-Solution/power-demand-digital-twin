@@ -16,6 +16,7 @@ import {
   areaScreened,
   areaStations,
   figuresOf,
+  priceUsedOf,
   refusalRow,
   rowsShown,
   type Modification,
@@ -238,6 +239,12 @@ export function ScreenedStations({
     all.map((r) => r.station_id),
   );
   const area = code === null ? null : (bundle?.areaNames[code]?.[lang] ?? code);
+  // The curve each row's arbitrage store was priced on (#2102), a column only in a run that has one; `{area}` is the bundle's name of the row's utility.
+  const priced = all.some((r) => r.price_curve !== null);
+  const priceOf = (key: string, r: (typeof all)[number]) => {
+    const unit = units.find((u) => u.key === key)?.area;
+    return priceUsedOf(r, unit ? (bundle?.areaNames[unit]?.[lang] ?? unit) : undefined, t) ?? "";
+  };
   // "Show all" moves focus to the first row it adds, as the button goes (WCAG 2.4.3).
   const table = useRef<HTMLTableElement>(null);
   const showAll = () => {
@@ -336,6 +343,7 @@ export function ScreenedStations({
                   <th scope="col">{t("What-if, column, change")}</th>
                 </>
               )}
+              {priced && <th scope="col">{t("What-if, price, used")}</th>}
             </tr>
           </thead>
           <tbody>
@@ -371,6 +379,7 @@ export function ScreenedStations({
                       <td>{v.change === null ? "" : change(v.change, kpi)}</td>
                     </>
                   )}
+                  {priced && <td data-testid="whatif-screened-price">{priceOf(r.station_id, r)}</td>}
                 </tr>
               );
             })}

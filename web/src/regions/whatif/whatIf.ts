@@ -271,7 +271,8 @@ function modificationOf(
  * The spec of the parts at each station on the served base case: at every station the same parts in the order shown, the engine applying each to the year the
  * parts before it leave and running each station on its own base case (decision 0081 point 1; multi-site screening, #1940). The member names no alias: the
  * base case is the API's. In an area screening (`area`) with arbitrage (#2118), the first arbitrage store's file (`sharedPriceOf`) is the run's one price
- * curve, the spec's `price_yen_per_kwh`, and no store carries its own: one curve for every substation, not a year of prices per station.
+ * curve, the spec's `price_yen_per_kwh`, and no store carries its own: one curve for every substation, not a year of prices per station. With no file
+ * (#2102) the spec carries no curve, and each store trades its substation's JEPX area price.
  */
 export function specOf(base: ScenarioBaseCase, stations: readonly string[], parts: Part[], area = false): ScenarioSpec {
   const shared = sharedPriceOf(parts, area);
@@ -280,9 +281,8 @@ export function specOf(base: ScenarioBaseCase, stations: readonly string[], part
       ? parts
       : parts.map((p) => (hourlyFileOf(p) === PRICE_FILE ? { ...p, price_yen_per_kwh: undefined } : p));
   const modifications = stations.flatMap((s) => sent.map((p) => modificationOf(s, p)));
-  return shared < 0
-    ? { base_case: base, modifications }
-    : { base_case: base, modifications, price_yen_per_kwh: parts[shared]!.price_yen_per_kwh };
+  const curve = shared < 0 ? undefined : parts[shared]!.price_yen_per_kwh;
+  return curve ? { base_case: base, modifications, price_yen_per_kwh: curve } : { base_case: base, modifications };
 }
 
 /**
@@ -313,6 +313,27 @@ export const hourlyFileOf = (p: Pick<Part, "kind" | "profile" | "dispatch">): Ho
         ? PRICE_FILE
         : null;
 
+/** Which curve priced a station's first arbitrage store, as the stations route names it (#2102); null without an arbitrage store. */
+export type PriceCurve = "uploaded" | "jepx" | "no_market_price_area" | null;
+
+/**
+ * The curve a station's result was priced on (#2102), as the assumptions and the stations table say it: "JEPX {area} FY{year}" for its area's JEPX price,
+ * `area` the bundle's name of the station's utility; "Uploaded" for the member's own; "No market price area" where JEPX prices none. Null without an
+ * arbitrage store. Each key is its own literal t() call (scripts/copyReads.ts).
+ */
+export const priceUsedOf = (
+  s: { price_curve: PriceCurve; fiscal_year: number | null },
+  area: string | undefined,
+  t: TFunction,
+): string | null =>
+  s.price_curve === "jepx"
+    ? t("What-if, price, used, market", { area: area ?? "", year: String(s.fiscal_year ?? "") })
+    : s.price_curve === "uploaded"
+      ? t("What-if, price, used, uploaded")
+      : s.price_curve === "no_market_price_area"
+        ? t("What-if, price, used, none")
+        : null;
+
 /**
  * The part whose price file is an area screening's one price curve (#2118): its first arbitrage store, whose file every arbitrage store of the run takes;
  * -1 outside an area screening or with no arbitrage store.
@@ -320,8 +341,13 @@ export const hourlyFileOf = (p: Pick<Part, "kind" | "profile" | "dispatch">): Ho
 export const sharedPriceOf = (parts: Pick<Part, "kind" | "profile" | "dispatch">[], area: boolean) =>
   area ? parts.findIndex((p) => hourlyFileOf(p) === PRICE_FILE) : -1;
 
-/** The hourly series the spec carries, which the API's CUSTOM_PROFILES_MAX bounds together: one per part with a file at each station. */
-const profilesOf = (parts: Part[], stations: number) => parts.filter((p) => hourlyFileOf(p) !== null).length * stations;
+/**
+ * The hourly series the spec carries, which the API's CUSTOM_PROFILES_MAX bounds together: one per part with a file at each station; an arbitrage store
+ * with no price file sends none (#2102).
+ */
+const profilesOf = (parts: Part[], stations: number) =>
+  parts.filter((p) => hourlyFileOf(p) !== null && (hourlyFileOf(p) !== PRICE_FILE || p.price_yen_per_kwh)).length *
+  stations;
 
 /** The stations a run's modifications name, each once, in the order entered: the inspector's first, then those it was also screened at. */
 export const stationsOf = (mods: readonly Modification[] | null | undefined) => [
@@ -396,7 +422,8 @@ export const firmLayer = (
  */
 export const profileBlocked = (p: Part) => {
   const file = hourlyFileOf(p);
-  return file !== null && (!p[file] || (p.upload?.problems.length ?? 0) > 0);
+  // A price file is optional (#2102): with none, the store trades its substation's JEPX area price; a file with problems still blocks.
+  return file !== null && ((file !== PRICE_FILE && !p[file]) || (p.upload?.problems.length ?? 0) > 0);
 };
 
 /** The order of the parts as the spec carries it: each kind, and a store's dispatch. */
@@ -408,7 +435,8 @@ const orderOf = (parts: Part[]) =>
  * profile with no hours to send (`profileBlocked`, #1930); then every problem of the parts' order (`orderProblems`), so the form spares a member the API's
  * refusal (#1857); and, screened at `stations` stations (#1940), more custom profiles than one spec carries, at the first custom-profile part. In an area
  * screening (`area`, #2022) every custom profile and schedule is refused instead, as each would carry a year of hours per station; its arbitrage stores
- * share one price curve (#2118), the first one's file, which blocks as any file does when it has no hours to send.
+ * share one price curve (#2118), the first one's file. A price file is optional (#2102): with none the store trades its area's JEPX price, so only a file
+ * with problems blocks.
  */
 export const blockers = (parts: Part[], stations = 1, area = false): Blocker[] => {
   const profiles = profilesOf(parts, stations);
@@ -1060,7 +1088,11 @@ export function assumptionsOf(
   builtAt: string | undefined,
   sources: RegisterSource[],
   t: TFunction,
-  { lang, nameOf = () => undefined }: { lang: Lang; nameOf?: (key: string) => string | undefined },
+  {
+    lang,
+    nameOf = () => undefined,
+    price,
+  }: { lang: Lang; nameOf?: (key: string) => string | undefined; price?: string | null },
 ): Assumption[] {
   const entered = t("What-if, assumptions, entered");
   const kw = t("What-if, unit, power");
@@ -1086,16 +1118,19 @@ export function assumptionsOf(
           "",
           entered,
         ),
-        // An arbitrage store's prices are the member's own (#2048), never a market price the project serves; a store with none of its own took the
-        // run's one curve (#2118). Each key is its own literal t() call, so the build's copy check (scripts/copyReads.ts) sees both.
+        // An arbitrage store's prices are the member's own (#2048); a store with none of its own took the run's one curve (#2118) or, with neither,
+        // its area's JEPX price (#2102): `price`, the curve the stations route says priced the station, names which. Each key is its own literal t()
+        // call, so the build's copy check (scripts/copyReads.ts) sees each.
         ...(m.dispatch === "arbitrage"
           ? [
-              row(
-                t("What-if, price, file"),
-                m.price_yen_per_kwh ? t("What-if, price, own") : t("What-if, price, shared"),
-                "",
-                entered,
-              ),
+              price && !m.price_yen_per_kwh
+                ? row(t("What-if, price, used"), price, "", entered)
+                : row(
+                    t("What-if, price, file"),
+                    m.price_yen_per_kwh ? t("What-if, price, own") : t("What-if, price, shared"),
+                    "",
+                    entered,
+                  ),
             ]
           : []),
       ];

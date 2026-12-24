@@ -769,6 +769,12 @@ function PartFields({
           </select>
           {dispatch === "schedule" && year !== undefined && profileFile(year, SCHEDULE_FILE)}
           {dispatch === "arbitrage" && priceFile && year !== undefined && profileFile(year, PRICE_FILE)}
+          {/* A price file is optional (#2102): with none chosen or carried, the store trades its area's JEPX price. */}
+          {dispatch === "arbitrage" && priceFile && !part.price_yen_per_kwh && !part.upload && (
+            <p className="text-xs text-mute" data-testid="whatif-price-default">
+              {t("What-if, price, default")}
+            </p>
+          )}
         </>
       )}
       {combined && (

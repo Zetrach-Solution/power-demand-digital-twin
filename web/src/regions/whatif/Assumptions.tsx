@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useBuild, useBundle, useRegisterSources, useScenarioHourly } from "@/data/hooks";
+import { useBuild, useBundle, useRegisterSources, useScenarioHourly, useScenarioStations } from "@/data/hooks";
 import type { Lang, ScenarioRunListed } from "@/data/types";
 import { button } from "@/lib/controlStyles";
-import { assumptionsOf, assumptionsText } from "./whatIf";
+import { assumptionsOf, assumptionsText, priceUsedOf } from "./whatIf";
 
 /**
  * A succeeded run's scenario assumptions (#1643): what it was screened with, as a two-column table inside a closed `<details>`, and a button that copies
@@ -24,15 +24,34 @@ export function Assumptions({
   const built = useBuild();
   const sources = useRegisterSources();
   const bundle = useBundle();
+  // The curve that priced an arbitrage store at the station (#2102), as the stations route names it; no other run asks for it.
+  const arbitrage = (run?.modifications ?? []).some((m) => m.type === "add_storage" && m.dispatch === "arbitrage");
+  const screened = useScenarioStations(run?.run_id ?? null, "overload_hours", arbitrage && run?.status === "succeeded");
   const [copied, setCopied] = useState(false);
   const rows = useMemo(() => {
     if (!run || hourly.isPending || sources.isPending) return null;
     const names = new Map((bundle.data?.units ?? []).map((u) => [u.key, u.name]));
+    const here = screened.data?.stations.find((s) => s.station_id === station);
+    const code = bundle.data?.units.find((u) => u.key === station)?.area;
+    const area = code ? (bundle.data?.areaNames[code]?.[lang] ?? code) : undefined;
     return assumptionsOf(run, hourly.data ?? null, built.data?.builtAt, sources.data ?? [], t, {
       lang,
       nameOf: (k) => names.get(k),
+      price: here ? priceUsedOf(here, area, t) : null,
     });
-  }, [run, hourly.isPending, hourly.data, sources.isPending, sources.data, built.data, bundle.data, t, lang]);
+  }, [
+    run,
+    hourly.isPending,
+    hourly.data,
+    sources.isPending,
+    sources.data,
+    built.data,
+    bundle.data,
+    screened.data,
+    station,
+    t,
+    lang,
+  ]);
   if (rows === null) return null;
   const copy = async () => {
     setCopied(false);
@@ -48,6 +67,9 @@ export function Assumptions({
       <summary className="cursor-pointer text-sm font-semibold max-desk:min-h-11">{t("What-if, assumptions")}</summary>
       <div className="mt-1 space-y-2">
         <p className="text-mute">{t("What-if, assumptions, intro")}</p>
+        {screened.data?.stations.find((s) => s.station_id === station)?.price_curve === "no_market_price_area" && (
+          <p data-testid="whatif-price-no-market">{t("What-if, price, no market area")}</p>
+        )}
         <table className="w-full text-left" data-testid="whatif-assumptions-table">
           <thead>
             <tr>

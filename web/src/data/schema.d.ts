@@ -957,8 +957,10 @@ export interface paths {
          *     code when it is not, null otherwise, and null for a key the register does not hold, which is not counted. Each of the four constraint KPIs is the
          *     KPI route's base, scenario and change, paired as the result file pairs them; null where the run serves none. `firm_size_kw` is the first
          *     part's own firm size (#2022), the largest of its shape that adds no hour over the operating margin; null for a storage part or where the run
-         *     has none. `arbitrage_revenue_yen` and `arbitrage_revenue_lost_to_margin_yen` are the first arbitrage store's revenue at the member's own price
-         *     curve and the revenue the operating margin takes from it (#2073); null for a run without one. Counted substations come first, by the scenario
+         *     has none. `arbitrage_revenue_yen` and `arbitrage_revenue_lost_to_margin_yen` are the first arbitrage store's revenue at its price curve and
+         *     the revenue the operating margin takes from it (#2073); null for a run without one. `price_curve` names that curve (#2102): `uploaded`, the
+         *     member's own; `jepx`, the JEPX day-ahead price of the substation's `price_area` for `fiscal_year`; or `no_market_price_area`, a substation
+         *     JEPX does not price (Okinawa), whose revenue is null; all three null without an arbitrage store. Counted substations come first, by the scenario
          *     value of `order` ascending, or with `order=firm_size_kw` by the firm size descending (an area screening's order), or with
          *     `order=arbitrage_revenue_yen` by the revenue descending (battery siting), a station without one after them, ties by key in byte order; then the
          *     substations not counted, by key. The ranking is the server's: a client never orders the rows. A screening delta, never a verdict or a revenue
@@ -1036,8 +1038,9 @@ export interface paths {
          *     stations route's rows in its order, as one CSV, one row per station. Columns `position` (1, 2, ... over the counted substations, empty for one
          *     not counted), `station_key`, `station_name`, `area`, `counted`, `note` (the grid's member sentence for a substation not counted, never a flag
          *     code), then `<kpi>_without_project`, `<kpi>_with_project` and `<kpi>_change` for each constraint KPI, `firm_size_kw` (#2022),
-         *     `arbitrage_revenue_yen` and `arbitrage_revenue_lost_to_margin_yen` (#2073), the stations route's; a null is empty, never zero. A run's one
-         *     price curve is named once in the header, the member's own for every substation. The header is the result file's with the order,
+         *     `arbitrage_revenue_yen` and `arbitrage_revenue_lost_to_margin_yen` (#2073), `price_curve` and `price_area` (#2102), the stations route's; a
+         *     null is empty, never zero. A run's one price curve is named once in the header, the member's own for every substation, or the JEPX area
+         *     price its stores trade without one. The header is the result file's with the order,
          *     the scope line and the thermal-only caveat before the closing rows. With `format=geojson` (#2034) the same rows are one Feature per station in
          *     the same order, the geometry the station list's and the properties the CSV's columns, a null kept as null, the header block as the result
          *     GeoJSON's `pgdt` member. `order` with `compare` is the fixed 400. The name is
@@ -1483,7 +1486,8 @@ export interface components {
         /**
          * ScenarioSpec
          * @description A scenario: the base case it changes, its modifications in the order they apply, its parameters, and the run's one price curve
-         *     (`price_yen_per_kwh`), which `engine.run` gives every arbitrage store that carries none of its own.
+         *     (`price_yen_per_kwh`), which `engine.run` gives every arbitrage store that carries none of its own. With neither, a store trades the
+         *     JEPX area price of its station's area for the weather year's fiscal year (`BaseCase.area_price`).
          */
         ScenarioSpec: {
             base_case: components["schemas"]["ScenarioSpec"]["$defs"]["BaseCaseRef"];
@@ -1501,7 +1505,7 @@ export interface components {
             };
             /**
              * Price Yen Per Kwh
-             * @description The run's one price curve, shared by every arbitrage store that carries none of its own: the developer's own price in yen per kWh in each hour of the weather year's fiscal year from its first hour; a negative price is allowed. Only with an arbitrage store, and left out of the canonical JSON when absent.
+             * @description The run's one price curve, shared by every arbitrage store that carries none of its own: the developer's own price in yen per kWh in each hour of the weather year's fiscal year from its first hour; a negative price is allowed. Only with an arbitrage store, and left out of the canonical JSON when absent. Absent, and absent on a store, the store trades the JEPX day-ahead area price of its station's area for that fiscal year.
              * @default null
              */
             price_yen_per_kwh: number[] | null;
@@ -1626,7 +1630,7 @@ export interface components {
                     schedule_kw: number[] | null;
                     /**
                      * Price Yen Per Kwh
-                     * @description With the arbitrage dispatch only: the store's own price curve, the developer's own price in yen per kWh in each hour of the weather year's fiscal year from its first hour; a negative price is allowed. Absent, the store takes the spec's price_yen_per_kwh, the run's one curve; the spec carries exactly one of the two.
+                     * @description With the arbitrage dispatch only: the store's own price curve, the developer's own price in yen per kWh in each hour of the weather year's fiscal year from its first hour; a negative price is allowed. Absent, the store takes the spec's price_yen_per_kwh, the run's one curve, and with neither the JEPX day-ahead area price of its station's area; the spec carries at most one of the two.
                      * @default null
                      */
                     price_yen_per_kwh: number[] | null;
@@ -1720,10 +1724,19 @@ export interface components {
             stations: {
                 /** @description The first part's own firm size in kW; null for a storage part or where the run has none. */
                 firm_size_kw: number | null;
-                /** @description The first arbitrage store's revenue in yen at the member's own price curve; null where the run has none. */
+                /** @description The first arbitrage store's revenue in yen at its price curve; null where the run has none. */
                 arbitrage_revenue_yen: number | null;
                 /** @description The revenue the operating margin takes from that store, in yen; null where the run has none. */
                 arbitrage_revenue_lost_to_margin_yen: number | null;
+                /**
+                 * @description The curve that priced that store (#2102): the member's own, its area's JEPX day-ahead price, or none where JEPX prices no area; null without an arbitrage store.
+                 * @enum {string|null}
+                 */
+                price_curve: "uploaded" | "jepx" | "no_market_price_area" | null;
+                /** @description The JEPX price area of a jepx curve, as JEPX names it (dt/publish/price_areas.py); null otherwise. */
+                price_area: string | null;
+                /** @description The fiscal year of a jepx curve, the run's weather year; null otherwise. */
+                fiscal_year: number | null;
                 /** @description The register key. */
                 station_id: string;
                 /** @description Among the counted substations (rank_eligible_member). */
@@ -2215,7 +2228,7 @@ export interface components {
             schedule_kw: number[] | null;
             /**
              * Price Yen Per Kwh
-             * @description With the arbitrage dispatch only: the store's own price curve, the developer's own price in yen per kWh in each hour of the weather year's fiscal year from its first hour; a negative price is allowed. Absent, the store takes the spec's price_yen_per_kwh, the run's one curve; the spec carries exactly one of the two.
+             * @description With the arbitrage dispatch only: the store's own price curve, the developer's own price in yen per kWh in each hour of the weather year's fiscal year from its first hour; a negative price is allowed. Absent, the store takes the spec's price_yen_per_kwh, the run's one curve, and with neither the JEPX day-ahead area price of its station's area; the spec carries at most one of the two.
              * @default null
              */
             price_yen_per_kwh: number[] | null;
