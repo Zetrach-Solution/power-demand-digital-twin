@@ -18,7 +18,7 @@ One checker, two sides, one list of probes (governance/role_probes.py), so the t
 Two kinds of evidence on the superuser side:
   coverage   has_table_privilege over every table, and the catalogue's grants. Estimation reads everything in canonical, lab_data,
              public_data and validation, with nothing withheld (decision 0003), and no write privilege on any table outside
-             exp_estimation except INSERT on the two run-registry logs (role_probes.APPENDS, migrate_019). No view in lab_data grants a
+             exp_estimation (an INSERT a closed gate names is SKIP, migrate_202612242113). No view in lab_data grants a
              write privilege to anyone but its owner (IWA-100, migrate_024): lab_data's default privileges give every new view the
              warehouse roles' table writes, so each migration that creates a view there must revoke them.
              Each login of role_probes.LAYERS inherits its layer role (decision 0065) and holds no direct privilege but DECLARED_DIRECT;
@@ -51,7 +51,6 @@ while not (_R / "pyproject.toml").exists():
 sys.path.insert(0, str(_R))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from role_probes import (  # noqa: E402
-    APPENDS,
     DECLARED_DIRECT,
     DIRECT_GRANTS_SQL,
     DIRECT_HOLDERS,
@@ -175,10 +174,7 @@ def dsn_has_password(dsn):
 
 def dsn_user(dsn):
     """The user a key=value DSN or a URI names, or None."""
-    m = re.search(r"(?:^|\s)user\s*=\s*'?([^\s']+)", dsn)
-    if m:
-        return m.group(1)
-    m = re.match(r"postgres(?:ql)?://([^:@/]+)@", dsn)
+    m = re.search(r"(?:^|\s)user\s*=\s*'?([^\s']+)", dsn) or re.match(r"postgres(?:ql)?://([^:@/]+)@", dsn)
     return m.group(1) if m else None
 
 
@@ -199,10 +195,7 @@ def preflight(env=os.environ):
 
 
 def wrapped(sql):
-    """The command line text of run(): the statement inside BEGIN ... ROLLBACK.
-
-    It is closed by one semicolon whether or not it brought its own.
-    """
+    """The command line text of run(): the statement inside BEGIN ... ROLLBACK, closed by one semicolon whether or not it brought its own."""
     return f"BEGIN; {sql.strip().rstrip(';').rstrip()}; ROLLBACK;"
 
 
@@ -254,6 +247,16 @@ def skip_reason(sql, present):
     return next((why for gate, (_, _, why) in GATES.items() if needs(gate, sql) and not present[gate]), None)
 
 
+def stray_line(stray, present):
+    """stray_writes_sql's output less each INSERT a closed gate names (skip_reason of 'INSERT INTO <table>'), printed as SKIP: never a pass."""
+    privs = dict(entry.partition(":")[::2] for entry in stray.split())        # table -> 'INSERT,UPDATE,...', INSERT first (concat_ws)
+    for table, why in [(t, skip_reason(f"INSERT INTO {t} ", present)) for t, p in privs.items() if p.split(",")[0] == "INSERT"]:
+        if why:
+            print(f"  SKIP  {table}:INSERT ({why})")
+            privs[table] = privs[table].removeprefix("INSERT").lstrip(",")
+    return " ".join(f"{t}:{p}" for t, p in privs.items() if p)
+
+
 def summary(fails):
     print(f"\n{'all passed' if not fails else f'{len(fails)} FAILED'}")
     return 1 if fails else 0
@@ -279,10 +282,10 @@ def agent_main():
     checked, unpoliced = _db.text(UNPOLICED_SQL, params=[list(READS.get(role, ()))]).split("|", 1)
     report(unpoliced == "", f"every row-secured table it reads ({checked}) has a policy for it",
            f"no SELECT policy for {role}: {unpoliced}" if unpoliced else "")
-    if role == EST:
-        stray = _db.text(stray_writes_sql(role))         # the same query the superuser side runs
-        report(stray == "", "writes nothing outside exp_estimation but appending run registrations", stray[:300])
     present = {gate: _db.text(q).strip() == "t" for gate, (_, q, _) in GATES.items()}
+    if role == EST:
+        stray = stray_line(_db.text(stray_writes_sql(role)), present)         # the same query the superuser side runs
+        report(stray == "", "writes nothing outside exp_estimation", stray[:300])
     for what, expect, sql in ROLE_PROBES[role]:
         why = skip_reason(sql, present)
         if why:
@@ -317,9 +320,9 @@ def superuser_main(container):
     denied = set(out.split()) if rc == 0 else None
     report(denied == set(), "estimation reads everything in " + ", ".join(READ_SCHEMAS)
            + ", nothing withheld (decision 0003)", "" if denied == set() else f"denied={sorted(denied or [])}")
+    present = {gate: rc == 0 and out.strip() == "t" for gate, (rc, out) in ((gate, run(q)) for gate, (_, q, _) in GATES.items())}
     rc, out = run(stray_writes_sql(EST) + ";")
-    report(rc == 0 and out == "", "estimation writes nothing outside exp_estimation but appends to "
-           + " and ".join(APPENDS[EST]), out[:300])
+    report(rc == 0 and (out := stray_line(out, present)) == "", "estimation writes nothing outside exp_estimation", out[:300])
     # IWA-100: default privileges cannot tell a view from a table, so each new lab_data
     # view arrives with the warehouse roles' INSERT, UPDATE and DELETE. A simple view is
     # writable, and its writes reach the base table with the owner's rights.
@@ -329,7 +332,6 @@ def superuser_main(container):
           AND a.privilege_type IN ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE');""")
     report(rc == 0 and out == "", "no lab_data view grants a write privilege beyond its owner "
            "(IWA-100; a migration that creates a view must revoke them, as migrate_024 does)", out[:300])
-    present = {gate: rc == 0 and out.strip() == "t" for gate, (rc, out) in ((gate, run(q)) for gate, (_, q, _) in GATES.items())}
     layer_coverage(run, report, present)
 
     print("=== row visibility (row-level security, IWA-86)")

@@ -494,6 +494,38 @@ def test_the_exp_estimation_check_reads_only_the_catalogue():
     assert set(re.findall(r"\b(\w+)\.\w+", sql.replace("n.nspname", ""))) == {"pg_catalog"}
 
 
+REGISTRY_REASON = GATES["registry"][2]
+REGISTRY_PROBES = {"estimation cannot append a run registration (retired, decision 0082 point 2)",
+                   "estimation cannot append a run input (retired, decision 0082 point 2)",
+                   "engine cannot append a run registration (retired, decision 0082 point 2)", "platform cannot append a run registration"}
+
+
+def test_until_migrate_202612242113_the_retired_appends_alone_are_skipped_and_name_it():
+    """The grants stay until the release applies the migration: the three refusals would FAIL, so they, and platform's, are skipped, loudly."""
+    reasons = {what: c.skip_reason(sql, _present("registry")) for what, _, sql in c.PROBES}
+    assert {what for what, why in reasons.items() if why} == REGISTRY_PROBES
+    assert set(filter(None, reasons.values())) == {REGISTRY_REASON} and "migrate_202612242113" in REGISTRY_REASON
+    assert not any(c.skip_reason(sql, _present()) for _, _, sql in c.PROBES)
+    assert c.skip_reason(next(sql for what, _, sql in c.PROBES if what.startswith("engine cannot append")),
+                         _present("registry", "engine")) == f"the role {ENGINE} does not exist yet: migrate_080"
+
+
+def test_the_stray_write_line_skips_only_the_inserts_a_closed_gate_names(capsys):
+    stray = "lab_data.champion:INSERT lab_data.run_input:INSERT lab_data.run_registration:INSERT,DELETE"
+    assert c.stray_line(stray, _present()) == stray                                       # the gate open: every write fails the line
+    assert c.stray_line(stray, _present("registry")) == "lab_data.champion:INSERT lab_data.run_registration:DELETE"
+    out = capsys.readouterr().out
+    assert f"SKIP  lab_data.run_input:INSERT ({REGISTRY_REASON})" in out and f"SKIP  lab_data.run_registration:INSERT ({REGISTRY_REASON})" in out
+    assert "champion" not in out and c.stray_line("", _present("registry")) == ""
+
+
+def test_the_registry_check_reads_the_marker_from_the_catalogue_alone():
+    sql = GATES["registry"][1]
+    assert "to_regclass" not in sql and "information_schema" not in sql and sql.startswith("SELECT count(*) = 1 ")
+    assert "n.nspname = 'lab_data'" in sql and "c.relname = 'run_registration'" in sql
+    assert "strpos(obj_description(c.oid, 'pg_class'), 'migrate_202612242113') > 0" in sql      # the marker (test_migrate_202612242113)
+
+
 def test_run_drops_the_notices_of_a_command_moved_to_stdin(monkeypatch):
     """A non-ASCII probe goes to psql on stdin with -1, so BEGIN and ROLLBACK nest; the two warnings are not the probe's answer."""
     import subprocess

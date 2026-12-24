@@ -162,7 +162,7 @@ def test_golden_binds_the_run_prefix_with_the_same_text(monkeypatch):
     assert sent == old_golden()
 
 
-# ── governance/role_probes.py: the login roles and the appended tables, one bound array each (changed on purpose) ───────────────────
+# ── governance/role_probes.py: the login roles, one bound array (changed on purpose) ──────────────────────────────────────────────
 def test_direct_grants_bind_the_login_roles_as_one_array():
     old_list = "IN (" + ", ".join(f"'{r}'::regrole" for r in rp.LAYERS) + ")"
     new_list = "= ANY(" + array(rp.LAYERS, "regrole[]") + ")"
@@ -173,11 +173,9 @@ def test_direct_grants_bind_the_login_roles_as_one_array():
 
 
 def old_stray(role):
-    allowed = ", ".join(f"'{t}'" for t in rp.APPENDS.get(role, ())) or "''"
     return f"""SELECT coalesce(string_agg(t || ':' || privs, ' ' ORDER BY t), '') FROM (
         SELECT n.nspname || '.' || c.relname AS t, concat_ws(',',
-          CASE WHEN has_any_column_privilege('{role}', c.oid, 'INSERT')
-                AND n.nspname || '.' || c.relname NOT IN ({allowed}) THEN 'INSERT' END,
+          CASE WHEN has_any_column_privilege('{role}', c.oid, 'INSERT') THEN 'INSERT' END,
           CASE WHEN has_any_column_privilege('{role}', c.oid, 'UPDATE') THEN 'UPDATE' END,
           CASE WHEN has_table_privilege('{role}', c.oid, 'DELETE') THEN 'DELETE' END,
           CASE WHEN has_table_privilege('{role}', c.oid, 'TRUNCATE') THEN 'TRUNCATE' END) AS privs
@@ -188,10 +186,8 @@ def old_stray(role):
 
 
 @pytest.mark.parametrize("role", [EST, PLAT, ENGINE])
-def test_stray_writes_bind_the_role_and_the_appended_tables(role):
-    allowed = ", ".join(f"'{t}'" for t in rp.APPENDS.get(role, ())) or "''"
-    before = old_stray(role).replace(f"NOT IN ({allowed})", "<> ALL(" + array(rp.APPENDS.get(role, ()), "text[]") + ")")
-    assert rp.stray_writes_sql(role) == before
+def test_stray_writes_bind_the_role_and_exempt_no_table(role):
+    assert rp.stray_writes_sql(role) == old_stray(role)                  # the appends retired (migrate_202612242113): no array to bind
 
 
 # ── governance/check_role_grants.py: role and table names are identifiers, schema lists are arrays (changed on purpose) ────────────

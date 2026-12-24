@@ -12,8 +12,8 @@ For the estimation scientist this follows decision 0003
 (docs/decisions/0003-truth-for-analysis.md). It reads canonical, lab_data,
 public_data and validation, with nothing withheld: validation truth, the tables
 computed from it, the examiner statistics. It is refused every write outside
-exp_estimation, the estimate included, except appending its run registrations
-(APPENDS, below). Reading truth is allowed.
+exp_estimation, the estimate and the retired run registration included (decision
+0082 point 2, migrate_202612242113). Reading truth is allowed.
 
 Each probe is (what, expect, sql). "ok" passes when the statement succeeds;
 "denied" passes only on "permission denied", or on "must be owner of" for a statement
@@ -41,7 +41,7 @@ def _on_estimates(template):
 
 EST, PLAT, CI_RO, OPS_RO, VERIFY_RO = "pgdt_estimation", "pgdt_platform", "pgdt_ci_ro", "pgdt_ops_ro", "pgdt_verify_ro"   # OPS_RO: read-only production jobs, migrate_202612181620; VERIFY_RO: pgdt_verify's dbt tests (verify_read), migrate_202612241900 (#1973)
 # The published estimate's login (db/migrate_080): reads what the estimate and its calibration step read (migrate_202612181410), writes the estimate,
-# its run records and the run registry, creates nothing, and joins no layer role. Until migrate_080 is applied its probes are skipped, loudly.
+# and its run records, creates nothing, and joins no layer role. Until migrate_080 is applied its probes are skipped, loudly.
 ENGINE = "pgdt_engine"
 ENGINE_PRESENT_SQL = "SELECT to_regrole('pgdt_engine') IS NOT NULL"
 # The canonical projection's login (db/migrate_202612181600): sync_canonical and publish_capture write as it; it reads through pgdt_read alone.
@@ -79,10 +79,6 @@ READS = {
     ENGINE: (ESTIMATES, "validation"),
 }
 
-# The only writes outside exp_estimation a role may hold: INSERT on these tables. Estimation appends its run registrations (db/migrate_019, option A
-# on IWA-75); the logs are append-only by trigger, and promoting a champion stays with the project lead.
-APPENDS = {EST: ("lab_data.run_registration", "lab_data.run_input")}
-
 # The grid schema (migrate_026/027, decision 0019) exists once the apply window has run: a probe naming grid.* is skipped, loudly, while it is absent.
 # Both roles read it and neither writes it; probes name their columns, never SELECT * (it fails after an h3-pg rollback, db/Dockerfile). Every
 # presence query reads the catalogue, never to_regclass(), which needs USAGE on the schema: a role that lacks it stopped the agent side (#559).
@@ -92,6 +88,8 @@ GRID_PRESENT_SQL = ("SELECT count(*) = 2 FROM pg_catalog.pg_class c JOIN pg_cata
 EXP_PRESENT_SQL = "SELECT count(*) = 1 FROM pg_catalog.pg_namespace n WHERE n.nspname = 'exp_estimation'"
 CALIB_PRESENT_SQL = ("SELECT count(*) = 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
                      "WHERE n.nspname = 'validation' AND c.relname = 'v_tepco_truth_key' AND c.relkind = 'v'")
+REGISTRY_RETIRED_SQL = ("SELECT count(*) = 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'lab_data' "
+                        "AND c.relname = 'run_registration' AND strpos(obj_description(c.oid, 'pg_class'), 'migrate_202612242113') > 0")   # its marker
 # One mechanism for every absent relation or role: a probe whose SQL matches a gate's pattern is skipped, loudly, while the gate's catalogue query is
 # false. migrate_202612181410 (the calibration view and pgdt_engine's two reads) can be unapplied while pgdt_engine
 # exists (migrate_080). A login's probes take it with SET ROLE (check_role_grants.as_role), skipped until it exists; the engine's gate first, as the cause.
@@ -104,6 +102,7 @@ GATES = {
     "projection": (rf'\bSET ROLE "{PROJECTION}"', f"SELECT to_regrole('{PROJECTION}') IS NOT NULL", f"the role {PROJECTION} does not exist yet: migrate_202612181600"),
     "ops": (rf'\bSET ROLE "{OPS_RO}"', f"SELECT to_regrole('{OPS_RO}') IS NOT NULL", f"the role {OPS_RO} does not exist yet: migrate_202612181620"),
     "verify": (rf'\bSET ROLE "{VERIFY_RO}"', f"SELECT to_regrole('{VERIFY_RO}') IS NOT NULL", f"the role {VERIFY_RO} does not exist yet: migrate_202612241900"),
+    "registry": (rf'\bINSERT INTO "?{ESTIMATES}"?\.run_(?:registration|input)\b', REGISTRY_RETIRED_SQL, "migrate_202612242113 is not applied yet: the retired appends (decision 0082 point 2) are granted"),
 }
 
 
@@ -120,21 +119,20 @@ GRID_PROBES = [
 
 
 def stray_writes_sql(role):
-    """SQL listing every table outside exp_estimation `role` can write, beyond APPENDS: 'schema.table:PRIV,...' per table, space-separated, or ''.
+    """SQL listing every table outside exp_estimation `role` can write: 'schema.table:PRIV,...' per table, space-separated, or ''.
 
-    INSERT and UPDATE use has_any_column_privilege, so a grant on one column counts. INSERT on a table in APPENDS[role] is not listed; any other
-    privilege on it is. Both sides of the checker run this, so they cannot disagree on it."""
+    INSERT and UPDATE use has_any_column_privilege, so a grant on one column counts. Nothing is exempt; check_role_grants.stray_line skips what a
+    closed gate names. Both sides of the checker run this, so they cannot disagree on it."""
     return bind("""SELECT coalesce(string_agg(t || ':' || privs, ' ' ORDER BY t), '') FROM (
         SELECT n.nspname || '.' || c.relname AS t, concat_ws(',',
-          CASE WHEN has_any_column_privilege(%(role)s, c.oid, 'INSERT')
-                AND n.nspname || '.' || c.relname <> ALL(%(allowed)s::text[]) THEN 'INSERT' END,
+          CASE WHEN has_any_column_privilege(%(role)s, c.oid, 'INSERT') THEN 'INSERT' END,
           CASE WHEN has_any_column_privilege(%(role)s, c.oid, 'UPDATE') THEN 'UPDATE' END,
           CASE WHEN has_table_privilege(%(role)s, c.oid, 'DELETE') THEN 'DELETE' END,
           CASE WHEN has_table_privilege(%(role)s, c.oid, 'TRUNCATE') THEN 'TRUNCATE' END) AS privs
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.relkind IN ('r','p','v','m','f')
           AND n.nspname NOT IN ('exp_estimation', 'pg_catalog', 'information_schema')) s
-      WHERE privs <> ''""", {"role": role, "allowed": list(APPENDS.get(role, ()))})
+      WHERE privs <> ''""", {"role": role})
 
 
 PROBES = {
@@ -166,9 +164,9 @@ PROBES = {
          "CREATE TABLE validation._probe(x int);"),
         ("cannot use the staging schema", "denied",
          "CREATE TABLE staging._probe(x int);"),
-        ("appends a run registration (migrate_019, option A)", "ok",
+        ("cannot append a run registration (retired, decision 0082 point 2)", "denied",
          "INSERT INTO lab_data.run_registration SELECT * FROM lab_data.run_registration WHERE false;"),
-        ("appends a run input", "ok",
+        ("cannot append a run input (retired, decision 0082 point 2)", "denied",
          "INSERT INTO lab_data.run_input SELECT * FROM lab_data.run_input WHERE false;"),
         ("cannot update a run registration", "denied",
          "UPDATE lab_data.run_registration SET run_id = run_id WHERE false;"),
@@ -229,7 +227,7 @@ PROBES = {
         ("reads the register through its row policy", "ok", _on_estimates("SELECT count(*) FROM (SELECT 1 FROM {s}.substation_master LIMIT 1) s;")),
         ("deletes from the estimate", "ok", _on_estimates("DELETE FROM {s}.estimated_demand WHERE false;")),
         ("inserts into the estimate", "ok", _on_estimates("INSERT INTO {s}.estimated_demand SELECT * FROM {s}.estimated_demand WHERE false;")),
-        ("appends a run registration", "ok", _on_estimates("INSERT INTO {s}.run_registration SELECT * FROM {s}.run_registration WHERE false;")),
+        ("cannot append a run registration (retired, decision 0082 point 2)", "denied", _on_estimates("INSERT INTO {s}.run_registration SELECT * FROM {s}.run_registration WHERE false;")),
         ("writes a run record", "ok", _on_estimates("UPDATE {s}.estimation_run SET notes = notes WHERE false;")),
         # the calibration step, dt/training/p0_phantom_lf.py (migrate_202612181410): TEPCO's truth through one view, and no other truth
         ("reads TEPCO's truth banks", "ok", "SELECT count(*) FROM (SELECT 1 FROM validation.tepco_bank_fy2024_full LIMIT 1) s;"),
