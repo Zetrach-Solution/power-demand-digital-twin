@@ -61,6 +61,9 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+# KPIS: (name, label, greater is better), in the reference evaluator's order; NAMES: the names. One table, which the run record reads too
+from dt.core.kpis import KPIS, NAMES
+
 # hours with both series finite; also the evaluation hours the peak and correlation need
 MIN_HOURS = 3000
 MIN_MEAN_MW = 0.5  # metered mean below which a series is not scored
@@ -83,19 +86,6 @@ TERCILES = ("capacity_t1", "capacity_t2", "capacity_t3")  # smallest capacity fi
 # the group of the hours of measured net flow below zero (#1291), and the KPIs defined over them
 BELOW_ZERO = "net_flow_below_zero"
 BELOW_ZERO_KPIS = ("hourly_absolute_error_mw", "annual_absolute_error_mw")
-
-# (name, label, greater is better), in the reference evaluator's order
-KPIS = (
-    ("hourly_error_rate_pct", "Hourly error rate (%)", False),
-    ("monthly_error_rate_pct", "Monthly error rate (%)", False),
-    ("annual_error_rate_pct", "Annual error rate (%)", False),
-    ("peak_error_rate_pct", "Peak error rate (%)", False),
-    ("hourly_absolute_error_mw", "Hourly absolute error (MW)", False),
-    ("annual_absolute_error_mw", "Annual absolute error (MW)", False),
-    ("peak_absolute_error_mw", "Peak absolute error (MW)", False),
-    ("correlation", "Correlation", True),
-)
-NAMES = tuple(name for name, _, _ in KPIS)
 
 
 def weighted_median(values, weights):

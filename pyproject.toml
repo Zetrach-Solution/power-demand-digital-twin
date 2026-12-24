@@ -228,10 +228,6 @@ name = "The engine imports no module of the validator"
 type = "forbidden"
 source_modules = ["dt.engine"]
 forbidden_modules = ["dt.validate"]
-ignore_imports = [
-    # the run record reads the harness's KPI names (tracking._kpi_names) to log the harness's own results; no scorer logic runs in the estimate
-    "dt.registry.tracking -> dt.validate.evaluation_harness",
-]
 
 [tool.mypy]
 python_version = "3.12"

@@ -254,7 +254,7 @@ def baseline_run_id() -> str:
 
 
 def _kpi_names() -> tuple[str, ...]:
-    from dt.validate.evaluation_harness import NAMES
+    from dt.core.kpis import NAMES
 
     return NAMES
 
