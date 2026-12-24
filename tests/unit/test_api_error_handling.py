@@ -12,6 +12,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa
 
 from dt.api import app as api  # noqa: E402
 from dt.api import disclose  # noqa: E402
+from dt.api.logjson import JsonFormatter  # noqa: E402
 from tests.unit.test_api_disclosure import (  # noqa: E402
     FixtureStore,
     assert_security_headers,
@@ -64,6 +65,7 @@ def test_an_unhandled_exception_is_the_generic_500_with_no_store_one_row_and_one
         assert (
             isinstance(errors[0].exc_info[1], RuntimeError) and str(errors[0].exc_info[1]) == SECRET
         )
+        assert "secret" not in JsonFormatter().format(errors[0])  # the line on stderr (V16.2.5)
 
 
 def test_head_on_a_raising_route_is_a_500_with_no_body():

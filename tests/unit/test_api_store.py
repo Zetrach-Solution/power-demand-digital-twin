@@ -488,6 +488,17 @@ def test_warm_opens_one_connection_for_each_view_whose_dsn_is_set_and_logs_a_fai
 
     pubstore.pg_query({"PGDT_PUB_DSN_RO": "ro"}, connect=refuse).warm()           # a failed warm is logged, never raised
 
+    import psycopg
+    from test_api_logjson import DSN, configured
+
+    def misparse(dsn):
+        raise psycopg.ProgrammingError('invalid percent-encoded token: "s3cr%zzet"')
+
+    with configured({"PGDT_PUB_DSN_RO": DSN}) as buf:                               # the logged failure has its password masked (V16.2.5)
+        pubstore.pg_query({"PGDT_PUB_DSN_RO": DSN}, connect=misparse).warm()
+    logged = buf.getvalue()
+    assert "warming the member connection failed" in logged and "s3cr" not in logged and "***" in logged
+
 
 class LogConn:
     """A pub_log_w connection: `script` lists what each INSERT does in turn (None writes, an exception raises)."""
