@@ -29,7 +29,7 @@ SCHEMAS = ["canonical", "grid", "public_data", "staging"]
 HISTORICAL = {"062", "063", "064", "066", "067", "069", "070", "071"}
 # A view of the fourteen whose reader model a later change deleted, with the migration that dropped the view: this file is history and still names it
 # (the pattern of DROPPED_LATER in test_migrate_065.py).
-DROPPED_LATER = {"staging.fit_pv_city_solar": "202612242000"}
+DROPPED_LATER = {"staging.fit_pv_city_solar": "202612242000", "canonical.substation_mesh": "202612242110"}
 
 
 def _code(sql):
@@ -189,7 +189,7 @@ def test_dbt_runner_may_create_in_exactly_the_reader_schemas_and_dbt_says_so():
     assert grants["reader_schemas_by_migration"] == {VERSION: SCHEMAS}
     assert yaml.safe_load((DBT / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["reader_schemas"] == SCHEMAS
     # staging lost its one reader model with DROPPED_LATER; dbt_runner's CREATE there and staging in reader_schemas end in a follow-up (#1965)
-    assert {m["config"]["schema"] for m in _models().values()} == set(SCHEMAS) - {v.split(".")[0] for v in DROPPED_LATER}
+    assert {m["config"]["schema"] for m in _models().values()} == set(SCHEMAS) - {"staging"}
     tail = _code(SQL)[_code(SQL).rindex("DO $$"):]
     assert "has_schema_privilege('dbt_runner', s, 'CREATE')" in tail and "ARRAY['pgdt_transform', 'dbt_dev_runner']" in tail
 

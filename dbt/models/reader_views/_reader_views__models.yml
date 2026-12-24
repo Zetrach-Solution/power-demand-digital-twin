@@ -84,25 +84,6 @@ models:
       - {name: n_hours, data_type: integer, description: "Number of hourly values the summary rests on."}
       - {name: computed_at, data_type: timestamp with time zone, description: "When dbt last built these rows: the time of the build, not of the data."}
 
-  - name: reader_substation_mesh
-    description: "Each distribution substation's JIS regional mesh code, 1 km and 500 m, computed from the station's latitude and longitude, under the name its readers use: the rows of the model substation_mesh (dbt_prod.substation_mesh). Stations without coordinates have no row. Built by dbt (models/reader_views). Computed from the register alone."
-    config:
-      meta:
-        sensitivity: "public"
-        usage: null
-        owner: "pgdt"
-        update_freq: null
-        source: "migrate_064"
-      schema: canonical
-      alias: substation_mesh
-      grants:
-        select: [pgdt_estimation, pgdt_ingest, pgdt_read, pgdt_service_ro, pgdt_transform]
-    columns:
-      - {name: utility, data_type: text, description: "The utility area the station belongs to, as the register names it."}
-      - {name: station_id, data_type: text, description: "The station's identifier within its utility, as the register uses it. Together with the utility it is the key."}
-      - {name: mesh_1km, data_type: text, description: "The 1 km (third-order) mesh code, 8 digits: the first eight digits of the 500 m code."}
-      - {name: mesh_500m, data_type: text, description: "The 500 m (quarter) mesh code, 9 digits: the 1 km code plus one digit, 1 south-west, 2 south-east, 3 north-west, 4 north-east."}
-
   - name: reader_mesh_city_map
     description: "The city each 1 km mesh cell of the national grid belongs to, under the name its readers use: the rows of the model mesh_city_map (dbt_prod.mesh_city_map), the city whose boundary contains the cell's centre, or for a coastal cell the nearest city. Built by dbt (models/reader_views). Public geography only."
     config:

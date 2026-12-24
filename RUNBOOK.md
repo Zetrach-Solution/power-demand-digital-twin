@@ -119,8 +119,8 @@ now (`dbt/tests/contracts/c04_*.sql`, `c14_*.sql`, #492), run by `pgdt_verify` b
 tests that check the decision layer, and a failing one turns the run red; a scheduled run does not run them.
 
 After any write to the register (`lab_data.substation_master`), trigger `pgdt_dbt` by hand as well: its manual run refreshes
-`dbt_prod.substation_mesh`, which `canonical.substation_mesh` is a view over (migrate_064), and no scheduled run does. No
-reader outside dbt uses it today.
+`dbt_prod.substation_mesh`, the one name the station mesh codes are read by, and no scheduled run does. No reader outside dbt
+uses it today.
 
 After a load of an input of the residential PV allocation (the feed-in-tariff municipal sheet `public_data.fit_b_city`, the census
 mesh tables, the administrative boundaries or the national grid), trigger `pgdt_dbt` by hand too: its manual run refreshes

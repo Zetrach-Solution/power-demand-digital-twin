@@ -47,7 +47,8 @@ def test_it_grants_select_on_the_one_relation_and_no_schema_privilege():
 
 def test_the_assertions_check_the_declared_relations_of_canonical_no_write_and_the_rows_as_the_role():
     code = _code(SQL)
-    declared = sorted(set([t for t in GRANTS["select"] if t.startswith("canonical.")] + [t for m, rels in GRANTS["select_by_migration"].items() if m <= "051" for t in rels if t.startswith("canonical.")]))
+    declared = sorted(set([t for t in GRANTS["select"] if t.startswith("canonical.")] + [t for m, rels in GRANTS["select_by_migration"].items() if m <= "051" for t in rels if t.startswith("canonical.")]
+                          + ["canonical.substation_mesh"]))                       # 049's grant, gone from grants.yml since migrate_202612242110 (#1998)
     assert REL in declared
     pairs = re.findall(r"\('canonical', '([a-z_0-9]+)'\)", code)
     assert sorted(pairs) == sorted(t.split(".")[1] for t in declared)                      # the 'not declared' list is every canonical relation grants.yml grants, this one included

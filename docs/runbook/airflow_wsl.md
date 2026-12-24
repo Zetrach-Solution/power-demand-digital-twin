@@ -211,7 +211,7 @@ reads. A change is proved in `dbt_dev` first; it reaches `dbt_prod` when it is m
 | target | schema | who runs it | who reads it |
 |---|---|---|---|
 | `dev` (default) | `dbt_dev` (migrate_030) | an agent's manual `dbt build` / `dbt test` | the agent |
-| `prod` | `dbt_prod` (migrate_061) | the DAG `pgdt_dbt`, scheduled and manual; `pgdt_verify`'s read-only `dbt test` of the contracts, nightly | `public_data.input_coverage` (migrate_062), `canonical.station_features` (migrate_063), `canonical.substation_mesh` (migrate_064), `canonical.mesh_city_map` and `public_data.pv_mesh_1km` (migrate_066), `grid.pv_capacity_cell`, `grid.substation_pv_area_weighted`, `grid.pv_rollup_report` and `grid.pv_rollup_movement` (migrate_067), `grid.crosswalk_utility_area` and `grid.pv_cell_weight` (migrate_069), `canonical.substation_pv` (migrate_070), the engine's PV input, `canonical.source_catalog` (migrate_071, from the seed), and their readers |
+| `prod` | `dbt_prod` (migrate_061) | the DAG `pgdt_dbt`, scheduled and manual; `pgdt_verify`'s read-only `dbt test` of the contracts, nightly | `public_data.input_coverage` (migrate_062), `canonical.station_features` (migrate_063), `dbt_prod.substation_mesh` by its own name, `canonical.mesh_city_map` and `public_data.pv_mesh_1km` (migrate_066), `grid.pv_capacity_cell`, `grid.substation_pv_area_weighted`, `grid.pv_rollup_report` and `grid.pv_rollup_movement` (migrate_067), `grid.crosswalk_utility_area` and `grid.pv_cell_weight` (migrate_069), `canonical.substation_pv` (migrate_070), the engine's PV input, `canonical.source_catalog` (migrate_071, from the seed), and their readers |
 
 **Switching production to the prod target, once** (the pull request that adds it). In this order, in one sitting, with no
 flow load in between: (1) merge; (2) the Lead applies `db/migrate_061_dbt_prod_schema.sql`, which creates `dbt_prod` (dbt's
@@ -244,11 +244,11 @@ while a loader of Airflow writes, and the pool keeps two dbt builds apart, since
 `PGDT_DAG_STATE_DIR` and `PGDT_DBT_PASSWORD_FILE` in `~/.config/pgdt/host.env`, and the dbt tasks the clone's dbt
 environment (`cd dbt && uv sync --frozen`); without them the task refuses and says why.
 
-**Known state, 2026-11-30.** No model has a strangler proof. For `station_features`, `substation_mesh`, `mesh_city_map`,
-`fit_pv_city_solar`, `pv_mesh_1km`, `pv_capacity_cell`, `substation_pv_area_weighted`, `pv_rollup_report`, `pv_rollup_movement`,
-`crosswalk_utility_area`, `pv_cell_weight` and `substation_pv`, the names their readers use are views over the models in `dbt_prod`
-(migrate_063, migrate_064, migrate_066, migrate_067, migrate_069, migrate_070), so each model is the one writer and there is no second
-table to compare. A run a load started selects those that read the census or climate tables, and none of the others.
+**Known state.** No model has a strangler proof. For `station_features`, `mesh_city_map`, `pv_mesh_1km`, `pv_capacity_cell`,
+`substation_pv_area_weighted`, `pv_rollup_report`, `pv_rollup_movement`, `crosswalk_utility_area`, `pv_cell_weight` and
+`substation_pv`, the names their readers use are views over the models in `dbt_prod` (migrate_063, migrate_066, migrate_067,
+migrate_069, migrate_070); `substation_mesh` and `fit_pv_city_solar` are read in `dbt_prod` by their own names. So each model is the
+one writer and there is no second table to compare. A run a load started selects those that read the census or climate tables, and none of the others.
 
 **Applying migrate_071, once.** (1) Merge its pull request; (2) trigger `pgdt_dbt` by hand once, after the Airflow clone has the merged
 dbt project, so the run loads the seed `source_catalog` into `dbt_prod.source_catalog` (a run a load started loads no seed); (3) the Lead applies
@@ -256,8 +256,7 @@ dbt project, so the run loads the seed `source_catalog` into `dbt_prod.source_ca
 in its six named cells alone. After it, a change to `dbt/seeds/source_catalog.csv` reaches the view with the next manual run.
 
 **After a write to the register, trigger `pgdt_dbt` by hand.** `substation_mesh` reads `lab_data.substation_master` alone, so
-only a manual run refreshes `dbt_prod.substation_mesh` and with it `canonical.substation_mesh`. No reader outside dbt uses it
-today.
+only a manual run refreshes `dbt_prod.substation_mesh`. No reader outside dbt uses it today.
 
 **After a load of an input of the residential PV, trigger `pgdt_dbt` by hand**, unless `pgdt_load_mesh` loaded the census table,
 which starts a run of what reads it. `mesh_city_map`, `fit_pv_city_solar` and

@@ -2510,14 +2510,15 @@ def test_a_change_of_the_station_features_sql_is_seen_because_a_build_does_not_a
     assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "f4a80ed0c7b1fc13"
 
 
-# The columns of canonical.substation_mesh as dt/foundation/build_mesh_foundation.py created them, in order: the view of migrate_064 keeps them.
+# The columns of the station mesh codes as dt/foundation/build_mesh_foundation.py created them, in order: the model keeps them.
 SUBSTATION_MESH_COLUMNS = ["utility", "station_id", "mesh_1km", "mesh_500m"]
 
 
 def test_the_substation_mesh_is_a_materialized_view_dbt_never_replaces_with_one_writer_and_no_proof():
-    """migrate_064: canonical.substation_mesh is a view over dbt_prod.substation_mesh, so the model follows input_coverage's two rules (a materialized view a
-    build refreshes in place; a change ships by --full-refresh -s <model>+), returns the table's four columns in its order, and is the only writer: the hand-run builder, its unit test
-    and the strangler proof that compared the two are gone. The source keeps the view declared for C43, and no model reads it."""
+    """The model follows input_coverage's two rules (a materialized view a build refreshes in place; a change ships by --full-refresh -s <model>+), returns
+    the table's four columns in its order, and is the only writer: the hand-run builder, its unit test and the strangler proof that compared the two are
+    gone. One name per concept (#1998): the reader view canonical.substation_mesh, its reader model and the source canonical_mesh that declared it are
+    gone too, so the codes are read as dbt_prod.substation_mesh alone."""
     model = next(m for m in yaml.safe_load(_text("models/schema.yml"))["models"] if m["name"] == "substation_mesh")
     assert _build_config(model) == {"materialized": "materialized_view"}
     assert [c["name"] for c in model["columns"]] == SUBSTATION_MESH_COLUMNS
@@ -2526,17 +2527,18 @@ def test_the_substation_mesh_is_a_materialized_view_dbt_never_replaces_with_one_
     assert not (REPO / "dt" / "foundation" / "build_mesh_foundation.py").exists()
     assert not (REPO / "tests" / "unit" / "test_build_mesh_foundation.py").exists()
     assert not [f.name for f in (DBT / "tests").glob("*.sql") if "substation_mesh" in f.read_text(encoding="utf-8") and "strangler" in f.name]
-    declared = next(t for s in yaml.safe_load(_text("models/sources_inputs.yml"))["sources"] if s["name"] == "canonical_mesh"
-                    for t in s["tables"] if t["name"] == "substation_mesh")
-    assert "migrate_064" in declared["description"] and "no model reads it" in declared["description"]
-    assert not [f.name for f in list((DBT / "models").glob("*.sql")) + list((DBT / "tests").glob("*.sql"))
-                if re.search(r"source\(\s*'canonical_mesh'\s*,\s*'substation_mesh'", f.read_text(encoding="utf-8"))]
+    sources = yaml.safe_load(_text("models/sources_inputs.yml"))["sources"]
+    assert not [s["name"] for s in sources if s["name"] == "canonical_mesh" or (s["schema"] == "canonical" and any(t["name"] == "substation_mesh" for t in s["tables"]))]
+    assert not (DBT / "models" / "reader_views" / "reader_substation_mesh.sql").exists()
+    assert "substation_mesh" not in _text("models/reader_views/_reader_views__models.yml")
+    assert not [f.name for f in list((DBT / "models").rglob("*.sql")) + list((DBT / "tests").rglob("*.sql"))
+                if re.search(r"source\(\s*'canonical_mesh'", f.read_text(encoding="utf-8"))]
 
 
 def test_a_change_of_the_substation_mesh_sql_is_seen_because_a_build_does_not_apply_it():
-    """As for station_features: an edit of models/substation_mesh.sql never reaches dbt_prod by a build, so canonical.substation_mesh would go on showing the
+    """As for station_features: an edit of models/substation_mesh.sql never reaches dbt_prod by a build, so dbt_prod.substation_mesh would go on showing the
     old rows. The SQL, comments and spacing aside, is pinned here: a change of it ships with dbt run --full-refresh -s substation_mesh+, which rebuilds
-    the model and the reader view dbt builds over it (#1245); then this digest moves with it."""
+    the model; then this digest moves with it."""
     import hashlib
     body = re.sub(r"\s+", " ", re.sub(r"--[^\n]*", "", _text("models/substation_mesh.sql"))).strip()
     assert hashlib.sha256(body.encode("utf-8")).hexdigest()[:16] == "b16a2a4eca9660fa"

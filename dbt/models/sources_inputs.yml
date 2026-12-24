@@ -63,29 +63,6 @@ sources:
             description: "The station's identifier in the register (its column station_id), for example HL_673."
           - name: key
             description: "The station's identifier in the estimate (estimated_demand_fy2024.station_id), the engine's own key."
-  - name: canonical_mesh
-    schema: canonical
-    description: "Read only. dbt never writes this schema. One more relation of canonical that is an internal input, not a catalogue entry: the name the readers of the substation_mesh model read it by."
-    meta: {grant_migration: "049"}
-    tables:
-      - name: substation_mesh
-        config:
-          meta:
-            sensitivity: "public"
-            usage: null
-            owner: "pgdt"
-            update_freq: null
-            source: "migrate_064"
-        description: "The mesh code of each station under the name its readers use: a view over dbt_prod.substation_mesh, the model of the same name as the prod target builds it, created by migrate_064. dbt builds the rows and, since migrate_202612181610, this view too: models/reader_views/reader_substation_mesh.sql, with the readers' grants. Declared so the declared-table contract (C43) sees it; no model reads it."
-        columns:
-          - name: utility
-            description: "The utility area, as the register names it."
-          - name: station_id
-            description: "The station's identifier in the register (its column station_id)."
-          - name: mesh_1km
-            description: "The station's 1 km mesh code, from its latitude and longitude."
-          - name: mesh_500m
-            description: "The station's 500 m mesh code, from its latitude and longitude."
   - name: canonical_mesh_city
     schema: canonical
     description: "Read only. dbt never writes this schema. One more relation of canonical that is an internal input, not a catalogue entry: the name the readers of the mesh_city_map model read it by."

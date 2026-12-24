@@ -57,8 +57,6 @@ select_by_migration:
     - lab_data.substation_master                  # the laboratory's register
     - canonical.station_features                  # since migrate_063 a view over the model station_features (dbt_prod), declared for C43; read only
     - canonical.v_station_key_master              # the register-key bridge, master rows only: the view below, in place of validation.station_key_map (which stays no_access)
-  "049":
-    - canonical.substation_mesh                   # since migrate_064 a view over the model substation_mesh (dbt_prod), declared for C43; read only
   "050":
     - public_data.admin_boundaries                # the N03 administrative boundaries: the source of the japan_land and mesh_grid models
     - canonical.japan_land                        # the hand-built Japan land polygon: the comparison target of the japan_land model, read only

@@ -130,7 +130,8 @@ def test_the_assertions_check_the_declared_relations_of_both_schemas():
     code = _code(SQL)
     for schema in ("public_data", "canonical"):
         declared = sorted(set([t for t in GRANTS["select"] if t.startswith(schema + ".")] + [t for m, rels in GRANTS["select_by_migration"].items() if m <= "052" for t in rels if t.startswith(schema + ".")]
-                              + [t for t in DROPPED if t.startswith(schema + ".")]))
+                              + [t for t in DROPPED if t.startswith(schema + ".")]
+                              + ["canonical.substation_mesh"] * (schema == "canonical")))   # 049's grant, gone from grants.yml since migrate_202612242110 (#1998)
         blocks = re.findall(rf"n.nspname = '{schema}'.*?[)];", code, re.S)
         assert len(blocks) == 1, schema
         pairs = re.findall(rf"[(]'{schema}', '([a-z_0-9]+)'[)]", blocks[0])
