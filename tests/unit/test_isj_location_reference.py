@@ -76,7 +76,7 @@ def test_the_swap_is_one_command_that_replaces_both_tables_with_the_edition_boun
     assert statements[:2] == ["DELETE FROM public_data.isj_chomoku", "DELETE FROM public_data.isj_city"]
     assert [s.split(" SELECT ")[0] for s in statements[2:4]] == [
         "INSERT INTO public_data.isj_chomoku(pref,city,oaza,lat,lon,n,edition)", "INSERT INTO public_data.isj_city(pref,city,lat,lon,n,edition)"]
-    assert [s.endswith(f"n,'25.0a' FROM staging.{t}") for s, t in zip(statements[2:4], ("isj_chomoku", "isj_city"))] == [True, True]
+    assert [s.endswith(f"n,'25.0a' FROM staging.{t}") for s, t in zip(statements[2:4], ("isj_chomoku", "isj_city"), strict=True)] == [True, True]
     assert "%s" not in swap and "BEGIN" not in swap and "COMMIT" not in swap                     # one simple query: one implicit transaction
     # only what pgdt_ingest's grants allow (DELETE, INSERT, TRUNCATE): nothing that needs the tables' owner, such as COMMENT or ALTER
     assert [s.split()[0] for s in statements] == ["DELETE", "DELETE", "INSERT", "INSERT", "TRUNCATE"]
