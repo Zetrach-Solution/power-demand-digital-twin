@@ -347,17 +347,45 @@ def _dbt_declared():
     return declared
 
 
+def _pub_declared():
+    """Every relation dbt declares on the publication database, as pgdt_pub.schema.table: each model of models/pub_build/ in its own schema (else the
+    pub target's) under its alias (its SQL's config, else its name), each source of models/published/metadata.yml, and each model of models/scenario/
+    in the lake target's schema."""
+    import yaml
+
+    dbt = ORCH.parent / "dbt"
+    targets = yaml.safe_load((dbt / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]
+    declared = set()
+    for m in yaml.safe_load((dbt / "models" / "pub_build" / "pub_build.yml").read_text(encoding="utf-8"))["models"]:
+        code = [p for p in (dbt / "models" / "pub_build").rglob(f"{m['name']}.*") if p.suffix in (".sql", ".py")]
+        assert len(code) == 1, m["name"]                                         # the model's SQL or Python
+        alias = re.search(r"alias='([a-z0-9_]+)'", code[0].read_text(encoding="utf-8"))
+        declared.add(f"{(m.get('config') or {}).get('schema', targets['pub_target']['schema'])}.{alias.group(1) if alias else m['name']}")
+    for s in yaml.safe_load((dbt / "models" / "published" / "metadata.yml").read_text(encoding="utf-8"))["sources"]:
+        declared |= {f"{s.get('schema', s['name'])}.{t.get('identifier', t['name'])}" for t in s.get("tables") or []}
+    for m in yaml.safe_load((dbt / "models" / "scenario" / "scenario.yml").read_text(encoding="utf-8"))["models"]:
+        declared.add(f"{targets['lake_target']['schema']}.{m['name']}")
+    return {f"pgdt_pub.{r}" for r in declared}
+
+
 def test_every_warehouse_asset_a_task_declares_is_a_table_dbt_declares(monkeypatch):
     tasks, _ = _load_dag_files(monkeypatch)
     import pgdt_loaders
-    declared = _dbt_declared()
-    seen = {}
+    declared, pub = _dbt_declared(), _pub_declared()
+    seen, seen_pub = {}, {}
     for name, t in tasks.items():
         for a in list(t.kw.get("inlets") or ()) + list(t.kw.get("outlets") or ()):
             if getattr(a, "uri", "").startswith("postgres://"):               # an AssetAlias has no URI
                 assert a.uri == pgdt_loaders.asset_uri(a.name), (name, a.name)     # named by asset_name and asset_uri alone
-                seen.setdefault(a.name, name)
+                if a.uri.startswith(pgdt_loaders.PUB + "/"):
+                    seen_pub.setdefault(a.name, name)                         # the publication database's (#2049)
+                else:
+                    assert a.uri.startswith(pgdt_loaders.WAREHOUSE + "/"), (name, a.name)
+                    seen.setdefault(a.name, name)
     assert {n: task for n, task in seen.items() if n not in declared} == {}
+    assert {n: task for n, task in seen_pub.items() if n not in pub} == {}
+    assert set(seen_pub.values()) <= {f"scenario_run.{t}" for t in ("plan", "run_area", "base_case_headroom", "serve", "succeed", "fail")}
+    assert "pgdt_pub.scenario.scenario_result_kpi" in seen_pub and "pgdt_pub.pub.station_series" in seen_pub
     assert len(seen) >= 40                                                       # the loaders' outlets and the script tasks' tables are all here
     for task_id in ("pgdt_pipeline.estimate", "pgdt_pipeline.sync_canonical", "pgdt_pipeline.check_contracts", "pgdt_verify.check_contracts",
                     "pgdt_verify.golden_check", "pgdt_verify.verify", "pgdt_check_results.freshness", "estimate_run.plan"):
@@ -373,6 +401,13 @@ def test_an_asset_that_names_a_table_dbt_does_not_declare_fails_the_check(monkey
     declared = _dbt_declared()
     assert "public_data.jepx_spot" in declared and "dbt_prod.station_features" in declared and "canonical.station_features" in declared
     assert "public_data.no_such_table" not in declared and pgdt_loaders.asset_name("estimates.champion") not in declared
+    pub = _pub_declared()                                                    # the publication database's, by alias, source and lake model (#2049)
+    assert {"pgdt_pub.pub.station_series", "pgdt_pub.pub_internal.station_internal", "pgdt_pub.metadata.build_info",
+            "pgdt_pub.scenario.scenario_run", "pgdt_pub.scenario.scenario_result_kpi"} <= pub
+    for undeclared in ("pgdt_pub.pub.pub_station_series", "pgdt_pub.pub.no_such_table", "pgdt_pub.scenario.base_case_headroom"):
+        assert undeclared not in pub, undeclared                           # a model's name is not its relation; the lake's own tables are not pgdt_pub's
+    assert pgdt_loaders.asset_uri("pgdt_pub.metadata.build_info") != pgdt_loaders.asset_uri("metadata.build_info")   # the two databases never meet
+    assert pgdt_loaders.asset_name("metadata.build_info", database="pgdt_pub") not in declared
 
 
 # ---- the release watcher (#1408): pgdt_release_check announces a release as an event of a source asset; a family on_release is scheduled on it ----
