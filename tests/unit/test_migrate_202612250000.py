@@ -15,6 +15,8 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 import role_probes  # noqa: E402
 
+from dt.db.client import ESTIMATES_SCHEMA as E  # noqa: E402  (the estimates schema, named once: the naming registry retires its spelling)
+
 ID = "202612250000"
 FILE = REPO / "db" / f"migrate_{ID}_champion_extract_read.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -94,6 +96,6 @@ def test_the_closing_assertions_are_there_and_follow_the_grant():
     assert "has_table_privilege('pgdt_ops_ro', to_regclass(rel), 'SELECT')" in tail
     assert "GROUP BY utility HAVING count(*) <> 1" in tail
     # the literal rule the extracts carried, compared both ways: its last home in db/
-    rule = "FROM lab_data.estimation_run WHERE run_id LIKE 'stage2_pvaware_fy2024_%' AND is_published"
+    rule = f"FROM {E}.estimation_run WHERE run_id LIKE 'stage2_pvaware_fy2024_%' AND is_published"
     assert tail.count(rule) == 2 and tail.count(f"EXCEPT SELECT 'champion, not published stage 2:', run_id {rule}") == 1
     assert f"EXCEPT SELECT 'published stage 2, not champion:', run_id FROM {VIEW}" in tail
