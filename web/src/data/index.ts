@@ -213,7 +213,9 @@ const yearFailsHere =
 if (playedYear === "500-once") window.sessionStorage.setItem(YEAR_ONCE_KEY, "played");
 const yearReleased =
   playedYear === "slow"
-    ? new Promise<void>((done) => ((window as unknown as { __releaseStationYear: () => void }).__releaseStationYear = done))
+    ? new Promise<void>(
+        (done) => ((window as unknown as { __releaseStationYear: () => void }).__releaseStationYear = done),
+      )
     : null;
 const yearData: GridData = playedYear
   ? {
