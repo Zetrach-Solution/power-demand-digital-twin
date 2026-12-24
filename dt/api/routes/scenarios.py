@@ -49,7 +49,7 @@ from starlette.concurrency import run_in_threadpool
 from dt import disclosure
 from dt.api import app as api
 from dt.api import scenario_export
-from dt.api.body import loads_unique, read_bounded
+from dt.api.body import UNSUPPORTED, UnsupportedMediaType, loads_unique, read_bounded
 from dt.api.scenario_export import same_base_case
 from dt.api.store import NOT_OWNER, QuotaSpent
 from pddt_scenarios.base_case import OPERATING_MARGIN
@@ -221,6 +221,13 @@ def spec_refused(request: Request, errors: list[dict[str, str]]) -> JSONResponse
     return api.problem(request, 422, PROBLEM_TITLE, INVALID, "body-invalid", errors[:ERRORS_MAX])
 
 
+def unsupported(request: Request) -> JSONResponse:
+    """A write's 415, its body never read (dt/api/body.py): the RFC 9457 problem, logged unsupported-media-type."""
+    return api.problem(
+        request, 415, "Unsupported Media Type", UNSUPPORTED, "unsupported-media-type"
+    )
+
+
 def json_pointer(loc: tuple[Any, ...], body: Any) -> str:
     """An RFC 6901 pointer into the request body from pydantic's `loc`. `loc` is walked along the body: a segment that is not a member or an index
     there (a union member's tag, a dict key's `[key]` marker) is not a place in the body and is dropped, but a last member a dict lacks (missing)."""
@@ -334,7 +341,13 @@ def add_routes(
         if not isinstance(organisation, str) or not organisation:
             audit("no-organisation")
             return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
-        raw = await read_bounded(request, SPEC_JSON_BYTES_MAX)
+        try:
+            raw = await read_bounded(
+                request, SPEC_JSON_BYTES_MAX, api.WRITE_MEDIA_TYPES[("POST", "/v1/scenarios/runs")]
+            )
+        except UnsupportedMediaType:
+            audit("invalid")
+            return unsupported(request)
         try:
             if raw is None:
                 raise ValueError(OVER_THE_BOUND)
@@ -474,7 +487,14 @@ def add_routes(
         if not all(isinstance(v, str) and v for v in (organisation, subject)):
             audit("no-organisation")
             return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
-        name = display_name_of(await read_bounded(request, DISPLAY_NAME_BODY_MAX))
+        patch_type = api.WRITE_MEDIA_TYPES[("PATCH", "/v1/scenarios/runs/{run_id}")]
+        try:
+            name = display_name_of(await read_bounded(request, DISPLAY_NAME_BODY_MAX, patch_type))
+        except UnsupportedMediaType:
+            audit("invalid")
+            answer = unsupported(request)
+            answer.headers["accept-patch"] = patch_type  # RFC 5789 §2.2
+            return answer
         if name is False:
             audit("invalid")
             return refused(request, 422, INVALID_NAME, "body-invalid")
