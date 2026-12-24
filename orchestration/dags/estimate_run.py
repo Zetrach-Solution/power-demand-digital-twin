@@ -211,7 +211,8 @@ def closing(task_id, trigger_rule):
 with DAG(
     dag_id=DAG_ID,
     description="Run a registered model version's image by digest, area by area, as one shadow run whose output only MLflow holds",
-    schedule=AssetOrTimeSchedule(  # the champion's trigger or the daily clock, whichever comes first (0080.2)
+    # the champion's trigger or the daily clock, whichever comes first (0080.2)
+    schedule=AssetOrTimeSchedule(
         timetable=CronTriggerTimetable(CADENCE, timezone=pgdt_loaders.TOKYO),
         assets=pgdt_loaders.assets(Asset, CHAMPION_ESTIMATE),
     ),
