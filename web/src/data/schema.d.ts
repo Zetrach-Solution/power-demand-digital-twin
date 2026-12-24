@@ -1034,8 +1034,10 @@ export interface paths {
          *     `station_name`, `area`, `counted`, `note` (the grid's member sentence for a substation not counted, never a flag code), then
          *     `<kpi>_without_project`, `<kpi>_with_project` and `<kpi>_change` for each constraint KPI, and `firm_size_kw`, the stations route's (#2022); a
          *     null is empty, never zero. The header is the result file's with the order,
-         *     the scope line and the thermal-only caveat before the closing rows. `order` with `format=geojson` or with `compare` is the fixed 400. The name
-         *     is `pddt_whatif_screening_<order>_<station>_<data date>_<spec hash, 8>.csv`; the audit names the order.
+         *     the scope line and the thermal-only caveat before the closing rows. With `format=geojson` (#2034) the same rows are one Feature per station in
+         *     the same order, the geometry the station list's and the properties the CSV's columns, a null kept as null, the header block as the result
+         *     GeoJSON's `pgdt` member. `order` with `compare` is the fixed 400. The name is
+         *     `pddt_whatif_screening_<order>_<station>_<data date>_<spec hash, 8>.csv` or `.geojson`; the audit names the format and the order.
          */
         get: operations["getScenarioRunExport"];
         put?: never;
