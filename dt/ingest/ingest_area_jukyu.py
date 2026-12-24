@@ -23,8 +23,14 @@ written once under its published name with a .json retrieval record (sha256, url
 links the newest month alone) is a URL template: every month from its first month up to the newest one the page links takes the newest
 link's URL with the month replaced in the file name, so the newest month is read from the page on every run. A page that fails, or a
 templated page that links no file of its area, is named and the other pages go on; the exit is non-zero when a page failed or a file was
-refused. The other five utilities have no page here: TEPCO's answers HTTP 403 to an automated read; Chubu and Chugoku build their month
-selectors in script, so the markup holds no anchor; Kansai's page lists no file; Kyushu's page holds the old quarterly series, up to FY2023.
+refused. Two utilities build their month selectors in script, so their markup holds no anchor, and are read by machine another way.
+FILE_INDEX (Chubu) is the JSON file list its page loads: each fiscal year's eria_jukyu_<FY>.zip, selected by file name, is fetched once
+when it holds an ended month not held, and only its members eria_jukyu_<YYYYMM>_<NN>.csv of that year and area, with no directory part
+and under MEMBER_MAX_BYTES, are landed; the record adds archive_url, archive_sha256 and member. MONTH_TEMPLATE (Chugoku) is the fixed
+file URL its page's script builds: every ended month from the first month on is requested. All three kinds land a month alike (the month
+check, the layout check, write-once). An ended month that is not yet out (a non-200 answer, or a month its year's archive lacks) is printed
+and not refused when it is the newest ended month, and refused otherwise. Three utilities have none of the three: TEPCO's page answers
+HTTP 403 to an automated read; Kansai's page lists no file; Kyushu's page holds the old quarterly series, up to FY2023.
 Schema drift (#1865): each file's layout (Layout: the anchor columns, whether the PV and curtailment columns are found, the unit, the slot
 and the Kyushu slot-end label) is compared with the last accepted one. At landing, a month whose layout differs from its utility's newest
 held month before it is refused by name and writes nothing; at load, an area's year whose months do not share one layout exits before any
@@ -417,8 +423,80 @@ LISTINGS = {
 # The pages whose newest link is a URL template, and the first month it fills (listed(since=...)). Hokuriku: its page links only the
 # newest month and sends March 2024 and earlier to another page (read 2026-12-23), and FY2024 is the first year of one file a month.
 TEMPLATE_SINCE = {"hokuriku": "202404"}
+# The publishers' machine-readable file lists, and the first month each fills (read 2026-12-24, #1990). Chubu: the JSON its page loads, a
+# list of {category, year, month, order, filename, path, size, ext}, with one eria_jukyu_<FY>.zip per fiscal year. From 202504: its FY2024
+# is held in a subfolder and its curtailment rows are of record (RECORD_CURTAILMENT_YEARS), so it is never landed again.
+FILE_INDEX = {
+    "chubu": ("https://powergrid.chuden.co.jp/denkiyoho/resource/php/getFilesInfo.php", "202504")
+}
+# The fixed monthly file URLs a page's script builds, and the first month. Chugoku: js/script_eriajukyu_1.js on its page builds
+# sys/eria_jukyu_<YYYYMM>_07.csv; its FY2024 is held flat, so only the months after it are requested.
+MONTH_TEMPLATE = {
+    "chugoku": ("https://www.energia.co.jp/nw/jukyuu/sys/eria_jukyu_{ym}_07.csv", "202404")
+}
+ARCHIVE = re.compile(r"eria_jukyu_(\d{4})\.zip")
+MEMBER_MAX_BYTES = 32 * 2**20  # a month of 30-minute rows is well under 1 MB
 LINKED = re.compile(r"eria_jukyu_(\d{6})_(\d{2})\.csv")
 FETCH_METHOD = "ingest_area_jukyu --fetch"
+
+
+def _ended_months(since, current):
+    """The months YYYYMM from `since` up to, not including, `current`."""
+    out, y, mo = [], int(since[:4]), int(since[4:])
+    while (ym := f"{y}{mo:02d}") < current:
+        out.append(ym)
+        y, mo = (y + 1, 1) if mo == 12 else (y, mo + 1)
+    return out
+
+
+def _not_200(e):
+    """Whether a fetch error is the publisher's non-200 answer (polite_http's "HTTP <status>", or urllib's HTTPError)."""
+    import urllib.error
+
+    return isinstance(e, urllib.error.HTTPError) or bool(re.search(r"HTTP \d{3}$", str(e)))
+
+
+def _members(archive, code, fy):
+    """{YYYYMM: (member name, bytes)} of a fiscal year's zip. Raises RuntimeError, naming the member, when one is not
+    eria_jukyu_<YYYYMM>_<NN>.csv of fiscal year `fy` and area `code` with no directory part, repeats a month, or passes MEMBER_MAX_BYTES."""
+    import zipfile
+
+    out = {}
+    with zipfile.ZipFile(io.BytesIO(archive)) as zf:
+        for info in zf.infolist():
+            m = LINKED.fullmatch(info.filename)
+            if (
+                not m
+                or int(m.group(2)) != code
+                or m.group(1) not in fiscal_months(fy)
+                or m.group(1) in out
+            ):
+                raise RuntimeError(
+                    f"member {info.filename!r} is not one month of FY{fy} of area {code:02d}"
+                )
+            if info.file_size > MEMBER_MAX_BYTES:
+                raise RuntimeError(f"member {info.filename!r} is over {MEMBER_MAX_BYTES} bytes")
+            with zf.open(info) as fh:
+                body = fh.read(MEMBER_MAX_BYTES + 1)
+            if len(body) > MEMBER_MAX_BYTES:
+                raise RuntimeError(f"member {info.filename!r} is over {MEMBER_MAX_BYTES} bytes")
+            out[m.group(1)] = (info.filename, body)
+    return out
+
+
+def _archives(text, index):
+    """{"FY": url} of the eria_jukyu_<FY>.zip entries of a file-index JSON, selected by file name, each path resolved against `index`."""
+    import json
+    import urllib.parse
+
+    entries = json.loads(text)
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+        raise ValueError("not a list of file entries")
+    out: dict[str, str] = {}
+    for e in entries:
+        if m := ARCHIVE.fullmatch(str(e.get("filename", ""))):
+            out.setdefault(m.group(1), urllib.parse.urljoin(index, str(e.get("path", ""))))
+    return out
 
 
 def listed(markup, page, code, foreign=None, since=None):
@@ -475,9 +553,11 @@ def fetch(folder=FOLDER, client=None, now=None, listing=None):
     """Land every month each page of LISTINGS links that has ended (before the current month, Tokyo time) and `folder` does not hold,
     under its published name and with its retrieval record beside it, one request at a time through the polite client. A held month is
     never requested and no file is overwritten. A body whose rows do not all fall in its month (an HTML page, another month's CSV)
-    writes nothing. Returns (landed paths, refused files, failed pages, ignored hrefs)."""
+    writes nothing. Then the months of FILE_INDEX (one zip per fiscal year) and of MONTH_TEMPLATE, landed alike. Returns (landed paths,
+    refused files, failed pages, ignored hrefs and months not yet published)."""
     import hashlib
     import json
+    import zipfile
     from zoneinfo import ZoneInfo
 
     if client is None:
@@ -489,6 +569,46 @@ def fetch(folder=FOLDER, client=None, now=None, listing=None):
     folder = pathlib.Path(folder)
     held = _held(folder, listing)
     landed, refused, failed, ignored = [], [], [], []
+
+    def land(name, ym, url, page, body, headers, **extra):
+        code = AREA[name]
+        path = folder / f"eria_jukyu_{ym}_{code:02d}.csv"
+        rows, layout = read_bytes(body)
+        if why := _month_refusal(rows, ym):
+            refused.append(f"{path.name}: {url} {why}; nothing written")
+            return
+        if (utility(name), ym) not in ACCEPTED_LAYOUT_CHANGES:
+            base_ym, base = _baseline(held, code, ym)
+            if base is not None and (changed := drift(base, layout)):
+                refused.append(
+                    f"{path.name}: layout changed from the held {base_ym}: {', '.join(changed)}; nothing written"
+                )
+                return
+        record = {
+            "utility": name,
+            "yyyymm": ym,
+            "url": url,
+            "page": page,
+            "sha256": hashlib.sha256(body).hexdigest(),
+            "size_bytes": len(body),
+            "retrieved_at": now.isoformat(timespec="seconds"),
+            "last_modified": headers.get("last-modified"),
+            "etag": headers.get("etag"),
+            "method": FETCH_METHOD,
+            "layout": layout._asdict(),
+            **extra,
+        }
+        if there := [p.name for p in (path, path.with_suffix(".json")) if p.exists()]:
+            refused.append(f"{path.name}: {', '.join(there)} exists; nothing overwritten")
+            return
+        folder.mkdir(parents=True, exist_ok=True)
+        with open(path, "xb") as fh:  # "x": a held file is never overwritten
+            fh.write(body)
+        with open(path.with_suffix(".json"), "x", encoding="utf-8") as fh:
+            json.dump(record, fh, ensure_ascii=False, indent=2)
+        landed.append(path)
+        held[(ym, code)] = path  # a month landed in this run is a baseline of the later ones
+
     for name, page in LISTINGS.items():
         code = AREA[name]
         try:
@@ -514,40 +634,81 @@ def fetch(folder=FOLDER, client=None, now=None, listing=None):
             except (RuntimeError, OSError) as e:
                 refused.append(f"{path.name}: {e}")
                 continue
-            rows, layout = read_bytes(body)
-            if why := _month_refusal(rows, ym):
-                refused.append(f"{path.name}: {url} {why}; nothing written")
+            land(name, ym, url, page, body, headers)
+
+    def not_out(ym, months, said):
+        # the newest ended month may not be out yet: printed, not refused; any older month is refused
+        if ym == months[-1]:
+            ignored.append(f"{said}: the newest ended month, not yet published")
+        else:
+            refused.append(said)
+
+    for name, (index, since) in FILE_INDEX.items():
+        code, months = AREA[name], _ended_months(since, current)
+        try:
+            archives = _archives(client.get_page(index)[0], index)
+        except (RuntimeError, OSError, ValueError) as e:
+            failed.append(f"{name}: {index}: {e}")
+            continue
+        for fy in sorted({int(ym[:4]) - (int(ym[4:]) < 4) for ym in months}):
+            want = [ym for ym in fiscal_months(fy) if ym in months and (ym, code) not in held]
+            if not want:
                 continue
-            if (utility(name), ym) not in ACCEPTED_LAYOUT_CHANGES:
-                base_ym, base = _baseline(held, code, ym)
-                if base is not None and (changed := drift(base, layout)):
-                    refused.append(
-                        f"{path.name}: layout changed from the held {base_ym}: {', '.join(changed)}; nothing written"
+            if (url := archives.get(str(fy))) is None:
+                # want[0] is the newest ended month only when it is the one month wanted
+                not_out(
+                    want[0],
+                    months,
+                    f"{name}: {index} lists no eria_jukyu_{fy}.zip for {', '.join(want)}",
+                )
+                continue
+            try:
+                archive, headers = client.get(url)
+                members = _members(archive, code, fy)
+            except (
+                RuntimeError,
+                OSError,
+                ValueError,
+                NotImplementedError,
+                zipfile.BadZipFile,
+            ) as e:
+                refused.append(f"eria_jukyu_{fy}.zip: {url}: {e}; nothing written")
+                continue
+            sha = hashlib.sha256(archive).hexdigest()
+            for ym in want:
+                if ym not in members:
+                    not_out(
+                        ym, months, f"eria_jukyu_{ym}_{code:02d}.csv: {url} holds no such member"
                     )
                     continue
-            record = {
-                "utility": name,
-                "yyyymm": ym,
-                "url": url,
-                "page": page,
-                "sha256": hashlib.sha256(body).hexdigest(),
-                "size_bytes": len(body),
-                "retrieved_at": now.isoformat(timespec="seconds"),
-                "last_modified": headers.get("last-modified"),
-                "etag": headers.get("etag"),
-                "method": FETCH_METHOD,
-                "layout": layout._asdict(),
-            }
-            if there := [p.name for p in (path, path.with_suffix(".json")) if p.exists()]:
-                refused.append(f"{path.name}: {', '.join(there)} exists; nothing overwritten")
+                member, body = members[ym]
+                land(
+                    name,
+                    ym,
+                    url,
+                    index,
+                    body,
+                    headers,
+                    archive_url=url,
+                    archive_sha256=sha,
+                    member=member,
+                )
+
+    for name, (template, since) in MONTH_TEMPLATE.items():
+        code, months = AREA[name], _ended_months(since, current)
+        for ym in months:
+            if (ym, code) in held:
                 continue
-            folder.mkdir(parents=True, exist_ok=True)
-            with open(path, "xb") as fh:  # "x": a held file is never overwritten
-                fh.write(body)
-            with open(path.with_suffix(".json"), "x", encoding="utf-8") as fh:
-                json.dump(record, fh, ensure_ascii=False, indent=2)
-            landed.append(path)
-            held[(ym, code)] = path  # a month landed in this run is a baseline of the later ones
+            url = template.format(ym=ym)
+            try:
+                body, headers = client.get(url)
+            except (RuntimeError, OSError) as e:
+                if _not_200(e):
+                    not_out(ym, months, f"eria_jukyu_{ym}_{code:02d}.csv: {e}")
+                else:
+                    refused.append(f"eria_jukyu_{ym}_{code:02d}.csv: {e}")
+                continue
+            land(name, ym, url, template, body, headers)
     return landed, refused, failed, ignored
 
 
