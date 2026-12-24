@@ -18,6 +18,7 @@ from role_probes import (  # noqa: E402
     EXTRACT_READS,
     GATES,
     GRID_PROBES,
+    INGEST_STRAY_SEQUENCES_SQL,
     LAYERS,
     OPS_RO,
     PLAT,
@@ -261,6 +262,37 @@ def test_each_decision_a_direct_holder_cites_exists():
         cited = re.findall(r"\b\d{4}\b", why)
         assert cited and why.startswith("decision "), role
         assert all(list(decisions.glob(f"{n}-*.md")) for n in cited), (role, cited)
+
+
+# ---- pgdt_ingest's sequences (db/migrate_202612242114, #2058) -----------------------------------------------------------------------------
+
+SEQUENCE_PROBES = {"uses no sequence that none of its inserts draws from (decision 0065)",
+                   "cannot draw an id of the retired run registration (decision 0082 point 2)"}
+
+
+def test_the_ingest_layer_has_the_two_sequence_probes_and_neither_draws_one():
+    probes = {what: (expect, sql) for what, expect, sql in PROBES[PLAT]}
+    assert SEQUENCE_PROBES <= set(probes) and all(probes[w][0] == "ok" and probes[w][1].startswith("SELECT 1 / ") for w in SEQUENCE_PROBES)
+    stray = probes["uses no sequence that none of its inserts draws from (decision 0065)"][1]
+    retired = probes["cannot draw an id of the retired run registration (decision 0082 point 2)"][1]
+    assert stray == f"SELECT 1 / (count(*) = 0)::int FROM ({INGEST_STRAY_SEQUENCES_SQL}) s;"
+    for priv in ("USAGE", "UPDATE"):
+        assert f"NOT has_sequence_privilege('pgdt_ingest', 'lab_data.run_registration_reg_id_seq', '{priv}')" in retired, priv
+    for sql in (INGEST_STRAY_SEQUENCES_SQL, *(sql for role in PROBES for _, _, sql in PROBES[role])):
+        assert not re.search(r"\b(nextval|setval|currval)\b", sql, re.I), sql
+    # the keep set, as migrate_202612242114 derives it: a column default (pg_attrdef) or an identity (deptype 'i') of a table it may insert into
+    for part in ("has_any_column_privilege('pgdt_ingest', t.oid, 'INSERT')", "pg_attrdef", "d.deptype = 'i'", "t.relkind IN ('r', 'p')"):
+        assert part in INGEST_STRAY_SEQUENCES_SQL, part
+    for schema in ("canonical", "lab_data", "public_data", "metadata", "raw_data", "validation"):
+        assert f"'{schema}'" in INGEST_STRAY_SEQUENCES_SQL, schema
+
+
+def test_the_two_sequence_probes_and_no_other_wait_for_the_migrations_marker():
+    pattern, query, why = GATES["ingest_sequences"]
+    gated = {(role, what) for role in PROBES for what, _, sql in PROBES[role] if needs("ingest_sequences", sql)}
+    assert gated == {(PLAT, what) for what in SEQUENCE_PROBES}
+    assert "obj_description(c.oid, 'pg_class')" in query and "'migrate_202612242114'" in query and "c.relname = 'run_registration_reg_id_seq'" in query
+    assert "to_regclass" not in query and query.startswith("SELECT count(*) = 1 FROM pg_catalog.pg_class") and "migrate_202612242114" in why
 
 
 def test_needs_grid_matches_the_schema_name_only():
