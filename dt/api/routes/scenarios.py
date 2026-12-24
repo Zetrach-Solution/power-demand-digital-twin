@@ -648,9 +648,9 @@ def add_routes(
         """A succeeded run's base, scenario and change per station as one CSV or GeoJSON file (dt/api/scenario_export.py), recorded with
         dt.disclosure.release once it exists. With `compare`, another succeeded run of the organisation on the same base case: the two side by side
         as one CSV (`scenario_export.render_compare`, #1767), 409 `different_base_case` on another base case. With `order`, the multi-site screening
-        as one CSV in the stations route's order (`scenario_export.render_screening`, #1957). The KPI route's 403, 404 (either run), 409 `not_ready`
-        (either run) and 503; 400 for any other parameter, a repeat, a format or lang outside csv|geojson and en|ja, `compare` with GeoJSON, or
-        `order` outside SCREEN_ORDERS, with GeoJSON or with `compare`."""
+        as one CSV or GeoJSON in the stations route's order (`scenario_export.render_screening`, #1957, #2034). The KPI route's 403, 404 (either
+        run), 409 `not_ready` (either run) and 503; 400 for any other parameter, a repeat, a format or lang outside csv|geojson and en|ja, `compare`
+        with GeoJSON, or `order` outside SCREEN_ORDERS or with `compare`."""
         organisation, name = request.scope.get("organisation"), request.scope.get("audience_name")
         if not isinstance(organisation, str) or not organisation:
             return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
@@ -738,8 +738,9 @@ def add_routes(
                     register=listed,
                     order=order,
                     assumed=assumed,
+                    fmt=fmt,
                 )
-                what = f"scenario screening export csv by {order}: organisation {organisation}, spec {digest}"
+                what = f"scenario screening export {fmt} by {order}: organisation {organisation}, spec {digest}"
             else:
                 body, count = scenario_export.render(
                     fmt,

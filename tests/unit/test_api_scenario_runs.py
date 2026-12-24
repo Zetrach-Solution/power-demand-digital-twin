@@ -34,6 +34,7 @@ from dt import disclosure  # noqa: E402
 from dt.api import app as api  # noqa: E402
 from dt.api import (
     dag_runs,  # noqa: E402
+    export,  # noqa: E402
     scenario_export,  # noqa: E402
     tokens,  # noqa: E402
 )
@@ -1141,9 +1142,37 @@ def test_a_one_station_run_is_a_screening_file_of_one_row(screen_exported):
     assert [r[:2] for r in rows[1:]] == [["1", "A/1"]]
 
 
-@pytest.mark.parametrize("query", ["order=overload_hours&format=geojson", f"order=overload_hours&compare={MINE}", "order=added_energy_kwh",
-                                   "order=overload_hours&order=overload_hours"])
-def test_order_with_geojson_with_compare_or_outside_the_four_is_the_fixed_400(screen_exported, audit, query):
+@pytest.mark.parametrize("order", ["firm_size_kw", "overload_hours"])
+def test_the_screening_geojson_is_the_csvs_rows_in_the_stations_routes_order_one_feature_each_a_null_kept(screen_exported, audit, order):
+    """The screening file for the developer's GIS (#2034): one Feature per station in the stations route's order, the station list's geometry, the
+    CSV's columns as properties with the same values, a null kept as null, never 0; the header block as the result GeoJSON's `pgdt` member."""
+    status, headers, body = screen_exported(query=f"order={order}&format=geojson")
+    assert status == 200 and headers[b"content-type"] == b"application/geo+json"
+    name = f"pddt_whatif_screening_{scenario_export.SCREEN_NAME[order]}_A_1_2026-10-22_h3.geojson"
+    assert headers[b"content-disposition"] == f'attachment; filename="{name}"'.encode("ascii")
+    doc = json.loads(body)
+    _, served = screened(screen_exported.app, query=f"order={order}")
+    features = doc["features"]
+    assert [f["properties"]["station_key"] for f in features] == [s["station_id"] for s in served["stations"]]
+    assert all(tuple(f["properties"]) == scenario_export.SCREEN_COLUMNS for f in features)
+    assert [f["properties"]["firm_size_kw"] for f in features] == [s["firm_size_kw"] for s in served["stations"]]
+    by_key = {f["properties"]["station_key"]: f for f in features}
+    assert by_key["A/1"]["geometry"] == {"type": "Point", "coordinates": [141.0, 37.0]} and by_key["Z/9"]["geometry"] is None
+    assert by_key["A/3"]["properties"]["overload_hours_without_project"] is None and by_key["A/3"]["properties"]["firm_size_kw"] is None
+    assert doc["pgdt"]["builtOn"] == "2026-10-22" and doc["pgdt"]["columns"] == list(scenario_export.SCREEN_COLUMNS)
+    assert doc["pgdt"]["scope"] and doc["pgdt"]["sites caveat"] == "Thermal screening only."
+    # every property is the CSV's cell as the one cell writer writes it (a name's formula guard included)
+    _, rows = hourly_file(screen_exported(query=f"order={order}")[2])
+    cells = [[export.cell(v) for v in f["properties"].values()] for f in features]
+    assert cells == rows[1:]
+    [line, _] = audit()
+    assert line["what"] == (f"scenario screening export geojson by {order}: organisation {ORG}, spec h3, 5 rows, "
+                            f"sha256 {hashlib.sha256(body).hexdigest()}")
+
+
+@pytest.mark.parametrize("query", [f"order=overload_hours&compare={MINE}", f"order=firm_size_kw&format=geojson&compare={MINE}",
+                                   "order=added_energy_kwh", "order=overload_hours&order=overload_hours"])
+def test_order_with_compare_or_outside_the_five_is_the_fixed_400(screen_exported, audit, query):
     status, _, body = screen_exported(query=query)
     assert status == 400 and screen_exported.runs.calls == [] and json.loads(body)["code"] == "bad-request" and audit() == []
 

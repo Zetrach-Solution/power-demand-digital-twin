@@ -35,7 +35,7 @@ The comparison file (#1767, the same route with `compare`, `render_compare`) is 
 tab's scenario comparison pairs them (`compare_runs`, `compare_run_parts`): `without_project` the first run's, then `first_run`, `second_run` and
 `difference`, the second less the first. The rows keep the register's and the tab's order, and no column marks a run.
 
-The screening file (#1957, the same route with `order`, `render_screening`) is a multi-site run's stations as one CSV, one row per station in the
+The screening file (#1957, the same route with `order`, `render_screening`) is a multi-site run's stations as one CSV or GeoJSON (#2034), one row per station in the
 stations route's order (`screened`, the one place the order is made): the position among the counted substations, whether counted, the grid's
 member sentence for one not counted, each of SCREEN_KPIS without and with the project and the change, and the first part's firm size (#2022), which
 an area screening is ordered by, the largest first. Its header is the result file's with the order, the scope line and the thermal-only caveat of
@@ -225,17 +225,14 @@ SCREEN_NAME = {
 
 def request_problem(query: Any) -> bool:
     """True for a query the route refuses: a value outside csv|geojson and en|ja, a comparison (`compare`) asked for as GeoJSON, or a screening
-    (`order`) outside SCREEN_ORDERS, as GeoJSON or with `compare`. A name the contract does not declare and a repeat are refused before the route
-    (the ParameterValidator, app.py)."""
+    (`order`) outside SCREEN_ORDERS or with `compare`; a screening as GeoJSON is served (#2034). A name the contract does not declare and a repeat
+    are refused before the route (the ParameterValidator, app.py)."""
     fmt = query.get("format", "csv")
     return bool(
         fmt not in sle.FORMATS
         or query.get("lang", "en") not in sle.LANGS
         or ("compare" in query and fmt != "csv")
-        or (
-            "order" in query
-            and (query["order"] not in SCREEN_ORDERS or fmt != "csv" or "compare" in query)
-        )
+        or ("order" in query and (query["order"] not in SCREEN_ORDERS or "compare" in query))
     )
 
 
@@ -699,11 +696,14 @@ def render_screening(
     register: Sequence[Mapping[str, Any]],
     order: str,
     assumed: Sequence[tuple[str, str]] = (),
+    fmt: str = "csv",
 ) -> tuple[bytes, int]:
     """(the screening file's bytes, its row count, #1957): one CSV row per station of SCREEN_COLUMNS, in `screened`'s order as it gives it, so the
     file's order is the stations route's. `position` counts the counted substations from 1; one not counted has none, and its `note` is the grid's
     member sentence (`sle.FLAG_TO_REASON`, then its "memberReason" row), never the flag code. A null is an empty cell, never zero. The header is
-    `header`'s with the order, the page's scope line and the thermal-only caveat before the closing rows."""
+    `header`'s with the order, the page's scope line and the thermal-only caveat before the closing rows. As GeoJSON (#2034), one Feature per
+    station in the same order, its geometry the station list's (`sle.geometry_of`, null for a key the register lacks) and its properties the
+    CSV's columns, a null kept as null."""
     held = {r["station_key"]: r for r in register}
     found = screened(kpi_rows, held, order)
     counted = sum(1 for s in found if s["counted"])
@@ -723,9 +723,10 @@ def render_screening(
     extra.append(("sites caveat", sle.fill(copy[SITES_CAVEAT])))
     at = next(i for i, (k, _) in enumerate(block) if k == "caveat")
     block[at:at] = extra
-    rows = []
+    rows, shapes = [], []
     for position, s in enumerate(found, start=1):
         r = held.get(s["station_id"]) or {}
+        shapes.append(sle.geometry_of(r) if r and fmt == "geojson" else None)
         code = sle.FLAG_TO_REASON.get(s["reason"] or "")
         note = sle.fill(copy[sle.REASON_ROW[code]]) if code else None
         values = [s["kpis"][k][p] for k in SCREEN_KPIS for p in ("base", "scenario", "change")]
@@ -741,6 +742,8 @@ def render_screening(
                 s[FIRM_ORDER],
             ]
         )
+    if fmt == "geojson":
+        return sle.write_geojson(block, built, SCREEN_COLUMNS, zip(shapes, rows)), len(rows)
     return sle.write_csv(block, SCREEN_COLUMNS, rows), len(rows)
 
 
