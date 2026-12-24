@@ -3,8 +3,10 @@ svc_host_services that run it and its diagnosis surface on the data platform acc
 and user_host_services that the production and staging APIs send to, both with the one otelcol-agent.yaml. Read as files: no listener beyond the loopback, a Unix socket or the agent's port on its own Docker
 network, the socket's folder opened by an ACL to the named accounts alone, the retention flags, exactly the six attributes of decision 0058 point 4, a severity, an owner and a route for every alert
 (decision 0077), Grafana behind its login with read-only dashboards and no alerting of its own, and the units written disabled with a
-memory limit. What the rules do is tested by promtool (conf/observability/rules.test.yaml, rules.burn-rate.test.yaml and rules.airflow.test.yaml); here, that they name every rule. `promtool check
-config`, `promtool check rules` and `promtool test rules` run where promtool is on PATH, `amtool check-config` where amtool is,
+memory limit. What the rules do, and the annotations each firing case carries, is tested by promtool (conf/observability/rules.test.yaml,
+rules.burn-rate.test.yaml and rules.airflow.test.yaml); here, that they name every rule. Which receiver each severity reaches, with no second
+receiver and no silent default, is tested by `amtool config routes test`; here, the timings, the receivers' webhooks and the routes' order. `promtool check
+config`, `promtool check rules` and `promtool test rules` run where promtool is on PATH, `amtool check-config` and `amtool config routes test` where amtool is,
 `otelcol-contrib validate` where otelcol-contrib is, and each is skipped elsewhere, but promtool and amtool in CI (the variable CI set), where a
 missing tool fails: the unit jobs put both on PATH (.github/actions/setup-prometheus-tools), so a green run proves the rules were tested.
 """
@@ -326,15 +328,6 @@ PROMTOOL_TESTS = {name: yaml.safe_load((OBS / name).read_text(encoding="utf-8"))
 TEST_GROUPS = [g for tests in PROMTOOL_TESTS.values() for g in tests["tests"]]
 
 
-def test_every_promtool_case_carries_the_runbook_url_of_the_alert_it_tests():
-    """promtool compares exp_annotations exactly, so each firing case holds the rule's annotations; checked here where promtool is absent."""
-    cases = [(t["alertname"], a) for g in TEST_GROUPS for t in g.get("alert_rule_test", []) for a in t["exp_alerts"]]
-    assert cases
-    for name, case in cases:
-        assert set(case["exp_annotations"]) == {"summary", "runbook_url"}, name
-        assert case["exp_annotations"]["runbook_url"] == ALERTS[name]["annotations"]["runbook_url"], name
-
-
 def _name_matchers(expr):
     """The matchers on the label `name` of an expression's hc_check_up selectors, as predicates of a check's name."""
     tests = {"=": lambda v, n: n == v, "!=": lambda v, n: n != v,
@@ -370,17 +363,11 @@ def test_alertmanager_routes_every_severity_to_the_issue_receiver_and_has_no_sil
     receivers = {r["name"]: r for r in ALERTMANAGER["receivers"]}
     assert set(receivers) == {"github-issues", "healthchecks-deadman"}                               # no receiver that drops an alert
     assert receivers["github-issues"]["webhook_configs"] == [{"url": "http://pgdt-alert-github:9393/v1/receiver", "send_resolved": True}]
-    assert route["receiver"] == "github-issues" and route["group_by"] == ["alertname", "service"]
-    by_severity = {}
-    for child in route["routes"]:
-        [matcher] = child["matchers"]
-        m = re.fullmatch(r'severity="(\w+)"', matcher)
-        assert m and child["receiver"] in receivers and "continue" not in child, child
-        by_severity[m.group(1)] = child
-    assert set(by_severity) == set(SEVERITY.values()) == {"page", "ticket", "deadman"}               # every severity has a route
-    assert by_severity["page"]["repeat_interval"] == "1h" and by_severity["page"]["group_wait"] == "30s"
-    assert by_severity["ticket"]["repeat_interval"] == "24h" and by_severity["ticket"]["group_wait"] == "5m"
-    assert by_severity["page"]["receiver"] == by_severity["ticket"]["receiver"] == "github-issues"
+    assert route["group_by"] == ["alertname", "service"]                                             # the receivers each reaches: amtool's
+    by_matcher = {tuple(child["matchers"]): child for child in route["routes"]}
+    assert set(SEVERITY.values()) == {"page", "ticket", "deadman"}
+    assert by_matcher[('severity="page"',)]["repeat_interval"] == "1h" and by_matcher[('severity="page"',)]["group_wait"] == "30s"
+    assert by_matcher[('severity="ticket"',)]["repeat_interval"] == "24h" and by_matcher[('severity="ticket"',)]["group_wait"] == "5m"
 
 
 def test_the_watchdog_alone_reaches_healthchecks_as_a_repeated_success_ping_and_never_as_resolved():
@@ -389,8 +376,8 @@ def test_the_watchdog_alone_reaches_healthchecks_as_a_repeated_success_ping_and_
     A resolved notification would be a success ping from a store that has stopped sending, so none is sent."""
     assert [n for n, s in SEVERITY.items() if s == "deadman"] == ["PgdtWatchdog"] and ALERTS["PgdtWatchdog"]["expr"] == "vector(1)"
     assert "for" not in ALERTS["PgdtWatchdog"]
-    [route] = [r for r in ALERTMANAGER["route"]["routes"] if r["matchers"] == ['severity="deadman"']]
-    assert ALERTMANAGER["route"]["routes"][0] is route and route["receiver"] == "healthchecks-deadman"
+    route = ALERTMANAGER["route"]["routes"][0]                                                       # first; its receiver is amtool's
+    assert route["matchers"] == ['severity="deadman"']
     assert route["group_wait"] == "0s" and route["group_interval"] == "1m" and route["repeat_interval"] == "5m"
     [receiver] = [r for r in ALERTMANAGER["receivers"] if r["name"] == "healthchecks-deadman"]
     assert receiver["webhook_configs"] == [{"url_file": "/etc/alertmanager/healthchecks/alerting-svc.url", "send_resolved": False}]
@@ -803,9 +790,14 @@ def test_amtool_accepts_the_routers_configuration():
     assert r.returncode == 0, r.stdout + r.stderr
 
 
-def test_amtool_routes_a_warned_test_to_the_issue_receiver():
-    """#2019: a dbt test's warning is a ticket, an issue of the github-issues receiver."""
-    r = subprocess.run([_required("amtool"), "config", "routes", "test", "--config.file=alertmanager.yml", "--verify.receivers=github-issues",
-                        "severity=ticket", "alertname=PgdtDbtTestWarned", "service=estimate_run"],
-                       capture_output=True, text=True, cwd=OBS, timeout=60)
+ROUTE_CASES = [([f"severity={s}"], "healthchecks-deadman" if s == "deadman" else "github-issues") for s in sorted(set(SEVERITY.values()))]
+ROUTE_CASES += [(["severity=undeclared"], "github-issues"),                                           # no silent default
+                (["severity=ticket", "alertname=PgdtDbtTestWarned", "service=estimate_run"], "github-issues")]   # #2019: a dbt test's warning
+
+
+@pytest.mark.parametrize(("labels", "receiver"), ROUTE_CASES, ids=[" ".join(labels) for labels, _ in ROUTE_CASES])
+def test_amtool_routes_each_severity_to_its_one_receiver(labels, receiver):
+    """Alertmanager's own routing: each label set reaches exactly the one receiver named (a `continue` would add a second and fail)."""
+    r = subprocess.run([_required("amtool"), "config", "routes", "test", "--config.file=alertmanager.yml", f"--verify.receivers={receiver}",
+                        *labels], capture_output=True, text=True, cwd=OBS, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr
