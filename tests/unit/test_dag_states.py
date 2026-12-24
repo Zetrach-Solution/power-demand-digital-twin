@@ -11,6 +11,13 @@ from dt.publish import dag_states as ds
 from dt.publish.freshness_rows import ReportError
 
 GIT = ds.git_dags()
+LIVE_POOLS = ds.live_pools
+
+
+@pytest.fixture(autouse=True)
+def pools_as_git(monkeypatch):
+    """Airflow's pools as git declares them, with Airflow's own default_pool, unless a test says otherwise."""
+    monkeypatch.setattr(ds, "live_pools", lambda: ds.git_pools() | {"default_pool": 128})
 
 
 def _api(dags, *, token_status=200, list_status=200, page=None, asked=None):
@@ -86,6 +93,76 @@ def test_no_difference_sends_nothing_and_needs_no_statsd(monkeypatch):
     monkeypatch.setattr(ds, "no_lineage", lambda dags: [])
     monkeypatch.setattr(ds, "statsd_sender", lambda: pytest.fail("no gauge to send"))
     assert ds.main([]) == 0
+
+
+def _pools_api(pools, *, page=None, asked=None):
+    """A stand-in Airflow API: a token, then the pool list in pages of `page` (Airflow's limit when None)."""
+
+    def request(method, url, body, headers):
+        if asked is not None:
+            asked.append(url)
+        if url.endswith("/auth/token"):
+            return 200, {"access_token": "t0k"}
+        assert method == "GET" and headers == {"authorization": "Bearer t0k"} and "/api/v2/pools?" in url
+        offset = int(url.rsplit("offset=", 1)[1])
+        size = page or int(url.split("limit=")[1].split("&")[0])
+        return 200, {"pools": pools[offset : offset + size], "total_entries": len(pools)}
+
+    return request
+
+
+def test_git_declares_the_one_pool_the_loaders_and_start_airflow_use():
+    """Read with `ast`, never imported: the constants test_pgdt_loaders.py holds equal to start_airflow.sh's `pools set`."""
+    assert ds.git_pools() == {"pgdt_warehouse_write": 1}
+
+
+def test_a_missing_a_resized_and_an_extra_pool_are_each_named_and_default_pool_never():
+    git = {"pgdt_warehouse_write": 1, "other": 2}
+    live = {"pgdt_warehouse_write": 4, "default_pool": 128, "hand_made": 3}
+    assert ds.pool_differences(git, live) == [("missing", "other"), ("slots", "pgdt_warehouse_write"), ("extra", "hand_made")]
+    assert ds.pool_differences(git, {"pgdt_warehouse_write": 1, "other": 2, "default_pool": 1}) == []
+
+
+def test_the_pools_are_read_across_pages(env):
+    pools = [{"name": f"p{i}", "slots": i, "description": None} for i in range(7)]
+    asked = []
+    assert LIVE_POOLS(env, _pools_api(pools, page=3, asked=asked)) == {f"p{i}": i for i in range(7)}
+    assert asked[1:] == [f"http://127.0.0.1:18080/api/v2/pools?limit=100&offset={n}" for n in (0, 3, 6)]
+
+
+@pytest.mark.parametrize(("live", "sent"), [
+    ({"pgdt_warehouse_write": 4, "default_pool": 128}, ["pgdt.airflow_pool_drift.slots.pgdt_warehouse_write"]),
+    ({"default_pool": 128}, ["pgdt.airflow_pool_drift.missing.pgdt_warehouse_write"]),
+    ({"pgdt_warehouse_write": 1, "default_pool": 128, "x.y": 2}, ["pgdt.airflow_pool_drift.extra.x_y"]),
+])
+def test_main_prints_and_sends_one_gauge_per_pool_difference_and_stays_green(monkeypatch, capsys, live, sent):
+    gauges = []
+    monkeypatch.setattr(ds, "live_dags", lambda: dict.fromkeys(GIT, False))
+    monkeypatch.setattr(ds, "no_lineage", lambda dags: [])
+    monkeypatch.setattr(ds, "live_pools", lambda: live)
+    monkeypatch.setattr(ds, "statsd_sender", lambda: gauges.append)
+    assert ds.main([]) == 0
+    assert gauges == sent
+    out = capsys.readouterr().out
+    assert f"pool {sent[0].split('.')[2]}: " in out and "1 difference(s)" in out and "default_pool" not in out
+
+
+@pytest.mark.parametrize("pools", [[{"name": "pgdt_warehouse_write"}], [{"name": "p", "slots": True}], ["p"]])
+def test_a_malformed_pool_list_fails_closed(env, monkeypatch, capsys, pools):
+    with pytest.raises(ReportError, match="listed a pool without a name and slots"):
+        LIVE_POOLS(env, _pools_api(pools))
+    monkeypatch.setattr(ds, "live_dags", lambda: dict.fromkeys(GIT, False))
+    monkeypatch.setattr(ds, "no_lineage", lambda dags: [])
+    monkeypatch.setattr(ds, "live_pools", lambda: LIVE_POOLS(env, _pools_api(pools)))
+    assert ds.main([]) == 1
+    assert "listed a pool without a name and slots" in capsys.readouterr().err
+
+
+def test_a_git_that_declares_no_pool_fails_closed(tmp_path):
+    (tmp_path / "pgdt_pins.py").write_text("POOL = 'w'\n", encoding="utf-8")
+    (tmp_path / "pgdt_loaders.py").write_text("POOL_SLOTS = int('1')\n", encoding="utf-8")
+    with pytest.raises(ReportError, match="pgdt_loaders.py assigns no literal POOL_SLOTS"):
+        ds.git_pools(tmp_path)
 
 
 NOW = ds.datetime.datetime(2026, 12, 23, 6, 0, tzinfo=ds.datetime.UTC)

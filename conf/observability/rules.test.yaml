@@ -939,6 +939,24 @@ tests:
         alertname: PgdtLineageNotReceived
         exp_alerts: []
 
+  # #2112 PgdtAirflowPoolDrift. pgdt_warehouse_write has other slots than git (a gauge until 30m): it fires at once, with no `for`, one issue
+  # of the airflow service; the near miss is the series absent (a restart through a deploy set it back, or the ttl past): quiet by 40m.
+  - interval: 1m
+    input_series:
+      - series: 'pgdt_airflow_pool_drift{job="airflow", instance="127.0.0.1:19102", state="slots", pool="pgdt_warehouse_write"}'
+        values: '1+0x30'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PgdtAirflowPoolDrift
+        exp_alerts:
+          - exp_labels: {pool: pgdt_warehouse_write, state: slots, severity: ticket, team: data-platform, service: airflow}
+            exp_annotations:
+              summary: "Airflow on pgdt-svc holds the pool pgdt_warehouse_write otherwise than git declares: slots; restart Airflow through a deploy, or change git, never a hand edit of the pool"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowpooldrift"
+      - eval_time: 40m
+        alertname: PgdtAirflowPoolDrift
+        exp_alerts: []
+
   # #2019 PgdtDbtTestWarned. estimate_run's anomaly test warned (a gauge the exporter keeps until 30m): it fires at once, with no `for`, one
   # issue for the DAG; the near miss is the series absent (a run whose output passed, or the ttl past): quiet by 40m.
   - interval: 1m
