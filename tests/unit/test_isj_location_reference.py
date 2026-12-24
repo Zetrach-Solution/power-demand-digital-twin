@@ -1,5 +1,6 @@
-"""dt/ingest/isj_location_reference.py (#2075): the parse on a synthetic two-prefecture edition, the load as one transaction with every value bound,
-and the fetch against a fake client, 47 files or none, never a held edition again. No database, no network."""
+"""dt/ingest/isj_location_reference.py (#2075): the parse on a synthetic two-prefecture edition, the load through dlt on its duckdb destination in
+tmp_path (both tables replaced through staging copies, the frozen schema), and the fetch against a fake client, 47 files or none, never a held
+edition again. No server, no network."""
 
 import csv
 import io
@@ -7,7 +8,10 @@ import json
 import zipfile
 from decimal import Decimal
 
+import dlt
+import duckdb
 import pytest
+from dlt.pipeline.exceptions import PipelineStepFailed
 
 from dt.ingest import isj_location_reference as isj
 
@@ -52,38 +56,6 @@ def test_two_prefectures_give_the_hand_computed_chome_and_municipality_points(tm
     )
 
 
-class FakeDB:
-    """dt.db's execute, copy_from_csv and rows, recorded; the staged counts are what was copied, or `staged` when given."""
-
-    def __init__(self, staged=None):
-        self.calls, self.copied, self.staged = [], {}, staged
-
-    def execute(self, sql, params=None):
-        self.calls.append(("execute", sql))
-
-    def copy_from_csv(self, target, path):
-        self.calls.append(("copy", target))
-        self.copied[target] = list(csv.reader(io.StringIO(path.read_text(encoding="utf-8"))))
-
-    def rows(self, sql):
-        self.calls.append(("rows", sql))
-        return [self.staged or [str(len(v)) for v in self.copied.values()]]
-
-
-def test_the_swap_is_one_command_that_replaces_both_tables_with_the_edition_bound_and_needs_no_owner():
-    swap = isj.swap_sql("25.0a")
-    statements = [s.strip() for s in swap.split(";")]
-    assert statements[:2] == ["DELETE FROM public_data.isj_chomoku", "DELETE FROM public_data.isj_city"]
-    assert [s.split(" SELECT ")[0] for s in statements[2:4]] == [
-        "INSERT INTO public_data.isj_chomoku(pref,city,oaza,lat,lon,n,edition)", "INSERT INTO public_data.isj_city(pref,city,lat,lon,n,edition)"]
-    assert [s.endswith(f"n,'25.0a' FROM staging.{t}") for s, t in zip(statements[2:4], ("isj_chomoku", "isj_city"), strict=True)] == [True, True]
-    assert "%s" not in swap and "BEGIN" not in swap and "COMMIT" not in swap                     # one simple query: one implicit transaction
-    # only what pgdt_ingest's grants allow (DELETE, INSERT, TRUNCATE): nothing that needs the tables' owner, such as COMMENT or ALTER
-    assert [s.split()[0] for s in statements] == ["DELETE", "DELETE", "INSERT", "INSERT", "TRUNCATE"]
-    with pytest.raises(isj.Refused):
-        isj.swap_sql("25.0a'; DROP TABLE x; --")
-
-
 def test_the_stored_edition_is_the_one_every_row_of_both_tables_holds():
     assert isj.stored_edition(["25.0a", "25.0a"]) == "25.0a"
     assert isj.stored_edition(["25.0a", "24.0a"]) is None                                         # the tables differ
@@ -92,22 +64,93 @@ def test_the_stored_edition_is_the_one_every_row_of_both_tables_holds():
     assert isj.stored_edition([None, None]) is None                                               # empty tables
 
 
-def test_the_load_copies_every_value_as_data_checks_the_counts_then_swaps():
-    chome, city = isj.parse(_zip(KITA))
-    db = FakeDB()
-    isj.load("25.0a", chome, city, db=db)
-    assert [c[0] for c in db.calls] == ["execute", "copy", "copy", "rows", "execute"]
-    assert db.calls[0][1] == isj.TRUNCATE_SQL and db.calls[-1][1] == isj.swap_sql("25.0a")
-    # the values travel as COPY data, never in the SQL text: a name with an apostrophe arrives as it is
-    assert db.copied[isj.STAGED[0]] == [["Kita-ken", "Aoba-shi", "Chuo", "35.200000", "139.300000", "2"],
-                                        ["Kita-ken", "Aoba-shi", "O'Hara", "35.500000", "139.500000", "1"]]
-    assert db.copied[isj.STAGED[1]] == [["Kita-ken", "Aoba-shi", "35.300000", "139.366667", "3"]]
-    short = FakeDB(staged=["1", "1"])
-    with pytest.raises(isj.Refused, match="nothing swapped"):
-        isj.load("25.0a", chome, city, db=short)
-    assert short.calls[-1][0] == "rows"                                                          # the published tables untouched
+# ---- the load, through dlt -------------------------------------------------------------------------------------------------------------
+@pytest.fixture(autouse=True)
+def _telemetry(monkeypatch):
+    monkeypatch.setenv("RUNTIME__DLTHUB_TELEMETRY", "true")
 
 
+def _load(tmp_path, data, run=1):
+    destination = dlt.destinations.duckdb(credentials=str(tmp_path / "warehouse.duckdb"), **isj.destination_options())
+    return isj.load(data, destination, tmp_path / f"work_{run}")
+
+
+def _query(tmp_path, sql):
+    with duckdb.connect(str(tmp_path / "warehouse.duckdb"), read_only=True) as c:
+        return c.execute(sql).fetchall()
+
+
+def _data(ed="25.0a"):
+    return isj.items(ed, *isj.parse(_zip(KITA)))
+
+
+def test_the_items_carry_the_edition_and_refuse_a_bad_one_or_an_empty_table():
+    data = _data()
+    assert data["isj_chomoku"][1] == {
+        "pref": "Kita-ken", "city": "Aoba-shi", "oaza": "O'Hara", "lat": 35.5, "lon": 139.5, "n": 1, "edition": "25.0a"}
+    assert data["isj_city"] == [
+        {"pref": "Kita-ken", "city": "Aoba-shi", "lat": 35.3, "lon": 139.366667, "n": 3, "edition": "25.0a"}]
+    with pytest.raises(isj.Refused):
+        isj.items("25.0a'; DROP TABLE x; --", *isj.parse(_zip(KITA)))
+    with pytest.raises(isj.Refused, match="empty"):
+        isj.items("25.0a", [], [])
+
+
+def test_a_load_writes_both_tables_through_dlt_with_its_load_id_and_the_declared_columns(tmp_path):
+    from dt.db import bind
+
+    data = _data()
+    load_id = _load(tmp_path, data)
+    for t in isj.TABLES:
+        got = _query(tmp_path, f"SELECT count(*), min(_dlt_load_id), max(_dlt_load_id), min(edition) FROM public_data.{t}")
+        assert got == [(len(data[t]), load_id, load_id, "25.0a")], t
+        cols = [c for (c,) in _query(tmp_path, "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public_data' "
+                                               f"AND table_name = '{t}' ORDER BY ordinal_position")]
+        assert cols == list(isj.COLUMNS[t]), t
+    # a name with an apostrophe arrives as it is: the values are data, never SQL text
+    assert _query(tmp_path, "SELECT lat, lon, n FROM public_data.isj_chomoku WHERE oaza = 'O''Hara'") == [(35.5, 139.5, 1)]
+    assert _query(tmp_path, "SELECT load_id, schema_name, status FROM public_data._dlt_loads") == [(load_id, isj.PIPELINE, 0)]
+    (landed,) = _query(tmp_path, bind(isj.LANDED_SQL, {"load": load_id}))                        # the landed check, as dt.db binds it
+    assert list(landed) == [len(data["isj_chomoku"]), len(data["isj_city"])]
+
+
+def test_both_tables_are_replaced_through_staging_copies_in_the_scratch_schema(tmp_path):
+    _load(tmp_path, _data("24.0a"), run=1)
+    second = _load(tmp_path, _data("25.0a"), run=2)
+    for t in isj.TABLES:
+        assert _query(tmp_path, f"SELECT DISTINCT edition, _dlt_load_id FROM public_data.{t}") == [("25.0a", second)], t  # replaced
+    tables = {f"{s}.{t}" for s, t in _query(tmp_path, "SELECT table_schema, table_name FROM information_schema.tables")
+              if s in ("public_data", "staging")}
+    assert tables <= set(isj.RELATIONS) and {f"staging.{t}" for t in isj.TABLES} <= tables      # the migration's relations, no other
+
+
+def test_the_frozen_schema_refuses_a_new_column_and_the_old_rows_stay(tmp_path):
+    _load(tmp_path, _data())
+    before = _query(tmp_path, "SELECT * FROM public_data.isj_chomoku ORDER BY oaza")
+    data = _data("26.0a")
+    for row in data["isj_chomoku"]:
+        row["extra_column"] = "x"
+    with pytest.raises(PipelineStepFailed, match="extra_column"):
+        _load(tmp_path, data, run=2)
+    assert _query(tmp_path, "SELECT * FROM public_data.isj_chomoku ORDER BY oaza") == before
+    with pytest.raises(isj.Refused, match="both tables"):
+        isj.source({"isj_chomoku": data["isj_chomoku"]})
+
+
+def test_the_privileges_checked_before_a_write_are_what_dlt_runs_and_the_destination_is_the_pilots(monkeypatch):
+    assert {r for r, p in isj.PRIVILEGES if p == "TRUNCATE"} == {f"{s}.{t}" for s in ("public_data", "staging") for t in isj.TABLES}
+    assert {r for r, p in isj.PRIVILEGES if p == "INSERT"} == set(isj.RELATIONS)
+    monkeypatch.delenv("DT_DB_ROLE", raising=False)
+    monkeypatch.setenv("DT_DSN", "postgresql://pgdt_platform@db.example:5433/pgdt_db")
+    seen = {}
+    real = dlt.destinations.postgres
+    monkeypatch.setattr(dlt.destinations, "postgres", lambda **kw: seen.update(kw) or real(**kw))
+    isj.postgres_destination()
+    assert seen["create_indexes"] is False and seen["replace_strategy"] == "insert-from-staging"
+    assert seen["staging_dataset_name_layout"] == "staging"
+
+
+# ---- the fetch -------------------------------------------------------------------------------------------------------------------------
 class Client:
     """A fake polite client: serves a zip for every prefecture of the editions in `published`, and refuses the rest as a 404 would."""
 
@@ -165,7 +208,7 @@ def _held(tmp_path, ed="24.0a"):
     (where / "retrieval.json").write_text("{}", encoding="utf-8")
 
 
-def test_the_load_is_gated_and_skips_a_loaded_edition(folder, monkeypatch):
+def test_the_load_is_gated_skips_a_loaded_edition_and_checks_what_landed(folder, monkeypatch):
     folder.mkdir()
     _held(folder)
     monkeypatch.delenv("ALLOW_DB_WRITE", raising=False)
@@ -173,16 +216,23 @@ def test_the_load_is_gated_and_skips_a_loaded_edition(folder, monkeypatch):
         isj.run(["--load"], folder=folder)
     monkeypatch.setenv("ALLOW_DB_WRITE", "1")
     loaded = []
-    monkeypatch.setattr(isj, "load", lambda ed, chome, city: loaded.append((ed, chome, city)))
+    monkeypatch.setattr(isj, "load", lambda data, destination, work: loaded.append(data) or "1766500000.1")
+    monkeypatch.setattr(isj, "postgres_destination", lambda: "postgres")
+    monkeypatch.setattr(isj, "preflight", lambda query: None)
     import dt.db.lock
 
     monkeypatch.setattr(dt.db.lock, "acquire_for_process", lambda name: None)
-    monkeypatch.setattr(isj._db, "rows", lambda sql: [["24.0a", "24.0a"]])
+    monkeypatch.setattr(isj._db, "rows", lambda sql, params=None: [["24.0a", "24.0a"]])
     assert isj.run(["--load"], folder=folder) == 0 and loaded == []                               # every row holds it: skipped
-    monkeypatch.setattr(isj._db, "rows", lambda sql: [["", ""]])                                # rows loaded before the column
+    answers = {isj.STORED_SQL: [["", ""]], isj.LANDED_SQL: [["3", "2"]]}                          # rows loaded before the column
+    monkeypatch.setattr(isj._db, "rows", lambda sql, params=None: answers[sql])
     assert isj.run(["--load"], folder=folder) == 0 and len(loaded) == 1
-    ed, chome, city = loaded[0]
-    assert ed == "24.0a" and len(chome) == 3 and ("Minami-ken", "Naka-ku", Decimal("33.000000"), Decimal("131.000000"), 1) in city
+    data = loaded[0]
+    assert len(data["isj_chomoku"]) == 3 and {r["edition"] for r in data["isj_city"]} == {"24.0a"}
+    assert {"pref": "Minami-ken", "city": "Naka-ku", "lat": 33.0, "lon": 131.0, "n": 1, "edition": "24.0a"} in data["isj_city"]
+    answers[isj.LANDED_SQL] = [["3", "1"]]                                                       # a row short: red
+    with pytest.raises(SystemExit, match="landed"):
+        isj.run(["--load"], folder=folder)
 
 
 def test_main_is_the_entry_point_and_the_module_has_no_script_guard():

@@ -18,14 +18,17 @@ an unreadable coordinate or a point outside 20 < lat < 46 and 122 < lon < 154 is
 municipality's the mean of all its block points, each rounded to six decimals, with the count n of the points averaged.
 
 Check mode is the default: it parses the newest edition held, prints the counts and the edition the tables' rows hold, and writes nothing.
-`--load` writes, and is refused without ALLOW_DB_WRITE=1: the rows go by COPY into the staging copies staging.isj_chomoku and staging.isj_city,
-their counts are checked against the parse, and then one command (`swap_sql`), one transaction, deletes both tables' rows and inserts the staged
-ones, each with the edition, bound, in its column `edition`. It skips when every row of both tables already holds the newest edition held. The
-edition is a column and not the tables' comment because COMMENT ON TABLE needs the table's owner: the loader holds only pgdt_ingest's grants
-(migrate_202612242200), whoever owns the tables. `main` is the entry point the DAG's tasks call; there is no script guard.
+`--load` writes, and is refused without ALLOW_DB_WRITE=1, over the session's DSN. The load is dlt's, as the ingestion pilot's
+(dt/ingest/national_holidays.py, decision 0059) and dt/ingest/ksj_railway.py's: both tables are replaced whole by dlt's insert-from-staging, its
+staging copies staging.isj_chomoku and staging.isj_city, under a frozen schema contract, with no SQL of ours; each row carries the edition in its
+column `edition`. Each table's rows of the load are then counted by dlt's load id against the parse. It skips when every row of both tables already
+holds the newest edition held. The edition is a column and not the tables' comment because COMMENT ON TABLE needs the table's owner: the loader
+holds only pgdt_ingest's grants (migrate_202612242200), whoever owns the tables. `main` is the entry point the DAG's tasks call; there is no script
+guard.
 """
 
 import argparse
+import copy
 import csv
 import datetime as dt
 import hashlib
@@ -38,8 +41,12 @@ import sys
 import zipfile
 from collections import defaultdict
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from dt import db as _db
+
+if TYPE_CHECKING:  # dlt is imported where the load runs; the check and the fetch need none of it
+    from dlt.common.schema.typing import TColumnSchema
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FOLDER = ROOT / "data" / "isj"
@@ -50,22 +57,58 @@ EDITION = re.compile(r"(\d{2})\.0a")
 PREFECTURES = range(1, 48)
 RETRIEVAL = "retrieval.json"
 FETCH_METHOD = "isj_location_reference --fetch"
-TABLES = ("public_data.isj_chomoku", "public_data.isj_city")
-# The staging copies the rows are copied into (COPY data, never SQL text), then the swap: one command, so one transaction (dt.db.execute sends
-# it as one simple query) that deletes both tables' rows and inserts the staged ones, the edition a bound value in each row's column `edition`.
-STAGED = (
-    "staging.isj_chomoku(pref,city,oaza,lat,lon,n)",
-    "staging.isj_city(pref,city,lat,lon,n)",
+# ---- the load, through dlt: insert-from-staging, a frozen schema, migrate_202612242200 owns the DDL ------------------------------------
+DATASET = "public_data"
+STAGING_SCHEMA = "staging"
+REPLACE_STRATEGY = "insert-from-staging"
+# dlt's pipeline and schema name, as _dlt_version and _dlt_loads record them.
+PIPELINE = "isj_location_reference"
+TABLES = ("isj_chomoku", "isj_city")
+
+
+def _col(name, data_type, nullable=False, precision=None) -> "TColumnSchema":
+    """One of dlt's column hints, naming itself; a precision of 32 on bigint is PostgreSQL's integer."""
+    c: TColumnSchema = {"name": name, "data_type": data_type, "nullable": nullable}
+    if precision:
+        c["precision"] = precision
+    return c
+
+
+def _columns(*cols):
+    """{name: hint}, in the order given."""
+    return {str(c["name"]): c for c in cols}
+
+
+_PLACE = [_col("pref", "text"), _col("city", "text")]
+_POINT = [_col("lat", "double"), _col("lon", "double"), _col("n", "bigint", precision=32)]
+_TAIL = [_col("edition", "text"), _col("_dlt_load_id", "text"), _col("_dlt_id", "text")]
+# The columns dlt writes to each table, in the migration's order; the last two are dlt's own (the load and the row).
+COLUMNS: "dict[str, dict[str, TColumnSchema]]" = {
+    "isj_chomoku": _columns(*_PLACE, _col("oaza", "text"), *_POINT, *_TAIL),
+    "isj_city": _columns(*_PLACE, *_POINT, *_TAIL),
+}
+# Every relation the load touches: the two tables and their staging copies (migrate_202612242200), and dlt's own (migrate_202612152330).
+DLT_RELATIONS = (
+    f"{DATASET}._dlt_loads",
+    f"{DATASET}._dlt_version",
+    f"{DATASET}._dlt_pipeline_state",
+    f"{STAGING_SCHEMA}._dlt_version",
 )
-TRUNCATE_SQL = "TRUNCATE staging.isj_chomoku, staging.isj_city"
-STAGED_SQL = (
-    "SELECT (SELECT count(*) FROM staging.isj_chomoku), (SELECT count(*) FROM staging.isj_city)"
+TRUNCATED = tuple(f"{s}.{t}" for s in (DATASET, STAGING_SCHEMA) for t in TABLES)
+RELATIONS = TRUNCATED + DLT_RELATIONS
+# dlt reads and appends to every relation, and empties each table and its staging copy with TRUNCATE (insert-from-staging).
+PRIVILEGES = [(r, p) for r in RELATIONS for p in ("SELECT", "INSERT")] + [
+    (r, "TRUNCATE") for r in TRUNCATED
+]
+MISSING_SQL = "SELECT coalesce(string_agg(t, ', '), '') FROM unnest(%s::text[]) t WHERE to_regclass(t) IS NULL"
+UNPRIVILEGED_SQL = (
+    "SELECT coalesce(string_agg(t || ' ' || p, ', '), '') FROM unnest(%s::text[], %s::text[]) AS g(t, p) "
+    "WHERE NOT has_table_privilege(t, p)"
 )
-SWAP_SQL = (
-    "DELETE FROM public_data.isj_chomoku; DELETE FROM public_data.isj_city; "
-    "INSERT INTO public_data.isj_chomoku(pref,city,oaza,lat,lon,n,edition) SELECT pref,city,oaza,lat,lon,n,%s FROM staging.isj_chomoku; "
-    "INSERT INTO public_data.isj_city(pref,city,lat,lon,n,edition) SELECT pref,city,lat,lon,n,%s FROM staging.isj_city; "
-    "TRUNCATE staging.isj_chomoku, staging.isj_city"
+# The rows each table holds from dlt load %(load)s.
+LANDED_SQL = (
+    "SELECT (SELECT count(*) FROM public_data.isj_chomoku WHERE _dlt_load_id = %(load)s), "
+    "(SELECT count(*) FROM public_data.isj_city WHERE _dlt_load_id = %(load)s)"
 )
 # Each table's distinct editions, joined by commas: a row with no edition adds the empty one, and an empty table gives NULL.
 STORED_SQL = (
@@ -165,28 +208,112 @@ def stored_edition(found) -> str | None:
     return named.pop() if len(named) == 1 else None
 
 
-def swap_sql(ed: str) -> str:
-    """The swap, the one command that changes the two tables: one transaction, the edition bound into both tables' rows."""
+def items(ed: str, chome: list[tuple], city: list[tuple]) -> dict[str, list[dict]]:
+    """{table: the rows dlt loads}, each with the edition. Refused when the edition is not one, or a table would be empty."""
     _year(ed)
-    return _db.bind(SWAP_SQL, [ed, ed])
+    if not chome or not city:
+        raise Refused(f"edition {ed}: a table would be empty")
+    data: dict[str, list[dict]] = {}
+    for t, rows in zip(TABLES, (chome, city), strict=True):
+        names = [c for c in COLUMNS[t] if not c.startswith("_dlt_")]
+        data[t] = [dict(zip(names, (*map(_plain, r), ed), strict=True)) for r in rows]
+    return data
 
 
-def load(ed: str, chome: list[tuple], city: list[tuple], db=_db) -> None:
-    """The full refresh: the staging copies emptied and filled by COPY, their counts checked against the parse, then the swap. Refused, with
-    the published tables untouched, when a count differs; a failed statement stops the process (dt.db)."""
-    import tempfile
+def _plain(v):
+    """A coordinate as the float dlt writes to a double column; any other value as it is."""
+    return float(v) if isinstance(v, Decimal) else v
 
-    db.execute(TRUNCATE_SQL)
-    with tempfile.TemporaryDirectory() as tmp:
-        for target, rows in zip(STAGED, (chome, city), strict=True):
-            path = pathlib.Path(tmp) / "rows.csv"
-            with open(path, "w", encoding="utf-8", newline="") as fh:
-                csv.writer(fh).writerows(rows)
-            db.copy_from_csv(target, path)
-    staged = [int(v) for v in db.rows(STAGED_SQL)[0]]
-    if staged != [len(chome), len(city)]:
-        raise Refused(f"staged {staged} rows, parsed {[len(chome), len(city)]}; nothing swapped")
-    db.execute(swap_sql(ed))
+
+def destination_options():
+    """As the pilot's: replace through a staging copy, in the scratch schema `staging`."""
+    return {"replace_strategy": REPLACE_STRATEGY, "staging_dataset_name_layout": STAGING_SCHEMA}
+
+
+def postgres_destination():
+    """dlt's postgres destination over the session's DSN, built as the pilot builds it."""
+    from dt.db import client
+    from dt.ingest import national_holidays
+
+    creds = national_holidays.postgres_credentials(client.dsn_fields())
+    import dlt
+
+    return dlt.destinations.postgres(
+        credentials=creds, create_indexes=False, **destination_options()
+    )
+
+
+def schema():
+    """dlt's schema with both tables already in it, complete: a frozen contract refuses a table new to the schema, and these are the migration's."""
+    import dlt
+    from dlt.common.schema.utils import new_table
+
+    s = dlt.Schema(PIPELINE)
+    for t in TABLES:
+        s.update_table(
+            new_table(
+                t, write_disposition="replace", columns=list(copy.deepcopy(COLUMNS[t]).values())
+            )
+        )
+    return s
+
+
+def source(data):
+    """The dlt source: one resource per table of `data` ({table: rows}), each replaced whole, under a frozen schema contract."""
+    import dlt
+
+    if set(data) != set(TABLES):
+        raise Refused(f"the load needs both tables, got {sorted(data)}")
+
+    @dlt.source(schema=schema(), schema_contract="freeze")  # the source's name is its schema's
+    def isj_location_reference():
+        return [
+            dlt.resource(
+                data[t],
+                name=t,
+                table_name=t,
+                write_disposition="replace",
+                columns=copy.deepcopy(COLUMNS[t]),
+                schema_contract="freeze",
+            )
+            for t in TABLES
+        ]
+
+    return isj_location_reference()
+
+
+def load(data, destination, pipelines_dir) -> str:
+    """Load `data` ({table: rows}) through dlt and return dlt's load id; dlt's working state goes to `pipelines_dir`, telemetry is off. Any
+    failure raises (dlt's PipelineStepFailed): each table is replaced all or nothing."""
+    os.environ["RUNTIME__DLTHUB_TELEMETRY"] = "false"
+    import dlt
+
+    pipeline = dlt.pipeline(
+        pipeline_name=PIPELINE,
+        destination=destination,
+        dataset_name=DATASET,
+        pipelines_dir=str(pipelines_dir),
+    )
+    info = pipeline.run(source(data))
+    info.raise_on_failed_jobs()
+    (load_id,) = info.loads_ids
+    return load_id
+
+
+def preflight(query):
+    """Stop before any write unless every relation of the load exists and the session's role holds PRIVILEGES on them (`query` is dt.db.text)."""
+    missing = query(MISSING_SQL, params=[list(RELATIONS)]).strip()
+    if missing:
+        raise SystemExit(
+            f"[isj] missing: {missing}; they arrive with Platform's migrations, never from this loader"
+        )
+    lacking = query(
+        UNPRIVILEGED_SQL, params=[[r for r, _ in PRIVILEGES], [p for _, p in PRIVILEGES]]
+    ).strip()
+    if lacking:
+        raise SystemExit(
+            f"[isj] the session's role does not hold: {lacking}; a grant is Platform's, by migration"
+        )
 
 
 # ---- the fetch: landing, not loading -----------------------------------------------------------------------------------
@@ -296,13 +423,30 @@ def run(argv=None, folder: pathlib.Path = FOLDER, client=None, now=None) -> int:
     )
     if not args.load:
         return 0
+    import tempfile
+
     from dt.db import lock as _dblock
 
-    _dblock.acquire_for_process("isj_location_reference")  # held until the process exits
     try:
-        load(ed, chome, city)
+        data = items(ed, chome, city)
     except Refused as e:
         print(f"[isj] refused: {e}", file=sys.stderr)
         return 1
-    print(f"[isj] loaded edition {ed}: {len(chome)} chome points, {len(city)} municipality points")
+    # stops here, before any write, when the session has no DSN
+    destination = postgres_destination()
+    _dblock.acquire_for_process("isj_location_reference")  # held until the process exits
+    preflight(_db.text)
+    with tempfile.TemporaryDirectory(prefix="pgdt-dlt-") as work:
+        try:
+            load_id = load(data, destination, work)
+        except Exception as e:  # dlt's PipelineStepFailed
+            raise SystemExit(f"[isj] the load failed: {str(e)[:600]}") from e
+    landed = [int(v) for v in _db.rows(LANDED_SQL, params={"load": load_id})[0]]
+    if landed != [len(chome), len(city)]:
+        raise SystemExit(
+            f"[isj] dlt load {load_id}: landed {landed}, parsed {[len(chome), len(city)]}"
+        )
+    print(
+        f"[isj] dlt load {load_id}: edition {ed}, {len(chome)} chome points, {len(city)} municipality points"
+    )
     return 0

@@ -321,7 +321,7 @@ sources:
       # MLIT's location reference points, the geocoder of pv_com_mesh_1km below: migrate_202612242200 creates both, pgdt_load_fit_facilities
       # loads them (dt/ingest/isj_location_reference.py, tasks isj_land and isj), and dt/foundation/build_pv_com_mesh.py reads them (CHOMOKU_SQL,
       # CITY_SQL); a unit test holds the migration's columns equal to the columns below, and the reader's to them but `edition`, the loader's
-      # lineage column, which the reader leaves out. pv_com_mesh_1km holds the `isj`
+      # lineage column, and dlt's `_dlt_load_id` and `_dlt_id`, which the reader leaves out. pv_com_mesh_1km holds the `isj`
       # inventory row, so the two carry no `inventory` key of their own (#2044).
       - name: isj_chomoku
         config:
@@ -353,6 +353,12 @@ sources:
           - name: edition
             data_type: text
             description: "The location reference edition the row was loaded from (<yy>.0a); empty for a row loaded before migrate_202612242200."
+          - name: _dlt_load_id
+            data_type: text
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            data_type: text
+            description: "dlt's id of the row."
       - name: isj_city
         config:
           meta: {sensitivity: "public", usage: null, owner: "platform", update_freq: "irregular", source: "not recorded",
@@ -380,6 +386,12 @@ sources:
           - name: edition
             data_type: text
             description: "The location reference edition the row was loaded from (<yy>.0a); empty for a row loaded before migrate_202612242200."
+          - name: _dlt_load_id
+            data_type: text
+            description: "The dlt load that wrote the row (public_data._dlt_loads.load_id)."
+          - name: _dlt_id
+            data_type: text
+            description: "dlt's id of the row."
       - name: pv_com_mesh_1km
         config:
           meta:

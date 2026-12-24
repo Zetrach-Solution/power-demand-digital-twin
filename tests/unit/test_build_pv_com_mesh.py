@@ -112,6 +112,8 @@ def test_the_location_reference_tables_it_reads_are_declared_in_dbt_with_the_bui
 
     import yaml
 
+    from dt.ingest import isj_location_reference as isj
+
     root = pathlib.Path(__file__).resolve().parents[2]
     sources = yaml.safe_load((root / "dbt" / "models" / "sources.yml").read_text(encoding="utf-8"))
     public = {
@@ -127,10 +129,14 @@ def test_the_location_reference_tables_it_reads_are_declared_in_dbt_with_the_bui
         )
         ddl = re.search(rf"CREATE TABLE IF NOT EXISTS public_data\.{table} \((.*?), PRIMARY KEY", migration).group(1)
         created = [col.split()[0] for col in ddl.split(", ")]
-        # `edition`, the loader's lineage column (dt/ingest/isj_location_reference.py), is declared and created but not read
+        # `edition`, the loader's lineage column (dt/ingest/isj_location_reference.py), and dlt's two row columns are declared and created
+        # but not read; the loader writes them all (isj.COLUMNS)
         assert [c["name"] for c in public.get(table, {}).get("columns", [])] == created, table
-        assert selected + ["edition"] == created, table
+        assert selected + ["edition", "_dlt_load_id", "_dlt_id"] == created == list(isj.COLUMNS[table]), table
         assert f"ALTER TABLE public_data.{table} ADD COLUMN IF NOT EXISTS edition text;" in migration, table
+        assert f"ALTER TABLE public_data.{table} ADD COLUMN IF NOT EXISTS _dlt_load_id text, ADD COLUMN IF NOT EXISTS _dlt_id text;" in migration
+        staged = re.search(rf"CREATE TABLE staging\.{table} \((.*?)\);", migration).group(1)
+        assert [col.split()[0] for col in staged.split(", ")] == created, table
 
 
 def test_nothing_runs_at_import(monkeypatch):
