@@ -766,6 +766,39 @@ def test_a_schedule_store_runs_sweeps_and_takes_the_duration_and_efficiency_rows
         assert _rows(rows, f"efficiency.{percent}.") == _kept(_spec(moved, pv))
 
 
+def test_an_arbitrage_store_runs_sweeps_and_takes_the_duration_and_efficiency_rows():
+    # The developer's price curve (#2048), listed after its PV: cheap at the PV peak, dear in the evening. The sweep scales its power, and
+    # the duration and efficiency rows move how many hours a day it trades and which round trips earn, each a run with that input moved.
+    price = tile_day([10.0] * 11 + [2.0, 1.0, 2.0] + [10.0] * 4 + [30.0, 40.0, 30.0] + [10.0] * 3).tolist()
+    store = AddStorage(station_id="S1", power_kw=30, duration_h=2, round_trip_efficiency=0.9, dispatch="arbitrage",
+                       price_yen_per_kwh=price)
+    pv = AddPV(station_id="S1", size_kw=150)
+    spec = _spec(pv, store)
+    kpis = run(_station(), spec).kpis
+    assert kpis["1.add_storage.arbitrage_revenue_yen"] > 0
+    assert kpis["1.add_storage.arbitrage_revenue_lost_to_margin_yen"] == pytest.approx(
+        kpis["1.add_storage.arbitrage_revenue_unconstrained_yen"] - kpis["1.add_storage.arbitrage_revenue_yen"]
+    )
+    assert "1.add_storage.arbitrage_hours_limited" in kpis
+    curve = sweep(_station(), spec)
+    for percent in SWEEP_PERCENT:
+        scaled = store.model_copy(update={"power_kw": 30 * percent / 100})
+        assert _rows(curve, f"sweep.{percent}.") == _kept(
+            _spec(pv.model_copy(update={"size_kw": 150 * percent / 100}), scaled)
+        )
+    rows = one_at_a_time(_station(), spec)
+    assert {k.split(".")[0] for k in rows} == {"efficiency", "duration"}
+    for percent in (50, 150):
+        moved = store.model_copy(update={"duration_h": 2 * percent / 100})
+        assert _rows(rows, f"duration.{percent}.") == _kept(_spec(pv, moved))
+    for percent in EFFICIENCY_PERCENT:
+        if percent == 90:
+            assert not _rows(rows, f"efficiency.{percent}.")
+            continue
+        moved = store.model_copy(update={"round_trip_efficiency": percent / 100})
+        assert _rows(rows, f"efficiency.{percent}.") == _kept(_spec(pv, moved))
+
+
 def test_the_non_firm_sensitivity_skips_the_share_entered_and_leaves_firm_loads_as_entered():
     firm = AddLoad(station_id="S1", size_kw=30)
     flexible = AddLoad(station_id="S1", size_kw=40, connection="flexible", non_firm_share=0.5)

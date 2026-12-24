@@ -38,6 +38,7 @@ from pddt_scenarios.limits import (
     PARAMETER_NAME_PATTERN,
     PARAMETER_TEXT_MAX,
     PARAMETERS_MAX,
+    PRICE_YEN_PER_KWH_MAX,
     PUBLISHED_WEATHER_YEAR,
     RUN_COST_MAX,
     SHAPE_HOURS_MAX,
@@ -60,6 +61,7 @@ __all__ = [
     "PARAMETER_NAME_MAX",
     "PARAMETER_NAME_PATTERN",
     "PARAMETER_TEXT_MAX",
+    "PRICE_YEN_PER_KWH_MAX",
     "RUN_COST_MAX",
     "SHAPE_HOURS_MAX",
     "SIZE_KW_MAX",
@@ -216,9 +218,14 @@ class ScenarioSpec(BaseModel):
 
     @model_validator(mode="after")
     def _custom_profiles_span_the_weather_year(self) -> Self:
-        # A custom load profile (D2's shape_kw) and a storage operating schedule (D3's schedule_kw) are both one value per hour of the year.
+        # A custom load profile (D2's shape_kw), a storage operating schedule and a price curve (D3's schedule_kw and price_yen_per_kwh)
+        # are each one value per hour of the year.
         hours = _fiscal_year_hours(self.base_case.weather_year)
-        what = {"shape_kw": "custom profile", "schedule_kw": "storage operating schedule"}
+        what = {
+            "shape_kw": "custom profile",
+            "schedule_kw": "storage operating schedule",
+            "price_yen_per_kwh": "price curve",
+        }
         custom = [
             (i, name, s)
             for i, m in enumerate(self.modifications)
@@ -227,7 +234,7 @@ class ScenarioSpec(BaseModel):
         ]
         if len(custom) > CUSTOM_PROFILES_MAX:
             raise ValueError(
-                f"{len(custom)} custom load profiles and storage operating schedules, over the {CUSTOM_PROFILES_MAX} one spec carries "
+                f"{len(custom)} custom load profiles, storage operating schedules and price curves, over the {CUSTOM_PROFILES_MAX} one spec carries "
                 "(pddt_scenarios.limits.CUSTOM_PROFILES_MAX)"
             )
         for position, name, shape in custom:
@@ -244,7 +251,9 @@ class ScenarioSpec(BaseModel):
         # take and be curtailed more by a larger store; listed before it, the PV's curtailment is set first (`engine`'s composition rule).
         # A capture store charges only from the curtailment of the PVs listed before it: it needs one, and one store takes it all.
         # A schedule store follows its own plan and reads no flow of the frame, so it adds no order rule.
-        stores = {"peak_shave": "peak-shaving", "capture": "capture"}
+        # An arbitrage store reads the flow to clip its plan at the margin and discharges in a day's dearest hours, PV hours included,
+        # so a PV listed after it would find more reverse flow and be curtailed more by a larger store: it takes the peak-shaving rule.
+        stores = {"peak_shave": "peak-shaving", "capture": "capture", "arbitrage": "arbitrage"}
         first: tuple[int, str] | None = None
         captured: int | None = None
         pv = False
