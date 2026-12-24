@@ -80,7 +80,7 @@ vars:
   # lens_geometry_file and lens_file (the municipality and prefecture lenses, #1609) to stg_pub__lens, and headroom_file (the served headroom's map
   # definitions, #1671) to stg_pub__headroom, and build_record_file, hourly_export_file and estimate_changelog_file (the run's build values, named
   # choices and estimate run ids, #1791) to stg_pub__build_values, and build_record_file and key_number_file (the run's build record) to
-  # stg_pub__build_info, as config values. `record_tag` marks the build record's models (pub_build_info), which the guard builds alone, before the run.
+  # stg_pub__build_info, and price_areas_file and fiscal_calendar_file (JEPX's area prices, #2082) to stg_pub__area_price, as config values. `record_tag` marks the build record's models (pub_build_info), which the guard builds alone, before the run.
   # `internal_schema` and `metadata_schema` are the other schemas of pgdt_pub a model of models/pub_build/ may write (pub_station_internal, #1524; pub_build_definition, #1557).
   # `fiscal_calendar_file` (dt/core/fiscal_calendar.py, #1397) goes with every hourly_export_file: hourly_export imports it, so each loader of hourly_export
   # places it in sys.modules first. No var holds a year: a build is of its run's fiscal year, which the export writes to its manifest, stg_pub__build_info
@@ -90,7 +90,7 @@ vars:
                copy_dir: ../docs/product/copy, station_search_file: ../dt/publish/station_search.py,
                station_roster_file: ../dt/publish/station_roster.py, register_municipality_file: ../dt/publish/register_municipality.py,
                area_lines_file: ../dt/publish/area_lines.py, metadata_schema: metadata, legend_scale_file: ../dt/publish/legend_scale.py,
-               fiscal_calendar_file: ../dt/core/fiscal_calendar.py,
+               fiscal_calendar_file: ../dt/core/fiscal_calendar.py, price_areas_file: ../dt/publish/price_areas.py,
                hourly_export_file: ../dt/publish/hourly_export.py, station_typical_file: ../dt/publish/station_typical.py,
                service_areas_file: ../dt/publish/service_areas.py, station_frames_file: ../dt/publish/station_frames.py,
                disclosure_rules_file: ../dt/core/disclosure_rules.py, station_rank_file: ../dt/publish/station_rank.py,

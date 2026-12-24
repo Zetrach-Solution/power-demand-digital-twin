@@ -31,7 +31,7 @@ SQL10 = (PUB / "migrate_pub_010_station_municipality_code.sql").read_text(encodi
 GRANTS = yaml.safe_load((PUB / "grants.yml").read_text(encoding="utf-8"))
 NL = chr(10)
 MOVED = GRANTS["moved"]["tables"]                      # created by 002 in pub_internal, moved to pub by 006 (decision 0038 point 2)
-ADDED = GRANTS["added"]["tables"]                      # created later in pub by pub_009 (the lenses)
+ADDED = GRANTS["added"]["tables"] + GRANTS["added_area_price"]["tables"]   # created later in pub by pub_009 (the lenses) and pub_202612242301 (#2082)
 ADDED_METADATA = GRANTS["added_metadata"]["tables"]    # created later in metadata by pub_011 (the check-result table)
 IN_PUB_BY_002 = [t for t in GRANTS["pub_tables"] if t not in MOVED and t not in ADDED]
 IN_INTERNAL_BY_002 = GRANTS["pub_internal_tables"] + MOVED
@@ -86,7 +86,9 @@ def end_state(g=GRANTS):
     # the scenario runner: reads the runs and updates the four columns of a run's progress, appends their served KPIs, reads a build's base case and its
     # headroom's inputs, nothing else
     assert out["pub_scenario_runner"] == {"usage": ["scenario", "pub", "metadata", "pub_internal"],
-                                          "select": ["scenario.scenario_run", "pub.station", "pub.station_series", "metadata.build_info", "metadata.build_definition",
+                                          "select": ["scenario.scenario_run", "pub.station", "pub.station_series", "metadata.build_info",
+                                                     "pub.area_price",                    # a build's area prices, read only (migrate_pub_202612242301)
+                                                     "metadata.build_definition",
                                                      "pub_internal.station_internal", "scenario.scenario_result_kpi", "scenario.scenario_result_hourly"],
                                           "insert": ["scenario.scenario_result_kpi", "scenario.scenario_result_hourly"],
                                           "columns": {"pub_internal.station_internal": ["run_id", "station_key", "load_eligible", "layer", "series_basis", "ineligible_reason",
@@ -111,11 +113,11 @@ def end_state(g=GRANTS):
     assert out["pub_build_w"] == {"usage": ["pub", "metadata", "pub_internal"],
                                   "select": ["pub.key_number", "pub.product_copy", "pub.station", "pub_internal.station_internal", "pub.area", "metadata.build_info",
                                              "metadata.build_definition", "pub.station_series", "pub.station_typical", "pub.service_area", "pub.frames", *ranks,
-                                             "pub.station_mean", *headroom],
+                                             "pub.station_mean", *headroom, "pub.area_price"],
                                   "insert": ["pub.key_number", "pub.product_copy", "pub.station", "pub_internal.station_internal", "pub.area",
                                              "metadata.build_definition", "pub.station_typical", "pub.service_area", "pub.frames", *ranks, "pub.station_series",
-                                             "pub.station_mean", *headroom, "metadata.build_info"]}       # the record: insert alone (202612232330)
-    assert g["roles"]["pub_build_w"]["delete"] == ["pub.key_number", "pub.product_copy"]
+                                             "pub.station_mean", *headroom, "metadata.build_info", "pub.area_price"]}   # the record: insert alone (202612232330)
+    assert g["roles"]["pub_build_w"]["delete"] == ["pub.key_number", "pub.product_copy", "pub.area_price"]   # the area prices: replaced per run (202612242301)
     assert g["roles"]["pub_build_w"]["update"] == {
         "pub.station": ["utility", "name", "municipality", "municipality_code", "operating_capacity_mw", "operating_capacity_source", "rank_eligible_member",
                         "reverse_eligible", "primary_kv"],
@@ -368,7 +370,8 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
                                                                       "pub_202612230300", "pub_202612230400", "pub_202612230500", "pub_202612230600",
                                                                       "pub_202612230800", "pub_202612230900", "pub_202612231301", "pub_202612231500",
                                                                       "pub_202612231700", "pub_202612231900", "pub_202612232100", "pub_202612232330",
-                                                                      "pub_202612241500", "pub_202612241700", "pub_202612242100", "pub_202612242112"]
+                                                                      "pub_202612241500", "pub_202612241700", "pub_202612242100", "pub_202612242112",
+                                                                      "pub_202612242301"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():

@@ -3057,7 +3057,11 @@ model over the one reader (`dt/publish/product_text.py`) and reads the copy orde
 `origin/main` with `docs/product/copy` committed. The roster's stage, `stg_pub__station_roster`, is a Python model over
 `dt/publish/station_roster.py` and `register_municipality.py`; it reads the facts export of `db/pub/station_roster_input.sql`
 (`PGDT_PUB_ROSTER_INPUT`), the run's tier file (`PGDT_PUB_TIER_NOTES`) and municipality file (`PGDT_PUB_MUNICIPALITY`). The primary voltage's
-stage, `stg_pub__station_primary_kv`, reads the export of `db/pub/station_primary_kv_input.sql` (`PGDT_PUB_PRIMARY_KV_INPUT`). `pub_station`
+stage, `stg_pub__station_primary_kv`, reads the export of `db/pub/station_primary_kv_input.sql` (`PGDT_PUB_PRIMARY_KV_INPUT`). JEPX's area
+prices (#2082): the Operator's read slot runs `docker exec -i pgdt-db psql -U pgdt_ops_ro -d lab_database -X -A -t < db/pub/area_price_input.sql >
+<the run's area_price_input.jsonl>` (every held year's area rows, never the system row), and `stg_pub__area_price`, a Python model over
+`dt/publish/price_areas.py`, keeps the run's fiscal year (`PGDT_PUB_AREA_PRICE_INPUT`); `stg_pub__area_price_stops` stops the build unless each of
+the nine utilities has two rows per hour of the year, and `pub_area_price` replaces the run's `pub.area_price` rows (delete+insert). `pub_station`
 and `pub_station_internal` merge the stages into the run's rows: a station already there is updated, a new one inserted, none deleted; a
 station of the run that the roster does not hold stops the build. `metadata.build_definition`'s writers are the seal and dbt's
 `pub_build_definition`, which records the run's build values, named choices and estimate run ids, lens, frame and service-area definitions,
@@ -3078,12 +3082,12 @@ have run clean for each table. The Operator's steps, once per table, in this ord
 cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD="$(cat <pub_build_w's DSN file>)" PGDT_PUB_RUN_ID=<the latest sealed run> \
   PGDT_PUB_PRIMARY_KV_INPUT=<that run's station_primary_kv_input.jsonl> PGDT_PUB_ROSTER_INPUT=<that run's station_roster_input.jsonl> \
   PGDT_PUB_TIER_NOTES=<that run's tier_notes.json> PGDT_PUB_MUNICIPALITY=<that run's register_municipality.json> \
-  PGDT_PUB_SERVICE_AREA_INPUT=<that run's service_area_input.jsonl> \
+  PGDT_PUB_SERVICE_AREA_INPUT=<that run's service_area_input.jsonl> PGDT_PUB_AREA_PRICE_INPUT=<that run's area_price_input.jsonl> \
   PGDT_PUB_LENS_INPUTS=<that run's lens_inputs.json> PGDT_PUB_LENS_GEOMETRY=<that run's lens_geometry.json> PGDT_PUB_EXPORT=<that run's hourly export folder> \
   PGDT_PUB_BUILD_VALUES=<that run's build_values.sql output> \
   PYICEBERG_CATALOG__DEFAULT__URI=<the lake's catalog> PYICEBERG_CATALOG__DEFAULT__CREDENTIAL=<the lake's client id:secret> \
   .venv/bin/dbt build --target pub --select stg_pub__key_number stg_pub__product_text stg_pub__station_primary_kv stg_pub__station_roster stg_pub__area \
-  stg_pub__station_series stg_pub__build_values \
+  stg_pub__station_series stg_pub__build_values stg_pub__area_price \
   stg_pub__legend_scale stg_pub__station_typical stg_pub__service_area stg_pub__service_area_definition stg_pub__frames stg_pub__frames_definition \
   stg_pub__station_rank stg_pub__finding stg_pub__lens stg_pub__lens_frame stg_pub__lens_definition stg_pub__headroom stg_pub__headroom_definition
 # 3. read-only: each stage's rows against that run's table (symmetric difference, count, and the fingerprint line of that
@@ -3106,7 +3110,7 @@ cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> PG
 cd dbt && DBT_ENV_SECRET_PUB_DSN_BUILD=... PGDT_PUB_RUN_ID=<the unsealed run> \
   PGDT_PUB_PRIMARY_KV_INPUT=<the run's station_primary_kv_input.jsonl> PGDT_PUB_ROSTER_INPUT=<the run's station_roster_input.jsonl> \
   PGDT_PUB_TIER_NOTES=<the run's tier_notes.json> PGDT_PUB_MUNICIPALITY=<the run's register_municipality.json> \
-  PGDT_PUB_SERVICE_AREA_INPUT=<the run's service_area_input.jsonl> \
+  PGDT_PUB_SERVICE_AREA_INPUT=<the run's service_area_input.jsonl> PGDT_PUB_AREA_PRICE_INPUT=<the run's area_price_input.jsonl> \
   PGDT_PUB_LENS_INPUTS=<the run's lens_inputs.json> PGDT_PUB_LENS_GEOMETRY=<the run's lens_geometry.json> PGDT_PUB_EXPORT=<the run's hourly export folder> \
   PYICEBERG_CATALOG__DEFAULT__URI=<the lake's catalog> PYICEBERG_CATALOG__DEFAULT__CREDENTIAL=<the lake's client id:secret> \
   .venv/bin/dbt build --target pub --select tag:pub_build --exclude tag:pub_after_series tag:pub_after_headroom tag:pub_record

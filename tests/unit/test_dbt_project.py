@@ -565,7 +565,7 @@ def test_a_catalogue_only_relation_is_a_catalogue_row_dbt_neither_holds_a_grant_
     code = "\n".join(p.read_text(encoding="utf-8") for d in ("models", "tests", "macros", "snapshots", "analyses") for p in (DBT / d).rglob("*.sql"))
     by_table = [(s["name"], t["name"]) for s, t in only if not cf.catalogue_only(s, {})]          # the source itself is granted
     assert ("estimates", "estimation_run") in by_table                       # a table-level flag under a granted source (#1489)
-    assert ("public_data", "jepx_spot") in by_table                          # and in the catalogue file, sources.yml (#1500)
+    assert ("public_data", "fit_setsubi_pv") in by_table                     # and in the catalogue file, sources.yml (#1500; jepx_spot was, until #2082)
     assert ("public_data_audit", "flow_measured") in by_table                # and under the internal source of the flow audit (#1500)
     assert ("grid", "pv_station_weight") in by_table                         # and grid's three, in sources.yml (#1502)
     assert ("canonical", "audit_scorecard") in by_table                      # and canonical's eighteen, in sources.yml (#1320)
@@ -2099,9 +2099,12 @@ DLT_IRREGULAR = ("ksj_railway.ksj_railway_line", "ksj_railway.ksj_railway_statio
                  "ksj_station_ridership.ksj_ridership_data_code", "ksj_zoning.ksj_zoning", "ksj_zoning.ksj_zoning_youto",
                  "plateau.plateau_building_mesh500", "plateau.plateau_building_usage", "plateau.plateau_municipality")
 FRESHNESS_FEEDS = {"public_data_coverage.input_coverage": "public_data.flow_measured", "public_data.fit_area_pv": "public_data.fit_area_pv",
-                   "canonical_engine_inputs.v_pv_curtailment": "public_data.pv_curtailment", **dict.fromkeys(DLT_IRREGULAR)}
+                   "canonical_engine_inputs.v_pv_curtailment": "public_data.pv_curtailment", "public_data.jepx_spot": "public_data.jepx_spot",
+                   **dict.fromkeys(DLT_IRREGULAR)}
 # The completeness blocks (#1397): a loaded_at_query over {{ this }}, the period after the slowest area's newest, with the cadence's thresholds.
-COMPLETENESS = {"public_data_coverage.input_coverage", "canonical_engine_inputs.v_pv_curtailment"}
+# jepx_spot (#2082) is keyed by JEPX's price area and delivery date: its block names the area utility, as the reporter reads it.
+COMPLETENESS = {"public_data_coverage.input_coverage", "canonical_engine_inputs.v_pv_curtailment", "public_data.jepx_spot"}
+COMPLETENESS_COLUMNS = {"public_data.jepx_spot": {"area", "delivery_date"}}
 _YEAR_AFTER = "make_timestamptz((min(newest) + 2)::int, 4, 1, 0, 0, 0, 'Asia/Tokyo')"
 COMPLETENESS_SHAPE = {"monthly": "(date_trunc('month', min(newest)) + interval '2 months') at time zone 'Asia/Tokyo'",
                       "yearly": _YEAR_AFTER, "irregular": _YEAR_AFTER}
@@ -2141,7 +2144,7 @@ def test_every_source_with_a_load_time_has_both_thresholds_by_the_cadence_rule()
             cadence = _cadence(FRESHNESS_FEEDS[name])
             assert "from {{ this }} group by utility" in query and COMPLETENESS_SHAPE[cadence] in query, name    # the period is the cadence's
             assert not re.search(r"(19|20)\d\d|'[A-Z]{4,}'", query), name             # no year and no utility typed
-            assert {"utility", "ts" if cadence == "monthly" else "fiscal_year"} <= columns, name
+            assert COMPLETENESS_COLUMNS.get(name, {"utility", "ts" if cadence == "monthly" else "fiscal_year"}) <= columns, name
             # #1816: the per-area rendering the freshness reporter runs is the block's own text, one row per area, and still Postgres with no literal
             per_area = area_query(t["loaded_at_query"])
             assert per_area.startswith("select utility, ") and "min(" not in per_area.split(" from ")[0], name

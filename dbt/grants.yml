@@ -144,6 +144,8 @@ select_by_migration:
     - canonical.v_champion_run                    # the view below over lab_data.champion, the current rows, three columns: the model champion_run, the warehouse's one champion pointer (#1715)
   "202612241800":
     - public_data.pv_capacity_commercial_cells    # commercial PV cells by fiscal year, pv_com_mesh_1km its FY2024 partition (#1963): the engine input model of the commercial cells
+  "202612242300":
+    - public_data.jepx_spot                       # JEPX day-ahead spot prices (#2082): the source's tests and completeness freshness; pgdt_pub's area_price reads it through its extract
 
 # Views a later migration creates for the role, keyed by its number. The bridge validation.station_key_map holds the register's master keys AND the
 # answer key's own keys (kind = 'truth'); dbt_runner may read only the master rows, and only these three columns, through a security_barrier view that

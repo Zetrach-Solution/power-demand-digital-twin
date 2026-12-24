@@ -224,7 +224,7 @@ def test_the_read_login_reads_each_extract_relation_and_writes_nothing():
     read = set()
     for path in [db_pub / "build_values.sql", *sorted(db_pub.glob("*_input.sql"))]:
         read |= set(_EXTRACT_REL.findall("\n".join(re.sub(r"--.*$", "", line) for line in path.read_text(encoding="utf-8").splitlines())))
-    assert len(read) == 8 and set(EXTRACT_READS) == read
+    assert len(read) == 9 and set(EXTRACT_READS) == read
     ok, denied = _probes(OPS_RO, "ok"), _probes(OPS_RO, "denied")
     for rel in EXTRACT_READS:
         assert f"SELECT count(*) FROM (SELECT 1 FROM {rel} LIMIT 1) s;" in ok, rel

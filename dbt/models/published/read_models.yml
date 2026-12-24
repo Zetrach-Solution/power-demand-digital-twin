@@ -20,6 +20,15 @@ sources:
           - {name: name_en, data_type: text, description: "The area's name in English, as the register page names it."}
           - {name: name_ja, data_type: text, description: "The area's name in Japanese, as the register page names it."}
           - {name: north_south, data_type: smallint, description: "The area's place in the order from north to south."}
+      - name: area_price
+        description: "JEPX's day-ahead price of each utility area per 30-minute slot of a run's fiscal year, as published: no Okinawa row (JEPX has no Okinawa area) and no system price. Source: Japan Electric Power Exchange (JEPX). Built by dbt (target pub, pub_area_price) from the export of db/pub/area_price_input.sql."
+        columns:
+          - {name: run_id, data_type: text, description: "The estimate run the row was built for."}
+          - {name: utility, data_type: text, description: "The utility area, as an upper-case code."}
+          - {name: price_area, data_type: text, description: "The JEPX price area that serves the utility area, as JEPX names it."}
+          - {name: delivery_date, data_type: date, description: "The delivery date, in Japan time."}
+          - {name: slot, data_type: smallint, description: "The 30-minute slot of the delivery date, 1 to 48; slot 1 is 00:00 to 00:30."}
+          - {name: price_yen_per_kwh, data_type: "numeric(12,4)", description: "The area price in yen per kWh, as JEPX publishes it."}
       - name: finding
         description: "The build-computed findings of a run on the member set, one JSON body per key: the opening finding, the peak-finder hours and the share below zero. The strict set's bodies are in the internal schema, which is not declared here. Built by dbt (target pub, pub_finding) from the run's roster, areas, series and build definitions."
         columns:

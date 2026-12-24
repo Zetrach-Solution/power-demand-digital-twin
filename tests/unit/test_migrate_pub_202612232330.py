@@ -16,8 +16,10 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 PUB = REPO / "db" / "pub"
 sys.path.insert(0, str(PUB))
 sys.path.insert(0, str(REPO / "db" / "flyway"))
+sys.path.insert(0, str(REPO / "tests" / "unit"))
 import apply_pub  # noqa: E402
 import migrate  # noqa: E402
+from pub_build_role import before_area_price  # noqa: E402
 
 FILE = PUB / "migrate_pub_202612232330_build_info_build.sql"
 SQL = FILE.read_text(encoding="utf-8")
@@ -54,8 +56,8 @@ def test_it_grants_insert_alone_and_adds_no_trigger():
 
 def test_the_closing_assertions_read_the_roles_exact_holdings_in_grants_yml_and_twenty_triggers_and_the_reversal_is_written():
     tail = FLAT[FLAT.index("RESET ROLE;"):]
-    role = yaml.safe_load((PUB / "grants.yml").read_text(encoding="utf-8"))["roles"]["pub_build_w"]
-    held = {(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]}
+    role = before_area_price()                                                   # grants.yml without migrate_pub_202612242301 (#2082)
+    held ={(t, p.upper()) for p in ("select", "insert", "delete", "update") for t in role[p]}
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([A-Z]+)'\)", tail[tail.index("NOT IN"):])) == held
     updated = tail[:tail.index("may not update a column")]
     assert set(re.findall(r"\('([a-z_]+\.[a-z_]+)', '([a-z_0-9]+)'\)", updated)) == {(t, c) for t, cs in role["update"].items() for c in cs}

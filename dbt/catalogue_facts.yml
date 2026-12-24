@@ -46,6 +46,15 @@ publishers:
     terms_read: "2026-10-16"
     year: "not recorded"
     consent: "Not needed: open terms (Government of Japan Standard Terms of Use 2.0, compatible with CC BY 4.0)"
+  # The spot summary pgdt_load_jepx loads by fiscal year (#2082): not a register source. JEPX refuses deep links but to the top page, so both links are it.
+  jepx:
+    name: "Japan Electric Power Exchange (JEPX)"
+    source: "JEPX day-ahead spot market summary, per 30-minute slot and price area"
+    page: "https://www.jepx.jp/"
+    terms: "https://www.jepx.jp/ (the site conditions, linked from the top page; deep links refused)"
+    terms_read: "2026-10-27"
+    year: "not recorded"
+    consent: "Not needed: use is permitted with the source stated (Source: Japan Electric Power Exchange (JEPX))"
   n03:
     name: "Ministry of Land, Infrastructure, Transport and Tourism (MLIT), National Land Numerical Information"
     source: "Administrative boundaries (N03)"
@@ -201,6 +210,7 @@ tables:
   public_data.pv_com_mesh_1km:         {publishers: [fit_facility, isj]}
   public_data.pv_capacity_commercial_cells: {publishers: [fit_facility, isj]}
   public_data.fit_area_pv:            {publishers: [fit_area]}
+  public_data.jepx_spot:              {publishers: [jepx]}
   grid.cell_500m:                     {built_from: [canonical.substation_voronoi, public_data.admin_boundaries], exists_since: "migrate_026 (window 1)"}
   grid.crosswalk_substation:           {built_from: [grid.cell_500m, canonical.substation_voronoi, validation.station_key_map], exists_since: "migrate_027 (window 1)"}
   grid.crosswalk_municipality:         {built_from: [grid.cell_500m, public_data.admin_boundaries], exists_since: "migrate_027 (window 1)"}
@@ -219,6 +229,7 @@ keys:
   public_data.pv_com_mesh_1km: "Key: mesh_1km. One row per 1 km mesh cell."
   public_data.pv_capacity_commercial_cells: "Key: fiscal_year and mesh_1km. One row per fiscal year and 1 km mesh cell."
   public_data.fit_area_pv: "Key: snapshot_end, table_code, area_label_ja, measure, quantity and size_band. One row per quarter-end, table, area, measure, quantity and size band."
+  public_data.jepx_spot: "Key: delivery_date, slot and area. One row per delivery date, 30-minute slot and price area; the area system holds the system price."
   public_data.flow_estimation_input: "No declared key. It is a view, and the database declares no columns that identify its rows."
   grid.cell_500m: "Key: mesh_code. One row per 500 m cell."
   grid.crosswalk_substation: "Key: mesh_code, utility and station_id. One row per 500 m cell and substation whose service area overlaps it; station_id is the project's internal substation id, not the register code members see, which is station_key, empty where a substation has no register counterpart."

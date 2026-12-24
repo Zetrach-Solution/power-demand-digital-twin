@@ -249,6 +249,44 @@ models:
       - {name: run_id, description: "The run the areas were built for."}
       - {name: utility, description: "The utility area's code."}
 
+  - name: stg_pub__area_price
+    description: >-
+      JEPX's area prices of the run's fiscal year (metadata.build_info) from the export of db/pub/area_price_input.sql (source pub_inputs.area_price),
+      each JEPX price area mapped to the utility area it serves by dt/publish/price_areas.py, loaded by file path. One row per area and 30-minute slot,
+      the price as published. A Python model: a line that is not an area row of the export's shape fails the build here, and
+      tests/pub_build/stg_pub__area_price_stops.sql holds the key, the nine utilities' full year and the absence of Okinawa and system. A table of the
+      pub target's in-memory catalog: nothing of it reaches pgdt_pub.
+    config:
+      run_id: "{{ env_var(var('pub_target').run_id_var, '') }}"
+      price_areas_file: "{{ var('pub_target').price_areas_file }}"
+      fiscal_calendar_file: "{{ var('pub_target').fiscal_calendar_file }}"
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: utility, description: "The utility area the price area serves."}
+      - {name: price_area, description: "JEPX's own name of the price area."}
+      - {name: delivery_date, description: "The delivery date, in Japan time."}
+      - {name: slot, description: "The 30-minute slot of the delivery date, 1 to 48."}
+      - {name: price_yen_per_kwh, description: "The area price in yen per kWh, as JEPX publishes it."}
+
+  - name: pub_area_price
+    description: >-
+      A run's JEPX area prices in pub.area_price: the rows of stg_pub__area_price, replacing the run's rows (delete+insert on run_id). Built by dbt
+      (target pub); the scenario runner reads them. Source: Japan Electric Power Exchange (JEPX).
+    config:
+      materialized: incremental
+      contract: {enforced: true}
+      on_schema_change: fail
+      # every reader grants.yml gives pub.area_price: a grant left out here would be revoked
+      grants: {select: [pub_api_internal, pub_api_ro, pub_scenario_runner]}
+      meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null}
+    columns:
+      - {name: run_id, data_type: varchar, description: "The run the prices were built for."}
+      - {name: utility, data_type: varchar, description: "The utility area the price area serves."}
+      - {name: price_area, data_type: varchar, description: "JEPX's own name of the price area."}
+      - {name: delivery_date, data_type: date, description: "The delivery date, in Japan time."}
+      - {name: slot, data_type: smallint, description: "The 30-minute slot of the delivery date, 1 to 48."}
+      - {name: price_yen_per_kwh, data_type: "decimal(12,4)", description: "The area price in yen per kWh, as JEPX publishes it."}
+
   - name: stg_pub__legend_scale
     description: >-
       The run's legend scale as a build definition: dt/publish/legend_scale.py applied, by file path, to the net series of pub.station_series for
@@ -833,6 +871,16 @@ sources:
         config:
           meta:
             external_location: "read_ndjson_objects('{{ env_var('PGDT_PUB_PRIMARY_KV_INPUT', '') }}')"
+        columns:
+          - {name: json, description: "One line of the export, as JSON text."}
+      - name: area_price
+        description: >-
+          The output of db/pub/area_price_input.sql, run read-only by the Operator's read slot as pgdt_ops_ro: one JSON object per line and JEPX area
+          row of every held fiscal year, {"area", "date", "slot", "price"}, the price as stored. The file is PGDT_PUB_AREA_PRICE_INPUT. Each line is
+          read as its JSON text, so the stage reads the price as a decimal, never a float.
+        config:
+          meta:
+            external_location: "read_ndjson_objects('{{ env_var('PGDT_PUB_AREA_PRICE_INPUT', '') }}')"
         columns:
           - {name: json, description: "One line of the export, as JSON text."}
       - name: station_roster
