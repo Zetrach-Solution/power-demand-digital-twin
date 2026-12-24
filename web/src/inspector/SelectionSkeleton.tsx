@@ -6,7 +6,7 @@ import { PlaceName } from "@/components/PlaceName";
 import { StationSwatch, useSelectedYears } from "@/components/TimeDockChart";
 import { useBundle, useOutline } from "@/data/hooks";
 import type { Lang, Unit } from "@/data/types";
-import { focusInspectorName } from "@/inspector/focusName";
+import { focusInspectorName } from "@/inspector/inspectorName";
 import { lowestFinite } from "@/lib/lowest";
 import { basisChip, sameMunicipality } from "@/lib/nearby";
 import { hourParts, nf } from "@/lib/time";

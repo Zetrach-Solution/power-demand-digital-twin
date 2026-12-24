@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { INSPECTOR_TABS, NO_ORGANISATION_TABS, useGrid, type InspectorTab } from "@/state/store";
 import { getSignedIn, subscribeSignedIn } from "@/auth/session";
 import { WhatIfTab } from "@/regions/whatif/WhatIfTab";
-import { INSPECTOR_NAME_ID } from "@/inspector/focusName";
+import { INSPECTOR_NAME_ID } from "@/inspector/inspectorName";
 
 /**
  * The inspector's one frame at every scope (docs/design/spec-inspector-structure.md): a fixed header (the scope type and its parent, the name, one close button) and under it the body.
