@@ -170,6 +170,10 @@ tests:
             exp_annotations:
               summary: "the Airflow DAG pgdt_partition_maintenance has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
               runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagstale"
+          - exp_labels: {dag_id: pgdt_record_retention, severity: ticket, team: data-platform, service: pgdt_record_retention}
+            exp_annotations:
+              summary: "the Airflow DAG pgdt_record_retention has no successful run recorded within its expected interval: it is paused, failing or not scheduled"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowdagstale"
           - exp_labels: {dag_id: pgdt_release_check, severity: ticket, team: data-platform, service: pgdt_release_check}
             exp_annotations:
               summary: "the Airflow DAG pgdt_release_check has no successful run recorded within its expected interval: it is paused, failing or not scheduled"

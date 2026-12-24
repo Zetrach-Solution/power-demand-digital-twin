@@ -114,9 +114,13 @@ READ_ONLY_DSN_SETTING = "PGDT_CI_RO_DSN_FILE"
 # The estimate's writer (db/migrate_080_engine_role.sql): pipelines/persist_stage2_fy2024.py as pgdt_pipeline's estimate task runs it.
 ENGINE_ROLE = "pgdt_engine"
 ENGINE_DSN_SETTING = "PGDT_ENGINE_DSN_FILE"
+# The publication database's record retention (db/pub/migrate_pub_202612242000_retention_role.sql): dt/publish/retention.py as the DAG
+# pgdt_record_retention runs it.
+RETENTION_ROLE = "pub_retention"
+RETENTION_DSN_SETTING = "PGDT_PUB_RETENTION_DSN_FILE"
 # The login roles that connect only over the DSN in a file, {role: the environment variable that names the file}: with DT_DB_ROLE set to one
 # of them, dsn() is that DSN and docker exec is refused. One route for all of them, `read_only_dsn()`.
-DSN_FILE_ROLES = {READ_ONLY_ROLE: READ_ONLY_DSN_SETTING, ENGINE_ROLE: ENGINE_DSN_SETTING}
+DSN_FILE_ROLES = {READ_ONLY_ROLE: READ_ONLY_DSN_SETTING, ENGINE_ROLE: ENGINE_DSN_SETTING, RETENTION_ROLE: RETENTION_DSN_SETTING}
 SUPERUSER_ENV = "DT_DB_SUPERUSER"
 SUPERUSER_LOG = ("logs", "db_superuser.jsonl")
 _logged_superuser: set[str] = set()

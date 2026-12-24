@@ -11,7 +11,9 @@
 # table the five catalogue facts as null, since pgdt_pub's own catalogue (metadata.table_catalog) holds its row. The columns are those the pub
 # migrations create, and tests/unit/test_pub_db.py holds the two equal; dbt/catalogue_facts.py writes the doc block personal_data_inventory from them.
 # Each table also carries `retention`, its retention as configured (docs/GLOSSARY.md; #1802): {period_days, enforced_by}, the repository file whose
-# code deletes its rows, or both null where no code does. Null records what is configured; choosing a period is the project lead's (#1314).
+# code deletes its rows, or both null where no code does; a table whose rows that code enforces adds `rule` (age: a row past the period is deleted;
+# last_request: a member's rows are anonymised once the member has sent no request for the period) and `basis`, the ruling it applies (#1974).
+# dt/publish/retention.py reads its periods from here and from nowhere else; dbt/catalogue_facts.py writes them into the retention schedule.
 version: 2
 
 sources:
@@ -58,8 +60,19 @@ sources:
           - {name: producer, data_type: text, description: "The script that produced the row, and its git sha."}
           - {name: duration_ms, data_type: integer, description: "How long the check ran, in milliseconds."}
       - name: access_log
-        description: "One row per request to the API, written by the gate through the insert-only role pub_log_w and never updated (migrate_pub_001, migrate_pub_007). No role of the API reads it. The release snapshot leaves its rows out (db/pub/make_snapshot.py)."
-        config: {meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null, retention: {period_days: null, enforced_by: null}}}    # pgdt_pub's catalogue holds its row; no code deletes its rows
+        description: "One row per request to the API, written by the gate through the insert-only role pub_log_w and never updated (migrate_pub_001, migrate_pub_007). No role of the API reads it; record retention deletes a row past its period (migrate_pub_202612242000). The release snapshot leaves its rows out (db/pub/make_snapshot.py)."
+        config:    # pgdt_pub's catalogue holds its row
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
+            retention:
+              period_days: 365
+              enforced_by: dt/publish/retention.py
+              rule: age
+              basis: "The project lead's ruling of 2026-12-24 on #1314: audit events are kept 1 year, by scheduled deletion (ISO/IEC 27001:2022 A.8.10; PCI DSS 10.5.1)"
         columns:
           - {name: entry_id, data_type: uuid, description: "The row's own identifier.", config: {meta: {personal_data: none}}}
           - {name: at, data_type: timestamp with time zone, description: "When the request was made.", config: {meta: {personal_data: none}}}
@@ -80,7 +93,18 @@ sources:
     tables:
       - name: scenario_run
         description: "One row per scenario run a member submitted through the API; each organisation reads and inserts only its own rows (row-level security on pddt.organisation). Created by migrate_pub_202612152201; its rows are left out of the release snapshot."
-        config: {meta: {sensitivity: null, usage: null, owner: null, update_freq: null, source: null, retention: {period_days: null, enforced_by: null}}}    # pgdt_pub's catalogue holds its row; no code deletes its rows
+        config:    # pgdt_pub's catalogue holds its row
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
+            retention:
+              period_days: 365
+              enforced_by: dt/publish/retention.py
+              rule: last_request
+              basis: "The project lead's ruling of 2026-12-24 on #1314: a member's personal data is deleted or anonymised 1 year after the member leaves, read here as a year with no request; the run and its results stay (APPI Article 22; ISO/IEC 27001:2022 A.8.10)"
         columns:
           - {name: run_id, data_type: uuid, description: "The run's identifier, the run key of the scenario lake's results.", config: {meta: {personal_data: none}}}
           - {name: spec_hash, data_type: text, description: "The spec's SHA-256 hash, over its canonical JSON.", config: {meta: {personal_data: none, notes: "A hash of the spec: it names the spec, not a person."}}}
@@ -96,6 +120,7 @@ sources:
           - {name: error, data_type: text, description: "Why the run failed, as the runner recorded it.", config: {meta: {personal_data: none, notes: "Written by the runner, never typed by a member."}}}
           - {name: display_name, data_type: text, description: "The member's name of the run, 1 to 80 characters; null for a run without one (migrate_pub_202612231700).", config: {meta: {personal_data: member_text}}}
           - {name: base_build, data_type: text, description: "The build the run's base case was read from, recorded by the run's plan step; never served (migrate_pub_202612231900).", config: {meta: {personal_data: none}}}
+          - {name: anonymised_at, data_type: timestamp with time zone, description: "When record retention anonymised the run; null for every other run (migrate_pub_202612242000).", config: {meta: {personal_data: none}}}
   - name: pgdt_pub
     schema: tenancy
     description: "The publication database's tenancy seam: row-level security on, one policy that allows everything today. Declared to classify its columns (#1780); no dbt model reads it."

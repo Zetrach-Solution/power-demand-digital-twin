@@ -74,6 +74,7 @@ __all__ = [
     "ScenarioSpec",
     "build_version",
     "canonical_json",
+    "document_hash",
     "model_name_of",
     "run_cost",
     "spec_hash",
@@ -289,4 +290,10 @@ def canonical_json(spec: ScenarioSpec) -> bytes:
 
 def spec_hash(spec: ScenarioSpec) -> str:
     """The spec's identity: the SHA-256 of its canonical JSON, as 64 lowercase hex digits."""
-    return hashlib.sha256(canonical_json(spec)).hexdigest()
+    return document_hash(spec.model_dump(mode="json"))
+
+
+def document_hash(document: Any) -> str:
+    """`spec_hash`'s function over a JSON document as stored: the SHA-256 of its RFC 8785 canonical JSON, as 64 lowercase hex digits. Record
+    retention (dt/publish/retention.py) re-keys an anonymised run with it, over a redacted spec that `ScenarioSpec` no longer admits."""
+    return hashlib.sha256(rfc8785.dumps(document)).hexdigest()

@@ -146,11 +146,14 @@ def engine(session, monkeypatch):
     return session
 
 
-def test_the_dsn_file_roles_are_the_read_only_role_and_the_engine_and_neither_is_a_docker_role():
-    assert client.DSN_FILE_ROLES == {"pgdt_ci_ro": "PGDT_CI_RO_DSN_FILE", "pgdt_engine": "PGDT_ENGINE_DSN_FILE"}
+def test_the_dsn_file_roles_are_the_read_only_role_the_engine_and_retention_and_none_is_a_docker_role():
+    assert client.DSN_FILE_ROLES == {"pgdt_ci_ro": "PGDT_CI_RO_DSN_FILE", "pgdt_engine": "PGDT_ENGINE_DSN_FILE",
+                                     "pub_retention": "PGDT_PUB_RETENTION_DSN_FILE"}
     assert not set(client.DSN_FILE_ROLES) & set(client.ROLES)
     sql = (REPO / "db" / "migrate_080_engine_role.sql").read_text(encoding="utf-8")
     assert f"CREATE ROLE {client.ENGINE_ROLE} LOGIN" in sql
+    pub = (REPO / "db" / "pub" / "migrate_pub_202612242000_retention_role.sql").read_text(encoding="utf-8")
+    assert f"CREATE ROLE {client.RETENTION_ROLE} LOGIN NOINHERIT;" in pub
 
 
 def test_the_engine_connects_over_its_own_file_and_never_dt_dsn_or_the_read_only_file(engine, monkeypatch, tmp_path):
