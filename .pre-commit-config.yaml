@@ -81,8 +81,8 @@ repos:
       # migrated from (the migration audit of 2026-07-28). Each pattern is written so that this file holds no literal of its own. `files` is the
       # one rule for what is code or configuration (the concern hooks below read it too): a code suffix, any case, or a build or
       # git file by name. The fixed part of the exclude list is history (any archive folder, docs/changelog); the files after it keep a
-      # literal for a reason, and the list only shrinks (tests/unit/test_precommit_hooks.py): two applied migrations, a record of what
-      # ran; the frozen Paper A baseline's files (research_candidates.yaml); provenance comments that data/MANIFEST.yaml fingerprints,
+      # literal for a reason, and the list only shrinks (tests/unit/test_precommit_hooks.py): one applied migration, a record of what
+      # ran; provenance comments that data/MANIFEST.yaml fingerprints,
       # which the Data Engineer rewrites with a new fingerprint; two tests whose literal is what they look for in a generated script; a
       # uv.exe search under every user profile by wildcard; and the places Windows installs bash, which the finder must tell apart.
       - id: no-host-path
@@ -103,7 +103,6 @@ repos:
           (?x)^(
             (.*/)?archive/|
             docs/changelog|
-            db/migrate_010_smartmeter_proprietary\.sql$|
             db/migrate_022_drop_staging_leftovers\.sql$|
             data/flow_sources\.yaml$|
             tests/unit/test_staging_deploy\.py$|
@@ -148,7 +147,6 @@ repos:
             db/migrate_006_station_features\.sql$|
             db/migrate_008_year_agnostic_demand\.sql$|
             db/migrate_009_msm_site\.sql$|
-            db/migrate_010_smartmeter_proprietary\.sql$|
             db/migrate_013_archive_legacy_estimates\.sql$|
             db/migrate_014_revert_013_ssot_partitions\.sql$|
             db/migrate_020_metric_full_year_window\.sql$|
@@ -953,7 +951,6 @@ repos:
           (?x)^(
             db/migrate_002_flow_measured\.sql$|
             db/migrate_009_msm_site\.sql$|
-            db/migrate_010_smartmeter_proprietary\.sql$|
             db/migrate_026_grid_registry\.sql$|
             db/migrate_027_grid_crosswalks\.sql$|
             db/migrate_031_grid_pv_capacity\.sql$|
