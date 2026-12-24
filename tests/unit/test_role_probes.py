@@ -26,6 +26,7 @@ from role_probes import (  # noqa: E402
     PROBES,
     PROJECTION,
     READS,
+    VERIFY_RO,
     needs,
     stray_writes_sql,
 )
@@ -236,6 +237,27 @@ def test_the_read_login_reads_each_extract_relation_and_writes_nothing():
     assert {_WRITE.match(sql).group(2) for sql in denied} == {"public_data", "canonical"}
     [read_only] = [sql for what, _, sql in PROBES[OPS_RO] if what == "its session is read-only"]
     assert "'default_transaction_read_only=on' = ANY(rolconfig)" in read_only and read_only.startswith("SELECT 1 / count(*) ")
+
+
+# ---- pgdt_verify_ro, the nightly tests' read login (db/migrate_202612241900, #1973) ------------------------------------------------------
+
+
+def test_the_nightly_login_and_its_layer_are_the_role_and_the_membership_its_migration_creates():
+    text = (pathlib.Path(__file__).resolve().parents[2] / "db" / "migrate_202612241900_verify_ro_role.sql").read_text(encoding="utf-8")
+    [(layer, role)] = re.findall(r"^GRANT (\w+) TO (\w+) WITH INHERIT TRUE, SET TRUE;$", text, re.M)   # its one membership
+    assert re.search(rf"^\s+CREATE ROLE {role} LOGIN ", text, re.M)
+    assert (VERIFY_RO, LAYERS[VERIFY_RO]) == (role, layer)
+    assert VERIFY_RO not in DIRECT_HOLDERS and VERIFY_RO not in APPENDS
+
+
+def test_the_nightly_logins_probes_wait_for_it_and_are_ops_ros_but_the_extract_reads():
+    pattern, query, why = GATES["verify"]
+    assert query == f"SELECT to_regrole('{VERIFY_RO}') IS NOT NULL" and "migrate_202612241900" in why
+    assert needs("verify", f'SET ROLE "{VERIFY_RO}"; SELECT 1;') and not [sql for role in PROBES for _, _, sql in PROBES[role] if needs("verify", sql)]
+    assert [what for what, _, _ in PROBES[VERIFY_RO]] == ["reads the register through the read layer's policy", "cannot write public_data",
+                                                          "cannot write canonical", "its session is read-only"]
+    assert all(p in PROBES[OPS_RO] for p in PROBES[VERIFY_RO])
+    assert {_WRITE.match(sql).group(2) for sql in _probes(VERIFY_RO, "denied")} == {"public_data", "canonical"}
 
 
 def test_each_decision_a_direct_holder_cites_exists():
