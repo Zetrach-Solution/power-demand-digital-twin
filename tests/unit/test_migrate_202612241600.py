@@ -31,7 +31,8 @@ def test_the_migration_has_the_house_shape_and_its_number_is_the_highest():
     assert not re.search(r"\b(BEGIN|COMMIT|ROLLBACK)\s*;", code)                          # no transaction control (plpgsql's BEGIN has no ;)
     assert "CREATE OR REPLACE FUNCTION" not in code                                        # the function body is left as it is
     numbers = sorted(int(re.match(r"migrate_(\d+)_", p.name).group(1)) for p in (REPO / "db").glob("migrate_*.sql"))
-    assert numbers[-1] == 202612241600 and numbers.count(202612241600) == 1
+    # a later migration's pull request bounds this to the versions below its own: migrate_202612241800 (#1963) follows it
+    assert max(n for n in numbers if n < 202612241800) == 202612241600 and numbers.count(202612241600) == 1
     assert "{" not in SQL and "}" not in SQL and b"\r" not in FILE.read_bytes()
 
 

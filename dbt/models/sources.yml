@@ -173,7 +173,7 @@ sources:
         description: "publication surface: served to sponsors via canonical"
   - name: public_data
     schema: public_data
-    description: "The tables after pv_com_mesh_1km but fit_area_pv carry catalogue_only in their own config meta: declared for the catalogue and contract C43 alone, dbt holds no grant on them and reads none of them."
+    description: "The tables after pv_capacity_commercial_cells but fit_area_pv carry catalogue_only in their own config meta: declared for the catalogue and contract C43 alone, dbt holds no grant on them and reads none of them."
     tables:
       - name: flow_estimation_input
         # catalogue-facts:begin public_data.flow_estimation_input
@@ -320,6 +320,37 @@ sources:
         # catalogue-facts:end
         description: "Certified commercial PV capacity (FIT, published per facility) per 1 km mesh, placed by the facility's geocoded address.\n\n{{ doc('catalogue_inputs__public_data__pv_com_mesh_1km') }}"
         columns:
+          - name: mesh_1km
+            description: "The code of a 1 km mesh."
+          - name: pv_com_kw
+            description: "Certified commercial PV capacity placed in the mesh, in kW, by each facility's geocoded address."
+          - name: n_sites
+            description: "The number of facilities placed in the mesh."
+          - name: source
+            description: "How the mesh value was made, as text."
+          - name: fiscal_year
+            description: "The fiscal year of the facility list the mesh value was geocoded from: 2024 on every row of this table, the FY2024 partition of pv_capacity_commercial_cells."
+      # The table above is this table's FY2024 partition (db/migrate_202612241800, #1963); each later year is a partition the fit_facilities family's
+      # derived task writes from that year's facility list. Its inventory row is the leaf's, the location reference's.
+      - name: pv_capacity_commercial_cells
+        config:
+          meta:
+            sensitivity: null
+            usage: null
+            owner: null
+            update_freq: null
+            source: null
+        # catalogue-facts:begin public_data.pv_capacity_commercial_cells
+        meta:
+          key: "Key: fiscal_year and mesh_1km. One row per fiscal year and 1 km mesh cell."
+          inputs:
+            - {source: "FIT per-facility records", publisher: "Agency for Natural Resources and Energy (ANRE), Renewable Energy Electronic Application site", page: "https://www.fit-portal.go.jp/publicinfo", year: "file saved 9 June 2026, downloaded 10 July 2026", terms: "https://www.fit-portal.go.jp/Terms", terms_read: "2026-10-16", consent: "Not needed: open terms (Government of Japan Standard Terms of Use 2.0, compatible with CC BY 4.0)"}
+            - {source: "Location reference information, oaza and chome level", publisher: "Ministry of Land, Infrastructure, Transport and Tourism (MLIT)", page: "https://nlftp.mlit.go.jp/isj/", year: "not recorded", terms: "https://nlftp.mlit.go.jp/isj/agreement.html", terms_read: "2026-10-18", consent: "Not needed: free to use, with attribution"}
+        # catalogue-facts:end
+        description: "Certified commercial PV capacity (FIT, published per facility) per 1 km mesh and fiscal year, placed by the facility's geocoded address.\n\n{{ doc('catalogue_inputs__public_data__pv_capacity_commercial_cells') }}"
+        columns:
+          - name: fiscal_year
+            description: "The fiscal year of the facility list the mesh value was geocoded from, April to March."
           - name: mesh_1km
             description: "The code of a 1 km mesh."
           - name: pv_com_kw

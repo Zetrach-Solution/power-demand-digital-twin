@@ -72,6 +72,7 @@ that it is stable. English only, like the rest of the dbt site.
 | Key, canonical.substation_pv | Key: utility and station_id. One row per substation; station_id is the project's internal substation id, not the register code members see. |
 | Key, public_data.pv_mesh_1km | Key: mesh_1km. One row per 1 km mesh cell. |
 | Key, public_data.pv_com_mesh_1km | Key: mesh_1km. One row per 1 km mesh cell. |
+| Key, public_data.pv_capacity_commercial_cells | Key: fiscal_year and mesh_1km. One row per fiscal year and 1 km mesh cell. |
 | Key, public_data.fit_area_pv | Key: snapshot_end, table_code, area_label_ja, measure, quantity and size_band. One row per quarter-end, table, area, measure, quantity and size band. |
 | Key, public_data.flow_estimation_input | No declared key. It is a view, and the database declares no columns that identify its rows. |
 | Key, grid.cell_500m | Key: mesh_code. One row per 500 m cell. |
