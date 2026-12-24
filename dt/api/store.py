@@ -94,18 +94,18 @@ SCENARIO_SAME_SPEC = (
     "AND (status IN ('queued', 'running') OR (status = 'succeeded' AND base_build = %s)) ORDER BY created_at DESC LIMIT 1"
 )
 # One run, as the list names it: the five status fields, the project as entered, the base case it names (#1726), the member's name of it (#1727) and
-# the build its base case was read from (#1742; the route compares it and never serves it).
+# the build its base case was read from (#1742), and the subject that submitted it (#2091): the route compares both and serves neither.
 # SCENARIO_READ, SCENARIO_RENAME and SCENARIO_LIST_COLUMNS read the same columns (tests/unit/test_api_scenario_store.py holds them equal).
 SCENARIO_READ = (
     "SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
-    "spec_json->'base_case' AS base_case, display_name, base_build FROM scenario.scenario_run WHERE run_id = %s"
+    "spec_json->'base_case' AS base_case, display_name, base_build, subject FROM scenario.scenario_run WHERE run_id = %s"
 )
 # A member names a run of their own (migrate_pub_202612231700): the one column pub_scenario_w may update, under row-level security on the organisation;
 # the subject narrows it to the member's own runs. No row: a run that is not the member's own, which SCENARIO_HELD then tells apart.
 SCENARIO_RENAME = (
     "UPDATE scenario.scenario_run SET display_name = %s WHERE run_id = %s AND subject = %s "
     "RETURNING run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
-    "spec_json->'base_case' AS base_case, display_name, base_build"
+    "spec_json->'base_case' AS base_case, display_name, base_build, subject"
 )
 # After an empty rename, in its transaction: whether the organisation holds the run (#1951). Row-level security bounds it, so an unknown run and another
 # organisation's still read alike; true means a colleague's run, an object-level authorisation failure.
@@ -117,7 +117,7 @@ SCENARIO_SPEC = "SELECT spec_json FROM scenario.scenario_run WHERE run_id = %s" 
 # screened on is the spec's base_case, so two runs are compared only on one (#1488).
 SCENARIO_LIST_COLUMNS = (
     "SELECT run_id, status, spec_hash, created_at, updated_at, spec_json->'modifications' AS modifications, "
-    "spec_json->'base_case' AS base_case, display_name, base_build FROM scenario.scenario_run WHERE subject = %s"
+    "spec_json->'base_case' AS base_case, display_name, base_build, subject FROM scenario.scenario_run WHERE subject = %s"
 )
 SCENARIO_LIST_ORDER = " ORDER BY created_at DESC, run_id DESC LIMIT %s"
 SCENARIO_LIST_FIRST = SCENARIO_LIST_COLUMNS + SCENARIO_LIST_ORDER

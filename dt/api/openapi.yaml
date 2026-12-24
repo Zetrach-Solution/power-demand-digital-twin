@@ -1376,8 +1376,9 @@ components:
     ScenarioRun:
       type: object
       additionalProperties: false
-      required: [run_id, status, spec_hash, created_at, updated_at, modifications, base_case, display_name, base_case_current, base_built_on]
+      required: [run_id, status, spec_hash, created_at, updated_at, modifications, base_case, display_name, base_case_current, base_built_on, own]
       properties:
+        own: {type: boolean, description: "Whether the caller submitted the run (#2091): always true in the list and the update route's answer; false in the status route's answer for a colleague's run of the organisation, readable and not renamed by the caller. The submitter is never served."}
         base_case_current: {type: [boolean, "null"], description: "Whether the build the run's base case was read from is still the newest sealed build (#1742): false when a newer one has been sealed since, so its change is not added to the served year and a re-run screens it anew; null when the run records no build."}
         base_built_on: {type: [string, "null"], format: date, description: "The date, in Japan time, of the build the run's base case was read from; null when the run records none."}
         display_name: {type: [string, "null"], maxLength: 80, description: "The member's name of the run (#1727, Google AIP-148), set with the update route; null until one is given. Not part of the spec or its hash."}

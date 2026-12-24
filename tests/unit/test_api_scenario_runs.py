@@ -90,7 +90,7 @@ class FakeRuns:
         if not row or row["organisation"] != organisation:
             return None
         spec = self.specs.get(key) or {}  # the columns SCENARIO_READ takes from spec_json, as JSON text the way the driver may hand them over
-        return {**{k: v for k, v in row.items() if k != "organisation"}, "display_name": self.names.get(key),
+        return {**{k: v for k, v in row.items() if k != "organisation"}, "display_name": self.names.get(key), "subject": self.subjects.get(key, "u1"),
                 "modifications": json.dumps(spec["modifications"]) if "modifications" in spec else None, "base_case": spec.get("base_case")}
 
     def rename(self, organisation, subject, run_id, display_name):
@@ -205,6 +205,7 @@ def test_a_member_reads_their_own_run_as_the_list_names_it_never_stored(audience
         "modifications": [], "base_case": None,                      # a spec that names neither
         "display_name": None,                                        # a run its member has not named (#1727)
         "base_case_current": None, "base_built_on": None,            # no build recorded (#1742)
+        "own": True,                                                 # the caller's own run (#2091)
     }
 
 
@@ -219,7 +220,8 @@ def test_the_status_answers_a_runs_project_to_its_member_and_to_a_colleague_as_t
     answer = json.loads(got["body"])
     assert answer["modifications"] == EXPORT_SPEC["modifications"] and answer["base_case"] == EXPORT_SPEC["base_case"]
     listed = call(app, "/v1/scenarios/runs", headers=bearer(organization=[ORG], sub="u1"))
-    assert answer in json.loads(listed["body"])["runs"]                                     # one representation of a run
+    assert answer["own"] is (sub == "u1")                                                # a colleague's run is not theirs (#2091)
+    assert {**answer, "own": True} in json.loads(listed["body"])["runs"]                    # one representation of a run
     if sub == "u2":
         theirs = call(app, "/v1/scenarios/runs", headers=bearer(organization=[ORG], sub="u2"))
         assert json.loads(theirs["body"])["runs"] == []                                     # the list keeps its subject filter
@@ -236,6 +238,24 @@ def test_another_organisations_run_an_unknown_run_and_a_malformed_id_answer_the_
     assert json.loads(answers[0]["body"]) == {"code": "not-found", "message": "not found"}
     assert {o for o, _ in runs.calls} == {ORG}                          # asked as the token's organisation, and nothing else
     assert get(app, THEIRS, organization=[OTHER])["status"] == 200     # the run is there, for its own organisation
+
+
+def test_the_status_says_whether_the_run_is_the_callers_own_and_never_whose_it_is(audit):
+    """#2091, share by link within the organisation: the member's own run is own, a colleague's of the same organisation is not, another organisation's
+    run is still the one 404; no answer of the status, the list or the rename carries the subject."""
+    runs = FakeRuns()
+    runs.subjects[DONE] = "u2"
+    app = make_app(runs)
+    mine, colleague = get(app, MINE, sub="u1"), get(app, DONE, sub="u1")
+    assert json.loads(mine["body"])["own"] is True and json.loads(colleague["body"])["own"] is False
+    assert json.loads(get(app, DONE, sub="u2")["body"])["own"] is True                       # the colleague who ran it
+    other, unknown = get(app, THEIRS_DONE, sub="u1"), get(app, UNKNOWN, sub="u1")
+    assert other["status"] == 404 and answered(other) == answered(unknown)
+    listed = call(app, "/v1/scenarios/runs", headers=bearer(organization=[ORG], sub="u2"))
+    status, renamed = rename(app, DONE, {"display_name": "x"}, sub="u2")
+    answers = [json.loads(a["body"]) for a in (mine, colleague)] + json.loads(listed["body"])["runs"] + [renamed]
+    assert status == 200 and len(answers) == 4 and all("subject" not in a for a in answers)
+    assert [a["own"] for a in answers[2:]] == [True, True]                                   # the list and the rename hold the caller's own runs
 
 
 def test_the_organisation_comes_from_the_token_never_from_a_header_or_a_parameter():
@@ -640,7 +660,8 @@ def test_a_member_lists_their_own_runs_newest_first_with_the_project_and_nothing
     assert [r["run_id"] for r in body["runs"]] == [DONE, MINE]                                # the same created_at: run_id descending
     assert body["runs"][0] == {"run_id": DONE, "status": "succeeded", "spec_hash": "h3", "created_at": "2026-12-15T01:02:03.000004Z",
                                "updated_at": "2026-12-15T01:02:03.000004Z", "modifications": EXPORT_SPEC["modifications"],
-                               "base_case": EXPORT_SPEC["base_case"], "display_name": None, "base_case_current": None, "base_built_on": None}
+                               "base_case": EXPORT_SPEC["base_case"], "display_name": None, "base_case_current": None, "base_built_on": None,
+                               "own": True}
     assert body["runs"][1]["modifications"] == [] and body["runs"][1]["base_case"] is None   # no spec held: no project, no base case, never an error
     for run in body["runs"]:
         assert "base_case" in run and not {"subject", "organisation", "dag_run_id", "error"} & set(run)

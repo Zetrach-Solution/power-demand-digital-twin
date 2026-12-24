@@ -156,17 +156,25 @@ def run_answer(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def run_listed(
-    row: dict[str, Any], base: Callable[[dict[str, Any]], dict[str, Any]]
+    row: dict[str, Any], base: Callable[[dict[str, Any]], dict[str, Any]], own: bool = True
 ) -> dict[str, Any]:
     """A run as the list and the status route both answer it (#1726, Google AIP-131): its status's five fields, its modifications, its base case,
-    the member's name of it, null when none (#1727), and whether its base case is still current with the date of the build it read (`base`, #1742)."""
+    the member's name of it, null when none (#1727), whether its base case is still current with the date of the build it read (`base`, #1742),
+    and `own`, whether the caller submitted it (#2091): the list and the rename hold the caller's own runs alone; the subject is never served."""
     return {
         **run_answer(row),
         "modifications": modifications_of(row),
         "base_case": base_case_of(row),
         "display_name": row.get("display_name"),
         **base(row),
+        "own": own,
     }
+
+
+def own_run(row: dict[str, Any], subject: Any) -> bool:
+    """Whether the run's subject is the token's (#2091): a colleague's run of the organisation is not, and neither is any run when the token names no
+    subject."""
+    return isinstance(subject, str) and bool(subject) and row.get("subject") == subject
 
 
 def base_build_of(row: dict[str, Any]) -> str | None:
@@ -447,7 +455,7 @@ def add_routes(
     )  # a run as the list names it, the stations its member entered and no station data: the coarsest grain; the audience and an organisation are required
     def scenario_run_status(request: Request, run_id: str) -> Any:
         """One scenario run of the caller's organisation, as the list names it (#1726): run_id, status, spec_hash, created_at, updated_at,
-        modifications, base_case, display_name, base_case_current and base_built_on (`base_states`). 403 when the token names no single organisation;
+        modifications, base_case, display_name, base_case_current and base_built_on (`base_states`), and own (`own_run`, #2091). 403 when the token names no single organisation;
         the one 404 for another organisation's run, an unknown run and a
         malformed id; 503 when the store cannot be used."""
         organisation = request.scope.get("organisation")
@@ -460,7 +468,9 @@ def add_routes(
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         if row is None:
             return run_not_found(request)
-        return run_listed(row, base_states(store, [row]))
+        return run_listed(
+            row, base_states(store, [row]), own_run(row, request.scope.get("subject"))
+        )
 
     @router.patch(
         "/v1/scenarios/runs/{run_id}",
