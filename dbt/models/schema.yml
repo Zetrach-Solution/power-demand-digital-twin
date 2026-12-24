@@ -270,11 +270,11 @@ models:
           - not_null
           - accepted_values: {arguments: {values: [contains, nearest]}}
   - name: fit_pv_city_solar
-    description: "The feed-in-tariff solar totals of each city for the pinned data month (the project variable fit_data_month): certified capacity and number of certifications, below 10 kW (residential) and from 10 kW (commercial). Rows that are breakdowns of a parent row are left out, so nothing is counted twice. Readers read it under this one name, dbt_prod.fit_pv_city_solar, as the prod target builds it. Public feed-in-tariff figures only."
+    description: "The feed-in-tariff solar totals of each city for the pinned data month (the project variable fit_data_month): certified capacity and number of certifications, below 10 kW (residential) and from 10 kW (commercial), from ANRE's Table B as pgdt_load_fit_area loads it (public_data.fit_area_pv, measure certified_new). Rows that are part of another row's value (of_which) are left out, so nothing is counted twice. Readers read it under this one name, dbt_prod.fit_pv_city_solar, as the prod target builds it. Public feed-in-tariff figures only."
     # A materialized view, which a build refreshes in place; no reader view repeats it under another name (#1965).
     # A build does not apply a change of this SQL (a refresh reuses the stored definition): ship it with `dbt run --full-refresh -s <model>+`, which rebuilds
     # this relation and then every view dbt builds over it (dbt/README.md, "Changing a model readers read"); tests/unit/test_dbt_project.py pins the SQL.
-    # A scheduled run of the DAG pgdt_dbt does not select it (it does not read the flow input): a manual run refreshes it, after a load of the feed-in-tariff municipal sheet (public_data.fit_b_city).
+    # A run of the DAG pgdt_dbt that a load starts selects it through source:public_data.fit_area_pv+ (DBT_FEEDS), as a manual run does; it reads only the pinned month, so a new quarter moves nothing.
     config:
       meta:
         sensitivity: null
