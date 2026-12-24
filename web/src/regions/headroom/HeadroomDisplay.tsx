@@ -5,7 +5,7 @@ import { CurveChart } from "@/components/CurveChart";
 import { PlaceName } from "@/components/PlaceName";
 import { YearProfile } from "@/components/YearProfile";
 import { NearbyList } from "./NearbyList";
-import { headroomCardState } from "./cardState";
+import { queryState } from "@/lib/queryState";
 import { PanelSkeleton } from "@/components/Skeleton";
 import { HourlyChart } from "@/components/HourlyChart";
 import { SeriesDownload } from "@/components/SeriesDownload";
@@ -267,7 +267,7 @@ export function HeadroomDisplayRegion() {
     </section>
   );
 
-  const state = headroomCardState(hr);
+  const state = queryState(hr);
   // A first load shows the panel's shape (components/Skeleton.tsx); a failed call says so as an alert. Neither is "no value", so neither offers the jump or the neighbours.
   if (state === "pending") {
     return (

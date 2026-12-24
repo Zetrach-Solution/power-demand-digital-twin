@@ -4,6 +4,8 @@ import { Link, useLocation } from "react-router-dom";
 import { useAggregate, useAreaFrame, useBundle, useYear } from "@/data/hooks";
 import type { Lang, Variable } from "@/data/types";
 import { langFromSearch } from "@/i18n";
+import { Skeleton } from "@/components/Skeleton";
+import { queryState, type QueryState } from "@/lib/queryState";
 import { cn } from "@/lib/utils";
 import { registerCount } from "@/lib/registerCount";
 import { nf } from "@/lib/time";
@@ -55,7 +57,8 @@ export function useScopeFigures() {
   };
   const headroom = useHeadroomCell();
   const frame = useAreaFrame(cursor, "net").data;
-  const year = useYear(focus).data;
+  const yearQuery = useYear(focus);
+  const year = yearQuery.data;
   const unit = focus ? bundle?.units.find((u) => u.key === focus) : undefined;
 
   const inScope = (a: string) => areas.length === 0 || areas.includes(a);
@@ -72,6 +75,8 @@ export function useScopeFigures() {
   // The register's count for the scope: the served units of the chosen areas, counted here (the ten areas sum to the published headline; see the build test).
   const registered = bundle ? registerCount(bundle.units, areas) : 0;
   const stationScope = Boolean(focus && unit);
+  // A station's year still loading or failed to load is never drawn as "no value"; above station scope there is no year to wait for.
+  const yearState: QueryState = stationScope ? queryState(yearQuery) : "none";
   const value = (v: Variable) => {
     const arr = stationScope ? (year ? (v === "demand" ? year.gross : year[v]) : undefined) : agg[v];
     if (!arr) return undefined;
@@ -85,7 +90,7 @@ export function useScopeFigures() {
       ? { n: nf(x, lang, 1), u: t("Scope bar, unit, MW") }
       : { n: nf(x / 1000, lang, 1), u: t("Scope bar, unit, GW") };
   };
-  return { unit, stationScope, scopeName, m, registered, share, frame, headroom, time, value, figure };
+  return { unit, stationScope, yearState, scopeName, m, registered, share, frame, headroom, time, value, figure };
 }
 
 /**
@@ -99,7 +104,8 @@ export function NetScope({ compact = false }: { compact?: boolean }) {
   const { search } = useLocation();
   const { series } = useGrid();
   const layer = layerOf(new URLSearchParams(search), series);
-  const { unit, stationScope, value, figure } = useScopeFigures();
+  const { unit, stationScope, yearState, value, figure } = useScopeFigures();
+  const pending = yearState === "pending";
   const flagged = unit && !unit.rankingEligible ? unit : undefined;
   const reason =
     flagged?.flagReason && i18n.exists(`notCounted.${flagged.flagReason}`, { ns: "grid-web" })
@@ -112,7 +118,14 @@ export function NetScope({ compact = false }: { compact?: boolean }) {
     return { pathname: path, search: p.toString() };
   };
   const shown = (id: (typeof CELLS)[number]["id"]) => (stationScope ? figure(value(id)) : { n: "—", u: "" });
-  const hint = !stationScope && <span data-testid="strip-hint">{t("KPI strip, hint")}</span>;
+  // The hint slot: with nothing selected the hint; with a station whose year failed to load, that failure as an alert, which wraps and is never cut.
+  const hint =
+    (!stationScope && <span data-testid="strip-hint">{t("KPI strip, hint")}</span>) ||
+    (yearState === "error" && (
+      <span role="alert" className="text-ink" data-testid="strip-could-not-load">
+        {t("Panel, details could not load", { ns: "shell" })}
+      </span>
+    ));
   const notCounted = flagged && (
     <span className="flex min-w-0 items-center gap-1 px-2 text-xs" data-testid="strip-not-counted">
       <span className="shrink-0 rounded-ctl border border-line px-1.5 py-0.5 font-medium">
@@ -145,8 +158,19 @@ export function NetScope({ compact = false }: { compact?: boolean }) {
           {t(c.key)}
         </span>
         <span className="tabular-nums" data-testid={`scope-figure-${c.id}`}>
-          <span className={cn("font-mono font-medium leading-none", compact ? "text-base" : "text-[17px]")}>{f.n}</span>
-          {f.u && <span className="ml-1 text-[11px] text-mute">{f.u}</span>}
+          {pending ? (
+            // A first load shows the figure's shape (components/Skeleton.tsx), never "—"; the strip says it is busy.
+            <span className="block" data-testid="scope-figure-loading">
+              <Skeleton className={compact ? "h-4 w-12" : "h-[17px] w-14"} />
+            </span>
+          ) : (
+            <>
+              <span className={cn("font-mono font-medium leading-none", compact ? "text-base" : "text-[17px]")}>
+                {f.n}
+              </span>
+              {f.u && <span className="ml-1 text-[11px] text-mute">{f.u}</span>}
+            </>
+          )}
         </span>
       </Link>
     );
@@ -157,6 +181,7 @@ export function NetScope({ compact = false }: { compact?: boolean }) {
         className="border-b border-line"
         data-testid="scope-bar"
         data-compact="true"
+        aria-busy={pending || undefined}
         aria-label={stationScope ? undefined : t("KPI strip, no selection")}
       >
         <div className="grid grid-cols-3">{CELLS.map(cell)}</div>
@@ -168,6 +193,7 @@ export function NetScope({ compact = false }: { compact?: boolean }) {
       className="flex min-w-0 flex-1 items-center gap-x-1 px-2"
       data-testid="scope-bar"
       role="group"
+      aria-busy={pending || undefined}
       aria-label={stationScope ? undefined : t("KPI strip, no selection")}
     >
       {CELLS.map(cell)}
