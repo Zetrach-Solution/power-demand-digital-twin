@@ -264,8 +264,8 @@ examples only (`<profile>` is that account's user profile folder, `<user>` its n
 
 | setting | Windows account | Ubuntu (WSL) account |
 |---|---|---|
-| `DT_BACKUP_DIR` | `D:\backup\lab_database` (no nightly writer since 2026-12-01; its archives are kept) | `/mnt/d/backup/lab_database_wsl` (no nightly backup since #744; its archives are kept, and the off-site copy of the transition backups writes its log there) |
-| `DT_PUB_BACKUP_DIR` | `D:\backup\pgdt_pub` (no nightly writer; its archives are kept) | `/mnt/d/backup/pgdt_pub_wsl` (nightly, the WSL timer of the transition backups, until #744's retirement of the Windows site) |
+| `DT_BACKUP_DIR` | `D:\backup\lab_database` (no nightly writer since 2026-12-01; its archives are kept) | `/mnt/d/backup/lab_database_wsl` (no nightly backup since #744; its archives are kept) |
+| `DT_PUB_BACKUP_DIR` | `D:\backup\pgdt_pub` (no nightly writer; its archives are kept) | `/mnt/d/backup/pgdt_pub_wsl` (no nightly writer since #744's retirement of the Windows site; its archives are kept) |
 | `PGDT_BACKUP_ENV_FILE` | `<profile>\Workspace\lab_database\.env` | `/mnt/c/Users/<user>/Workspace/lab_database/.env` |
 | `DT_KEYCLOAK_BACKUP_DIR` | `D:\backup\keycloak` (backups by hand before a gateway change) | `/mnt/d/backup/keycloak_wsl` (no nightly writer since its WSL timer retired on 2026-12-21; its archives are kept) |
 | `DT_WATCHDOG_DIR` | `D:\backup\watchdog` | |
@@ -428,8 +428,7 @@ record. The archives it wrote stay in `D:\backup\lab_database_wsl`, and those of
 `D:\backup\lab_database`. No timer covers the pgAdmin, Grafana and Metabase volumes (IWA-88).
 
 No backup folder on the Windows host is judged by `governance/check_backup_fresh.py` any more: there it reports N/A when `verify.py`
-runs it. The transition backups of the members' site's stores are watched by their own Healthchecks checks ("The outside dead-man
-switch (Healthchecks.io)", The free plan's limit). The backups of record are judged on ESI (pgBackRest by the hourly `pgdt-warehouse-pitr-check`, restic by `check_backup_fresh.py --restic`);
+runs it, and no backup runs there since #744's retirement of the Windows site. The backups of record are judged on ESI (pgBackRest by the hourly `pgdt-warehouse-pitr-check`, restic by `check_backup_fresh.py --restic`);
 as `pgdt-svc`:
 
 ```bash
@@ -529,10 +528,8 @@ pg_restore -U postgres -d <db> -j 4 <db>_<stamp>.dump             # the owners c
 
 `pgdt_pub` is not in the warehouse database's backup (that script names `pgdt-db`). Its own is
 `db/pub/archive_pub.py`, run nightly at 02:50 on ESI by the timer `pgdt-prd-pub-backup` of the production account `pgdt-prd`
-(`conf/deploy/systemd/prd`), which pings `pgdt-pub-backup-prd` from its unit. Until #468 the members' site
-serves the Windows host's `pgdt_pub`, so that store is backed up on the Windows host, at 02:50, by `pgdt-pub-backup-wsl`, a WSL timer of the
-transition backups (`conf/deploy/host_tasks.yaml`, wsl_timers), into the WSL account's own folder, pinging `pgdt-pub-backup-wsl`. That
-timer retires at #744's retirement of the Windows site ("The outside dead-man switch (Healthchecks.io)", The free plan's limit).
+(`conf/deploy/systemd/prd`), which pings `pgdt-pub-backup-prd` from its unit. The Windows host's `pgdt_pub` serves nobody and has no
+backup since #744's retirement of the Windows site; the archives its WSL timer wrote stay on `D:` ("Host tasks").
 
 **What is backed up.** One 7-Zip archive per run, `<DT_PUB_BACKUP_DIR>/pgdt_pub_YYYYMMDD_HHMMSS.7z`,
 the newest 14 kept. Inside, with file names encrypted (`-mhe=on`): `pgdt_pub_<stamp>.dump`
@@ -552,7 +549,7 @@ encryption is the warehouse backup's (`archive_warehouse.encrypt`): the key reac
 command line, which every account of a shared server can read in the process list. It must be printable ASCII, since 7-Zip
 decodes a key it reads that way by the console's code page.
 
-**Is it fresh.** Its Healthchecks check, `pgdt-pub-backup-prd` on ESI and `pgdt-pub-backup-wsl` on the Windows host, reports a failed
+**Is it fresh.** Its Healthchecks check, `pgdt-pub-backup-prd`, reports a failed
 or missed run ("The outside dead-man switch").
 
 **Check without writing:** `python db/pub/archive_pub.py --check` (Docker, the container,
@@ -645,7 +642,7 @@ NDA schema `proprietary` (checked on #728). The sealed folder on the Windows hos
 2026-12-10, which hold that schema until retention removes them (#728); a restore of one brings the schema back, so it runs
 `pg_restore` with `--exclude-schema=proprietary`.
 
-**What runs.** Three timers run `db/archive_warehouse.py offsite` (the code is `db/archive_offsite.py`; the backups' entry point
+**What runs.** Two timers run `db/archive_warehouse.py offsite` (the code is `db/archive_offsite.py`; the backups' entry point
 takes it, so it adds no runnable script) at 04:00, each for the kinds its host holds, named by `PGDT_OFFSITE_KINDS` in that host's
 env file, with rclone, the standard tool for copying to cloud storage. **Each kind has exactly one writer in each remote folder**, so no
 run prunes another's copies (a kind not named is neither copied nor pruned):
@@ -654,7 +651,6 @@ run prunes another's copies (a kind not named is neither copied nor pruned):
 |---|---|---|
 | `pgdt-offsite-backup` of `pgdt-svc` on ESI (`conf/deploy/systemd/svc`; "The data platform on ESI"), from `~/pgdt/repo` with the rclone of `~/.local/bin` | `warehouse,airflow`: the warehouse of record and Airflow's metadata database | that account's Airflow database backup (03:15, a 30-minute limit) |
 | `pgdt-prd-offsite-backup` of `pgdt-prd` on ESI (`conf/deploy/systemd/prd`; "Production on ESI"), from `~/pgdt/repo` with the rclone of `~/.local/bin`, into its own `PGDT_OFFSITE_FOLDER`; it pings `pgdt-offsite-backup-prd` | `pub,keycloak`: the production publication database and the production Keycloak | that account's publication backup (02:50, a 3-hour limit) |
-| `pgdt-offsite-backup-wsl` of the WSL account (wsl_timers, the transition backups, until #744's retirement of the Windows site), from that account's clone, into its own `PGDT_OFFSITE_FOLDER`; it pings `pgdt-offsite-backup-wsl` | `pub,keycloak`: the Windows host's `pgdt_pub`, and the `lan` Keycloak's last archive, already on the remote (its timer retired on 2026-12-21) | the WSL publication backup (02:50) |
 
 First each run asks rclone what the remote
 is, and stops before any upload when rclone is older than 1.67, when the remote is not in the configuration, or when the remote offers no hash
@@ -925,8 +921,7 @@ Airflow DAG is judged by the store's `pgdt-airflow` rules, not by a ping
 `healthchecksio_channel` (kind `email`) looks up, so an apply that adopts or
 creates a check attaches its channel too, and a channel detached on the account is
 put back by the next apply. `tests/unit/test_healthchecks_terraform.py` fails when a
-check has no `channels` or a `lifecycle` block ignores them. A check held on the account
-by hand, outside `local.checks`, gets its channel by hand when it is created. Why: on
+check has no `channels` or a `lifecycle` block ignores them. Why: on
 2026-12-21, 13 of the 14 checks had no channel, and `pgdt-verify` and
 `pgdt-check-results` had been silent for 17 days with nobody told (`docs/incidents.md`).
 
@@ -937,8 +932,7 @@ by hand, outside `local.checks`, gets its channel by hand when it is created. Wh
 | `pgdt-warehouse-backup-svc`, `pgdt-airflow-db-backup-svc`, `pgdt-offsite-backup-svc` | the units of the systemd user timers `pgdt-warehouse-backup` (02:00), `pgdt-airflow-db-backup` (03:15) and `pgdt-offsite-backup` (04:00) of the ESI account `pgdt-svc`: `liveness_ping.py <key> start` (`ExecStartPre`), then success or `fail` by `$SERVICE_RESULT` (`ExecStopPost`) | 1 day, 1 h (the off-site copy 3.5 h) | the backup of record (the warehouse, Airflow's metadata database, the off-site copy of the kinds `warehouse` and `airflow`) began and ended clean; a `/fail` carries no reason, which is in its log in `~/pgdt/logs`. The URL files are a hand copy ("The record upgrade, as `pgdt-svc`") |
 | `pgdt-warehouse-pitr-check-svc` | the same, from `pgdt-warehouse-pitr-check` (hourly at :20) of `pgdt-svc` | 1 hour, 2 h | `pgbackrest check` and the freshness judge (`check_backup_fresh.py --pgbackrest`) passed: the newest backup is at most 26 h old, the newest full at most 8 days, and WAL archiving works. It carries the outcome of the full, diff and incr backups, which have no check of their own, so a failed or missing backup of any type shows here. While the full backup runs, the unit skips `pgbackrest check` (one journal line) and stays green |
 | `pgdt-restore-drill-svc` | the same, from `pgdt-restore-drill` (Sunday 06:00) | 7 days, 14 h (past the unit's 12-hour limit) | the weekly point-in-time restore began and ended clean, with the development database's dump; the journal has the RTO, the RPO and the dump's line |
-| `pgdt-keycloak-backup-prd`, `pgdt-pub-backup-prd`, `pgdt-offsite-backup-prd` | the units of the systemd user timers `pgdt-prd-keycloak-backup` (01:45), `pgdt-prd-pub-backup` (02:50) and `pgdt-prd-offsite-backup` (04:00) of the production account `pgdt-prd`: start, then success or `fail` by `$SERVICE_RESULT`, as the `-svc` units | 1 day, 1 h (the publication backup and the off-site copy 3.5 h, past their units' 3-hour limit) | the production Keycloak's backup, the backup of `pgdt_pub_prd`, or the off-site copy of the kinds `pub` and `keycloak`, began and ended clean; a `/fail` carries no reason, which is in `archive_keycloak.log` or `archive_offsite.log` in `~/pgdt/logs`, or the publication backup's journal. Until `pgdt-prd` has its remote (#468), its off-site copy stops at its preflight. The URL files are in `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`. `pgdt-offsite-backup-prd` is created when the `-wsl` checks of the transition backups are deleted (The free plan's limit, below) |
-| `pgdt-pub-backup-wsl`, `pgdt-offsite-backup-wsl` (held by hand, outside `local.checks`) | the WSL timers of the transition backups (`conf/deploy/host_tasks.yaml` wsl_timers): the publication backup's unit (start, then success or `fail` by `$SERVICE_RESULT`) and `archive_warehouse.py offsite --healthcheck` | 1 day, as set on the account | the Windows host's `pgdt_pub`, the store the members' site serves until #468, was backed up, or the newest archives copied off-site, clean. They retire at #744's retirement of the Windows site (The free plan's limit, below) |
+| `pgdt-keycloak-backup-prd`, `pgdt-pub-backup-prd`, `pgdt-offsite-backup-prd` | the units of the systemd user timers `pgdt-prd-keycloak-backup` (01:45), `pgdt-prd-pub-backup` (02:50) and `pgdt-prd-offsite-backup` (04:00) of the production account `pgdt-prd`: start, then success or `fail` by `$SERVICE_RESULT`, as the `-svc` units | 1 day, 1 h (the publication backup and the off-site copy 3.5 h, past their units' 3-hour limit) | the production Keycloak's backup, the backup of `pgdt_pub_prd`, or the off-site copy of the kinds `pub` and `keycloak`, began and ended clean; a `/fail` carries no reason, which is in `archive_keycloak.log` or `archive_offsite.log` in `~/pgdt/logs`, or the publication backup's journal. Until `pgdt-prd` has its remote (#468), its off-site copy stops at its preflight. The URL files are in `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`. `pgdt-offsite-backup-prd` is created when `pgdt-prd` has its remote (The free plan's limit, below, step 3) |
 | `pgdt-check-results-prd` | the unit of the systemd user timer `pgdt-prd-check-results` (04:30) of the production account `pgdt-prd`: start, then success or `fail` by `$SERVICE_RESULT`, as the `-svc` units | 1 day, 1 h | the restore check of `pgdt_pub_prd` passed, and its rows and every file of the landing folder are in its `metadata.check_result` ("Production on ESI", "Check results"); the URL file is in `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR` |
 | `pgdt-watchdog-databases`, `-exposure` | `governance/watchdog.py`, from `PGDT_DatabaseWatchdog` (declared in `host_tasks.yaml`, registered since 2026-11-27; "The database watchdog") | 600 s, 1,200 s | that check of the watchdog found nothing; a `/fail` ping carries what it found |
 
@@ -987,10 +981,11 @@ mode 0600, into the folder its `PGDT_HEALTHCHECKS_DIR` names, as for `pgdt-svc`
 
 **The free plan's limit.** The account is on Healthchecks' free plan, 20 checks,
 and the project spends nothing extra. `local.checks` declares 13 (a unit test holds the
-count, and it with the two `-wsl` checks within 20). The pgBackRest backups
+count within 20). The pgBackRest backups
 are monitored by their outcome, not each run: `pgdt-warehouse-pitr-check-svc`
-alone covers the full, diff and incr backups. **Retired checks**: the WSL timers'
-`pgdt-warehouse-backup-wsl` and `pgdt-host-liveness` (`t0`), and the seal task's
+alone covers the full, diff and incr backups. **Retired checks**: every WSL timer's check
+(`pgdt-warehouse-backup-wsl`, `pgdt-keycloak-backup-wsl`, `pgdt-host-liveness` (`t0`), and the publication backup's and off-site copy's
+at #744's retirement of the Windows site, "Host tasks"), and the seal task's
 `pgdt-seal-backups`, which retired with the Windows exit (#744): the frozen Windows
 warehouse is not the record, and ESI's pgBackRest and restic repositories are the
 backups of record. The four availability checks `pgdt-members-site`, `pgdt-members-api`,
@@ -998,17 +993,9 @@ backups of record. The four availability checks `pgdt-members-site`, `pgdt-membe
 (#1117): the blackbox exporter probes the members' site, and its alerts go through Alertmanager.
 `pgdt-verify` and `pgdt-check-results` retired with the pings of the DAGs `pgdt_verify` and `pgdt_check_results` (#1349):
 the store's `pgdt-airflow` rules judge every scheduled DAG. A ping with a name `liveness_ping.py` does not know is answered `failed` and sends nothing.
-**The transition backups' checks, kept while they guard the serving site**: `pgdt-pub-backup-wsl`
-and `pgdt-offsite-backup-wsl` are outside `local.checks` but
-still pinged (`liveness_ping.WSL_UNTIL_EXIT`): their WSL timers (`wsl_timers`) are
-enabled and back up the members' site's `pgdt_pub` on the Windows
-host, and deleting a check a live backup of the serving site pings would hide that
-backup's failure. **The serving site is watched at every point**: these checks stay
-until #744's retirement of the Windows site (stopped since 2026-12-19), and the `-prd` checks watch ESI's site. `pgdt-keycloak-backup-wsl`
-retired on 2026-12-21 with its timer, the Windows site and its Keycloak having stopped ("Host tasks").
+The `-prd` checks watch ESI's site.
 
-**The count.** Once step 2 below is done, the account holds the 13 of `local.checks` less one, and the two
-`-wsl` checks: 14 of 20. The one left out until the transition backups retire is
+**The count.** Once step 2 below is done, the account holds the 13 of `local.checks` less one: 12 of 20. The one left out is
 `pgdt-offsite-backup-prd`: it cannot go green before #468 gives `pgdt-prd` its remote,
 and until then the Lead reads `pgdt-prd-offsite-backup`'s result on
 the host instead (`systemctl --user --failed` as `pgdt-prd`). Nothing in
@@ -1017,7 +1004,7 @@ Lead deletes by hand in Healthchecks, **before** each apply:
 
 1. **Now (#744).** Delete `pgdt-host-liveness` and `pgdt-seal-backups`, and
    `pgdt-warehouse-backup-wsl` and the paused `pgdt-frozen-exposure` if they remain
-   (no state holds them: the workspace `pgdt-healthchecks` is empty until the first apply). Keep the `-wsl` checks. Then, in
+   (no state holds them: the workspace `pgdt-healthchecks` is empty until the first apply). Then, in
    the same shell, `export TF_VAR_deferred_checks='["offsite-backup-prd"]'` before
    `plan` and `apply` ("Applying the checks"): the variable `deferred_checks` leaves that
    key out of the plan (its address stays `healthchecksio_check.this["offsite-backup-prd"]`,
@@ -1035,13 +1022,10 @@ Lead deletes by hand in Healthchecks, **before** each apply:
    Copy `alerting-svc.url` (mode 0600) into the folder `pgdt-svc`'s `PGDT_HEALTHCHECKS_DIR`
    names. Alertmanager reads it at each send, so the next `PgdtWatchdog` delivery (within
    5 minutes) is the check's first ping; no restart is needed.
-3. **At #744's retirement of the Windows site** (the transition backups' retire
-   condition; `docs/runbook/members_site_cutover.md`, The transition backups): disable the two WSL
-   timers, delete `pgdt-pub-backup-wsl` and
-   `pgdt-offsite-backup-wsl`, run `plan` and `apply` again with `TF_VAR_deferred_checks`
-   unset (the account then holds 13 of 20), copy `offsite-backup-prd.url` into `pgdt-prd`'s
-   `PGDT_HEALTHCHECKS_DIR`, and merge the pull request that deletes `wsl_timers` and
-   `WSL_UNTIL_EXIT`.
+3. **When #468 gives `pgdt-prd` its remote.** The WSL checks are gone (#744's retirement of the Windows site; their
+   one-time removal is in "Host tasks"), so the slot is free: run `plan` and `apply` again with `TF_VAR_deferred_checks`
+   unset (the account then holds 13 of 20) and copy `offsite-backup-prd.url` into `pgdt-prd`'s
+   `PGDT_HEALTHCHECKS_DIR`.
 
 **Why one check stays for the alerting path (#1117).** On 2026-11-26 Docker Desktop
 stopped before 02:00, and the members' site, staging and both databases were down for
@@ -1584,11 +1568,10 @@ shows as `live only` until it is unregistered on its host (`config.cmd remove`, 
 ## Host tasks (2026-11-26)
 
 The Windows host's scheduled tasks are declared in `conf/deploy/host_tasks.yaml`: trigger, account and logon type, run level, time limit,
-each action, and the Healthchecks check a run pings. Of the WSL systemd timers it declared beside them, the two of the transition
-backups remain (`wsl_timers`: the publication backup of the members' site and the off-site copy) until #744's retirement of the Windows site;
-they are shape-checked, never rendered or compared ("The outside dead-man switch (Healthchecks.io)", The
-free plan's limit). The rest retired with the Windows exit (#744). `tests/unit/test_host_tasks.py` holds the file's shape and placeholders (host settings, never a path), and that every check of
-`infra/terraform/healthchecks` is pinged by a declared task or timer or listed as pending. CI cannot read the host, so the Lead
+each action, and the Healthchecks check a run pings. It declares no WSL timer and no CI runner task: the last of both retired with
+#744's retirement of the Windows site, and `compare` lists the session runner's leftover `GitHubActionsRunner_PGDT_*` tasks as
+`live only` until the Lead unregisters them (`Unregister-ScheduledTask`). `tests/unit/test_host_tasks.py` holds the file's shape and placeholders (host settings, never a path), and that every check of
+`infra/terraform/healthchecks` is pinged by a declared task or an ESI unit file or listed as pending. CI cannot read the host, so the Lead
 compares it after any change to a task. Read-only, no elevation, from the main checkout, with `PGDT_JOBS_CHECKOUT`, `PGDT_OPS_CHECKOUT`
 and `PGDT_LAB_DATABASE_DIR` in the host env file (Host settings, above):
 
@@ -1604,28 +1587,27 @@ A change to a task goes into the file first; `render` prints the commands that s
 declared, the Lead runs them (in an elevated shell for a SYSTEM or HighestAvailable task), then runs `compare` again. The changes the
 architecture review asks for (the ping wrappers retired) stay `# target:` comments in the file until they are made.
 
-**The WSL Keycloak backup retired (2026-12-21), one time on the host.** The Windows members' site and its Keycloak
-(`pgdt_gateway_lan-keycloak-1`) stopped on 2026-12-19, so `pgdt-keycloak-backup-wsl` failed every night; it left
-`wsl_timers` and `liveness_ping.WSL_UNTIL_EXIT`. Its units are system units of the service account `pgdt` in the WSL
-distribution `Ubuntu-24.04` (`/etc/systemd/system` since migration step A4); the personal account's user units of the same
-name were disabled on 2026-12-01 and may still be on disk. In Ubuntu, as the personal account:
+**The last WSL timers retired (#744's retirement of the Windows site), one time on the host.** The publication backup and the
+off-site copy of the stopped Windows site's `pgdt_pub` serve nobody, and the repository no longer declares them. Their units are system
+units of the service account `pgdt` in the WSL distribution `Ubuntu-24.04` (`/etc/systemd/system` since migration step A4); the
+personal account's user units of the same names were disabled on 2026-12-01 and may still be on disk. In Ubuntu, as the personal account:
 
 ```bash
-sudo systemctl disable --now pgdt-keycloak-backup-wsl.timer
-sudo systemctl reset-failed pgdt-keycloak-backup-wsl.service
-sudo rm -f /etc/systemd/system/pgdt-keycloak-backup-wsl.service /etc/systemd/system/pgdt-keycloak-backup-wsl.timer \
-  /etc/systemd/system/pgdt-keycloak-backup-wsl.*.before_*
+for u in pgdt-pub-backup-wsl pgdt-offsite-backup-wsl; do
+  sudo systemctl disable --now "$u.timer"
+  sudo systemctl reset-failed "$u.service"
+  sudo rm -f "/etc/systemd/system/$u.service" "/etc/systemd/system/$u.timer" /etc/systemd/system/"$u".*.before_*
+  systemctl --user disable --now "$u.timer" 2>/dev/null
+  rm -f ~/.config/systemd/user/"$u".service ~/.config/systemd/user/"$u".timer
+done
 sudo systemctl daemon-reload
-systemctl --user disable --now pgdt-keycloak-backup-wsl.timer 2>/dev/null
-rm -f ~/.config/systemd/user/pgdt-keycloak-backup-wsl.service ~/.config/systemd/user/pgdt-keycloak-backup-wsl.timer
 systemctl --user daemon-reload
-systemctl list-timers 'pgdt-*' --all     # two left: pgdt-pub-backup-wsl and pgdt-offsite-backup-wsl
+systemctl list-timers 'pgdt-*' --all     # none left
 ```
 
-Then delete the check `pgdt-keycloak-backup-wsl` in Healthchecks by hand (it is outside `local.checks`, so no Terraform state
-holds it), and its URL file `secrets/healthchecks_keycloak-backup-wsl.url` in the state folder `PGDT_DAG_STATE_DIR` names.
-The archives in `keycloak_wsl` stay where they are, under the retention; the off-site copy keeps `PGDT_OFFSITE_KINDS=pub,keycloak`,
-and the keycloak kind's newest archive is already on the remote.
+Then delete the checks `pgdt-pub-backup-wsl` and `pgdt-offsite-backup-wsl` in Healthchecks by hand (they are outside `local.checks`,
+so no Terraform state holds them), and their URL files `secrets/healthchecks_<key>.url` in the state folder `PGDT_DAG_STATE_DIR` names.
+The archives on `D:` stay where they are: their disposal is #744's own one-way door.
 
 ### The jobs checkout (2026-11-26)
 
@@ -2638,8 +2620,8 @@ or, once it is certain nothing mounts it and its content is wanted, pass `--reus
 2026-12-19 and is no way back; #744 retires it, and removing its volumes is a one-way door there.
 
 **The cut-over is not done** (#468) until the three `-prd` checks `pgdt-pub-backup-prd`, `pgdt-keycloak-backup-prd` and
-`pgdt-check-results-prd` exist in Healthchecks and each has pinged once. The fourth, `pgdt-offsite-backup-prd`, takes a slot of the `-wsl` checks of
-the transition backups at #744's retirement of the Windows site ("The outside dead-man switch (Healthchecks.io)", The free plan's limit, step 2).
+`pgdt-check-results-prd` exist in Healthchecks and each has pinged once. The fourth, `pgdt-offsite-backup-prd`, is created once `pgdt-prd` has its
+remote ("The outside dead-man switch (Healthchecks.io)", The free plan's limit, step 3).
 
 **Check it.**
 
@@ -3917,7 +3899,7 @@ warehouse"), and the warehouse of record is `pgdt-db` of `pgdt-svc`, on 127.0.0.
   | restore drill, Sunday 06:00 | ESI, `pgdt-restore-drill` of `pgdt-svc`, written disabled until the Lead has run it once | the warehouse of record's pgBackRest repository, restored to the end of its archive into `pgdt_wh_drill`; that copy is the development database's source |
 
 - **Each off-site kind has exactly one writer on the remote**: `PGDT_OFFSITE_KINDS=warehouse,airflow` in `pgdt-svc`'s host env file
-  and `PGDT_OFFSITE_KINDS=pub,keycloak` in `pgdt-prd`'s and in that of the WSL account that runs the transition backups, each into a
+  and `PGDT_OFFSITE_KINDS=pub,keycloak` in `pgdt-prd`'s, each into a
   `PGDT_OFFSITE_FOLDER` of its own, which is the RUNBOOK's one-writer rule per kind ("Off-site copy (OneDrive)").
 - **The off-site timer on ESI needs `rclone config` by the project lead, as `pgdt-svc`, before its first run** (04:00 after the
   timers are enabled): "Off-site copy (OneDrive)", the one-time setup on ESI. Until then each run stops at the preflight and the
@@ -3925,29 +3907,25 @@ warehouse"), and the warehouse of record is `pgdt-db` of `pgdt-svc`, on 127.0.0.
 - **Healthchecks.** The ESI backup units ping `warehouse-backup-svc`, `airflow-db-backup-svc` and `offsite-backup-svc`, the
   pgBackRest check unit `warehouse-pitr-check-svc` (which carries the outcome of the full, diff and incr backups) and the drill
   `restore-drill-svc`, from URL files the Lead copies into the account ("The record upgrade, as `pgdt-svc`").
-  The WSL warehouse backup's check is retired; the `-wsl` checks of the transition backups stay until #744's retirement of the Windows site
-  ("The outside dead-man switch", The free plan's limit).
+  Every `-wsl` check is retired (#744; "The outside dead-man switch", The free plan's limit).
 - **Open**: the warehouse of record's archives are not sealed, and the pgBackRest timers and the restore drill are written disabled until the Lead has applied "Point-in-time recovery of the warehouse (pgBackRest)".
 
 **Applying it on the hosts**, after the merge, in this order, outside 01:45 to 07:00 Tokyo time (the night's backups and the
 off-site copy's 3-hour limit):
 
 1. ESI, as `pgdt-svc`: `~/pgdt/repo/.venv/bin/python -I ~/pgdt/repo/governance/host_tasks.py checkout --target clone --role svc --to <tag>`, so the clone is at the release tag that holds the merged commit.
-2. WSL host: `PGDT_OFFSITE_KINDS=pub,keycloak` in the host env file of the account that runs the off-site copy of the transition backups (it stays
-   until that timer retires).
-3. ESI, the project lead as `pgdt-svc`: the off-site copy's one-time setup on ESI, steps 2 to 4 ("Off-site copy (OneDrive)").
-4. WSL host: `systemctl list-timers 'pgdt-*' --all`: the publication and off-site timers of the transition backups are active.
-5. ESI, as `pgdt-svc`: `bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc --check`, then without `--check`; it
+2. ESI, the project lead as `pgdt-svc`: the off-site copy's one-time setup on ESI, steps 2 to 4 ("Off-site copy (OneDrive)").
+3. ESI, as `pgdt-svc`: `bash ~/pgdt/repo/orchestration/host/install_user_env.sh --role svc --check`, then without `--check`; it
    enables the three backup timers. `systemctl --user list-timers 'pgdt-*'` lists five: the two housekeeping timers and the three
    backups.
-6. ESI, as `pgdt-svc`: one run of each now, in order, `systemctl --user start pgdt-warehouse-backup.service`, then
+4. ESI, as `pgdt-svc`: one run of each now, in order, `systemctl --user start pgdt-warehouse-backup.service`, then
    `pgdt-airflow-db-backup.service`, then `pgdt-offsite-backup.service`; each log in `~/pgdt/logs` ends `ok:`.
-7. ESI Airflow: trigger `pgdt_dbt` once by hand; its guard lets the record through (no `refusing to run` line). Then unpause the
+5. ESI Airflow: trigger `pgdt_dbt` once by hand; its guard lets the record through (no `refusing to run` line). Then unpause the
    DAGs that write the warehouse, on ESI only (the next `pgdt_verify`'s `dag_states` reads it back). The WSL Airflow's writing DAGs stay paused: their dbt runs refuse 5432 and
    `dbt_runner` cannot log in to the frozen copy.
 
-**Undo**, while nothing has written the record since T0: step 5 reversed (`systemctl --user disable --now` the three ESI
-timers), `PGDT_OFFSITE_KINDS` emptied on WSL, and this pull request reverted, pins included. The WSL Airflow database timer is
+**Undo**, while nothing has written the record since T0: step 3 reversed (`systemctl --user disable --now` the three ESI
+timers) and this pull request reverted, pins included. The WSL Airflow database timer is
 retired (#744): an undo leaves Airflow's metadata database without a nightly backup until that timer is restored from git. After writes on the record, the undo is a one-way door ("Warehouse of record on ESI",
 Clearing the slot).
 

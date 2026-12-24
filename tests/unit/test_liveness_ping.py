@@ -161,7 +161,7 @@ def test_every_declared_check_can_be_pinged_and_every_name_pinged_has_a_check():
 
 
 def test_a_name_no_check_has_is_answered_failed_without_a_call(tmp_path):
-    """The retired WSL checks (the warehouse backup's and the host check t0, #744; the Keycloak backup's, 2026-12-21; the transition backups', at
+    """The retired WSL checks (the warehouse backup's and the host check t0, #744; the Keycloak backup's, 2026-12-21; the publication backup's and the off-site copy's, at
     #744's retirement of the Windows site): a unit that still passed one would never reach the network, even with a URL file."""
     for name in ("warehouse-backup-wsl", "keycloak-backup-wsl", "t0", "seal-backups", "pub-backup-wsl", "offsite-backup-wsl"):
         assert name not in lp.NAMES

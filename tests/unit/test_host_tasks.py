@@ -591,7 +591,7 @@ def test_render_prints_a_user_host_unit_as_declared(monkeypatch, capsys):
 
 
 def test_no_wsl_timer_and_no_session_runner_task_is_declared():
-    """#744's retirement of the Windows site: the transition backups' WSL timers and the session runner's task are gone from the file."""
+    """#744's retirement of the Windows site: the last WSL timers (the publication backup and its off-site copy) and the session runner's task are gone from the file."""
     doc = yaml.safe_load(DECLARED.read_text(encoding="utf-8"))
     assert set(doc) == {"accounts", "scope", "not_pgdt", "tasks", "pending_checks", *ht.HOST_SERVICE_SECTIONS}
     assert not any(n.startswith("GitHubActionsRunner_PGDT") for n in ht.load(DECLARED)["tasks"])
