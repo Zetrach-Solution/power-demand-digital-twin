@@ -1,8 +1,9 @@
 -- Contract C34: the devices held out of the estimation input until someone classifies them (public_data.flow_input_hold, migrate_029) are not answer-key
 -- members and do not reach the input; every hold names a measured device, carries a reason, a decider and an explicit year, and its year is declared
 -- (migrate_041); every held year's rule exists and says why. This test is to replace the runner's C34 and governance/hold_rows.py (governance/check_contracts.py,
--- #1230; the Validator's ruling of 2026-10-24 on migrate_029), which stay until a CI step and a nightly path run this one.
--- It reads labelled data, so it runs as the read layer pgdt_read alone (the target ci_read, tag label_tests), never as pgdt_transform.
+-- #1230; the Validator's ruling of 2026-10-24 on migrate_029), which stay until a CI step runs this one too; pgdt_verify's dbt_label_contracts runs
+-- it nightly (#1482).
+-- It reads labelled data, so it runs as the read layer pgdt_read alone (the targets ci_read and verify_read, tag label_tests), never as pgdt_transform.
 -- Blank means nothing but whitespace (spaces, tabs, newlines, the full-width space U+3000): a reason of spaces is no reason. A hold that matches no
 -- measured row would pass every other predicate silently, so it fails here: the hold's year is compared with the partition year, as the runner did.
 -- Returns one row per held device or held year that breaks a predicate.

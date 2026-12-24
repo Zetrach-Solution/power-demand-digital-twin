@@ -306,8 +306,16 @@ PUB_DSN_RUNNER_FILE = paths.setting("PGDT_PUB_DSN_RUNNER_FILE", required=False) 
 # The estimate target (dbt/profiles.yml, #1389): dbt-duckdb on a file of the state folder, which checks one estimate run's output. It touches neither
 # the warehouse nor pgdt_pub, so it reads no secret (None below) and checks no lock; it needs the state folder alone.
 DBT_ESTIMATE_TARGET = "estimate"
+# The verify_read target (dbt/profiles.yml, #1482): the tests that read labelled data, nightly, as the nightly test identity pgdt_verify_ro. Its password
+# file is the one the release step makes (dt/db/logins.py, the host setting PGDT_VERIFY_RO_PASSWORD_FILE or that module's default), read through
+# read_secret_file into the variable dbt reads; never dbt_runner's. It runs read only, and only read only.
+VERIFY_READ_TARGET = "verify_read"
+VERIFY_RO_PASSWORD_FILE = str(_load("pgdt_logins", "dt/db/logins.py").password_file(
+    "pgdt_verify_ro", lambda name: paths.setting(name, required=False)))
 DBT_SECRETS = {  # target: (the host setting naming its secret's file, that file, the fragment that reads it), or None for a target with no secret
     DBT_TARGET: ("PGDT_DBT_PASSWORD_FILE", DBT_PASSWORD_FILE, DBT_READ_PASSWORD),
+    VERIFY_READ_TARGET: ("PGDT_VERIFY_RO_PASSWORD_FILE", VERIFY_RO_PASSWORD_FILE,
+                         read_secret_file("DBT_ENV_SECRET_PASSWORD", VERIFY_RO_PASSWORD_FILE, "the pgdt_verify_ro password")),
     LAKE_TARGET: ("PGDT_PUB_DSN_RUNNER_FILE", PUB_DSN_RUNNER_FILE,
                   read_secret_file("DBT_ENV_SECRET_PUB_DSN_RUNNER", PUB_DSN_RUNNER_FILE, "the pub_scenario_runner DSN")),
     DBT_ESTIMATE_TARGET: None,
@@ -328,14 +336,18 @@ def dbt_task(task_id, args, minutes, *, scheduled=None, read_only=False, target=
     folder, judged by its exit code, in POOL. `scheduled`, when given, is the command a run that is not manual runs instead. `read_only` is for a command
     that writes nothing: its session is read only (READ_ONLY) and it does not check the lock; otherwise the lock must be FREE. `target` is a key of
     DBT_SECRETS: prod, which reads the dbt_runner password; lake (LAKE_TARGET), which reads pub_scenario_runner's DSN instead and checks no warehouse
-    lock, as it never touches the warehouse, and is neither read only nor scheduled; or estimate (DBT_ESTIMATE_TARGET), a DuckDB file of the state
-    folder, which reads no secret and checks no lock. Every target needs the state folder (PGDT_DAG_STATE_DIR); prod and lake need their secret's file too.
+    lock, as it never touches the warehouse, and is neither read only nor scheduled; estimate (DBT_ESTIMATE_TARGET), a DuckDB file of the state
+    folder, which reads no secret and checks no lock; or verify_read (VERIFY_READ_TARGET), read only alone, which reads pgdt_verify_ro's password. Every
+    target needs the state folder (PGDT_DAG_STATE_DIR); prod, lake and verify_read need their secret's file too.
     `then`, when given, is a command of the checkout (call()) that judges dbt's results instead of dbt's exit: it runs from the checkout's root, in the
     same shell and environment, after dbt exits 0 or 1 (a result dbt reports), and its exit is the task's; dbt's own failure (exit 2 or more) is 1.
     `lineage`, for the prod target alone, runs the command (not `dbt deps`) through DBT_OL with DBT_BIN first on PATH, so the dbt it spawns is the locked
     one, and adds DBT_LINEAGE_ENV: each model becomes an OpenLineage job whose parent is this task run. dbt-ol returns dbt's own exit code."""
     if target not in DBT_SECRETS or (target == LAKE_TARGET and (read_only or scheduled is not None)):
-        raise ValueError(f"{task_id}: a DAG runs dbt on the target prod, lake or estimate, and lake neither read only nor scheduled, not {target!r} as asked")
+        raise ValueError(f"{task_id}: a DAG runs dbt on the target prod, lake, estimate or verify_read, and lake neither read only nor scheduled, "
+                         f"not {target!r} as asked")
+    if target == VERIFY_READ_TARGET and not read_only:
+        raise ValueError(f"{task_id}: the verify_read target runs read only (read_only=True) alone")
     if lineage and target != DBT_TARGET:
         raise ValueError(f"{task_id}: dbt-ol runs on the prod target alone, not {target!r}")
     exe = f'PATH="{DBT_BIN}:$PATH" "{DBT_OL}"' if lineage else f'"{DBT}"'

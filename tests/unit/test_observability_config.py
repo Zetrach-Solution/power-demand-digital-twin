@@ -620,7 +620,7 @@ def test_the_expected_dags_are_the_daily_ones_each_with_a_window_of_a_day_and_it
     for dag_id, window in windows.items():
         assert window == 86400 + -(-limits[dag_id] // 3600) * 3600, (dag_id, window, limits[dag_id])
         assert window <= 2 * 86400, dag_id                                                           # the stale rule's heartbeat look-back, [2d:5m]
-    assert windows["pgdt_verify"] == 27 * 3600 and windows["pgdt_check_results"] == 25 * 3600
+    assert windows["pgdt_verify"] == 28 * 3600 and windows["pgdt_check_results"] == 25 * 3600
     # #1668: the declared DAG count is git's, one DAG per file of orchestration/dags/; a DAG file added without it fails here
     from test_dag_files import DAGS
     (declared,) = [int(re.fullmatch(r"vector\((\d+)\)", r["expr"]).group(1))

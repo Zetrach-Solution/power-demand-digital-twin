@@ -55,6 +55,9 @@ vars:
   # The ci_read target (profiles.yml, #1230): the test identity of the tests that read labelled data (tests/label_contracts/, tag label_tests). The ci
   # target's login and copy, with the read layer pgdt_read set as the session's role, so the session's current_user is pgdt_read; never pgdt_transform.
   ci_read_target: {schema: dbt_ci, login: pgdt_ci_ro, role: pgdt_read, command: test, copy_setting: pgdt.copy, copy_value: development}
+  # The verify_read target (profiles.yml, #1482): ci_read's twin on the warehouse of record, the nightly test identity pgdt_verify_ro (migrate_202612241900)
+  # with pgdt_read set as the session's role. In place of the copy's mark it holds to the prod pins' system_identifier and to the DAG pgdt_verify.
+  verify_read_target: {schema: dbt_verify, login: pgdt_verify_ro, role: pgdt_read, command: test, dag_id: pgdt_verify}
   # The lake target (profiles.yml, #1400): dbt-duckdb serving one scenario run's KPIs from the Iceberg lake into the publication database. It builds
   # the models tagged `tag` alone (models/scenario/), with `dbt build` inside the DAG scenario_run, logged in to pgdt_pub as pub_scenario_runner
   # (migrate_pub_202612211600), for the one run whose id the DAG puts in the environment (`run_id_var`, a UUID: the DAG's RUN_ID_PATTERN). The KPI
@@ -259,14 +262,15 @@ models:
     +schema: elementary
     +enabled: "{{ (target.name == 'estimate') | as_bool }}"
 
-# The tests that read labelled data (#1230: contracts C1, C33 and C34): tagged label_tests, and enabled for the ci_read target alone, so no other target
-# has them: the production `dbt build` of pgdt_dbt, the nightly `dbt test` of pgdt_verify and the ci target's `path:tests/contracts` never run them as a
-# role that may not read labels. They run as `dbt test --target ci_read --select tag:label_tests` (tests/label_contracts/README.md).
+# The tests that read labelled data (#1230: contracts C1, C33 and C34): tagged label_tests, and enabled for the ci_read and verify_read targets alone, so
+# no other target has them: the production `dbt build` of pgdt_dbt, the prod target's `dbt test` of pgdt_verify and the ci target's `path:tests/contracts`
+# never run them as a role that may not read labels. pgdt_verify's task dbt_label_contracts runs them nightly as
+# `dbt test --target verify_read --select tag:label_tests` (#1482; tests/label_contracts/README.md).
 data_tests:
   pgdt:
     label_contracts:
       +tags: ["label_tests"]
-      +enabled: "{{ (target.name == 'ci_read') | as_bool }}"
+      +enabled: "{{ (target.name in ('ci_read', 'verify_read')) | as_bool }}"
     # The publication build's tests (tests/pub_build/), with the models they test: the pub target alone.
     pub_build:
       +tags: ["pub_build"]

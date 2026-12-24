@@ -1,21 +1,26 @@
 # The data tests that read labelled data
 
 Contracts C1, C33 and C34 read labelled data: the answer-key membership, the years and rules it is declared under, the holds and the flag on the
-measured rows. They move from `governance/check_contracts.py` to dbt (#1230; the decision on #492 of 2026-12-16) as these singular tests, which run
-under a separate read-only test identity, never under the production transform role:
+measured rows. They move from `governance/check_contracts.py` to dbt (#1230, #1482; the decision on #492 of 2026-12-16) as these singular tests,
+which run under a separate read-only test identity, never under the production transform role. The nightly `pgdt_verify` runs them on the warehouse
+of record in its task `dbt_label_contracts`; on the development copy they run by hand:
 
 ```bash
-dbt test --target ci_read --select tag:label_tests
+dbt test --target verify_read --select tag:label_tests   # pgdt_verify's dbt_label_contracts, nightly (orchestration/dags/pgdt_verify.py)
+dbt test --target ci_read --select tag:label_tests       # the development copy
 ```
 
-- **The identity.** The target `ci_read` (`dbt/profiles.yml`) logs in as `pgdt_ci_ro` and sets the role `pgdt_read` on every connection, so the
-  session's `current_user` is the read layer. `pgdt_read` reads `validation` and `public_data` (migrate_072, moved to the layer role by 078) and,
-  alone, the view `canonical.v_flow_measured_device` (migrate_202612162300). `pgdt_transform`, which builds production models, and its logins
-  `dbt_runner` and `dbt_dev_runner` hold nothing on any of them. `dbt/macros/guards.sql` holds the target to `dbt test`, never storing failures,
-  as `pgdt_read`, on a read-only session of the development copy (var `ci_read_target`).
-- **The selection.** `dbt_project.yml` tags this folder `label_tests` and enables it for the `ci_read` target alone, so no other target has these
-  tests: the production `dbt build` of `pgdt_dbt`, the nightly `dbt test` of `pgdt_verify` and the `ci` target's `path:tests/contracts` never run
-  them.
+- **The identities.** Both targets (`dbt/profiles.yml`) set the role `pgdt_read` on every connection, so the session's `current_user` is the read
+  layer. `verify_read` logs in to the warehouse of record as the nightly test identity `pgdt_verify_ro` (migrate_202612241900), whose password the
+  release step makes (`dt/db/logins.py`); `ci_read` logs in to the development copy as `pgdt_ci_ro`. `pgdt_read` reads `validation` and
+  `public_data` (migrate_072, moved to the layer role by 078) and, alone, the view `canonical.v_flow_measured_device` (migrate_202612162300).
+  `pgdt_transform`, which builds production models, and its logins `dbt_runner` and `dbt_dev_runner` hold nothing on any of them.
+  `dbt/macros/guards.sql` holds each target to `dbt test`, never storing failures, as `pgdt_read` on a read-only session: `verify_read` inside the
+  DAG `pgdt_verify`, on the server with the warehouse's pinned identity (var `verify_read_target`); `ci_read` on the development copy (var
+  `ci_read_target`).
+- **The selection.** `dbt_project.yml` tags this folder `label_tests` and enables it for the `ci_read` and `verify_read` targets alone, so no other
+  target has these tests: the production `dbt build` of `pgdt_dbt`, the prod target's `dbt test` in `pgdt_verify` and the `ci` target's
+  `path:tests/contracts` never run them.
 - **No dbt source.** The label relations are read by name. A dbt source is a grant to `pgdt_transform` (`dbt/grants.yml` equals the declared
   sources), and `validation` is never opened to it; the declared-table contract C43 leaves out `validation` and every relation catalogued
   `evaluation_only`, which the view is. The estimation input is read through its existing source, `source('public_data', 'flow_estimation_input')`.
@@ -36,6 +41,6 @@ here shows that its successor holds every row of it. They are not contracts and 
 |---|---|---|
 | `validation.lt_truth_ts` (#1249) | `retirement/legacy_lt_truth_ts_is_covered_by_flow_measured.sql` | a device and hour of the legacy series has no TEPCO row of `public_data.flow_measured` with the same `equipment_id` and `ts`, or one whose flow differs by more than 0.001 MW (a null flow matches only a null); or the legacy series shows no row |
 
-Nothing automated runs these tests yet: the gates workflow's database job has no `ci_read` step, and the production host has no `pgdt_ci_ro`
-login for the nightly `pgdt_verify`. Until both exist, `governance/check_contracts.py` keeps C1, C33 and C34 and runs them as before (RUNBOOK,
-"The tests that read labelled data").
+A failed test fails `dbt_label_contracts`, and so the night. The nightly run is the only automated path: the gates workflow's database job has no
+`ci_read` step, so nothing runs these tests on the development copy after a write. Until it has one, `governance/check_contracts.py` keeps C1, C33
+and C34 and runs them as before (RUNBOOK, "The tests that read labelled data").

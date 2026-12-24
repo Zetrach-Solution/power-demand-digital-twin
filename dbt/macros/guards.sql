@@ -25,6 +25,7 @@
     request. The role dbt connects as logs in only on pgdt-db (dbt/README.md), the first line.
 
     The ci target (var ci_target) and the ci_read target (var ci_read_target) are the exceptions, and they build nothing: pgdt_assert_ci_target below.
+    The verify_read target (var verify_read_target) builds nothing either: pgdt_assert_verify_read_target below.
     The lake target (var lake_target) is another exception, a DuckDB session that never touches the warehouse: pgdt_assert_lake_target below.
     The pub target (var pub_target) is a DuckDB session of the same kind, for the publication database's read models: pgdt_assert_pub_target below.
     The estimate target (var estimate_target) is the last, a DuckDB file of the state folder that reads one estimate run's files: pgdt_assert_estimate_target. -#}
@@ -32,6 +33,8 @@
 {% macro pgdt_assert_safe_target() %}
   {% if target.name in ('ci', 'ci_read') %}
     {{ pgdt_assert_ci_target() }}
+  {% elif target.name == 'verify_read' %}
+    {{ pgdt_assert_verify_read_target() }}
   {% elif target.name == 'lake' %}
     {{ pgdt_assert_lake_target() }}
   {% elif target.name == 'pub' %}
@@ -125,6 +128,41 @@
       {{ exceptions.raise_compiler_error("refusing to run: the " ~ target.name ~ " session is not read only (transaction_read_only is " ~ row[1] ~ ")") }}
     {% elif row[2] != ci.copy_value %}
       {{ exceptions.raise_compiler_error("refusing to run: the database does not carry the development copy's mark (" ~ ci.copy_setting ~ " = " ~ ci.copy_value ~ "); the " ~ target.name ~ " target reads the copy alone") }}
+    {% endif %}
+  {% endif %}
+{% endmacro %}
+
+{#- The verify_read target (#1482): ci_read's twin on the warehouse of record, the nightly run of the tests that read labelled data. It builds nothing:
+      1. the command is `dbt test` (var verify_read_target.command), and no failure is stored (--store-failures here, a test's own in generate_schema_name);
+      2. it runs only inside the Airflow DAG pgdt_verify (verify_read_target.dag_id, read from AIRFLOW_CTX_DAG_ID; the same fence as the prod target's);
+      3. the profile's user is the nightly test identity (verify_read_target.login, migrate_202612241900), and its schema the one the var names;
+      4. when it executes, the session's current_user is pgdt_read (verify_read_target.role, the profile's SET ROLE), the transaction is read only, and the
+         server's system_identifier is the warehouse of record's (var pinned_system_identifier, the prod target's check). Unknown means refuse. -#}
+{% macro pgdt_assert_verify_read_target() %}
+  {% set v = var('verify_read_target') %}
+  {% if flags.WHICH != v.command or flags.STORE_FAILURES %}
+    {{ exceptions.raise_compiler_error("refusing to run: the verify_read target runs `dbt " ~ v.command ~ "` alone, never storing failures, not `dbt " ~ flags.WHICH ~ "`" ~ (" --store-failures" if flags.STORE_FAILURES else "")) }}
+  {% endif %}
+  {% if env_var('AIRFLOW_CTX_DAG_ID', '') != v.dag_id %}
+    {{ exceptions.raise_compiler_error("refusing to run: the verify_read target runs only in the Airflow DAG " ~ v.dag_id) }}
+  {% endif %}
+  {% if target.user != v.login %}
+    {{ exceptions.raise_compiler_error("refusing to run: the verify_read target connects as " ~ v.login ~ " alone, not " ~ target.user) }}
+  {% endif %}
+  {% if target.schema != v.schema %}
+    {{ exceptions.raise_compiler_error("refusing to run: target schema is '" ~ target.schema ~ "', the target verify_read names only " ~ v.schema) }}
+  {% endif %}
+  {% if execute %}
+    {% set got = run_query("select current_user::text, current_setting('transaction_read_only'), (select system_identifier::text from pg_control_system())") %}
+    {% set row = got.rows[0] if (got is not none and got.rows | length == 1) else none %}
+    {% if row is none %}
+      {{ exceptions.raise_compiler_error("refusing to run: the verify_read session did not say who it is; unknown means refuse") }}
+    {% elif row[0] != v.role %}
+      {{ exceptions.raise_compiler_error("refusing to run: the verify_read session is " ~ row[0] ~ ", not " ~ v.role) }}
+    {% elif row[1] != 'on' %}
+      {{ exceptions.raise_compiler_error("refusing to run: the verify_read session is not read only (transaction_read_only is " ~ row[1] ~ ")") }}
+    {% elif row[2] != (var('pinned_system_identifier') | string) %}
+      {{ exceptions.raise_compiler_error("refusing to run: the server's system_identifier " ~ row[2] ~ " is not the warehouse of record's pinned value") }}
     {% endif %}
   {% endif %}
 {% endmacro %}
@@ -273,8 +311,8 @@
 
 {#- Schema naming by target, dbt's own hook for it: a model lands in its target's schema (var target_schemas: dev to dbt_dev, prod to
     dbt_prod) and nowhere else, but for the views readers read under their own names (below). A test's default custom schema (dbt_test__audit,
-    used only if failures are stored) is folded into the target's schema too, so even stored failures never leave it. The ci target
-    builds nothing (var ci_target): its schema is named and never created, and a test that would store its failures is refused.
+    used only if failures are stored) is folded into the target's schema too, so even stored failures never leave it. The ci, ci_read and verify_read
+    targets build nothing (var ci_target and its siblings): each schema is named and never created, and a test that would store its failures is refused.
     Three custom schemas are admitted:
       * a model of this project's folder models/reader_views/ (#1245) lands in the schema it names, one of var reader_schemas (canonical, grid,
         public_data, staging), as it is: the view its readers read under its own name, which dbt owns. On every target the folder is on (not dev,
@@ -305,11 +343,11 @@
     {{ var('pub_target').schema }}
   {%- elif target.name == 'estimate' -%}
     {{ var('estimate_target').schema }}{{ '_elementary' if is_elementary else '' }}
-  {%- elif target.name in ('ci', 'ci_read') -%}
+  {%- elif target.name in ('ci', 'ci_read', 'verify_read') -%}
     {%- if node.resource_type == 'test' and (node.config.store_failures or node.config.store_failures_as in ('table', 'view')) -%}
       {{ exceptions.raise_compiler_error("store_failures on " ~ node.name ~ ": the " ~ target.name ~ " target never stores failures; it writes nothing") }}
     {%- endif -%}
-    {{ (var('ci_read_target') if target.name == 'ci_read' else var('ci_target')).schema }}{{ '_elementary' if is_elementary else '' }}
+    {{ var(target.name ~ '_target').schema }}{{ '_elementary' if is_elementary else '' }}
   {%- else -%}
     {%- if target.name not in schemas -%}
       {{ exceptions.raise_compiler_error("target '" ~ target.name ~ "' has no schema in var target_schemas") }}

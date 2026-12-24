@@ -1,8 +1,9 @@
 -- Contract C33: the ledger of answer-key devices (validation.flow_truth_membership, decision 0020, migrate_028) agrees with the flag on the measured rows
 -- in both directions, with TEPCO FY2023's derivation rule in both directions, and with the rules and the years it is declared under (migrate_041). This
--- test is to replace the runner's C33 (governance/check_contracts.py, #1230), which stays until a CI step and a nightly path run this one. That no member reaches the estimation input, the runner's last part of C33, is
+-- test is to replace the runner's C33 (governance/check_contracts.py, #1230), which stays until a CI step runs this one too; pgdt_verify's
+-- dbt_label_contracts runs it nightly (#1482). That no member reaches the estimation input, the runner's last part of C33, is
 -- the first predicate of C1's test (c01_*.sql): the input's devices are measured devices, so the two counted the same rows.
--- It reads labelled data, so it runs as the read layer pgdt_read alone (the target ci_read, tag label_tests), never as pgdt_transform.
+-- It reads labelled data, so it runs as the read layer pgdt_read alone (the targets ci_read and verify_read, tag label_tests), never as pgdt_transform.
 -- The measured devices are read once, through canonical.v_flow_measured_device (migrate_202612162300: one row per utility, year as the views give it,
 -- device and scope, with the flag of any of its rows), which pgdt_read alone may read.
 -- A device is (utility, fiscal_year, equipment_id). The years: a loaded year is one the measured rows hold; a loaded year need not be declared (C1 keeps

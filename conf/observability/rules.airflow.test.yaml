@@ -124,7 +124,7 @@ tests:
         eval_time: 5m
         exp_samples:
           - labels: 'pgdt:airflow_dag_success_window:seconds{dag_id="pgdt_verify"}'
-            value: 97200
+            value: 100800
           - labels: 'pgdt:airflow_dag_success_window:seconds{dag_id="pgdt_check_results"}'
             value: 90000
       - expr: 'ALERTS{alertname="PgdtAirflowDagStale", dag_id="pgdt_check_results"}'
