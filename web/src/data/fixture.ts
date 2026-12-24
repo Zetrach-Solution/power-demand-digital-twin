@@ -1195,7 +1195,10 @@ export function createFixtureData(
         "station_key,hour_jst,net_flow_without_project_kw,net_flow_with_project_kw,net_flow_change_kw,demand_change_kw,pv_change_kw,pv_curtailed_kw,load_curtailed_kw,storage_kw,storage_soc_kwh";
       const lines = hours.flatMap((d) => {
         const y = years[at(d.station_id)]!;
-        const storage = storageAt((r.spec.modifications ?? []).filter((m) => m.station_id === d.station_id), y);
+        const storage = storageAt(
+          (r.spec.modifications ?? []).filter((m) => m.station_id === d.station_id),
+          y,
+        );
         return d.net_flow_kw.map((change, h) => {
           const without = same ? y.net[h]! * 1000 : null;
           const stamp = `${new Date(Date.UTC(2024, 3, 1, h)).toISOString().slice(0, 19)}+09:00`;
