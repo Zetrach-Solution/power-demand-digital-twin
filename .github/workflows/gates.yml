@@ -380,7 +380,9 @@ jobs:
       # with the host, port and database of the role's DSN file, read by dt/db's own reader (which refuses a DSN that carries a password or another user), and an
       # empty password, so libpq reads PGPASSFILE as every other client here does. dbt/macros/guards.sql lets that target run `dbt test` alone, never storing
       # failures, on a read-only session of the copy that carries the copy's mark. dbt writes its run_results.json under RUNNER_TEMP, kept as an artifact below.
-      # The step fails when any of the three failed and names each.
+      # The tests that read labelled data (tag label_tests: C1, C33, C34) run here too, after dbt's tests of the contracts in the same background shell, under
+      # the ci_read target: the same login and PGPASSFILE, with pgdt_read set as the session's role; the nightly pgdt_verify still runs them as verify_read (#492).
+      # The step fails when any of the four failed and names each.
       - name: contracts and the golden reference
         id: golden
         if: ${{ steps.scope.outputs.needed != 'false' }}
@@ -397,6 +399,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = push ]; then mode=(--skip-state); fi
           contracts=0
           dbt_tests=0
+          label_tests=0
           echo "==== dbt's own environment, for the declared-table contract and dbt's tests"
           uv sync --frozen --project dbt || contracts=$?
           if [ "$contracts" = 0 ]; then
@@ -406,15 +409,24 @@ jobs:
               export DBT_HOST DBT_PORT DBT_DBNAME DBT_PROFILES_DIR="$PWD/dbt"
               cd dbt
               .venv/bin/dbt deps --quiet   # dbt_utils (dbt/packages.yml, pinned by package-lock.yml): the parse below needs it
-              .venv/bin/dbt test --target ci --select path:tests/contracts --no-partial-parse --target-path "$RUNNER_TEMP/dbt-tests" --log-path "$RUNNER_TEMP/dbt-tests"
+              tests=0
+              .venv/bin/dbt test --target ci --select path:tests/contracts --no-partial-parse --target-path "$RUNNER_TEMP/dbt-tests" --log-path "$RUNNER_TEMP/dbt-tests" || tests=$?
+              label=0
+              echo "==== the tests that read labelled data, under ci_read"
+              .venv/bin/dbt test --target ci_read --select tag:label_tests --no-partial-parse --target-path "$RUNNER_TEMP/dbt-label-tests" --log-path "$RUNNER_TEMP/dbt-label-tests" || label=$?
+              echo "$label" > "$RUNNER_TEMP/dbt_label_tests.exit"
+              exit "$tests"
             ) > "$RUNNER_TEMP/dbt_tests.log" 2>&1 &
             dbt_pid=$!
             echo "==== contracts"
             .venv/bin/python governance/check_contracts.py "${mode[@]}" || contracts=$?
             wait "$dbt_pid" || dbt_tests=$?
-            echo "==== dbt's tests of the contracts (exit $dbt_tests)"; cat "$RUNNER_TEMP/dbt_tests.log"
+            # no exit file: the shell stopped before the label tests (dbt deps, the DSN), so they did not run and carry that exit
+            label_tests="$(cat "$RUNNER_TEMP/dbt_label_tests.exit" 2>/dev/null)" || label_tests=$dbt_tests
+            echo "==== dbt's tests of the contracts (exit $dbt_tests) and the tests that read labelled data (exit $label_tests)"; cat "$RUNNER_TEMP/dbt_tests.log"
           else
             dbt_tests=$contracts
+            label_tests=$contracts
           fi
           golden=0
           wait "$pid" || golden=$?
@@ -423,8 +435,9 @@ jobs:
           if [ "$golden" = 0 ] && [ -n "$after" ] && [ "$after" != "$before" ]; then echo "recorded=true" >> "$GITHUB_OUTPUT"; fi
           if [ "$contracts" != 0 ]; then echo "::error::contracts (or dbt's environment): exit $contracts"; fi
           if [ "$dbt_tests" != 0 ]; then echo "::error::dbt's tests of the contracts (or dbt's environment): exit $dbt_tests"; fi
+          if [ "$label_tests" != 0 ]; then echo "::error::the tests that read labelled data, under ci_read (or dbt's environment): exit $label_tests"; fi
           if [ "$golden" != 0 ]; then echo "::error::golden reference: exit $golden"; fi
-          [ "$contracts" = 0 ] && [ "$dbt_tests" = 0 ] && [ "$golden" = 0 ]
+          [ "$contracts" = 0 ] && [ "$dbt_tests" = 0 ] && [ "$label_tests" = 0 ] && [ "$golden" = 0 ]
 
       # The published figures agree with docs/key_numbers.json: the generator's own --check (CLAUDE.md, discipline 2), formerly contract C15 of the runner.
       - name: the published figures, by the generator's own check

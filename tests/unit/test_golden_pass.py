@@ -234,8 +234,24 @@ def test_dbts_tests_run_beside_the_contracts_with_the_ci_target_and_the_read_onl
     assert _lines(tmp_path / "runner_temp" / "dbt_calls") == [
         "cwd=dbt host=pgdt-dev-db port=5432 db=standin_db profiles=dbt secret=unset deps --quiet",
         "cwd=dbt host=pgdt-dev-db port=5432 db=standin_db profiles=dbt secret=unset "
-        f"test --target ci --select path:tests/contracts --no-partial-parse --target-path {temp}/dbt-tests --log-path {temp}/dbt-tests"]
+        f"test --target ci --select path:tests/contracts --no-partial-parse --target-path {temp}/dbt-tests --log-path {temp}/dbt-tests",
+        "cwd=dbt host=pgdt-dev-db port=5432 db=standin_db profiles=dbt secret=unset "
+        f"test --target ci_read --select tag:label_tests --no-partial-parse --target-path {temp}/dbt-label-tests --log-path {temp}/dbt-label-tests"]
     assert (tmp_path / "runner_temp" / "dbt-tests" / "run_results.json").is_file()       # where the artifact step picks it up
+
+
+@pytest.mark.parametrize("fails, named, unnamed", [("ci", "dbt's tests of the contracts", "the tests that read labelled data"),
+                                                   ("ci_read", "the tests that read labelled data", "dbt's tests of the contracts")])
+def test_the_label_tests_run_after_dbts_tests_of_the_contracts_and_each_failure_is_named_alone(tmp_path, fails, named, unnamed):
+    """The tests that read labelled data (tag label_tests, the ci_read target; #492) run in dbt's background shell after its tests of the contracts, whatever those
+    said, and keep their own exit: one failing fails the step and is named, and never hides or borrows the other's verdict."""
+    dbt = f'case "$(tail -n 1 "$RUNNER_TEMP/dbt_calls")" in *"--target {fails} "*) exit 4 ;; esac; exit 0'
+    r = _run_step(tmp_path, "exit 0", "exit 0", {"PGDT_GOLDEN_CACHE": (tmp_path / GOLDEN_CACHE).as_posix()}, dbt=dbt)
+    if r is None:
+        pytest.skip("no usable bash")
+    assert r.returncode != 0
+    assert f"::error::{named}" in r.stdout and f"::error::{unnamed}" not in r.stdout and "::error::contracts" not in r.stdout
+    assert [ln.split()[8] for ln in _lines(tmp_path / "runner_temp" / "dbt_calls")[1:]] == ["ci", "ci_read"]
 
 
 def test_a_failure_of_the_dsn_reader_fails_the_step_names_dbts_tests_and_runs_no_dbt(tmp_path):
@@ -276,7 +292,8 @@ def test_the_step_runs_dbt_with_the_ci_target_for_the_test_command_alone():
                if s.get("id") == "golden")["run"]
     dbt_lines = [ln.strip() for ln in run.splitlines() if ".venv/bin/dbt" in ln]
     # `dbt deps` installs dbt_utils (dbt/packages.yml) first: it reads no database and runs no hook, so guards.sql has nothing to refuse
-    assert len(dbt_lines) == 2 and dbt_lines[0].startswith(".venv/bin/dbt deps --quiet")
+    assert len(dbt_lines) == 3 and dbt_lines[0].startswith(".venv/bin/dbt deps --quiet")
     assert dbt_lines[1].startswith(".venv/bin/dbt test --target ci --select path:tests/contracts --no-partial-parse ")
+    assert dbt_lines[2].startswith(".venv/bin/dbt test --target ci_read --select tag:label_tests --no-partial-parse ")   # the same login, pgdt_read as the role
     assert "--store-failures" not in run and "DBT_ENV_SECRET_PASSWORD" not in run and "PGPASSFILE" not in run
     assert "client.read_only_dsn()" in run                                                  # dt/db's one reader of the DSN file, which refuses a password in it

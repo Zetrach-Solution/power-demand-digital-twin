@@ -41,6 +41,6 @@ here shows that its successor holds every row of it. They are not contracts and 
 |---|---|---|
 | `validation.lt_truth_ts` (#1249) | `retirement/legacy_lt_truth_ts_is_covered_by_flow_measured.sql` | a device and hour of the legacy series has no TEPCO row of `public_data.flow_measured` with the same `equipment_id` and `ts`, or one whose flow differs by more than 0.001 MW (a null flow matches only a null); or the legacy series shows no row |
 
-A failed test fails `dbt_label_contracts`, and so the night. The nightly run is the only automated path: the gates workflow's database job has no
-`ci_read` step, so nothing runs these tests on the development copy after a write. Until it has one, `governance/check_contracts.py` keeps C1, C33
-and C34 and runs them as before (RUNBOOK, "The tests that read labelled data").
+A failed test fails `dbt_label_contracts`, and so the night. The gates workflow's database job runs them too, under `ci_read` on the development
+copy, in its step "contracts and the golden reference", and a failed test fails that step (#492). `governance/check_contracts.py` still keeps C1,
+C33 and C34 and runs them as before (RUNBOOK, "The tests that read labelled data").
