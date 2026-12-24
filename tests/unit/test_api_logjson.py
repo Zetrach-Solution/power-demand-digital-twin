@@ -1,8 +1,13 @@
-"""dt/api/logjson.py: one JSON object per log line, a cut exception, extra fields, and a configure that is safe to repeat."""
+"""dt/api/logjson.py: one JSON object per log line, a cut exception, extra fields, a configure that is safe to repeat, and no database password in a line (ASVS 5.0.0 V16.2.5)."""
 
+import contextlib
 import io
 import json
 import logging
+import sys
+
+import psycopg
+from psycopg.conninfo import conninfo_to_dict
 
 from dt.api import logjson
 
@@ -68,3 +73,77 @@ def test_configure_writes_json_to_the_stream_once_however_often_it_is_called():
         for h in earlier:
             root.addHandler(h)
         root.setLevel(before[1])
+
+
+DSN = "postgresql://pub_api_ro:s3cr%zzet@db/pgdt_pub"  # malformed: psycopg quotes the password in its parse error
+
+
+@contextlib.contextmanager
+def configured(env):
+    """`logjson.configure(env)` writing to a buffer, with any earlier JSON handler set aside and put back."""
+    root = logging.getLogger()
+    before = list(root.handlers), root.level
+    earlier = [h for h in before[0] if getattr(h, "_pgdt_json", False)]
+    try:
+        for h in earlier:
+            root.removeHandler(h)
+        buf = io.StringIO()
+        logjson.configure(env, stream=buf)
+        yield buf
+    finally:
+        for h in list(root.handlers):
+            if h not in before[0]:
+                root.removeHandler(h)
+        for h in earlier:
+            root.addHandler(h)
+        root.setLevel(before[1])
+
+
+def test_a_configured_dsn_password_never_reaches_the_log_through_a_parse_error():
+    log = logging.getLogger("dt.api.test_logjson")
+    with configured({"PGDT_PUB_DSN_RO": DSN}) as buf:
+        try:
+            conninfo_to_dict(DSN)
+        except psycopg.ProgrammingError as e:
+            log.exception("publication database connect failed")
+            log.warning("warming the member connection failed: %s", repr(e)[:200])
+    lines = buf.getvalue().strip().splitlines()
+    assert len(lines) == 2
+    for line in lines:
+        assert "s3cr%zzet" not in line and "s3cr" not in line and DSN not in line, line
+        assert "***" in line and "ProgrammingError" in line, line
+
+
+def _exc_line(message):
+    try:
+        raise RuntimeError(message)
+    except RuntimeError:
+        return _line((logging.ERROR, message), exc_info=sys.exc_info())
+
+
+def test_a_connection_string_password_is_masked_with_no_configured_secret():
+    got = _exc_line("postgresql://u:secret@h/db SELECT 1")
+    assert "secret" not in json.dumps(got)
+    assert got["msg"] == "postgresql://u:***@h/db SELECT 1"
+    assert got["exc"] == "RuntimeError: postgresql://u:***@h/db SELECT 1"
+    for kv in ("host=h user=u password=pw123456 dbname=d", "host=h user=u password='pw123456' dbname=d"):
+        got = _exc_line(kv)
+        assert "pw123456" not in json.dumps(got), kv
+        assert got["msg"] == "host=h user=u password=*** dbname=d", kv
+    got = _line((logging.INFO, "served"), extra={"fields": {"dsn": "postgresql://u:secret@h/db", "status": 200}})
+    assert got["dsn"] == "postgresql://u:***@h/db" and got["status"] == 200
+
+
+def test_a_line_with_no_secret_is_unchanged_and_a_short_value_is_not_masked_by_value():
+    short = {"PGDT_PUB_DSN_RO": "postgresql://pub_api_ro:p@db/pgdt_pub"}
+    assert logjson.secrets_of(short) == ()
+    rec = logging.getLogger("dt.api.test_logjson").makeRecord(
+        "dt.api.test_logjson", logging.WARNING, "f.py", 1, "connect as pub_api_ro failed (OperationalError) for p", (), None
+    )
+    assert logjson.JsonFormatter(secrets=logjson.secrets_of(short)).format(rec) == logjson.JsonFormatter().format(rec)
+    env = {
+        "PGDT_PUB_DSN_RW": "postgresql://w:a%40bcd@db/x",
+        "PGDT_PUB_DSN_LOG": "host=db password='kv pass1'",
+        "OTHER_DSN": "postgresql://o:other99@db/x",
+    }
+    assert set(logjson.secrets_of(env)) == {"a%40bcd", "a@bcd", "kv pass1"}
