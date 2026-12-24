@@ -221,6 +221,7 @@ SEVERITY = {"PgdtFilesystemNearlyFull": "page", "PgdtMemoryAvailableLow": "ticke
             "PgdtMembersApiErrorBudgetFastBurn": "page", "PgdtMembersApiErrorBudgetSlowBurn": "ticket",
             "PgdtMembersApiLatencyBudgetFastBurn": "page", "PgdtMembersApiLatencyBudgetSlowBurn": "ticket",
             "PgdtMembersSiteDown": "page", "PgdtMembersSiteUnseen": "ticket",
+            "PgdtMembersCertificateExpired": "page", "PgdtMembersCertificateExpiringSoon": "ticket",
             "PgdtCheckDown": "ticket", "PgdtPitrCheckDown": "page", "PgdtCheckGone": "ticket", "PgdtChecksUnseen": "ticket",
             "PgdtWatchdog": "deadman", "PgdtAlertDeliveryFailing": "page",
             "PgdtAirflowMetricsUnseen": "ticket", "PgdtAirflowDagRunFailed": "ticket", "PgdtAirflowTriggeredDagRunFailed": "ticket",
@@ -243,7 +244,8 @@ def test_every_alert_has_a_severity_an_owner_and_a_service():
         assert not {"check", "incident"} & set(labels), name                          # no bridge to Healthchecks, no routing by kind
         assert set(labels) == {"severity", "team", "service"}, name
     api = {"PgdtMembersApiErrorBudgetFastBurn", "PgdtMembersApiErrorBudgetSlowBurn", "PgdtMembersApiLatencyBudgetFastBurn",
-           "PgdtMembersApiLatencyBudgetSlowBurn", "PgdtMembersSiteDown"}
+           "PgdtMembersApiLatencyBudgetSlowBurn", "PgdtMembersSiteDown", "PgdtMembersCertificateExpired",
+           "PgdtMembersCertificateExpiringSoon"}
     assert {n for n, rule in ALERTS.items() if rule["labels"]["team"] == "grid"} == api               # the members' site and API are the grid product's
     assert {n for n, rule in ALERTS.items() if rule["labels"]["team"] == TEAM_BY_CHECK} == {"PgdtCheckDown", "PgdtCheckGone"}
     # #1616: a failed reload of the store or the router (its old configuration still runs) is a ticket of the stack's own service
@@ -417,13 +419,16 @@ def test_a_failing_issue_receiver_withholds_the_watchdog_and_no_route_matches_an
 def test_one_outage_of_the_members_api_pages_once_the_fast_burn_and_the_site_probe_withholding_the_rest():
     """#2096, Alertmanager's inhibition on the SRE Workbook's multi-window burn-rate alerts: a fast burn withholds its own slow burn of the
     same API and environment, and the site or API probe down withholds all four burn alerts (the sign-in probe does not: a Keycloak outage
-    does not explain the API's errors). Pinned here as files: amtool has no offline test of inhibition, only of routes."""
+    does not explain the API's errors); an expired certificate withholds its own expiring-soon ticket (#2153). Pinned here as files:
+    amtool has no offline test of inhibition, only of routes."""
     burns = "PgdtMembersApi(Error|Latency)Budget(Fast|Slow)Burn"
     assert ALERTMANAGER["inhibit_rules"][1:] == [
         {"source_matchers": [f'alertname="PgdtMembersApi{o}BudgetFastBurn"'], "target_matchers": [f'alertname="PgdtMembersApi{o}BudgetSlowBurn"'],
          "equal": ["service", "deployment_environment_name"]} for o in ("Error", "Latency")] + [
         {"source_matchers": ['alertname="PgdtMembersSiteDown"', 'probe=~"members-site|members-api"'],
-         "target_matchers": [f'alertname=~"{burns}"']}]
+         "target_matchers": [f'alertname=~"{burns}"']},
+        {"source_matchers": ['alertname="PgdtMembersCertificateExpired"'],
+         "target_matchers": ['alertname="PgdtMembersCertificateExpiringSoon"'], "equal": ["instance"]}]
     probes = {g["labels"]["probe"] for g in yaml.safe_load((OBS / "blackbox.targets.template.yml").read_text(encoding="utf-8"))}
     for rule in ALERTMANAGER["inhibit_rules"]:
         for side in ("source_matchers", "target_matchers"):

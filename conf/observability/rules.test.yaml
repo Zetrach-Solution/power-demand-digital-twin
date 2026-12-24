@@ -371,6 +371,78 @@ tests:
               summary: "the metrics store has had no result of the members' site probe members-login for the last 15 minutes"
               runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmemberssiteunseen"
 
+  # The site's certificate (#2153). The expiry is a Unix time and the test starts at 0, so a value is the seconds left at 0m. A public leaf
+  # expired at 0m pages once that has lasted 5 minutes, and is pending at 4m.
+  - interval: 1m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-members", instance="https://192.0.2.10:8443/healthz", probe="members-site"}'
+        values: '0+0x10'
+      - series: 'probe_ssl_last_chain_info{job="blackbox-members", instance="https://192.0.2.10:8443/healthz", probe="members-site", issuer="CN=Example Public CA,O=Example,C=JP"}'
+        values: '1+0x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: PgdtMembersCertificateExpired
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: PgdtMembersCertificateExpired
+        exp_alerts:
+          - exp_labels: {job: blackbox-members, instance: "https://192.0.2.10:8443/healthz", probe: members-site, severity: page, team: grid, service: members-site}
+            exp_annotations:
+              summary: "the certificate the members' site probe members-site was served has expired"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmemberscertificateexpired"
+
+  # A public leaf with 20 days left opens a ticket once that has lasted an hour (pending at 50m); one with 22 days left opens nothing.
+  - interval: 1m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-members", instance="https://192.0.2.10:8443/healthz", probe="members-site"}'
+        values: '1728000+0x70'
+      - series: 'probe_ssl_last_chain_info{job="blackbox-members", instance="https://192.0.2.10:8443/healthz", probe="members-site", issuer="CN=Example Public CA,O=Example,C=JP"}'
+        values: '1+0x70'
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-members", instance="https://192.0.2.10:8443/api/v1/copy", probe="members-api"}'
+        values: '1900800+0x70'
+      - series: 'probe_ssl_last_chain_info{job="blackbox-members", instance="https://192.0.2.10:8443/api/v1/copy", probe="members-api", issuer="CN=Example Public CA,O=Example,C=JP"}'
+        values: '1+0x70'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: PgdtMembersCertificateExpiringSoon
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: PgdtMembersCertificateExpiringSoon
+        exp_alerts:
+          - exp_labels: {job: blackbox-members, instance: "https://192.0.2.10:8443/healthz", probe: members-site, severity: ticket, team: grid, service: members-site}
+            exp_annotations:
+              summary: "the certificate the members' site probe members-site was served expires in 19d 22h 50m 0s"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmemberscertificateexpiringsoon"
+      - eval_time: 70m
+        alertname: PgdtMembersCertificateExpired
+        exp_alerts: []
+
+  # Caddy's internal CA (the loopback mode): a leaf with 3 hours left opens no ticket, at 70m or ever; once past its expiry (180m) it
+  # pages like any other, at 190m.
+  - interval: 1m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-members", instance="https://127.0.0.1:8443/healthz", probe="members-site"}'
+        values: '10800+0x200'
+      - series: 'probe_ssl_last_chain_info{job="blackbox-members", instance="https://127.0.0.1:8443/healthz", probe="members-site", issuer="CN=Caddy Local Authority - ECC Intermediate"}'
+        values: '1+0x200'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: PgdtMembersCertificateExpiringSoon
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: PgdtMembersCertificateExpired
+        exp_alerts: []
+      - eval_time: 190m
+        alertname: PgdtMembersCertificateExpiringSoon
+        exp_alerts: []
+      - eval_time: 190m
+        alertname: PgdtMembersCertificateExpired
+        exp_alerts:
+          - exp_labels: {job: blackbox-members, instance: "https://127.0.0.1:8443/healthz", probe: members-site, severity: page, team: grid, service: members-site}
+            exp_annotations:
+              summary: "the certificate the members' site probe members-site was served has expired"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmemberscertificateexpired"
+
   # PgdtWatchdog: fires from the first evaluation, with no input, and keeps firing; it has no near miss, since never firing is its failure.
   - interval: 1m
     input_series:
