@@ -251,18 +251,11 @@ identity_provider:
     userId: pseudonymous_id
     ipAddress: network_identifier
 
-# The retention schedule's records that no declared table's `retention` meta enforces (#1974, the project lead's ruling of 2026-12-24 on #1314),
-# for docs/security/retention_schedule.md, after the declared tables whose meta carries a period. Each entry: its store and record, the period the ruling sets, what starts it,
+# The retention schedule's stores outside dbt (#1974, the project lead's ruling of 2026-12-24 on #1314), for docs/security/retention_schedule.md,
+# after the declared tables whose `retention` meta carries a period. Each entry: its store and record, the period the ruling sets, what starts it,
 # its legal basis, and `enforced_by: null` with the follow-up that will enforce it. `realm` names a period the realm file configures (login or
 # admin, as identity_provider reads it): the schedule shows it beside the ruled one, read from the realm, never typed here.
 retention_schedule:
-  - store: "pgdt_pub"
-    record: "scenario.scenario_run"
-    period: "365 days after the member leaves"
-    trigger: "the member leaves: recorded only in the identity provider, which pgdt_pub cannot read"
-    basis: "The project lead's ruling of 2026-12-24 on #1314 (APPI Article 22; ISO/IEC 27001:2022 A.8.10)"
-    enforced_by: null
-    follow_up: "(f) the Lead approves a trigger pgdt_pub can read (the member's leaving passed from the identity provider, or a period with no request), then the runs are anonymised by it; until then nothing is anonymised"
   - store: "identity provider (conf/gateway/realm-pgdt.json)"
     record: "users (username, email, first and last name) and their Organization memberships"
     period: "365 days after the member leaves"

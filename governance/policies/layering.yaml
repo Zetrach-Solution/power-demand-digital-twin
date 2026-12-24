@@ -190,7 +190,7 @@ schemas:
         why: >
           #1974 (decision 0055): record retention deletes the access log's rows past the period of the table's retention
           meta, in the pgdt_pub database, as the login pub_retention (SELECT of entry_id and at, and DELETE, on this one
-          table; the module refuses any other role by asking current_user first). It inserts and updates nothing.
+          table; the module refuses any other role by asking current_user first). It inserts into and updates no row of it.
 
   scenario:
     role: registry
@@ -198,6 +198,14 @@ schemas:
       the scenario platform's runs in the pgdt_pub database (decision 0081 point 6, migrate_pub_202612152201): one row per
       scenario run a member submitted through the API, and the namespace of the scenario results' Iceberg tables.
     writers: [dt.api.store]   # ScenarioRuns, as the role pub_scenario_w (SELECT and INSERT on scenario.scenario_run only; the module refuses any other role)
+    exceptions:
+      - who: dt.publish.retention
+        writes: scenario.scenario_run
+        why: >
+          #1974 and its Lead ruling of 2026-12-24 (decision 0055): record retention anonymises the runs of a member with no
+          request for the period of the table's retention meta, in the pgdt_pub database, as the login pub_retention
+          (column-level UPDATE of subject, display_name, spec_json, spec_hash and anonymised_at; the module refuses any
+          other role by asking current_user first). It inserts and deletes no run.
 
   raw_data:
     role: source

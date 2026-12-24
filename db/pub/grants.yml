@@ -95,12 +95,13 @@ roles:
              scenario.scenario_result_kpi, scenario.scenario_result_hourly]
     insert: [scenario.scenario_result_kpi, scenario.scenario_result_hourly]
     update: {scenario.scenario_run: [status, updated_at, dag_run_id, error, base_build]}   # column-level UPDATE, and only these five (base_build: migrate_pub_202612231900)
-  pub_retention:       # the DAG pgdt_record_retention (dt/publish/retention.py, migrate_pub_202612242100): deletes the access log's rows past their period;
-    login: true        # nothing else
-    usage: [metadata]
-    select: [{metadata.access_log: [entry_id, at]}]   # column-level SELECT
+  pub_retention:       # the DAG pgdt_record_retention (dt/publish/retention.py, migrate_pub_202612242100): deletes the access log's rows past their period and
+    login: true        # anonymises the runs of a member with no request in theirs, over every organisation's runs (two policies USING (true)); nothing else
+    usage: [metadata, scenario]
+    select: [{metadata.access_log: [entry_id, at, subject]}, {scenario.scenario_run: [run_id, subject, created_at, spec_json, anonymised_at]}]   # column-level SELECT
+    update: {scenario.scenario_run: [subject, display_name, spec_json, spec_hash, anonymised_at]}   # column-level UPDATE: what anonymising writes
     delete: [metadata.access_log]
-  pub_build_w:         # dbt target pub (dbt/models/pub_build/, migrate_pub_202612212000, 202612221200, 202612221500, 202612222000, 202612222201, 202612222300,
+  pub_build_w:        # dbt target pub (dbt/models/pub_build/, migrate_pub_202612212000, 202612221200, 202612221500, 202612222000, 202612222201, 202612222300,
     login: true        # 202612230100, 202612230300, 202612230400, 202612230500, 202612230600, 202612230800, 202612230900, 202612231301,
                        # 202612232330): inserts the run's build record first, replaces one
                        # unsealed run's rows of the tables it builds, merges the run's station roster, areas, service areas and series and means from its
