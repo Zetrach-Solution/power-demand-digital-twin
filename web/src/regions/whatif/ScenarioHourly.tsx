@@ -55,12 +55,14 @@ interface DurationLine {
 
 /**
  * A duration curve over the year, one line per series sorted highest first, on one axis in `unit`: net flow without and with the project, with the
- * operating margin drawn either way when there is one, or a run's curtailment profiles with no margin.
+ * operating margin drawn either way when there is one, or a run's curtailment profiles with no margin. The hours axis is named `xName` under its tick
+ * labels and the value axis `unit` above it (IA rule 3).
  */
-function durationOption(
+export function durationOption(
   lines: DurationLine[],
   marginMw: number | null,
   unit: string,
+  xName: string,
   lang: Lang,
   colours: ChartColours,
 ): EChartsCoreOption {
@@ -94,11 +96,15 @@ function durationOption(
         );
   return {
     animation: false,
-    grid: { left: 48, right: 16, top: 16, bottom: 24 },
+    grid: { left: 48, right: 16, top: 16, bottom: 36 },
     xAxis: {
       type: "value",
       min: 1,
       max: hours,
+      name: xName,
+      nameLocation: "middle",
+      nameGap: 22,
+      nameTextStyle: { color: colours.mute, fontSize: 10 },
       axisLine: { lineStyle: { color: colours.line } },
       splitLine: { show: false },
       axisLabel: { ...label, formatter: (v: number) => nf(v, lang, 0) },
@@ -570,6 +576,7 @@ function CurtailmentDurationView({
                 })),
                 null,
                 t("What-if, unit, power"),
+                t("Chart axis, hours of the year", { ns: "workbench-controls" }),
                 lang,
                 colours,
               )
@@ -679,6 +686,7 @@ export function ScenarioHourly({
               ],
               result.marginMw,
               MW,
+              t("Chart axis, hours of the year", { ns: "workbench-controls" }),
               lang,
               colours,
             )

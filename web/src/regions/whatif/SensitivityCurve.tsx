@@ -5,24 +5,47 @@ import { EChartBox } from "@/components/EChartBox";
 import type { Lang, ScenarioKpiRow } from "@/data/types";
 import type { ChartColours } from "@/lib/chartTheme";
 import { nf } from "@/lib/time";
+import { MW as MW_UNIT } from "@/lib/units";
 import { curveOf, efficiencyOf, type CurvePoint, type EfficiencyPoint } from "./whatIf";
 
 const MW = (kw: number) => kw / 1000;
 
-/** One line of the curve against the project size in MW: a pure option, one axis each way, never a dual axis. */
-function lineOption(points: [number, number][], lang: Lang, colours: ChartColours): EChartsCoreOption {
+/**
+ * One line of the curve against the project size: a pure option, one axis each way, never a dual axis, each naming its unit (IA rule 3), the size's
+ * centred under its tick labels and the value's above its axis.
+ */
+export function lineOption(
+  points: [number, number][],
+  xUnit: string,
+  yUnit: string,
+  lang: Lang,
+  colours: ChartColours,
+): EChartsCoreOption {
   const label = { color: colours.mute, fontSize: 10, formatter: (v: number) => nf(v, lang, 3) };
+  const nameTextStyle = { color: colours.mute, fontSize: 10 };
   return {
     animation: false,
-    grid: { left: 48, right: 16, top: 12, bottom: 24 },
+    grid: { left: 48, right: 16, top: 24, bottom: 36 },
     xAxis: {
       type: "value",
       min: 0,
+      name: xUnit,
+      nameLocation: "middle",
+      nameGap: 22,
+      nameTextStyle,
       axisLine: { lineStyle: { color: colours.line } },
       splitLine: { show: false },
       axisLabel: label,
     },
-    yAxis: { type: "value", min: 0, splitLine: { lineStyle: { color: colours.line } }, axisLabel: label },
+    yAxis: {
+      type: "value",
+      min: 0,
+      name: yUnit,
+      nameGap: 8,
+      nameTextStyle,
+      splitLine: { lineStyle: { color: colours.line } },
+      axisLabel: label,
+    },
     series: [
       {
         type: "line",
@@ -80,10 +103,10 @@ function Curve({
         </tbody>
       </table>
       <EChartBox
-        build={(colours) => lineOption(drawn, lang, colours)}
-        deps={[JSON.stringify(drawn), lang]}
+        build={(colours) => lineOption(drawn, MW_UNIT, unit, lang, colours)}
+        deps={[JSON.stringify(drawn), unit, lang]}
         label={caption}
-        height={120}
+        height={144}
         testId={`${testId}-chart`}
       />
     </div>
