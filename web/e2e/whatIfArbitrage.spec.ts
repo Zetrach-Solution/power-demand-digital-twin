@@ -66,7 +66,9 @@ for (const lang of ["en", "ja"] as const)
       // A file is needed before Run runs.
       await expect(page.getByTestId("whatif-submit-reason")).toContainText(rows["What-if, price, file"]!);
       // Cheap, below zero, in the small hours and dear in the evening, every day.
-      const curve = Array.from({ length: hours }, (_, h) => (h % 24 < 2 ? -1.5 : h % 24 === 18 || h % 24 === 19 ? 32 : 12));
+      const curve = Array.from({ length: hours }, (_, h) =>
+        h % 24 < 2 ? -1.5 : h % 24 === 18 || h % 24 === 19 ? 32 : 12,
+      );
       await page.getByTestId("whatif-profile-file").setInputFiles(csv("prices.csv", curve));
       await expect(page.getByTestId("whatif-profile-status")).toContainText("prices.csv");
       await expect(page.getByTestId("whatif-profile-problems")).toHaveCount(0);
