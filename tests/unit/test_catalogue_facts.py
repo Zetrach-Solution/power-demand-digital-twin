@@ -4,6 +4,7 @@ Reads files only: no dbt, no database. What keeps the facts true: the generated 
 has a block and a register entry, a catalogue-only one neither, and every input carries the four facts (page, year, terms, consent); and the publishers' names and links are the
 ones in the product manager's register copy, so they cannot drift from it unnoticed.
 """
+import ast
 import json
 import pathlib
 import re
@@ -760,4 +761,82 @@ def test_a_pipe_in_a_fact_is_escaped_so_it_cannot_add_a_column(reg_fresh):
     assert header.count(" | ") == n - 1
     planted_row = next(r for r in body if "OpenStreetMap \\| contributors" in r)
     assert planted_row.replace("\\|", "").count(" | ") == n - 1
+
+
+LOG_CODE = ("dt/api", "dt/disclosure")
+APPEND_MODE = re.compile(r"^[rwxbt+]*a[rwxbt+]*$")
+METADATA_INSERT = re.compile(r"\bINSERT\s+INTO\s+metadata\.", re.I)
+
+
+def _writes_a_log(tree):
+    """What in a module's syntax tree writes a log record (#2097, V16.2.3): a file opened to append, an `INSERT INTO metadata.*` statement, a logging
+    handler built, or a uvicorn run whose `log_config` is not None (uvicorn's default config adds its own handlers)."""
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and METADATA_INSERT.search(node.value):
+            found.add("INSERT INTO metadata")
+        if not isinstance(node, ast.Call):
+            continue
+        name = node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id if isinstance(node.func, ast.Name) else ""
+        modes = [*node.args, *(k.value for k in node.keywords if k.arg == "mode")]
+        if name == "open" and any(isinstance(m, ast.Constant) and isinstance(m.value, str) and APPEND_MODE.match(m.value) for m in modes):
+            found.add("file append")
+        if name.endswith("Handler") and name != "HTTPRedirectHandler" or name == "addHandler":
+            found.add("logging handler")
+        if name == "run" and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and node.func.value.id == "uvicorn":
+            config = [k.value for k in node.keywords if k.arg == "log_config"]
+            if not (config and isinstance(config[0], ast.Constant) and config[0].value is None):
+                found.add("uvicorn log_config")
+    return found
+
+
+def _log_writers():
+    """{repo path: what it writes} of every module of dt/api and dt/disclosure that writes a log record, read with ast, never imported."""
+    out = {}
+    for top in LOG_CODE:
+        for path in sorted((REPO / top).rglob("*.py")):
+            found = _writes_a_log(ast.parse(path.read_text(encoding="utf-8")))
+            if found:
+                out[path.relative_to(REPO).as_posix()] = found
+    return out
+
+
+def _log_gaps(entries, writers, switches):
+    """What the log inventory misses or keeps stale: a module that writes a log no entry names, a switch that is on with no entry, and an entry
+    of the code that writes nothing."""
+    named = {e["written_by"] for e in entries}
+    gaps = [f"{p} writes a log ({', '.join(sorted(w))}) no log_inventory entry names" for p, w in writers.items() if p not in named]
+    gaps += [f"{s} is on and no log_inventory entry is present_while it" for s, on in switches.items()
+             if on and s not in {e.get("present_while") for e in entries}]
+    gaps += [f"{p} is a log_inventory entry and writes no log" for p in sorted(named) if p.startswith(LOG_CODE) and p not in writers]
+    return gaps
+
+
+def test_every_log_sink_the_code_and_configuration_write_is_an_entry_of_the_log_inventory(reg_fresh):
+    """V16.2.3 (#2097): each module of dt/api and dt/disclosure that writes a log, and each realm or Caddyfile switch that turns one on, is listed."""
+    reg, _ = reg_fresh
+    writers = _log_writers()
+    assert writers == {"dt/api/logjson.py": {"logging handler"}, "dt/api/store.py": {"INSERT INTO metadata"},
+                       "dt/disclosure/__init__.py": {"file append"}}, "a new log sink: add its entry to log_inventory in dbt/catalogue_facts.yml"
+    assert _log_gaps(reg["log_inventory"], writers, cf.log_switches(reg)) == []
+    text = cf.LOG_INVENTORY.read_text(encoding="utf-8")
+    assert cf.log_text(text, reg) == text, "run dbt/catalogue_facts.py --write"
+
+
+@pytest.mark.parametrize("plant", ["sink", "caddy", "dropped", "uvicorn"])
+def test_the_log_inventory_check_bites_an_unnamed_sink_a_caddy_log_directive_and_a_dropped_entry(reg_fresh, tmp_path, plant):
+    reg, _ = reg_fresh
+    entries, writers, switches = list(reg["log_inventory"]), _log_writers(), cf.log_switches(reg)
+    if plant == "sink":
+        writers["dt/api/sessions.py"] = _writes_a_log(ast.parse('open("trail.log", mode="a")'))
+    elif plant == "caddy":
+        caddy = tmp_path / "Caddyfile"
+        caddy.write_text(cf.CADDYFILE.read_text(encoding="utf-8").replace("\tadmin off\n", "\tadmin off\n\tlog {\n\t\toutput stderr\n\t}\n", 1), encoding="utf-8")
+        switches = cf.log_switches(reg, caddyfile=caddy)
+    elif plant == "dropped":
+        entries = [e for e in entries if e["written_by"] != "dt/api/store.py"]
+    else:
+        writers["dt/api/main.py"] = _writes_a_log(ast.parse('uvicorn.run("dt.api.main:app", log_config="logging.yaml")'))
+    gaps = _log_gaps(entries, writers, switches)
+    assert len(gaps) == 1 and {"sink": "dt/api/sessions.py", "caddy": "log is on", "dropped": "dt/api/store.py", "uvicorn": "dt/api/main.py"}[plant] in gaps[0]
 
