@@ -110,7 +110,7 @@ def test_the_dbt_model_that_named_the_view_is_gone_and_the_seed_stays():
     reader_views = dbt / "models" / "reader_views"
     assert not (reader_views / "reader_source_catalog.sql").exists()
     assert "source_catalog" not in (reader_views / "_reader_views__models.yml").read_text(encoding="utf-8")
-    assert (dbt / "seeds" / "source_catalog.csv").exists()
+    assert (dbt / "seeds" / "register_source_document.csv").exists()                     # the seed, renamed by #2138
     grants = yaml.safe_load((dbt / "grants.yml").read_text(encoding="utf-8"))
     assert VIEW not in grants["select"] + [t for rels in grants["select_by_migration"].values() for t in rels]
     baseline = yaml.safe_load((dbt / "dbt_project.yml").read_text(encoding="utf-8"))["vars"]["c43_undeclared_baseline"]["warehouse"]["canonical"]

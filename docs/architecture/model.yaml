@@ -1447,6 +1447,8 @@ names:
     - {name: pgdt_service_ro, kind: database role, target: pgdt_serve, stage: 3, ratchet: false,
        note: "decision 0065: the serve layer's NOLOGIN group role keeps its name until stage 3; there is no second serve role"}
     - {name: "metadata.table_catalog rows naming lab_data", kind: stored value, target: estimates, stage: 3}
+    - {name: "source_catalog (the dbt seed of the register's source documents)", kind: dbt seed, target: register_source_document, stage: 3, ratchet: false,
+       note: "#2138, one name per concept: source_catalog names only the ingest provenance ledger metadata.source_catalog. The seed's files and its ref() move in the same change; migrate_202612250002 drops the old relation in dbt_prod and dbt_dev, and the release's manual pgdt_dbt run builds dbt_prod.register_source_document"}
     # Docker objects
     - {name: "the warehouse container's name on the host", kind: container, target: pgdt-db, stage: 3, host_setting: PGDT_DB_CONTAINER_NAME, ratchet: false,
        note: "stage 2: dt/db's default and conf/deploy name pgdt-db, which dt/db/retired_names.py maps to the host setting's value (DT_DB_CONTAINER takes either); docker-compose.yml reads it from .env; the writer screen of dt/grid/features.py, db/pub/apply_pub.py and the database lock (named after it) know both names; the destructive-command hook of pgdt-ops keys on the physical name"}

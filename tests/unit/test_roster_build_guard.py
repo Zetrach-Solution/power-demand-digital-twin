@@ -2,7 +2,7 @@
 database unless asked to, and its tie rules must hold.
 
 Before the change, build_canonical_roster.py ran at import and rewrote
-canonical.haihen_roster, source_catalog, correction_log and TEPCO rows of
+canonical.haihen_roster, the register's source documents, correction_log and TEPCO rows of
 lab_data.substation_master. The database client is replaced by one that fails if it
 is called, so these tests need no database."""
 import importlib
