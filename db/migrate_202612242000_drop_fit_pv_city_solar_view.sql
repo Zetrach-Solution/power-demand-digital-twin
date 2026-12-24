@@ -9,9 +9,10 @@
 --
 -- What it does. If the view is absent, a NOTICE and nothing else: migrate_202612181130 drops it and only a dbt run rebuilds it, so when both ship in one
 -- Flyway run it is already gone. Otherwise it asserts that the view is a view, that its definition is the one #1965 recorded (md5 of
--- pg_get_viewdef(oid, true)), that it reads dbt_prod.fit_pv_city_solar alone, that nothing depends on it, that no routine names it, and that the
--- running role owns staging or acts for the view's owner; then DROP VIEW (RESTRICT) and the assertion that it is gone. The census found no row of
--- metadata.table_catalog or metadata.column_catalog for the view, so none is deleted. No grant, role or other relation changes.
+-- pg_get_viewdef(oid, true)), that it reads dbt_prod.fit_pv_city_solar alone, that nothing depends on it, that no routine names it (a routine
+-- naming dbt_prod.fit_pv_city_solar, which stays, is no reason to refuse), and that the running role owns staging or acts for the view's owner;
+-- then DROP VIEW (RESTRICT) and the assertion that it is gone. The census found no row of metadata.table_catalog or metadata.column_catalog for
+-- the view, so none is deleted. No grant, role or other relation changes.
 --
 -- It runs on the warehouse of record and nowhere else, as Flyway's pgdt_migrator (decision 0064).
 -- No transaction control in this file, so governance/migration_engine_reads.py can rehearse it inside a rolled-back transaction, and Flyway runs it in one.
@@ -61,9 +62,9 @@ BEGIN
   IF got IS NOT NULL THEN
     RAISE EXCEPTION 'migrate_202612242000: % depend(s) on staging.fit_pv_city_solar', got;
   END IF;
-  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO got FROM pg_proc p WHERE p.prosrc ~ 'fit_pv_city_solar';
+  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO got FROM pg_proc p WHERE p.prosrc ~* 'staging\.fit_pv_city_solar';
   IF got IS NOT NULL THEN
-    RAISE EXCEPTION 'migrate_202612242000: these routines name fit_pv_city_solar: %', got;
+    RAISE EXCEPTION 'migrate_202612242000: these routines name staging.fit_pv_city_solar: %', got;
   END IF;
   IF NOT (pg_has_role(current_user, (SELECT n.nspowner FROM pg_namespace n WHERE n.nspname = 'staging'), 'USAGE') OR pg_has_role(current_user, owner_, 'USAGE')) THEN
     RAISE EXCEPTION 'migrate_202612242000: % neither owns staging nor acts for %, the owner of staging.fit_pv_city_solar', current_user, owner_::regrole;

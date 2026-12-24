@@ -25,8 +25,8 @@ def _code(sql):
     return "\n".join(re.sub(r"--.*$", "", line) for line in sql.splitlines())
 
 
-def test_the_version_is_a_timestamp_after_every_migration_of_both_databases():
-    # Flyway runs with outOfOrder off; one sequence spans db/ and db/pub/.
+def test_the_version_is_unique_and_comes_next_after_202612241900():
+    # Flyway runs with outOfOrder off; one sequence spans db/ and db/pub/, and #1973's 202612241900 is the version before this one.
     numbers = [int(re.match(r"migrate_(?:pub_)?(\d+)_", p.name)[1]) for p in [*(REPO / "db").glob("migrate_*.sql"), *(REPO / "db" / "pub").glob("migrate_pub_*.sql")]]
     assert numbers.count(int(VERSION)) == 1 and max(n for n in numbers if n < int(VERSION)) == 202612241900
 
@@ -59,9 +59,9 @@ def test_the_preconditions_come_before_the_drop():
     code = _code(SQL)
     drop = code.index(f"DROP VIEW {VIEW};")
     for precondition in ("is not a view (relkind", "is not the one #1965 recorded", "expected dbt_prod.fit_pv_city_solar alone",
-                         "depend(s) on staging.fit_pv_city_solar", "these routines name fit_pv_city_solar", "neither owns staging nor acts for"):
+                         "depend(s) on staging.fit_pv_city_solar", "these routines name staging.fit_pv_city_solar", "neither owns staging nor acts for"):
         assert code.index(precondition) < drop, precondition
-    assert "pg_get_viewdef(v, true)" in code and "p.prosrc ~ 'fit_pv_city_solar'" in code
+    assert "pg_get_viewdef(v, true)" in code and "p.prosrc ~* 'staging\\.fit_pv_city_solar'" in code
     assert code.rindex("DO $$") > drop and "still exists" in code[code.rindex("DO $$") :]   # the assertion last
 
 
