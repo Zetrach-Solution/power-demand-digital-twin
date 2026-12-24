@@ -3,7 +3,7 @@
 Used by tests/unit/test_foundation_binds.py. Each script is driven on it (through runpy for the scripts that query when they run), and what
 the script produces is hashed: frames, COPY bodies, written files and statements, and p0's calibration output. The rows are made up and
 small; they are built from integer arithmetic only (no np.sin), so a value does not depend on a CPU's last bit. No database, no network:
-slice 6b's downloads (build_isj_chomoku) and mapshaper (build_admin_simplified) are stubbed here too."""
+slice 6b's mapshaper (build_admin_simplified) is stubbed here too."""
 
 import csv
 import hashlib
@@ -13,7 +13,6 @@ import json
 import pathlib
 import re
 import subprocess
-import zipfile
 
 import numpy as np
 import pandas as pd
@@ -643,54 +642,6 @@ def fake_mapshaper(real_run):
         return real_run(cmd, *a, **k)
 
     return run
-
-
-# ── dt/foundation/build_isj_chomoku.py ────────────────────────────────────────────────────────────────────────────────────────────────────────
-def isj_zip(p):
-    """The archive of prefecture p: 2,003 chome in prefecture 1 (two INSERT batches of 2,000 and 3), a few in prefecture 2; two block points
-    a chome, so the mean needs rounding; names with an apostrophe and a backslash; a short row and an unreadable latitude."""
-    pref = {1: "Kita-ken", 2: "Minami-ken"}[p]
-    rows = [["pref", "city", "oaza", "a", "b", "c", "d", "e", "lat", "lon"]]
-    n = 2003 if p == 1 else 4
-    for i in range(n):
-        city = ("Aoba-shi", "Naka\\ku", "Midori-shi")[i % 3]
-        oaza = (
-            f"O'{_letters(i)}"
-            if i % 7 == 0
-            else ("Back\\slash" if i == 5 else f"Oaza-{_letters(i)}")
-        )
-        for j in range(2):
-            lat = 35.0 + i * 0.0001234567 + j * 0.0000003
-            lon = 139.0 + (i % 50) * 0.0007654321 + j * 0.0000007
-            rows.append([pref, city, oaza, "", "", "", "", "", f"{lat:.9f}", f"{lon:.9f}"])
-    rows += [
-        [pref, "Aoba-shi", "Short"],
-        [pref, "Aoba-shi", "Bad", "", "", "", "", "", "x", "139.0"],
-    ]
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as z:
-        z.writestr(f"{p:02d}000-24.0a.csv", csv_text(rows).encode("cp932"))
-    return buf.getvalue()
-
-
-class IsjSession:
-    """requests.Session for the MLIT archives: prefectures 1 and 2 answer, the others fail (the script skips them)."""
-
-    def __init__(self):
-        self.headers = {}
-
-    def get(self, url, timeout=None):
-        p = int(re.search(r"/(\d\d)000-", url).group(1))
-        content = isj_zip(p) if p in (1, 2) else b"<html>not found</html>"
-        return type(
-            "Response", (), {"content": content, "status_code": 200 if p in (1, 2) else 404}
-        )()
-
-
-def isj_serve(text):
-    if text is not None and "isj_city)" in text:
-        return "2009\t3\n"
-    return ""
 
 
 # ── dt/foundation/build_mesh_grid_national.py ─────────────────────────────────────────────────────────────────────────────────────────────────

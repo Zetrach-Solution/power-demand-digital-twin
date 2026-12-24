@@ -17,7 +17,8 @@ not declare.
 2. **one task per loader**, in the order FAMILIES lists them: the loader's module as it is run by hand, with the arguments that make it write.
    Each declares its tables as Airflow asset outlets (asset_name, asset_uri) and the family's published files as its inlet (source_asset), so the
    asset graph reads source -> loader -> table -> pgdt_dbt. A green loader task records an asset event for each table it declares.
-   A landing task (`--fetch`, no outlets, no database: `jepx_land`, `egc_land`, `area_supply_land`, `fit_setsubi_land`; `flow_land`, `--land`) comes first in its family.
+   A landing task (`--fetch`, no outlets, no database: `jepx_land`, `egc_land`, `area_supply_land`, `fit_setsubi_land`, `isj_land`; `flow_land`, `--land`)
+   comes before the loader that reads its files.
 3. **Write-Audit-Publish**, in a family `wap` (flow, #1460): the loaders run with `--stage` and write the audit table (AUDIT_TABLE, their outlet; a landing has neither);
    `audit` runs dbt's tests of it, read only; `publish` (dt/ingest/flow_publish.py) alone has the family's tables as outlets, so pgdt_dbt starts
    only after a green audit and a publish that wrote a year. `audit` runs unless a loader failed, so a run whose loaders all skipped publishes
@@ -97,7 +98,9 @@ class Loader:
     replaces or adds rows to (its asset outlets; the side records metadata.raw_ingestion, source_catalog and canonical.correction_log are not
     listed), `gated` whether its write needs ALLOW_DB_WRITE=1, `minutes` its time limit. `fiscal_year`: it loads the one year
     `--fiscal-year N` names; `utilities`: the utilities it loads, named after that (its module's REGIONS). `derived`: it builds its tables from
-    what the family's other loaders wrote, not from published files, so it runs on their cadence and `due` judges only theirs (#1522)."""
+    what the family's other loaders wrote, not from published files, so it runs on their cadence and `due` judges only theirs (#1522).
+    `reference`: it loads reference data the family's tables are built with, landed with the family and on its cadence, which `due` judges
+    without it (MLIT's location reference, #2075)."""
 
     task_id: str
     run: str
@@ -108,6 +111,7 @@ class Loader:
     fiscal_year: bool = False
     utilities: tuple[str, ...] = ()
     derived: bool = False
+    reference: bool = False
 
 
 @dataclass(frozen=True)
@@ -132,9 +136,15 @@ class Family:
 
     @property
     def source_tables(self):
-        """The tables loaded from the family's published files: the ones whose catalogue cadence `due` judges (a derived table follows them)."""
+        """The tables loaded from the family's published files: the ones whose catalogue cadence `due` judges (a derived or reference table
+        follows them)."""
         return tuple(
-            dict.fromkeys(t for loader in self.loaders if not loader.derived for t in loader.writes)
+            dict.fromkeys(
+                t
+                for loader in self.loaders
+                if not (loader.derived or loader.reference)
+                for t in loader.writes
+            )
         )
 
     @property
@@ -393,6 +403,25 @@ FAMILIES = {
                     args="--load",
                     gated=True,
                     fiscal_year=True,
+                ),
+                # MLIT's location reference, the geocoder of pv_com_mesh (#2075): the edition after the newest held, 47 zips or none; no database.
+                Loader(
+                    "isj_land",
+                    "dt.ingest.isj_location_reference",
+                    30,
+                    (),
+                    args="--fetch",
+                    reference=True,
+                ),
+                # The newest edition held, a full refresh of both tables in one transaction; skipped when their comments name it already.
+                Loader(
+                    "isj",
+                    "dt.ingest.isj_location_reference",
+                    60,
+                    ("public_data.isj_chomoku", "public_data.isj_city"),
+                    args="--load",
+                    gated=True,
+                    reference=True,
                 ),
                 # The year's commercial PV cells, a partition geocoded from the facility list above (#1963): it adds a year with no rows,
                 # leaves an equal year as it is and fails on a differing one, as the msm family's pv_potential does (#1522).

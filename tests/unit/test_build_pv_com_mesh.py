@@ -105,8 +105,8 @@ def test_apply_needs_allow_db_write_and_a_check_writes_nothing(monkeypatch):
 
 
 def test_the_location_reference_tables_it_reads_are_declared_in_dbt_with_the_builders_columns_in_order():
-    """#2044: isj_chomoku and isj_city, which CHOMOKU_SQL and CITY_SQL read, are declared sources whose columns are the reader's SELECT
-    lists and the CREATE TABLE lists of dt/foundation/build_isj_chomoku.py, read as text: that script drops the tables at import."""
+    """#2044, #2075: isj_chomoku and isj_city, which CHOMOKU_SQL and CITY_SQL read, are declared sources whose columns are the reader's SELECT
+    lists and the CREATE TABLE lists of the migration that makes them, read as text."""
     import pathlib
     import re
 
@@ -120,12 +120,12 @@ def test_the_location_reference_tables_it_reads_are_declared_in_dbt_with_the_bui
         if src["name"] == "public_data"
         for t in src["tables"]
     }
-    builder = (root / "dt" / "foundation" / "build_isj_chomoku.py").read_text(encoding="utf-8")
+    migration = (root / "db" / "migrate_202612242200_isj_location_reference.sql").read_text(encoding="utf-8")
     for table, read in (("isj_chomoku", bp.CHOMOKU_SQL), ("isj_city", bp.CITY_SQL)):
         selected = (
             re.fullmatch(rf"SELECT (\S+) FROM public_data\.{table}", read).group(1).split(",")
         )
-        ddl = re.search(rf"CREATE TABLE public_data\.{table}\((.*?), PRIMARY KEY", builder).group(1)
+        ddl = re.search(rf"CREATE TABLE IF NOT EXISTS public_data\.{table} \((.*?), PRIMARY KEY", migration).group(1)
         created = [col.split()[0] for col in ddl.split(", ")]
         assert (
             [c["name"] for c in public.get(table, {}).get("columns", [])] == selected == created

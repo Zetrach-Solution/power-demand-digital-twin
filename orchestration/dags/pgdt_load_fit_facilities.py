@@ -10,6 +10,11 @@ rows (and the rows stored before the table had a year) from the year's held year
 workbooks saved in FY N+1, in one transaction. N is the year of the release event that started the run, else the Param `fiscal_year` of a
 manual run; with none the loader skips (#1418).
 
+Then the location reference, the geocoder of pv_com_mesh (#2075): dt/ingest/isj_location_reference.py --fetch (`isj_land`, no database, no
+outlets) lands MLIT's edition after the newest one held as data/isj/<edition>, 47 zips or nothing, and --load (`isj`) refreshes
+public_data.isj_chomoku and isj_city from the newest edition held, skipping when their comments name it. It is reference data, so `due`
+judges the list's cadence without it.
+
 Then pv_com_mesh: dt/foundation/build_pv_com_mesh.py --apply --fiscal-year N, the same N, geocodes that year's facilities into year N's leaf of
 public_data.pv_capacity_commercial_cells when it has no rows, leaves an equal year and fails on a differing one (#1963, #1522's rule). It is
 derived from the facility list, so `due` judges the list's cadence alone.
@@ -21,7 +26,7 @@ cadence. A manual run with a year stays the fallback.
 
 The family, its tasks and its table are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
 15:00 Tokyo time, `due` (the cadence of metadata.table_catalog, monthly here, through dt/ingest/cadence.py; a manual run always loads), then
-`fit_setsubi_land`, then the loader and pv_com_mesh, in the pool pgdt_warehouse_write and only while the database lock is FREE. Each writing task
+`fit_setsubi_land`, then the loader, `isj_land`, `isj` and pv_com_mesh, in the pool pgdt_warehouse_write and only while the database lock is FREE. Each writing task
 declares its table as an asset outlet.
 """
 
