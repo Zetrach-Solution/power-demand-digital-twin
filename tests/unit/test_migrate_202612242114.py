@@ -14,13 +14,15 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "governance"))
 import role_probes  # noqa: E402
 
+from dt.db.client import ESTIMATES_SCHEMA as S  # noqa: E402  (the estimates schema's physical name, written once)
+
 VERSION = "202612242114"
 FILE = REPO / "db" / f"migrate_{VERSION}_ingest_sequence_usage.sql"
 ROLLBACK_FILE = REPO / "db" / "rollback" / f"{VERSION}_ingest_sequence_usage_before.sql"
 SQL = FILE.read_text(encoding="utf-8")
 ROLLBACK = ROLLBACK_FILE.read_text(encoding="utf-8")
-SEQ = "lab_data.run_registration_reg_id_seq"
-SCHEMAS = "('canonical', 'lab_data', 'public_data', 'metadata', 'raw_data', 'validation')"
+SEQ = f"{S}.run_registration_reg_id_seq"
+SCHEMAS = f"('canonical', '{S}', 'public_data', 'metadata', 'raw_data', 'validation')"
 
 
 def _code(sql):
@@ -65,7 +67,7 @@ def test_it_revokes_only_sequence_usage_from_pgdt_ingest_as_the_grantor_and_gran
     assert re.findall(r"\bREVOKE\b[^;]*;", code) == ["REVOKE %s ON SEQUENCE %s FROM pgdt_ingest', g.priv, g.seq);"]
     assert "WHERE movable" in code and "EXECUTE format('SET LOCAL ROLE %I', g.grantor);" in code and "EXECUTE format('SET LOCAL ROLE %I', me);" in code
     assert not re.search(r"\bGRANT\b", code) and "CASCADE" not in code
-    for word in ("CREATE ROLE", "ALTER", "TRIGGER ", "DELETE FROM", "INSERT INTO", "UPDATE lab_data", "pgdt_platform", "pgdt_projection", "pgdt_engine",
+    for word in ("CREATE ROLE", "ALTER", "TRIGGER ", "DELETE FROM", "INSERT INTO", f"UPDATE {S}", "pgdt_platform", "pgdt_projection", "pgdt_engine",
                  "nextval", "setval", "currval"):
         assert word not in code, word
 
