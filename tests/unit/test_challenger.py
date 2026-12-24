@@ -706,10 +706,10 @@ def test_the_compare_verb_exits_as_the_gate_does(arena, promoted, ring, tmp_path
 
 
 def shadow(
-    promoted, folder, *, outputs=None, version=None, snapshot=None, areas=("TEPCO", "KANSAI"), row_run=None, long=None
+    promoted, folder, *, outputs=None, version=None, snapshot=None, areas=("TEPCO", "KANSAI"), row_run=None, long=None, year=2024
 ):
-    """A run as `estimate_run`'s record leaves it: the rows @challenger would predict (or `long`), per area under `hourly/`, and its
-    tags."""
+    """A run as `estimate_run`'s record leaves it: the rows @challenger would predict (or `long`), per area under `hourly/`, its
+    tags and its param `fiscal_year`."""
     from dt.registry import estimate_job as J
 
     version = version or promoted["challenger"]
@@ -724,6 +724,7 @@ def shadow(
                 CH.INPUT_SNAPSHOT_TAG: snapshot or CH.snapshot_digest(CH.input_hashes(promoted["second"])),
             }
         )
+        mlflow.log_param("fiscal_year", year)
         folder.mkdir(parents=True)
         for area in areas:
             rows = long[long.utility == area].assign(run_id=row_run or run.info.run_id, model_version=version)
@@ -776,6 +777,7 @@ def test_a_predicted_scoring_never_reuses_a_shadow_runs_scoring(arena, promoted,
         ({"snapshot": "0" * 64}, "input_snapshot_sha256"),
         ({"areas": ("TEPCO",)}, "no hourly file of KANSAI"),
         ({"row_run": "another"}, "run_id is not"),
+        ({"year": 2025}, "scored FY2025, the evaluation set is FY2024"),
     ],
 )
 def test_a_shadow_run_that_does_not_match_is_refused(arena, promoted, ring, tmp_path, change, match):
@@ -895,6 +897,53 @@ def test_the_shadow_task_needs_only_two_run_ids_while_champion_is_unset(bare, ba
     assert gate["champion_run_id"] == gate["baseline_run_id"] == bare["baseline"]
     assert bare_ring.get_registered_model(R.candidates(CH.NAME)).aliases == before
     assert CH.resolved(R.CHAMPION) is None
+
+
+def test_the_shadow_task_takes_the_newest_baseline_from_the_estimate_run_alone(bare, bare_ring, tmp_path, capsys):
+    """#1431: the `score` task of estimate_run passes only `--estimate-run`; the baseline is the newest pinned run."""
+    from substation_load.config import AREAS
+
+    scratch = location(tmp_path / "scratch", *outputs(1.08))
+    before = bare_ring.get_registered_model(R.candidates(CH.NAME)).aliases
+    run_id = shadow({"challenger": "1", "second": scratch}, tmp_path / "out", areas=AREAS)
+    shutil.rmtree(scratch.inputs)
+    assert CH.main(["shadow", "--estimate-run", run_id]) == 0
+    assert ": passed" in capsys.readouterr().out
+    tags = bare_ring.get_run(run_id).data.tags
+    assert tags[CH.GATE_VERDICT_TAG] == G.PASSED
+    scored = bare_ring.get_run(tags[CH.SHADOW_SCORED_TAG]).data
+    assert set(H.NAMES) <= set(scored.metrics) and scored.tags[CH.ESTIMATE_RUN_TAG] == run_id
+    gate = bare_ring.get_run(tags[R.GATE_RUN_TAG]).data.tags
+    assert gate[CH.CHAMPION_SOURCE_TAG] == CH.BASELINE_RUN and gate["baseline_run_id"] == bare["baseline"]
+    assert bare_ring.get_registered_model(R.candidates(CH.NAME)).aliases == before
+    assert CH.resolved(R.CHAMPION) is None
+
+
+def test_the_shadow_task_refuses_a_shadow_run_of_another_year(bare, bare_ring, tmp_path, capsys):
+    from substation_load.config import AREAS
+
+    scratch = location(tmp_path / "scratch", *outputs(1.08))
+    run_id = shadow({"challenger": "1", "second": scratch}, tmp_path / "out", areas=AREAS, year=2025)
+    scored, gated = len(evaluations(bare_ring)), len(gates(bare_ring))
+    assert CH.main(["shadow", "--estimate-run", run_id]) == 2
+    assert "FY2025" in capsys.readouterr().err
+    assert (len(evaluations(bare_ring)), len(gates(bare_ring))) == (scored, gated)
+    assert not {CH.SHADOW_SCORED_TAG, CH.GATE_VERDICT_TAG, R.GATE_RUN_TAG} & set(bare_ring.get_run(run_id).data.tags)
+
+
+def test_the_shadow_task_refuses_without_a_pinned_baseline(tmp_path, capsys):
+    """A store with no characterization baseline: the newest one cannot be found, so the task is refused (exit 2) and tags nothing."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("MLFLOW_DISABLE_TELEMETRY", "true")
+        with tracking(f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}") as client:
+            mlflow.set_experiment(CH.EXPERIMENT)
+            with mlflow.start_run(run_name="substation-load-challenger-shadow") as run:
+                mlflow.set_tag(CH.INPUT_SNAPSHOT_TAG, "0" * 64)
+            assert CH.main(["shadow", "--estimate-run", run.info.run_id]) == 2
+            assert "no characterization baseline run is pinned" in capsys.readouterr().err
+            assert not {CH.SHADOW_SCORED_TAG, CH.GATE_VERDICT_TAG, R.GATE_RUN_TAG} & set(
+                client.get_run(run.info.run_id).data.tags
+            )
 
 
 def test_two_run_ids_are_refused_while_champion_is_set(arena, promoted, ring, tmp_path):

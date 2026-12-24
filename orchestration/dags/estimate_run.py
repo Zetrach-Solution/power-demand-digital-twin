@@ -1,7 +1,9 @@
 """estimate_run: the one generic batch inference DAG (decision 0081 point 3). It runs a registered model version's image by digest, area by
 area, as one tracked shadow run whose output only MLflow holds (decision 0080 point 2, decision 0082 point 2, the glossary's "shadow run").
 
-A run is triggered with five Params: `model` (a key of MODELS), `alias` (`challenger` by default, or `champion`), `areas` (the areas to
+It runs after each champion estimate: its schedule is the asset `estimates.estimated_demand`, the outlet of pgdt_pipeline's `estimate`
+task (Airflow's data-aware scheduling), so the challenger shadows the champion on the champion's trigger and inputs with the Params'
+defaults; a skipped estimate emits no event. A run may also be triggered by hand with five Params: `model` (a key of MODELS), `alias` (`challenger` by default, or `champion`), `areas` (the areas to
 score, all ten by default), `kpi_run` (the evaluation run whose KPIs the run records; empty: the version's newest) and `fiscal_year` (the
 year to score; null: the newest in which every rows-required input covers every requested area, which plan resolves once and passes to every area).
 
@@ -32,9 +34,14 @@ year to score; null: the newest in which every rows-required input covers every 
    so record, and the run is never tagged complete untested. No outlets: nothing consumes a shadow run.
 6. **fail** (trigger rule one_failed, downstream of plan, score_area, check_outputs and record) and **close_skipped** (trigger rule
    all_skipped, downstream of record: an area was skipped, so nothing was tested or recorded): `estimate_job:fail_main` tags the run
-   `failed` and ends it, then the task fails. These two are the DAG's leaves, so every run that is not recorded fails the DAG run.
+   `failed` and ends it, then the task fails. These two are leaves, so every run that is not recorded fails the DAG run.
+7. **score** (after record, a leaf, not upstream of fail: fail would tag a complete shadow run failed): `dt.validate.challenger:shadow_main
+   --estimate-run <run>` scores the shadow run against the champion (the newest characterization baseline run while `@champion` is
+   unset) in one gate run and tags the shadow run `gate_verdict`, `promotion_gate_run_id` and `shadow_scored`. It exits 0 on either
+   verdict, a failed gate being a result; 99, skipped, for `alias=champion`; 2 when refused, which fails the task and the DAG run, whose
+   alert fires. Nothing is served and no alias moves.
 
-The Params reach plan only as environment variables, quoted in its command; the run id reaches record and fail only as plan's output in
+The Params reach plan only as environment variables, quoted in its command; the run id reaches record, score and fail only as plan's output in
 their environment, from which the command takes the MLflow run id (32 hex) and nothing else. The container gets its arguments as a list,
 never through a shell. One run at a time (`max_active_runs=1`): the scratch folder is the DAG's alone.
 
@@ -80,7 +87,19 @@ from pgdt_pins import task as pinned_task  # noqa: E402
 
 DAG_ID = "estimate_run"
 JOB = "dt.registry.estimate_job"
-MINUTES = {"plan": 60, "areas": 2, "score_area": 90, "check_outputs": 30, "record": 30, "fail": 10}
+MINUTES = {
+    "plan": 60,
+    "areas": 2,
+    "score_area": 90,
+    "check_outputs": 30,
+    "record": 30,
+    "score": 30,
+    "fail": 10,
+}
+# The champion's estimate, pgdt_pipeline's `estimate` task's outlet: a skipped estimate (exit 99) emits no event. Never
+# estimates.estimation_run, which publish_capture writes every day.
+CHAMPION_ESTIMATE = "estimates.estimated_demand"
+SHADOW = "dt.validate.challenger:shadow_main"
 # The output tests (dbt/models/estimate_outputs/) and elementary's own models, which hold the history its anomaly test reads.
 CHECK_OUTPUTS = "build --select tag:estimate_outputs package:elementary"
 # The registered models this DAG runs, each with its image's repository: the image is this repository at the version's digest.
@@ -181,7 +200,7 @@ with (
     DAG(
         dag_id=DAG_ID,
         description="Run a registered model version's image by digest, area by area, as one shadow run whose output only MLflow holds",
-        schedule=None,  # triggered, until its inputs are complete from the warehouse (decision 0080 point 2: then on Assets)
+        schedule=pgdt_loaders.assets(Asset, CHAMPION_ESTIMATE),  # the champion's trigger (decision 0080 point 2)
         start_date=pendulum.datetime(2026, 12, 21, tz="Asia/Tokyo"),
         catchup=False,
         max_active_runs=1,  # the scratch folder is the DAG's alone
@@ -293,11 +312,22 @@ with (
     )
     # all_success, Airflow's default: record runs only after check_outputs succeeded, never after a skip (#1389)
     record = BashOperator(**step("record", 'echo "plan printed no run id" >&2; exit 1'))
+    # a leaf, not upstream of fail: fail_main would tag a complete shadow run failed. 99 is shadow_main's skip (alias=champion).
+    score = BashOperator(
+        **{
+            **pinned_task("score", SHADOW, MINUTES["score"], env=RUN_ENV, skip=99),
+            "bash_command": in_repo(
+                f'{RUN_FROM_PLAN} || {{ echo "plan printed no run id" >&2; exit 1; }}; '
+                + call(SHADOW, '--estimate-run "$run"')
+            ),
+        }
+    )
     fail = closing("fail", "one_failed")
     # a skipped area skips check_outputs and record: this closes the run that fail, which fires on failures only, would leave open
     close_skipped = closing("close_skipped", "all_skipped")
 
     score_area >> check_outputs >> record >> close_skipped
+    record >> score
     [plan, score_area, check_outputs, record] >> fail
     # plan's OpenLineage run, the MLflow run's openlineage_run_id, names its inputs and its code version in Marquez
     enable(dag)
