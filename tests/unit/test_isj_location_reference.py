@@ -70,16 +70,26 @@ class FakeDB:
         return [self.staged or [str(len(v)) for v in self.copied.values()]]
 
 
-def test_the_swap_is_one_command_that_replaces_both_tables_and_binds_the_comments():
+def test_the_swap_is_one_command_that_replaces_both_tables_with_the_edition_bound_and_needs_no_owner():
     swap = isj.swap_sql("25.0a")
     statements = [s.strip() for s in swap.split(";")]
     assert statements[:2] == ["DELETE FROM public_data.isj_chomoku", "DELETE FROM public_data.isj_city"]
     assert [s.split(" SELECT ")[0] for s in statements[2:4]] == [
-        "INSERT INTO public_data.isj_chomoku(pref,city,oaza,lat,lon,n)", "INSERT INTO public_data.isj_city(pref,city,lat,lon,n)"]
+        "INSERT INTO public_data.isj_chomoku(pref,city,oaza,lat,lon,n,edition)", "INSERT INTO public_data.isj_city(pref,city,lat,lon,n,edition)"]
+    assert [s.endswith(f"n,'25.0a' FROM staging.{t}") for s, t in zip(statements[2:4], ("isj_chomoku", "isj_city"))] == [True, True]
     assert "%s" not in swap and "BEGIN" not in swap and "COMMIT" not in swap                     # one simple query: one implicit transaction
-    assert [s.count("edition 25.0a:") for s in statements[4:6]] == [1, 1] and all(s.startswith("COMMENT ON TABLE") for s in statements[4:6])
-    assert isj.stored_edition([isj.comment(t, "25.0a") for t in isj.TABLES]) == "25.0a"
-    assert isj.stored_edition([isj.comment(isj.TABLES[0], "25.0a"), "made by a migration"]) is None
+    # only what pgdt_ingest's grants allow (DELETE, INSERT, TRUNCATE): nothing that needs the tables' owner, such as COMMENT or ALTER
+    assert [s.split()[0] for s in statements] == ["DELETE", "DELETE", "INSERT", "INSERT", "TRUNCATE"]
+    with pytest.raises(isj.Refused):
+        isj.swap_sql("25.0a'; DROP TABLE x; --")
+
+
+def test_the_stored_edition_is_the_one_every_row_of_both_tables_holds():
+    assert isj.stored_edition(["25.0a", "25.0a"]) == "25.0a"
+    assert isj.stored_edition(["25.0a", "24.0a"]) is None                                         # the tables differ
+    assert isj.stored_edition([",25.0a", "25.0a"]) is None                                        # a row with no edition
+    assert isj.stored_edition(["24.0a,25.0a", "25.0a"]) is None                                   # two editions in one table
+    assert isj.stored_edition([None, None]) is None                                               # empty tables
 
 
 def test_the_load_copies_every_value_as_data_checks_the_counts_then_swaps():
@@ -167,9 +177,9 @@ def test_the_load_is_gated_and_skips_a_loaded_edition(folder, monkeypatch):
     import dt.db.lock
 
     monkeypatch.setattr(dt.db.lock, "acquire_for_process", lambda name: None)
-    monkeypatch.setattr(isj._db, "rows", lambda sql: [[isj.comment(t, "24.0a") for t in isj.TABLES]])
-    assert isj.run(["--load"], folder=folder) == 0 and loaded == []                               # both comments name it: skipped
-    monkeypatch.setattr(isj._db, "rows", lambda sql: [["made by a migration", ""]])
+    monkeypatch.setattr(isj._db, "rows", lambda sql: [["24.0a", "24.0a"]])
+    assert isj.run(["--load"], folder=folder) == 0 and loaded == []                               # every row holds it: skipped
+    monkeypatch.setattr(isj._db, "rows", lambda sql: [["", ""]])                                # rows loaded before the column
     assert isj.run(["--load"], folder=folder) == 0 and len(loaded) == 1
     ed, chome, city = loaded[0]
     assert ed == "24.0a" and len(chome) == 3 and ("Minami-ken", "Naka-ku", Decimal("33.000000"), Decimal("131.000000"), 1) in city

@@ -106,7 +106,7 @@ def test_apply_needs_allow_db_write_and_a_check_writes_nothing(monkeypatch):
 
 def test_the_location_reference_tables_it_reads_are_declared_in_dbt_with_the_builders_columns_in_order():
     """#2044, #2075: isj_chomoku and isj_city, which CHOMOKU_SQL and CITY_SQL read, are declared sources whose columns are the reader's SELECT
-    lists and the CREATE TABLE lists of the migration that makes them, read as text."""
+    lists, with the loader's `edition` after them, and the CREATE TABLE lists of the migration that makes them, read as text."""
     import pathlib
     import re
 
@@ -127,9 +127,10 @@ def test_the_location_reference_tables_it_reads_are_declared_in_dbt_with_the_bui
         )
         ddl = re.search(rf"CREATE TABLE IF NOT EXISTS public_data\.{table} \((.*?), PRIMARY KEY", migration).group(1)
         created = [col.split()[0] for col in ddl.split(", ")]
-        assert (
-            [c["name"] for c in public.get(table, {}).get("columns", [])] == selected == created
-        ), table
+        # `edition`, the loader's lineage column (dt/ingest/isj_location_reference.py), is declared and created but not read
+        assert [c["name"] for c in public.get(table, {}).get("columns", [])] == created, table
+        assert selected + ["edition"] == created, table
+        assert f"ALTER TABLE public_data.{table} ADD COLUMN IF NOT EXISTS edition text;" in migration, table
 
 
 def test_nothing_runs_at_import(monkeypatch):

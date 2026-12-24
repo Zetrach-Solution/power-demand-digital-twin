@@ -3,10 +3,12 @@
 --
 -- Why. The script that built them by hand, deleted with this change, dropped and created both tables when it was imported, so no migration made them and a target built from
 -- migrations had no geocoder for dt/foundation/build_pv_com_mesh.py. dt/ingest/isj_location_reference.py now loads them in pgdt_load_fit_facilities
--- (task isj): it replaces both tables' rows in one transaction and sets each table's comment to name the edition it loaded.
+-- (task isj): it replaces both tables' rows in one transaction and writes the edition it loaded into each row's column `edition`.
 --
--- What it does: CREATE TABLE IF NOT EXISTS for both, with the columns and keys the script created; on the warehouse of record they exist and keep
--- their rows. Each gets an English comment; the loader's next load replaces it with one that names the edition. The grants are those of
+-- What it does: CREATE TABLE IF NOT EXISTS for both, with the columns and keys the script created and the column `edition`; on the warehouse of
+-- record they exist and keep their rows, and gain `edition` by ADD COLUMN IF NOT EXISTS, empty until the loader's first load. Each gets an English
+-- comment, which the loader never changes. The edition is a column, not the comment: COMMENT ON TABLE needs the table's owner, and the loader
+-- holds only the grants below, so it loads whoever owns the tables (pgdt_migrator on a target built from migrations). The grants are those of
 -- public_data.fit_setsubi_pv, copied and not widened:
 --   pgdt_ingest   SELECT, INSERT, UPDATE, DELETE, TRUNCATE   (migrate_018 section 5 to pgdt_platform, moved to the layer role by migrate_078)
 --   pgdt_read     SELECT                                     (migrate_072 to pgdt_ci_ro, moved to the layer role by migrate_082)
@@ -14,7 +16,7 @@
 -- The loader copies the rows into two staging copies first (dt.db's COPY), then swaps them in with one command: staging.isj_chomoku and
 -- staging.isj_city, the same columns and no constraint, emptied after each load. pgdt_ingest gets SELECT, INSERT and TRUNCATE on them, what the
 -- loader runs, as migrate_202612161200's staging copies have; each is catalogued with usage source (dbt never reads it, so C43 leaves it out).
--- No row, other table, view or role changes.
+-- No row, other column, other table, view or role changes.
 --
 -- Needs 078 and 082 (the layer roles), the right to create in staging and, where the two tables exist, the handover: the running role acts for
 -- their owner, else it stops at its preconditions. It runs on the warehouse of record and nowhere else, as Flyway's pgdt_migrator (decision 0064).
@@ -35,7 +37,7 @@ END $$;
 
 SET LOCAL lock_timeout = '10s';
 
--- 1. the preconditions: the layer roles, and the right to grant on a table that exists
+-- 1. the preconditions: the layer roles, and the right to alter and grant on a table that exists
 DO $$
 DECLARE
   t text;
@@ -52,19 +54,23 @@ BEGIN
   FOREACH t IN ARRAY ARRAY['public_data.isj_chomoku', 'public_data.isj_city'] LOOP
     IF to_regclass(t) IS NOT NULL
        AND NOT pg_has_role(current_user, (SELECT c.relowner FROM pg_class c WHERE c.oid = to_regclass(t)), 'USAGE') THEN
-      RAISE EXCEPTION 'migrate_202612242200: the running role % does not act for the owner of %, so it cannot grant on it', current_user, t;
+      RAISE EXCEPTION 'migrate_202612242200: the running role % does not act for the owner of %, so it cannot alter or grant on it', current_user, t;
     END IF;
   END LOOP;
 END $$;
 
 -- 2. the tables, as the script made them
-CREATE TABLE IF NOT EXISTS public_data.isj_chomoku (pref text, city text, oaza text, lat double precision, lon double precision, n int, PRIMARY KEY (pref, city, oaza));
-CREATE TABLE IF NOT EXISTS public_data.isj_city (pref text, city text, lat double precision, lon double precision, n int, PRIMARY KEY (pref, city));
+CREATE TABLE IF NOT EXISTS public_data.isj_chomoku (pref text, city text, oaza text, lat double precision, lon double precision, n int, edition text, PRIMARY KEY (pref, city, oaza));
+CREATE TABLE IF NOT EXISTS public_data.isj_city (pref text, city text, lat double precision, lon double precision, n int, edition text, PRIMARY KEY (pref, city));
+ALTER TABLE public_data.isj_chomoku ADD COLUMN IF NOT EXISTS edition text;
+ALTER TABLE public_data.isj_city ADD COLUMN IF NOT EXISTS edition text;
 
 COMMENT ON TABLE public_data.isj_chomoku IS
- 'MLIT location reference information: one representative point per chome or oaza, the mean of its block points. Made by migrate_202612242200; dt/ingest/isj_location_reference.py --load names the edition here.';
+ 'MLIT location reference information: one representative point per chome or oaza, the mean of its block points. Made by migrate_202612242200; loaded by dt/ingest/isj_location_reference.py --load.';
 COMMENT ON TABLE public_data.isj_city IS
- 'MLIT location reference information: one representative point per municipality, the mean of its block points (the geocoder''s fallback). Made by migrate_202612242200; dt/ingest/isj_location_reference.py --load names the edition here.';
+ 'MLIT location reference information: one representative point per municipality, the mean of its block points (the geocoder''s fallback). Made by migrate_202612242200; loaded by dt/ingest/isj_location_reference.py --load.';
+COMMENT ON COLUMN public_data.isj_chomoku.edition IS 'The location reference edition the row was loaded from (<yy>.0a); empty for a row loaded before migrate_202612242200.';
+COMMENT ON COLUMN public_data.isj_city.edition IS 'The location reference edition the row was loaded from (<yy>.0a); empty for a row loaded before migrate_202612242200.';
 
 CREATE TABLE staging.isj_chomoku (pref text, city text, oaza text, lat double precision, lon double precision, n int);
 CREATE TABLE staging.isj_city (pref text, city text, lat double precision, lon double precision, n int);
@@ -106,6 +112,14 @@ BEGIN
    WHERE NOT has_table_privilege(r, t, p);
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'migrate_202612242200: a grant is missing: %', bad;
+  END IF;
+  -- the loader writes the edition with these grants alone, so both tables hold the text column it writes
+  SELECT string_agg(t, ', ') INTO bad
+    FROM unnest(ARRAY['isj_chomoku', 'isj_city']) t
+   WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns c
+                      WHERE c.table_schema = 'public_data' AND c.table_name = t AND c.column_name = 'edition' AND c.data_type = 'text');
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'migrate_202612242200: public_data.% has no text column edition', bad;
   END IF;
   -- each staging copy: exactly pgdt_ingest's SELECT, INSERT and TRUNCATE beside its owner (PUBLIC is grantee 0)
   SELECT string_agg(c.oid::regclass::text || ' ' || coalesce(nullif(a.grantee, 0)::regrole::text, 'PUBLIC') || ':' || a.privilege_type, ', ') INTO bad

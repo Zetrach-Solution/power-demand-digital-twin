@@ -17,11 +17,12 @@ Parsing, each prefecture's CSV (cp932): columns 0 prefecture, 1 municipality, 2 
 an unreadable coordinate or a point outside 20 < lat < 46 and 122 < lon < 154 is left out. A chome's point is the mean of its block points, a
 municipality's the mean of all its block points, each rounded to six decimals, with the count n of the points averaged.
 
-Check mode is the default: it parses the newest edition held, prints the counts and the edition the tables' comments name, and writes nothing.
+Check mode is the default: it parses the newest edition held, prints the counts and the edition the tables' rows hold, and writes nothing.
 `--load` writes, and is refused without ALLOW_DB_WRITE=1: the rows go by COPY into the staging copies staging.isj_chomoku and staging.isj_city,
-their counts are checked against the parse, and then one command (`swap_sql`), one transaction, deletes both tables' rows, inserts the staged ones
-and sets both comments, bound, to name the edition. It skips when both comments already name the newest edition held. `main` is the entry point
-the DAG's tasks call; there is no script guard.
+their counts are checked against the parse, and then one command (`swap_sql`), one transaction, deletes both tables' rows and inserts the staged
+ones, each with the edition, bound, in its column `edition`. It skips when every row of both tables already holds the newest edition held. The
+edition is a column and not the tables' comment because COMMENT ON TABLE needs the table's owner: the loader holds only pgdt_ingest's grants
+(migrate_202612242200), whoever owns the tables. `main` is the entry point the DAG's tasks call; there is no script guard.
 """
 
 import argparse
@@ -51,7 +52,7 @@ RETRIEVAL = "retrieval.json"
 FETCH_METHOD = "isj_location_reference --fetch"
 TABLES = ("public_data.isj_chomoku", "public_data.isj_city")
 # The staging copies the rows are copied into (COPY data, never SQL text), then the swap: one command, so one transaction (dt.db.execute sends
-# it as one simple query) that deletes both tables' rows, inserts the staged ones and sets both comments, each comment a bound value.
+# it as one simple query) that deletes both tables' rows and inserts the staged ones, the edition a bound value in each row's column `edition`.
 STAGED = (
     "staging.isj_chomoku(pref,city,oaza,lat,lon,n)",
     "staging.isj_city(pref,city,lat,lon,n)",
@@ -62,19 +63,14 @@ STAGED_SQL = (
 )
 SWAP_SQL = (
     "DELETE FROM public_data.isj_chomoku; DELETE FROM public_data.isj_city; "
-    "INSERT INTO public_data.isj_chomoku(pref,city,oaza,lat,lon,n) SELECT pref,city,oaza,lat,lon,n FROM staging.isj_chomoku; "
-    "INSERT INTO public_data.isj_city(pref,city,lat,lon,n) SELECT pref,city,lat,lon,n FROM staging.isj_city; "
-    "COMMENT ON TABLE public_data.isj_chomoku IS %s; COMMENT ON TABLE public_data.isj_city IS %s; "
+    "INSERT INTO public_data.isj_chomoku(pref,city,oaza,lat,lon,n,edition) SELECT pref,city,oaza,lat,lon,n,%s FROM staging.isj_chomoku; "
+    "INSERT INTO public_data.isj_city(pref,city,lat,lon,n,edition) SELECT pref,city,lat,lon,n,%s FROM staging.isj_city; "
     "TRUNCATE staging.isj_chomoku, staging.isj_city"
 )
-WHAT = {
-    "public_data.isj_chomoku": "one representative point per chome or oaza, the mean of its block points",
-    "public_data.isj_city": "one representative point per municipality, the mean of its block points",
-}
-NAMED = re.compile(r"edition (\d{2}\.0a)\b")
+# Each table's distinct editions, joined by commas: a row with no edition adds the empty one, and an empty table gives NULL.
 STORED_SQL = (
-    "SELECT coalesce(obj_description('public_data.isj_chomoku'::regclass, 'pg_class'), ''), "
-    "coalesce(obj_description('public_data.isj_city'::regclass, 'pg_class'), '')"
+    "SELECT (SELECT string_agg(DISTINCT coalesce(edition, ''), ',') FROM public_data.isj_chomoku), "
+    "(SELECT string_agg(DISTINCT coalesce(edition, ''), ',') FROM public_data.isj_city)"
 )
 
 
@@ -162,22 +158,17 @@ def read_edition(where: pathlib.Path, ed: str) -> tuple[list[tuple], list[tuple]
     return chome, city
 
 
-def comment(table: str, ed: str) -> str:
-    return (
-        f"MLIT location reference information, edition {ed}: {WHAT[table]}. "
-        "Loaded by dt/ingest/isj_location_reference.py (pgdt_load_fit_facilities, task isj)."
-    )
-
-
-def stored_edition(comments) -> str | None:
-    """The edition both tables' comments name, or None when either names none or they differ."""
-    named = {m.group(1) if (m := NAMED.search(c or "")) else None for c in comments}
+def stored_edition(found) -> str | None:
+    """The one edition every row of both tables holds (STORED_SQL's two values), or None when a table is empty, a row holds none, or the
+    tables' editions differ."""
+    named = {e if e and EDITION.fullmatch(e) else None for e in found}
     return named.pop() if len(named) == 1 else None
 
 
 def swap_sql(ed: str) -> str:
-    """The swap, the one command that changes the two tables: one transaction, both comments bound."""
-    return _db.bind(SWAP_SQL, [comment(t, ed) for t in TABLES])
+    """The swap, the one command that changes the two tables: one transaction, the edition bound into both tables' rows."""
+    _year(ed)
+    return _db.bind(SWAP_SQL, [ed, ed])
 
 
 def load(ed: str, chome: list[tuple], city: list[tuple], db=_db) -> None:

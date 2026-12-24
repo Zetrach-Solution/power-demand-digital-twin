@@ -1,4 +1,5 @@
--- Reversal of migrate_202612242200: the grants it made on public_data.isj_chomoku and public_data.isj_city are revoked, the two staging copies and
+-- Reversal of migrate_202612242200: the grants it made on public_data.isj_chomoku and public_data.isj_city are revoked, the column edition it added
+-- to both is dropped, the two staging copies and
 -- their catalogue rows go (they hold nothing between loads), and Flyway's history row goes.
 --
 -- What it does: revokes from pgdt_ingest the writes the migration granted. SELECT stays with pgdt_ingest and pgdt_read: public_data's default
@@ -23,6 +24,8 @@ END $$;
 SET LOCAL lock_timeout = '10s';
 
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public_data.isj_chomoku, public_data.isj_city FROM pgdt_ingest;
+ALTER TABLE public_data.isj_chomoku DROP COLUMN IF EXISTS edition;
+ALTER TABLE public_data.isj_city DROP COLUMN IF EXISTS edition;
 DROP TABLE staging.isj_chomoku, staging.isj_city;
 DELETE FROM metadata.table_catalog
  WHERE source = 'migrate_202612242200' AND schema_name = 'staging' AND table_name IN ('isj_chomoku', 'isj_city');

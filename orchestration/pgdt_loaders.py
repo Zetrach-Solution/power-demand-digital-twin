@@ -413,7 +413,7 @@ FAMILIES = {
                     args="--fetch",
                     reference=True,
                 ),
-                # The newest edition held, a full refresh of both tables in one transaction; skipped when their comments name it already.
+                # The newest edition held, a full refresh of both tables in one transaction; skipped when their rows hold it already.
                 Loader(
                     "isj",
                     "dt.ingest.isj_location_reference:main",

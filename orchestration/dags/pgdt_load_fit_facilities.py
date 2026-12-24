@@ -12,8 +12,8 @@ manual run; with none the loader skips (#1418).
 
 Then the location reference, the geocoder of pv_com_mesh (#2075): dt/ingest/isj_location_reference.py's main with --fetch (`isj_land`, no
 database, no outlets) lands MLIT's edition after the newest one held as data/isj/<edition>, 47 zips or nothing, and with --load (`isj`)
-refreshes public_data.isj_chomoku and isj_city from the newest edition held, through their staging copies and one swap, skipping when their
-comments name it. It is reference data, so `due`
+refreshes public_data.isj_chomoku and isj_city from the newest edition held, through their staging copies and one swap, skipping when every
+row's column edition holds it. It is reference data, so `due`
 judges the list's cadence without it.
 
 Then pv_com_mesh: dt/foundation/build_pv_com_mesh.py --apply --fiscal-year N, the same N, geocodes that year's facilities into year N's leaf of
