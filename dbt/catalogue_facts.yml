@@ -250,3 +250,54 @@ identity_provider:
   admin_events:
     userId: pseudonymous_id
     ipAddress: network_identifier
+
+# The retention schedule's records that no declared table's `retention` meta enforces (#1974, the project lead's rulings of 2026-12-24 on #1314
+# and on #1988), for docs/security/retention_schedule.md, after the declared tables whose meta carries a period. Each entry: its store and record,
+# the period the ruling sets, what starts it, its legal basis, and `enforced_by: null` with the follow-up that will enforce it. A member's saved
+# runs and account are kept until members exist (the ruling on #1988): nothing erases or anonymises them. `realm` names a period the realm
+# file configures (login or admin, as identity_provider reads it): the schedule shows it beside the ruled one, read from the realm, never typed here.
+retention_schedule:
+  - store: "pgdt_pub"
+    record: "scenario.scenario_run"
+    period: "kept; event-based erasure when members exist (ruling 2026-12-24)"
+    trigger: "a member's erasure event, once members exist"
+    basis: "The project lead's ruling of 2026-12-24 on #1988: member accounts and saved what-if runs are out of scope until members exist (APPI Article 22)"
+    enforced_by: null
+    follow_up: "(f) event-based erasure of a member's saved runs, built when members exist; until then nothing erases or anonymises them"
+  - store: "identity provider (conf/gateway/realm-pgdt.json)"
+    record: "users (username, email, first and last name) and their Organization memberships"
+    period: "kept; event-based erasure when members exist (ruling 2026-12-24)"
+    trigger: "a member's erasure event, once members exist"
+    basis: "The project lead's ruling of 2026-12-24 on #1988: member accounts and saved what-if runs are out of scope until members exist (APPI Article 22)"
+    enforced_by: null
+    follow_up: "(b) event-based erasure of a member's account and Organization memberships, built when members exist"
+  - store: "identity provider (conf/gateway/realm-pgdt.json)"
+    record: "login events"
+    realm: login
+    period: "365 days, the latest 90 days directly queryable"
+    trigger: "the event's age"
+    basis: "The project lead's ruling of 2026-12-24 on #1314 (PCI DSS 10.5.1; ISO/IEC 27001:2022 A.8.10)"
+    enforced_by: null
+    follow_up: "(a) the realm sets eventsExpiration and adminEventsExpiration to 31536000 seconds (conf/gateway/**)"
+  - store: "identity provider (conf/gateway/realm-pgdt.json)"
+    record: "admin events"
+    realm: admin
+    period: "365 days, the latest 90 days directly queryable"
+    trigger: "the event's age"
+    basis: "The project lead's ruling of 2026-12-24 on #1314 (PCI DSS 10.5.1; ISO/IEC 27001:2022 A.8.10)"
+    enforced_by: null
+    follow_up: "(a) the realm sets eventsExpiration and adminEventsExpiration to 31536000 seconds (conf/gateway/**)"
+  - store: "the API's export audit file (PGDT_AUDIT_PATH, the volume pgdt-prd-audit on pgdt-prd)"
+    record: "one line per export"
+    period: "365 days"
+    trigger: "the line's age"
+    basis: "The project lead's ruling of 2026-12-24 on #1314 (PCI DSS 10.5.1; ISO/IEC 27001:2022 A.8.10)"
+    enforced_by: null
+    follow_up: "(c) a timer of conf/deploy/systemd/prd prunes the file's lines older than 365 days"
+  - store: "backup copies of pgdt_pub (the encrypted archives and the restic snapshots)"
+    record: "every row of the backed-up schemas, as it was when the copy was taken"
+    period: "the copies' own retention rule (db/pub/archive_pub.py, restic's forget policy)"
+    trigger: "the copy's age"
+    basis: "Decision 0054 (the encrypted backup archives); decision 0055 (a deletion the rule selects needs no per-run approval)"
+    enforced_by: null
+    follow_up: "(e) the Lead rules whether a copy may hold a row past its period until the copy expires, and whether a restore re-runs dt/publish/retention.py before it serves"

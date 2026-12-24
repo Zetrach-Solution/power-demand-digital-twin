@@ -217,8 +217,9 @@ def test_the_audit_table_of_staged_flow_years_is_an_internal_input_never_a_catal
     (src,) = [s for s in inputs if any(t["name"] == "flow_measured_audit" for t in s.get("tables") or [])]
     assert src["name"] == "public_data_audit" and src["schema"] == "public_data" and not cf.catalogue_only(src, src["tables"][0])
     assert "inventory" not in src["tables"][0]["config"]["meta"] and "public_data.flow_measured_audit" not in {r for r, _ in cf.inventory()}
+    export = re.compile(r"audit_scorecard|export audit file|pgdt_audit_path|pgdt-prd-audit")      # the API's export file, a store of the retention schedule (#1974)
     for path in (cf.REGISTER, cf.SOURCES, cf.DOCS):
-        assert "audit" not in path.read_text(encoding="utf-8").lower().replace("audit_scorecard", ""), path.name
+        assert "audit" not in export.sub("", path.read_text(encoding="utf-8").lower()), path.name
 
 
 KEYS_COPY = REPO / "docs" / "product" / "copy" / "data-platform.md"
@@ -604,6 +605,57 @@ def test_the_personal_data_inventory_has_one_line_per_classified_column_with_the
     assert writes[("scenario.scenario_run", "subject")] == ["SCENARIO_INSERT"] and writes[("metadata.access_log", "subject")] == ["INSERT_LOG"]
     assert writes[("scenario.scenario_run", "display_name")] == ["SCENARIO_RENAME"]
     assert "| pgdt_pub | scenario.scenario_run | display_name | member_text | none configured | dt/api/store.py SCENARIO_RENAME |" in lines
+    assert "| pgdt_pub | metadata.access_log | subject | pseudonymous_id | 365 days (dt/publish/retention.py) | dt/api/store.py INSERT_LOG |" in lines   # #1974
+
+
+# ---- the retention schedule (#1974): docs/security/retention_schedule.md, one row per store that holds a member's data -------------------------
+
+def test_every_table_with_a_personal_field_has_a_schedule_row_and_every_row_with_a_period_has_a_basis(reg_fresh):
+    reg, _ = reg_fresh
+    rows = cf.retention_schedule(reg)
+    assert {rel for rel, _, _ in cf.personal_data()} <= {r[1] for r in rows if r[0] == "pgdt_pub"}
+    for row in rows:
+        assert len(row) == 6 and all(isinstance(c, str) and c.strip() for c in row), row
+        assert row[2].strip() and row[4].strip(), row                                                  # a period, and the basis it rests on
+    kept = cf.table_retention()
+    log = kept["metadata.access_log"]
+    assert log["period_days"] == 365 and log["enforced_by"] == "dt/publish/retention.py" and log["rule"] == "age"
+    # a member's saved runs: kept until members exist (the ruling of 2026-12-24 on #1988), so no code anonymises them and the register names the follow-up
+    assert kept["scenario.scenario_run"] == {"period_days": None, "enforced_by": None}
+    (runs,) = [r for r in rows if r[1] == "scenario.scenario_run"]
+    assert runs[0] == "pgdt_pub" and runs[5].startswith("none yet: (f)") and runs[2] == "kept; event-based erasure when members exist (ruling 2026-12-24)"
+    (users,) = [r for r in rows if r[1].startswith("users ")]
+    assert users[2] == runs[2]
+
+
+def test_the_schedule_lists_every_store_of_the_census_with_its_follow_up_and_the_realm_periods_read_from_the_realm(reg_fresh):
+    reg, _ = reg_fresh
+    rows = cf.retention_schedule(reg)
+    records = {r[1]: r for r in rows}
+    for record in ("scenario.scenario_run", "users (username, email, first and last name) and their Organization memberships", "login events", "admin events",
+                   "one line per export", "every row of the backed-up schemas, as it was when the copy was taken"):
+        assert records[record][5].startswith("none yet: ("), record                                     # enforced by nothing yet, and its follow-up named
+    realm = cf.identity_provider(reg)
+    assert records["login events"][2].endswith(f"(the realm: {realm['login']})") and realm["login"] == f"{_realm()['eventsExpiration'] / 86400:g} days"
+    assert records["admin events"][2].endswith("(the realm: none configured)")
+    assert "90 days" not in cf.REGISTER.read_text(encoding="utf-8").split("retention_schedule:")[1].replace("the latest 90 days", "")   # never typed
+    assert {f["follow_up"][:3] for f in reg["retention_schedule"]} == {"(a)", "(b)", "(c)", "(e)", "(f)"}
+
+
+def test_the_schedule_file_is_what_the_register_produces_and_the_check_bites_a_stale_or_unmarked_file(reg_fresh, tmp_path, monkeypatch, capsys):
+    reg, _ = reg_fresh
+    text = cf.SCHEDULE.read_text(encoding="utf-8")
+    assert cf.schedule_text(text, reg) == text, "run dbt/catalogue_facts.py --write"
+    planted = tmp_path / "retention_schedule.md"
+    monkeypatch.setattr(cf, "SCHEDULE", planted)
+    planted.write_text(text.replace("365 days", "730 days", 1), encoding="utf-8")
+    assert cf.main(["--check"]) == 1 and "retention_schedule.md is not what" in capsys.readouterr().err
+    with pytest.raises(SystemExit, match="needs one"):
+        cf.schedule_text(text.replace(cf.SCHEDULE_END, ""), reg)
+    no_basis = {"metadata.access_log": {"period_days": 365, "enforced_by": "dt/publish/retention.py", "rule": "age"}}
+    monkeypatch.setattr(cf, "table_retention", lambda: no_basis)
+    with pytest.raises(ValueError, match="needs a rule"):
+        cf.retention_schedule(reg)
 
 
 def _inventory_lines(reg, fresh):

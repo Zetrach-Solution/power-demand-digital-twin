@@ -756,7 +756,7 @@ tests:
               summary: "the metrics store has seen no heartbeat of Airflow's scheduler for 15 minutes: the scheduler is stopped or sends no StatsD"
               runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtairflowmetricsunseen"
 
-  # #1668 PgdtAirflowDagImportErrors. The DAG bag holds the declared 25 until a file fails to import at 21m and the bag drops to 24: the import
+  # #1668 PgdtAirflowDagImportErrors. The DAG bag holds the declared 26 until a file fails to import at 21m and the bag drops to 25: the import
   # error is quiet at 35m, still pending, and fires at 36m; the out-of-sync bag it explains stays quiet (one cause, one issue).
   - interval: 1m
     input_series:
@@ -765,13 +765,13 @@ tests:
       - series: 'airflow_dag_processing_import_errors{job="airflow", instance="127.0.0.1:19102"}'
         values: '0x20 1x100'
       - series: 'airflow_dagbag_size{job="airflow", instance="127.0.0.1:19102"}'
-        values: '25x20 24x100'
+        values: '26x20 25x100'
     promql_expr_test:
       - expr: 'pgdt:airflow_dags_declared:count'
         eval_time: 1m
         exp_samples:
           - labels: 'pgdt:airflow_dags_declared:count'
-            value: 25
+            value: 26
     alert_rule_test:
       - eval_time: 35m
         alertname: PgdtAirflowDagImportErrors
@@ -787,7 +787,7 @@ tests:
         alertname: PgdtAirflowDagsOutOfSync
         exp_alerts: []
 
-  # #1668 PgdtAirflowDagsOutOfSync. No import error, and the bag holds 23 DAGs, not the declared 25: quiet at 29m, firing at 30m; the
+  # #1668 PgdtAirflowDagsOutOfSync. No import error, and the bag holds 23 DAGs, not the declared 26: quiet at 29m, firing at 30m; the
   # heartbeat goes flat at 60m, and once it is unseen (76m) the bag is no longer judged: quiet at 90m. No import error fires throughout.
   - interval: 1m
     input_series:

@@ -4866,6 +4866,23 @@ refuses, before it writes, a missing or malformed definition, a roster the rule 
 a map scale the rule refuses. The lake is the one store of the result: dbt's step 6 of the publication build serves it into `pub.station_headroom`,
 `pub.headroom_load`, `pub.headroom_flags` and the map's two build definitions ("Building pub.key_number, ... with dbt", #1671).
 
+### Record retention (pub_retention, migrate_pub_202612242100)
+
+The daily DAG `pgdt_record_retention` (04:20 Asia/Tokyo, outside the warehouse writers' pool) enforces the project lead's ruling of 2026-12-24 on #1314
+for the publication database's access log. Its one task, `pub_retention` (`dt.publish.retention.main`), runs as the login `pub_retention`,
+which may read only the log's `entry_id` and `at` and delete its rows, nothing else (`db/pub/grants.yml`). It deletes the log's rows older
+than the cutoff, in batches of at most 5,000 rows that each commit on their own. The period comes from the table's `retention` meta in
+`dbt/models/published/metadata.yml`, and the cutoff is the database's `now()`, read once. The task logs one line
+(`retention store=... rule=... cutoff=... rows=... batches=...`), and a second run touches nothing. A member's saved scenario runs are not touched:
+the project lead's ruling of 2026-12-24 on #1988 keeps them and member accounts until members exist, then erases them on an event.
+`docs/security/retention_schedule.md` lists what the rest of the ruling still needs.
+
+The Lead's host steps, after the migration: set the role's password over stdin (`ALTER ROLE pub_retention PASSWORD ...`) until the
+machine-login step makes it. Then write its DSN, with no password (the password goes in the Airflow account's pgpass file), as the first line of
+a file outside every repository, mode 600, on `pgdt-svc`. Name that file in the host setting `PGDT_PUB_RETENTION_DSN_FILE`
+(`conf/deploy/host.env.template`). With the setting unset, the task fails and names it. pgdt_pub's `pg_hba.conf` is the image's own and admits
+a new login role over TCP with a password, as it does `pub_scenario_runner`.
+
 ## Things that cost someone an afternoon
 
 - A single non-TEPCO area cannot be estimated alone. TEPCO is the calibration

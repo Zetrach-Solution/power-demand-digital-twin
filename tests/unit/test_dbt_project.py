@@ -802,15 +802,16 @@ def test_every_personal_data_class_is_in_the_one_vocabulary_and_every_column_of_
 
 def test_every_member_table_states_its_retention_as_configured_and_a_period_names_the_tracked_file_that_deletes_its_rows():
     """Retention as configured (#1802): each member table's config.meta.retention is {period_days, enforced_by}, both null where no code deletes
-    its rows, or a whole number of days and a repository file whose text names the table. A period is recorded, never chosen here."""
+    its rows, or a whole number of days and a repository file whose text names the table, with the rule it enforces and the ruling's basis
+    (#1974). A period is recorded, never chosen here."""
     member = {rel: t for f, rel, t, is_model, _ in _declared_tables() if f == "metadata.yml" and not is_model and rel in MEMBER_TABLES}
     assert set(member) == set(MEMBER_TABLES)
     for rel, t in member.items():
         r = t["config"]["meta"]["retention"]
-        assert set(r) == {"period_days", "enforced_by"}, rel
         if r["period_days"] is None:
-            assert r["enforced_by"] is None, rel
+            assert r == {"period_days": None, "enforced_by": None}, rel
         else:
+            assert set(r) == {"period_days", "enforced_by", "rule", "basis"} and r["rule"] == "age" and r["basis"].strip(), rel
             assert isinstance(r["period_days"], int) and r["period_days"] > 0 and (REPO / r["enforced_by"]).is_file(), rel
             assert rel in (REPO / r["enforced_by"]).read_text(encoding="utf-8"), rel
 

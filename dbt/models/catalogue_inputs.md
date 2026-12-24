@@ -357,8 +357,8 @@
 
 | Store | Table or record | Field | Class | Retention as configured | Written by |
 |---|---|---|---|---|---|
-| pgdt_pub | metadata.access_log | path | member_text | none configured | dt/api/store.py INSERT_LOG |
-| pgdt_pub | metadata.access_log | subject | pseudonymous_id | none configured | dt/api/store.py INSERT_LOG |
+| pgdt_pub | metadata.access_log | path | member_text | 365 days (dt/publish/retention.py) | dt/api/store.py INSERT_LOG |
+| pgdt_pub | metadata.access_log | subject | pseudonymous_id | 365 days (dt/publish/retention.py) | dt/api/store.py INSERT_LOG |
 | pgdt_pub | scenario.scenario_run | spec_json | member_text | none configured | dt/api/store.py SCENARIO_INSERT |
 | pgdt_pub | scenario.scenario_run | subject | pseudonymous_id | none configured | dt/api/store.py SCENARIO_INSERT |
 | pgdt_pub | scenario.scenario_run | display_name | member_text | none configured | dt/api/store.py SCENARIO_RENAME |

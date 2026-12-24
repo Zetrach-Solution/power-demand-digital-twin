@@ -329,6 +329,7 @@ groups:
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(111600), labels: {dag_id: pgdt_pipeline}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_release_check}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_partition_maintenance}}
+      - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_record_retention}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(93600), labels: {dag_id: pgdt_load_area_supply}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(100800), labels: {dag_id: pgdt_load_econ_census}}
       - {record: "pgdt:airflow_dag_success_window:seconds", expr: vector(90000), labels: {dag_id: pgdt_load_egc}}
@@ -350,7 +351,7 @@ groups:
       - {record: "pgdt:airflow_dag_triggered:info", expr: vector(1), labels: {dag_id: pgdt_dbt}}
       - {record: "pgdt:airflow_dag_triggered:info", expr: vector(1), labels: {dag_id: scenario_run}}
       # #1668: the DAG ids git declares, one per file of orchestration/dags/ (one bundle, examples off); the test derives it from the files.
-      - {record: "pgdt:airflow_dags_declared:count", expr: vector(25)}
+      - {record: "pgdt:airflow_dags_declared:count", expr: vector(26)}
       - alert: PgdtAirflowMetricsUnseen
         expr: |
           (
