@@ -34,6 +34,8 @@ docs/security/retention_schedule.md has one marked block (#1974): the retention 
 the tables' `retention` meta and the register's `retention_schedule`, with the realm's two periods read from the realm.
 docs/security/log_inventory.md has one of the same kind (#2097): the log inventory, one row per log sink of the register's `log_inventory`.
 docs/security/authorisation_matrix.md has one (#2111): the authorisation matrix, one row per route family of the register's `authorisation_matrix`.
+docs/security/session_inventory.md has one (#2134): the session inventory, one row per session holder of the register's `session_inventory`, its
+periods read from the realm and the modules' constants, its concurrent-session cell from the realm's authentication flows.
 """
 import argparse
 import ast
@@ -672,6 +674,83 @@ def matrix_text(text, reg):
     return _marked(text, AUTH_MATRIX.name, AUTH_BEGIN, AUTH_END, matrix_block(reg))
 
 
+SESSIONS = REPO / "docs" / "security" / "session_inventory.md"
+SESSIONS_BEGIN = "<!-- session-inventory:begin: written by dbt/catalogue_facts.py --write; do not edit by hand -->"
+SESSIONS_END = "<!-- session-inventory:end -->"
+SESSION_LIMITER = "user-session-limits"  # Keycloak's provider id of the user session count limiter
+NO_SESSION_LIMIT = "no limit configured: each sign-in opens its own session; signing out ends that session (back-channel logout by sid or sub)"
+NIST_LINE = "NIST SP 800-63B comparison (V7.1.1): not assessed here: the self-assessment (#1454) records it."
+
+
+def _period(seconds):
+    """Seconds as whole hours, else whole minutes, else seconds."""
+    s = int(seconds)
+    n, unit = (s // 3600, "hour") if s and s % 3600 == 0 else (s // 60, "minute") if s and s % 60 == 0 else (s, "second")
+    return f"{n} {unit}" + ("" if n == 1 else "s")
+
+
+def _module_constant(ref):
+    """The value of `<path>:<NAME>`: a Python module-level constant read with ast, or a TypeScript `export const NAME = <integer>;` line."""
+    path, name = ref.split(":")
+    if path.endswith(".ts"):
+        m = re.search(rf"^export const {re.escape(name)} = (\d+);", (REPO / path).read_text(encoding="utf-8"), re.M)
+        if not m:
+            raise ValueError(f"{ref}: no exported integer constant of that name")
+        return int(m[1])
+    return ast.literal_eval(_constant_node(path, name))
+
+
+def session_limits(realm):
+    """The concurrent-session cell from the realm's authenticationFlows: each enabled user session count limiter with its configured limits."""
+    configs = {c.get("alias"): c.get("config") or {} for c in realm.get("authenticatorConfig", [])}
+    out = []
+    for flow in realm.get("authenticationFlows", []):
+        for e in flow.get("authenticationExecutions", []):
+            if e.get("authenticator") == SESSION_LIMITER and e.get("requirement") != "DISABLED":
+                c = configs.get(e.get("authenticatorConfig"), {})
+                out.append(f"at most {c.get('userRealmLimit', 'not set')} per account in the realm and {c.get('userClientLimit', 'not set')} per client "
+                           f"(Keycloak's user session count limiter, flow {flow.get('alias')}); at the limit: {c.get('behavior', 'not set')}")
+    return "; ".join(out) or NO_SESSION_LIMIT
+
+
+def _session_fact(v, realm):
+    """A session cell from the register: text as written, `{realm: key}` that realm period, `{constant: ref}` a constant period, `{count: ref}` a number."""
+    if isinstance(v, list):
+        return " ".join(_session_fact(x, realm) for x in v).replace(" ;", ";")
+    if isinstance(v, dict) and "realm" in v:
+        return f"{_period(realm[v['realm']])} (the realm's {v['realm']})"
+    if isinstance(v, dict) and "constant" in v:
+        return f"{_period(_module_constant(v['constant']))} ({v['constant'].replace(':', ' ')})"
+    if isinstance(v, dict) and "count" in v:
+        return f"{_module_constant(v['count'])} ({v['count'].replace(':', ' ')})"
+    return v
+
+
+def session_inventory(reg):
+    """[(layer, session, created by, inactivity timeout, maximum lifetime, concurrent sessions, ended by, re-authentication, set by)] of each entry
+    of the register's `session_inventory` (#2134), every period read from the realm or a module constant."""
+    realm = json.loads((REPO / reg["identity_provider"]["realm"]).read_text(encoding="utf-8"))
+    rows = []
+    for e in reg["session_inventory"]:
+        concurrent = session_limits(realm) if e["concurrent"] == "realm" else _session_fact(e["concurrent"], realm)
+        rows.append((e["layer"], e["holder"], e["created_by"], _session_fact(e["idle"], realm), _session_fact(e["lifetime"], realm), concurrent,
+                     e["ended_by"], e["reauthentication"], e["set_by"]))
+    return rows
+
+
+def session_block(reg):
+    """The lines between the session inventory's markers: the table, then the line on NIST SP 800-63B."""
+    lines = ["| Layer | Session | Created by | Inactivity timeout | Maximum lifetime | Concurrent sessions | Ended by | Re-authentication | Set by |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    lines += ["| " + " | ".join(_cell(c) for c in row) + " |" for row in session_inventory(reg)]
+    return lines + ["", NIST_LINE]
+
+
+def session_text(text, reg):
+    """docs/security/session_inventory.md's `text` with the lines between its markers rewritten; refused when a marker is missing."""
+    return _marked(text, SESSIONS.name, SESSIONS_BEGIN, SESSIONS_END, session_block(reg))
+
+
 def docs_text(reg, fresh):
     """dbt/models/catalogue_inputs.md: one doc block per declared table, in the register's order, then the source inventory and the personal-data inventory."""
     out = ["<!-- Written by dbt/catalogue_facts.py from dbt/catalogue_facts.yml, the source inventory's rows and the columns' personal-data classes. "
@@ -757,12 +836,15 @@ def main(argv=None):
     logs = log_text(logs_old, reg)
     matrix_old = AUTH_MATRIX.read_text(encoding="utf-8")
     matrix = matrix_text(matrix_old, reg)
+    sessions_old = SESSIONS.read_text(encoding="utf-8")
+    sessions = session_text(sessions_old, reg)
     if a.write:
         SOURCES.write_text(new, encoding="utf-8", newline="\n")
         DOCS.write_text(docs, encoding="utf-8", newline="\n")
         SCHEDULE.write_text(schedule, encoding="utf-8", newline="\n")
         LOG_INVENTORY.write_text(logs, encoding="utf-8", newline="\n")
         AUTH_MATRIX.write_text(matrix, encoding="utf-8", newline="\n")
+        SESSIONS.write_text(sessions, encoding="utf-8", newline="\n")
         for path, _, new_exposures in exposures:
             path.write_text(new_exposures, encoding="utf-8", newline="\n")
         return 0
@@ -778,6 +860,8 @@ def main(argv=None):
             bad.append("docs/security/log_inventory.md is not what dbt/catalogue_facts.yml and the code and configuration it reads produce")
         if matrix != matrix_old:
             bad.append("docs/security/authorisation_matrix.md is not what dbt/catalogue_facts.yml and the code and contract it reads produce")
+        if sessions != sessions_old:
+            bad.append("docs/security/session_inventory.md is not what dbt/catalogue_facts.yml and the realm and the constants it reads produce")
         bad.extend(f"dbt/models/{path.name} is not what the API routes' x-reads and the pages' calls produce"
                    for path, old, new_exposures in exposures if new_exposures != old)
         bad.extend(f"the description of {r} does not end with {doc_call(r)}" for r in reg["tables"] if not description_refers_to_doc(text, r))
