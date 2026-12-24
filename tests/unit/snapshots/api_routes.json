@@ -2468,7 +2468,7 @@
    },
    "/v1/scenarios/runs/{run_id}/stations": {
     "get": {
-     "description": "A multi-site screening (#1940): the stations of one succeeded run of the caller's organisation, counted stations first by the scenario value\nof `order` (one of SCREEN_ORDERS, default overload_hours) ascending, or by the first part's firm size descending (`firm_size_kw`, #2022), ties\nby key, then the stations not counted by key (`scenario_export.screened`): run_id, spec_hash, order and stations, each station_id, counted,\nreason, the four KPIs' base, scenario and change and firm_size_kw. The KPI route's 403, 404, 409 `not_ready` and 503; 400 for any other\nparameter, a repeat or an order outside SCREEN_ORDERS.",
+     "description": "A multi-site screening (#1940): the stations of one succeeded run of the caller's organisation, counted stations first by the scenario value\nof `order` (one of SCREEN_ORDERS, default overload_hours) ascending, or by the first part's firm size (`firm_size_kw`, #2022) or the first\narbitrage store's revenue (`arbitrage_revenue_yen`, #2073) descending, ties by key, then the stations not counted by key\n(`scenario_export.screened`): run_id, spec_hash, order and stations, each station_id, counted, reason, the four KPIs' base, scenario and\nchange, firm_size_kw, arbitrage_revenue_yen and arbitrage_revenue_lost_to_margin_yen. The KPI route's 403, 404, 409 `not_ready` and 503; 400 for any other\nparameter, a repeat or an order outside SCREEN_ORDERS.",
      "operationId": "scenario_run_stations_v1_scenarios_runs__run_id__stations_get",
      "parameters": [
       {
