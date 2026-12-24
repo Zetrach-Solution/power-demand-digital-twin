@@ -4057,16 +4057,28 @@ a version gated before the tag existed until it is gated again ("Comparing @chal
 
 **Promoting and rolling back** (decision 0080 point 4) run as `promotion`, in a release the project lead approves, and nowhere else.
 The release names one gate run: the promotion gate run that `python -m dt challenger compare` left for the version now at
-`<engine>-candidates@challenger` (its `promotion_gate_run_id` tag), the one whose report the lead approved.
+`<engine>-candidates@challenger` (its `promotion_gate_run_id` tag), the one whose report the lead approved. The release's last pull
+request writes the release's entry from that gate run:
 ```bash
-cd ~/pgdt/repo && MLFLOW_TRACKING_USERNAME=promotion MLFLOW_TRACKING_PASSWORD="$(head -n 1 ~/.config/pgdt/mlflow/promotion.password)" .venv/bin/python -m dt model-registry promote <engine> --gate-run <gate run id>
+.venv/bin/python -m dt model-registry fragment <engine> --gate-run <gate run id> --issue <n>
 ```
-`promote` refuses (exit 2, one line, nothing changed) unless that gate run is finished, passed and names its characterization baseline,
+It writes `changelog.d/data-platform/<n>.changed.md`, only for a gate run that `promote` accepts at that moment (exit 2 otherwise, or
+when the file exists): the candidate version with its `git_sha` and `image_digest`, the version it replaces (or the baseline run), the gate
+run and its verdict, the shadow run, the evaluation set and its digest, and `in_sample`. It holds no KPI figure; those are the gate run's
+`promotion_gate/comparison.json`. Once the release is cut, its `promote.yml` run promotes in that release:
+```bash
+cd ~/pgdt/repo && MLFLOW_TRACKING_USERNAME=promotion MLFLOW_TRACKING_PASSWORD="$(head -n 1 ~/.config/pgdt/mlflow/promotion.password)" .venv/bin/python -m dt model-registry promote <engine> --gate-run <gate run id> --release data-platform-X.Y.Z
+```
+`promote` refuses (exit 2, one line, nothing changed) a release that is not `data-platform-X.Y.Z`, or whose section of this checkout's
+`docs/changelog/data-platform.md` does not name the gate run; the same gate run under another release is refused too. Who approved the
+promotion, and when, is the `production` environment approval of that release's `promote.yml` run: MLflow keeps the copy's creation
+time and records no person. It also refuses unless that gate run is finished, passed and names its characterization baseline,
 is the latest gate of the version at `@challenger`, scored that version, and was held against the champion now in place (or, while
 `@champion` is unset, the baseline run); and unless its challenger run names a shadow run (`estimate_run_id`, from `compare
 --estimate-run`) that is `estimate_outputs=complete` (dbt's output tests passed), of the version at `@challenger`, with every area of
 `substation_load.config.AREAS` in its param `areas`. It then copies the version into `<engine>` with its tags (`copy_model_version`), tags the copy
-`promoted_from` = `<engine>-candidates/<n>` and points `@champion` at it; run again, it creates no second copy. `resolve("<engine>")`
+`promoted_from` = `<engine>-candidates/<n>`, points `@champion` at it and tags the copy `promotion_release` = the release; run again in
+the same release, it creates no second copy. `resolve("<engine>")`
 follows the copy to its candidate for the logged model's id. Within the one-release window of decision 0080 point 4, the way back is
 `rollback`, which points `@champion` at an earlier promoted version and prints the version it replaced:
 ```bash

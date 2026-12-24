@@ -9,7 +9,8 @@ number:
     info = mlflow.pyfunc.log_model(name="model", python_model="model.py", signature=signature)   # inside a run
     R.register(info.model_uri, "<engine>", engine_class="R", image_digest="sha256:<64 hex>")      # <engine>-candidates@challenger
     version, run_id, model_id = R.resolve("<engine>")                                             # <engine>@champion
-    R.promote("<engine>", gate_run_id="<gate run>")                                               # the promotion account, in a release
+    R.release_fragment("<engine>", gate_run_id="<gate run>")                                      # the release's changelog entry
+    R.promote("<engine>", gate_run_id="<gate run>", release="data-platform-X.Y.Z")                # the promotion account, in a release
     R.rollback("<engine>", "<earlier promoted version>")                                          # the same account, the way back
 
 Each engine has two registered models, because MLflow grants permissions per registered model, never per alias: `<engine>` holds
@@ -32,9 +33,13 @@ registering commit's, never typed. It is idempotent: a version already registere
 `dt/registry/estimate_job.py` `record` tagged `estimate_outputs=complete`, which it does only after dbt's output tests passed, over
 every area of `substation_load.config.AREAS` (its param `areas`), so a challenger predicted in the evaluation run, whose output no
 output test saw, never reaches `@champion`; and the gate's champion run scored the version now at
-`@champion` (`champion_source` `registry`), or, while `@champion` is unset, the baseline run (`champion_source` `baseline_run`). It then
-copies the candidate into `<engine>` (`copy_model_version`, which keeps its tags), tags the copy `promoted_from` = `<engine>-candidates/<n>`
-and points `@champion` at it. Promoting again from the same gate run creates no version. `rollback` points `@champion` back at an earlier
+`@champion` (`champion_source` `registry`), or, while `@champion` is unset, the baseline run (`champion_source` `baseline_run`). These
+checks are one function, `_accepted`, which `release_fragment` also calls: it writes the release's changelog entry only for a gate run
+`promote` accepts. `promote` also takes the release, `data-platform-X.Y.Z`, and refuses unless that release's section of
+`docs/changelog/data-platform.md` names the gate run. It then
+copies the candidate into `<engine>` (`copy_model_version`, which keeps its tags), tags the copy `promoted_from` = `<engine>-candidates/<n>`,
+points `@champion` at it and tags the copy `promotion_release` = the release. Promoting again from the same gate run in the same release
+creates no version; in another release it is refused. `rollback` points `@champion` back at an earlier
 promoted version, the way back within the one-release window of decision 0080 point 4. Any refusal raises ValueError and changes nothing.
 
 `resolve --provenance` prints the champion's commit and version as one JSON line (`dt/publish/build_record.py` `champion_provenance`), for the
@@ -50,6 +55,7 @@ import argparse
 import importlib.util
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -89,8 +95,14 @@ MODEL_NAME_TAG, MODEL_VERSION_TAG = "model_name", "model_version"
 ESTIMATE_RUN_TAG = "estimate_run_id"
 OUTPUTS_TAG, COMPLETE = "estimate_outputs", "complete"
 AREAS_PARAM = "areas"
+IN_SAMPLE_TAG = "in_sample"  # promotion_gate.IN_SAMPLE_TAG, on the gate's challenger run
+ROOT = Path(__file__).resolve().parents[2]
 # The GHCR record's reader; conf/deploy/ is not a package, so it is loaded by path.
-IMAGE_DIGESTS = Path(__file__).resolve().parents[2] / "conf" / "deploy" / "image_digests.py"
+IMAGE_DIGESTS = ROOT / "conf" / "deploy" / "image_digests.py"
+# The release that approved a promotion (decision 0080 point 4): its changelog section names the gate run; the copy is tagged with it.
+RELEASE, PROMOTION_RELEASE = re.compile(r"data-platform-\d+\.\d+\.\d+"), "promotion_release"
+CHANGELOG = ROOT / "docs" / "changelog" / "data-platform.md"
+FRAGMENTS = ROOT / "changelog.d" / "data-platform"
 
 
 def candidates(name: str) -> str:
@@ -320,11 +332,22 @@ def _check_shadow(client: MlflowClient, run_id: str | None, held: str, version: 
         )
 
 
-def promote(name: str, *, gate_run_id: str, client: MlflowClient | None = None) -> ModelVersion:
-    """Copy the version at `<name>-candidates@challenger` into `name`, tag the copy `promoted_from` and point `@champion` at it, only
-    when the gate run `gate_run_id` passed and matches the registry as it stands (see the module's docstring); return the copy.
-    ValueError, with nothing changed, when refused."""
-    client = _client(client)
+@dataclass(frozen=True)
+class Accepted:
+    """What `_accepted` found: the version at `@challenger`, `@champion` (None when unset), the copies of the candidate already in
+    `name`, the gate run's tags and its challenger run's; `promoted` when `@champion` is already this candidate's copy."""
+
+    candidate: ModelVersion
+    champion: ModelVersion | None
+    done: list[ModelVersion]
+    gate: dict[str, str]
+    scored: dict[str, str]
+    promoted: bool
+
+
+def _accepted(client: MlflowClient, name: str, gate_run_id: str) -> Accepted:
+    """The one check of a gate run, shared by `promote` and `release_fragment`: ValueError unless `gate_run_id` passed and matches the
+    registry as it stands (see the module's docstring). It changes nothing."""
     held = candidates(name)
     candidate = _by_alias(client, held, CHALLENGER)
     if candidate is None:
@@ -363,7 +386,7 @@ def promote(name: str, *, gate_run_id: str, client: MlflowClient | None = None) 
         )
     _check_shadow(client, scored.get(ESTIMATE_RUN_TAG), held, str(candidate.version))
     if champion is not None and any(v.version == champion.version for v in done):
-        return champion  # promoted from this gate run before: no new version, no alias moved
+        return Accepted(candidate, champion, done, dict(tags), dict(scored), True)
     expected = BASELINE_RUN if champion is None else REGISTRY
     if tags.get(CHAMPION_SOURCE_TAG) != expected:
         now = "not set" if champion is None else f"version {champion.version}"
@@ -381,9 +404,87 @@ def promote(name: str, *, gate_run_id: str, client: MlflowClient | None = None) 
                 f"gate run {gate_run_id}'s champion run scored {held_by.get(MODEL_NAME_TAG)}/{held_by.get(MODEL_VERSION_TAG)}, "
                 f"not the champion now in place, {name}/{champion.version}"
             )
-    copy = done[0] if done else client.copy_model_version(source, name)
-    client.set_model_version_tag(name, copy.version, PROMOTED_FROM, f"{held}/{candidate.version}")
+    return Accepted(candidate, champion, done, dict(tags), dict(scored), False)
+
+
+def _released(release: str, gate_run_id: str, changelog: str | Path | None) -> None:
+    """ValueError unless `release` is `data-platform-X.Y.Z` and its section of the changelog names `gate_run_id`."""
+    if not RELEASE.fullmatch(release or ""):
+        raise ValueError(
+            f"release {release!r}: @{CHAMPION} moves only in a release, data-platform-X.Y.Z (decision 0080 point 4)"
+        )
+    path = Path(changelog) if changelog else CHANGELOG
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    section = re.search(
+        rf"^## \[{re.escape(release)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.M | re.S
+    )
+    if section is None or gate_run_id not in section.group(1):
+        raise ValueError(
+            f"the section [{release}] of {path.name} does not name gate run {gate_run_id}: the release's entry names its gate run"
+        )
+
+
+def release_fragment(name: str, *, gate_run_id: str, client: MlflowClient | None = None) -> str:
+    """The release's changelog fragment for promoting `name` through the gate run `gate_run_id`, in Markdown, only for a gate run that
+    `promote` accepts now (ValueError otherwise). Every value is read from MLflow; no KPI figure, which are the gate run's comparison."""
+    client = _client(client)
+    found = _accepted(client, name, gate_run_id)
+    if found.promoted:
+        raise ValueError(
+            f"{name} @{CHAMPION} is already the copy promoted through gate run {gate_run_id}"
+        )
+    held, n, vtags, gate = (
+        candidates(name),
+        found.candidate.version,
+        found.candidate.tags or {},
+        found.gate,
+    )
+    replaces = (
+        f"`{name}` version {found.champion.version}"
+        if found.champion is not None
+        else f"no registered champion; the characterization baseline run `{gate.get(CHAMPION_RUN_TAG)}`"
+    )
+    the_set = f"{gate.get('evaluation_set', 'not recorded')}@{gate.get('evaluation_set_version', 'not recorded')}"
+    in_sample = gate.get(IN_SAMPLE_TAG) or found.scored.get(IN_SAMPLE_TAG) or "not recorded"
+    return (
+        f"**`{name}` @{CHAMPION} moves to the candidate `{held}/{n}`** (decision 0080 point 4). "
+        f"The candidate is commit `{vtags.get('git_sha')}`, image `{vtags.get('image_digest')}`. It replaces {replaces}. "
+        f"Gate run `{gate_run_id}`, verdict `{gate.get(GATE_TAG)}`, scored the shadow run `{found.scored.get(ESTIMATE_RUN_TAG)}` "
+        f"on the evaluation set `{the_set}`, digest `{gate.get('evaluation_set_digest', 'not recorded')}`; in-sample: `{in_sample}`. "
+        f"The figures are the gate run's `promotion_gate/comparison.json`; this entry carries none.\n"
+    )
+
+
+def promote(
+    name: str,
+    *,
+    gate_run_id: str,
+    release: str,
+    changelog: str | Path | None = None,
+    client: MlflowClient | None = None,
+) -> ModelVersion:
+    """Copy the version at `<name>-candidates@challenger` into `name`, tag the copy `promoted_from` and `promotion_release` and point
+    `@champion` at it, only when the gate run `gate_run_id` passed and matches the registry as it stands (see the module's docstring)
+    and the section `release` of the data platform's changelog names it; return the copy. ValueError, with nothing changed, when refused."""
+    _released(release, gate_run_id, changelog)
+    client = _client(client)
+    found = _accepted(client, name, gate_run_id)
+    champion, held, version = found.champion, candidates(name), found.candidate.version
+    if found.promoted and champion is not None:
+        if (champion.tags or {}).get(PROMOTION_RELEASE) != release:
+            raise ValueError(
+                f"{name} version {champion.version} was promoted through gate run {gate_run_id} in "
+                f"{(champion.tags or {}).get(PROMOTION_RELEASE)!r}, not {release}"
+            )
+        return champion  # promoted from this gate run before: no new version, no alias moved
+    copy = (
+        found.done[0]
+        if found.done
+        else client.copy_model_version(f"models:/{held}/{version}", name)
+    )
+    client.set_model_version_tag(name, copy.version, PROMOTED_FROM, f"{held}/{version}")
     client.set_registered_model_alias(name, CHAMPION, str(copy.version))
+    client.set_model_version_tag(name, copy.version, PROMOTION_RELEASE, release)
     return client.get_model_version(name, str(copy.version))
 
 
@@ -446,6 +547,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     pro.add_argument("name")
     pro.add_argument("--gate-run", required=True)
+    pro.add_argument(
+        "--release",
+        required=True,
+        help="data-platform-X.Y.Z, whose changelog section names the gate run",
+    )
+    frag = sub.add_parser(
+        "fragment", help="the release's changelog fragment for a gate run promote accepts"
+    )
+    frag.add_argument("name")
+    frag.add_argument("--gate-run", required=True)
+    frag.add_argument("--issue", required=True, type=int)
     back = sub.add_parser("rollback", help="point @champion back at an earlier promoted version")
     back.add_argument("name")
     back.add_argument("--version", required=True)
@@ -454,10 +566,18 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "promote":
-            v = promote(args.name, gate_run_id=args.gate_run)
+            v = promote(args.name, gate_run_id=args.gate_run, release=args.release)
             print(
-                f"{args.name} version {v.version} @{CHAMPION} ({PROMOTED_FROM} {v.tags[PROMOTED_FROM]})"
+                f"{args.name} version {v.version} @{CHAMPION} ({PROMOTED_FROM} {v.tags[PROMOTED_FROM]}, {args.release})"
             )
+        elif args.command == "fragment":
+            path = FRAGMENTS / f"{args.issue}.changed.md"
+            if path.exists():
+                raise ValueError(f"{path.name} exists")
+            path.write_text(
+                release_fragment(args.name, gate_run_id=args.gate_run), encoding="utf-8"
+            )
+            print(path)
         elif args.command == "rollback":
             old = rollback(args.name, args.version)
             print(
