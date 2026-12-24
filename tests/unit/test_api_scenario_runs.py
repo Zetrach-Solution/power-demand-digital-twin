@@ -855,6 +855,7 @@ EXPORT_COPY = {"What-if, file, title": "What-if screening result, data as of {bu
                scenario_export.ORDER_REVENUE: "In the table's order, by revenue, the largest first.",
                scenario_export.SCOPE_REVENUE: "{counted} of {n} counted, the largest revenue first.",
                scenario_export.PRICE_SHARED: "Price curve: one, the member's own, for every substation.",
+               scenario_export.PRICE_MARKET: "Price curve: each substation's JEPX area price. Source: JEPX",
                scenario_export.SCOPE_REST: "{rest} not counted follow.", scenario_export.SITES_CAVEAT: "Thermal screening only.",
                "memberReason.noOwnSeries": "No series of its own.", "memberReason.negativeDemand": "Below zero in an hour.",
                **ASSUMPTION_CASES[0]["copy"]}
@@ -1085,7 +1086,7 @@ def test_the_screening_file_by_revenue_names_that_order_its_scope_and_the_runs_o
     notes, rows = hourly_file(body)
     assert "# In the table's order, by revenue, the largest first." in notes and "# 3 of 5 counted, the largest revenue first." in notes
     assert [r[:2] for r in rows[1:]] == [["1", "B/1"], ["2", "A/1"], ["3", "A/3"], ["", "A/2"], ["", "Z/9"]]
-    assert [r[-2:] for r in rows[1:3]] == [["400", ""], ["100", ""]]
+    assert [r[-4:-2] for r in rows[1:3]] == [["400", ""], ["100", ""]]
     assert headers[b"content-disposition"].startswith(b'attachment; filename="pddt_whatif_screening_revenue_yen_')
 
 
@@ -1097,6 +1098,50 @@ def test_the_runs_one_price_curve_is_named_once_and_a_stores_own_curve_by_its_st
     assert lines == ["shared"]
     own = {"modifications": [{**store, "station_id": "A/1", "price_yen_per_kwh": [1.0]}]}
     assert [v for _, v in scenario_export.header(copy, own, "2026-10-22", "h3") if v in ("own", "shared")] == ["own"]
+    # With neither (#2102), the area price is named once, however many stores trade it; never beside the run's one curve.
+    copy |= {scenario_export.PRICE_MARKET: "market"}
+    market = {"modifications": shared["modifications"]}
+    assert [v for _, v in scenario_export.header(copy, market, "2026-10-22", "h3") if v in ("own", "shared", "market")] == ["market"]
+    assert [v for _, v in scenario_export.header(copy, shared, "2026-10-22", "h3") if v in ("own", "shared", "market")] == ["shared"]
+
+
+# Battery siting on the area price (#2102): a TEPCO and a KANSAI store trade their areas' JEPX price; an OKINAWA store has none, so the engine
+# flagged it and it has no revenue.
+AREA_SPEC = {"base_case": {"model_name": "m", "weather_year": 2024}, "modifications": [
+    {"type": "add_storage", "station_id": s, "power_kw": 1, "duration_h": 1, "dispatch": "arbitrage"}
+    for s in ("TEPCO/1", "KANSAI/1", "OKINAWA/1")]}
+AREA_ROWS = [{"station_id": s, "kpi": k, "value": v} for s, k, v in (
+    ("TEPCO/1", "arbitrage_revenue_yen", 300.0), ("KANSAI/1", "arbitrage_revenue_yen", 500.0),
+    ("OKINAWA/1", "arbitrage_no_market_price", 1.0))]
+AREA_COUNTED = {k: {"rank_eligible_member": True, "utility": k.partition("/")[0]} for k in ("TEPCO/1", "KANSAI/1", "OKINAWA/1")}
+
+
+def test_each_station_names_the_curve_that_priced_it_and_one_with_no_market_price_ranks_last():
+    found = scenario_export.screened(AREA_ROWS, AREA_COUNTED, "arbitrage_revenue_yen", AREA_SPEC)
+    assert [(s["station_id"], s["price_curve"], s["price_area"], s["fiscal_year"], s["arbitrage_revenue_yen"]) for s in found] == [
+        ("KANSAI/1", "jepx", "kansai", 2024, 500.0),
+        ("TEPCO/1", "jepx", "tokyo", 2024, 300.0),            # JEPX's name for TEPCO's area, from price_areas.utilities()
+        ("OKINAWA/1", "no_market_price_area", None, None, None),   # no revenue: after every station with one
+    ]
+    uploaded = {**AREA_SPEC, "price_yen_per_kwh": [1.0]}
+    assert {s["price_curve"] for s in scenario_export.screened(AREA_ROWS, AREA_COUNTED, "overload_hours", uploaded)} == {"uploaded"}
+    own = {**AREA_SPEC, "modifications": [{**AREA_SPEC["modifications"][0], "price_yen_per_kwh": [1.0]}]}
+    assert scenario_export.price_curve(AREA_ROWS, "TEPCO/1", own)["price_curve"] == "uploaded"
+    # no arbitrage store at the station: no curve at all
+    assert scenario_export.price_curve(AREA_ROWS, "A/1", AREA_SPEC) == {"price_curve": None, "price_area": None, "fiscal_year": None}
+
+
+def test_the_screening_file_carries_each_stations_curve_and_area_and_names_the_market_price_once():
+    copy = {**EXPORT_COPY, "What-if, kind, storage": "Storage"}
+    register = [{"station_key": k, "name": k, "utility": v["utility"], "rank_eligible_member": True} for k, v in AREA_COUNTED.items()]
+    body, count = scenario_export.render_screening(copy, AREA_SPEC, built="2026-12-24", digest="h9", kpi_rows=AREA_ROWS, register=register,
+                                                   order="arbitrage_revenue_yen")
+    notes, rows = hourly_file(body)
+    assert count == 3 and rows[0][-2:] == ["price_curve", "price_area"]
+    assert [(r[1], r[-2], r[-1]) for r in rows[1:]] == [
+        ("KANSAI/1", "jepx", "kansai"), ("TEPCO/1", "jepx", "tokyo"), ("OKINAWA/1", "no_market_price_area", "")]
+    assert notes.count("# Price curve: each substation's JEPX area price. Source: JEPX") == 1
+    assert not any(n.startswith("# Price curve: the member's own") for n in notes)
 
 
 def test_a_station_not_counted_comes_last_with_its_reason_and_a_key_the_register_lacks_has_none():
@@ -1190,12 +1235,12 @@ def test_the_screening_file_counts_positions_over_counted_substations_and_names_
                      "# For the member's own use."]
     empty = [""] * 3
     assert rows[1:] == [                                    # A/3 has no base: empty, never zero; no curtailment served: empty
-        ["1", "A/3", "Unplaced", "A", "true", "", "", "3", "", *empty, *empty, *empty, "", "", ""],
-        ["2", "A/1", "Alpha", "A", "true", "", "2", "5", "3", *empty, "1", "1", "0", *empty, "50", "", ""],
-        ["3", "B/1", "Bee", "B", "true", "", "1", "5", "4", *empty, "", "0", "", *empty, "70", "", ""],
-        ["", "A/2", "'=Aye", "A", "false", "Below zero in an hour.", "", "0", "", *empty, *empty, *empty, "900", "", ""],
-        ["", "Z/9", "", "", "false", "", "", "1", "", *empty, *empty, *empty, "", "", ""],   # a key the register lacks: not counted, no sentence
-    ]                                                       # no arbitrage store: the revenue columns are empty, never zero
+        ["1", "A/3", "Unplaced", "A", "true", "", "", "3", "", *empty, *empty, *empty, "", "", "", "", ""],
+        ["2", "A/1", "Alpha", "A", "true", "", "2", "5", "3", *empty, "1", "1", "0", *empty, "50", "", "", "", ""],
+        ["3", "B/1", "Bee", "B", "true", "", "1", "5", "4", *empty, "", "0", "", *empty, "70", "", "", "", ""],
+        ["", "A/2", "'=Aye", "A", "false", "Below zero in an hour.", "", "0", "", *empty, *empty, *empty, "900", "", "", "", ""],
+        ["", "Z/9", "", "", "false", "", "", "1", "", *empty, *empty, *empty, "", "", "", "", ""],   # a key the register lacks: not counted, no sentence
+    ]                                                       # no arbitrage store: the revenue and curve columns are empty, never zero
     text = unvintaged((body + screen_exported(query="order=overload_hours")[1][b"content-disposition"]).decode("utf-8").lower())
     for word in HIDDEN:                                     # the member sentence, never the flag code
         assert word not in text, word
@@ -2102,7 +2147,9 @@ def test_an_arbitrage_runs_files_carry_its_revenue_rows_and_say_the_price_curve_
     """#2048: an arbitrage store's four rows are the last station rows of a run of one part and its last part rows in a combined one; the header names
     the dispatch and the member's own price curve; a run without an arbitrage store has no such row and no such line."""
     notes, lines = _connection_file("an arbitrage store alone", "csv")
-    assert notes[1:4] == ["# Project as entered: Storage at S1, 30 kW.", "# Dispatch: dispatch arbitrage", "# Price curve: the member's own."]
+    # The shared case's store carries no curve of its own (#2102): it traded its area's price, named once after the projects.
+    assert notes[1:4] == ["# Project as entered: Storage at S1, 30 kW.", "# Dispatch: dispatch arbitrage",
+                          "# Price curve: each substation's JEPX area price. Source: JEPX"]
     assert [r[3] for r in lines[-4:]] == list(scenario_export.ARBITRAGE_KPIS)
     assert lines[-4][3:] == ["arbitrage_revenue_yen", "label arbitrage_revenue_yen", "", "547500", ""]
     props = _connection_file("an arbitrage store alone", "geojson")
@@ -2198,8 +2245,7 @@ def _over_the_cost_cap():
     {**SPEC, "modifications": [{**STORE, "schedule_kw": PLAN}]},
     {**SPEC, "modifications": [{**STORE, "dispatch": "schedule", "schedule_kw": [0.0] * HOURS_FY2024}]},
     {**SPEC, "modifications": [{**STORE, "dispatch": "schedule", "schedule_kw": PLAN + PLAN[:24]}]},
-    # a price curve (#2048): without it, with another dispatch, past the bound, or of another length
-    {**SPEC, "modifications": [{**STORE, "dispatch": "arbitrage"}]},
+    # a price curve (#2048): with another dispatch, past the bound, or of another length; without it the store trades the area price (#2102)
     {**SPEC, "modifications": [{**STORE, "price_yen_per_kwh": PRICE}]},
     {**SPEC, "modifications": [{**STORE, "dispatch": "arbitrage", "price_yen_per_kwh": [1e4] * HOURS_FY2024}]},
     {**SPEC, "modifications": [{**STORE, "dispatch": "arbitrage", "price_yen_per_kwh": PRICE + PRICE[:24]}]},
