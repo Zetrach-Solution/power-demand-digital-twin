@@ -14,8 +14,9 @@ The only package meant to be imported. Scripts under `pipelines/` and
 | `validate/` | checking the estimate against evidence it never saw | `core`, `db` |
 | `publish/` | projecting the SSOT onto the published contract. No computation. | `core`, `db` |
 
-**`validate/` must never be imported by `engine/`.** The dependency runs one way
-only: the scorer reads the estimate, and the estimate does not read the scorer.
+The dependency runs one way only: the scorer reads the estimate, and the estimate
+does not read the scorer. Import-linter's `engine-no-validator` contract (`pyproject.toml`)
+holds it, transitively, on every pull request through `tests/unit/test_import_contracts.py`.
 
 ## Where things went
 
