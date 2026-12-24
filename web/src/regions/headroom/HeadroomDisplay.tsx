@@ -12,6 +12,7 @@ import { SeriesDownload } from "@/components/SeriesDownload";
 import { HeadroomNational } from "./HeadroomNational";
 import { useBundle, useOutline, useHeadroom, useHeadroomMap, useHeadroomSeries, useReachedShare } from "@/data/hooks";
 import type { Headroom, Lang } from "@/data/types";
+import { focusInspectorName } from "@/inspector/InspectorFrame";
 import { sampleCurve } from "@/lib/curveOption";
 import { niceTicks } from "@/lib/ticks";
 import { button } from "@/lib/controlStyles";
@@ -177,6 +178,11 @@ export function HeadroomDisplayRegion() {
   const direction = useDirection();
   const { focus, setDirection, place, select } = useGrid();
   const hr = useHeadroom(focus, direction);
+  // A station picked from the card's own lists (the municipality's, the nearby one) replaces the button pressed, so the focus goes to the inspector's name.
+  const pick = (key: string) => {
+    select(key);
+    focusInspectorName();
+  };
   // The day the chart shows is the panel's own: it starts at the day of the station's lowest hour (the smallest value on the card) and changes with the date control.
   const lowestDay = hr.data ? Math.floor(hr.data.lowest.hour / 24) : undefined;
   const [pickedDay, setPickedDay] = useState<{ key: string | null; day: number } | null>(null);
@@ -222,7 +228,7 @@ export function HeadroomDisplayRegion() {
                     <button
                       type="button"
                       className="flex min-h-11 w-full items-center text-left text-sm underline-offset-2 hover:underline"
-                      onClick={() => select(k)}
+                      onClick={() => pick(k)}
                       data-testid="place-station"
                     >
                       <PlaceName text={u.name} />
@@ -306,7 +312,7 @@ export function HeadroomDisplayRegion() {
         )}
         {/* The neighbours are the same list the card with a value has, after the reason and the way to the other side: only the others that show a value are listed, the rest are counted. */}
         {bundle.data && focus && (
-          <NearbyList units={bundle.data.units} focus={focus} values={map.data?.values} lang={lang} onSelect={select} />
+          <NearbyList units={bundle.data.units} focus={focus} values={map.data?.values} lang={lang} onSelect={pick} />
         )}
       </div>
     );
@@ -429,7 +435,7 @@ export function HeadroomDisplayRegion() {
         )}
 
       {bundle.data && focus && (
-        <NearbyList units={bundle.data.units} focus={focus} values={map.data?.values} lang={lang} onSelect={select} />
+        <NearbyList units={bundle.data.units} focus={focus} values={map.data?.values} lang={lang} onSelect={pick} />
       )}
 
       {focus && unit?.hasSeries && (

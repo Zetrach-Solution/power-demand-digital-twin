@@ -6,6 +6,7 @@ import { PlaceName } from "@/components/PlaceName";
 import { StationSwatch, useSelectedYears } from "@/components/TimeDockChart";
 import { useBundle, useOutline } from "@/data/hooks";
 import type { Lang, Unit } from "@/data/types";
+import { focusInspectorName } from "@/inspector/InspectorFrame";
 import { lowestFinite } from "@/lib/lowest";
 import { basisChip, sameMunicipality } from "@/lib/nearby";
 import { hourParts, nf } from "@/lib/time";
@@ -425,7 +426,10 @@ function SameMunicipality({ focus }: { focus: string }) {
               className="flex min-h-8 w-full items-start justify-between gap-2 rounded-ctl px-2 py-1.5 text-left text-sm hover:bg-ink/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-desk:min-h-11 max-desk:py-3"
               aria-label={`${t("Compare, add")}: ${u.name}`}
               title={t("Compare, add")}
-              onClick={() => select(u.key, true)}
+              onClick={() => {
+                select(u.key, true);
+                focusInspectorName();
+              }}
               data-testid="same-municipality-add"
               data-key={u.key}
             >
