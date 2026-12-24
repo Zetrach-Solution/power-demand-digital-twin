@@ -3187,7 +3187,7 @@ docker exec pgdt-db psql -h 127.0.0.1 -U postgres -d postgres -c 'select 1'   # 
 
 The two check lines: `pgdt-dev-db check passed: <n> tables, as the table of contents lists; the extensions; <n>
 rows in <the register>` and `pgdt-db record check passed: 14 row-security policies on substation_master and estimation_run; TCP admits
-dbt_runner, pgdt_migrator, pgdt_engine and dbt_dev_runner alone, by scram-sha-256`. The 14 are the restored warehouse's; migrate_078's,
+dbt_runner, pgdt_migrator, pgdt_engine, dbt_dev_runner and pgdt_verify_ro alone, by scram-sha-256`. The 14 are the restored warehouse's; migrate_078's,
 migrate_080's and migrate_081's policy changes come later, through Flyway. A record restored earlier printed `TCP admits dbt_runner alone`,
 `dbt_runner and pgdt_migrator alone` or `dbt_runner, pgdt_migrator and pgdt_engine alone`; the lines it lacks come from `record
 admit-tcp-roles` ("Migrations through Flyway").
@@ -4621,6 +4621,26 @@ with the same refusals (an unset variable, a missing or empty file, a DSN with a
 route. Only `pgdt_pipeline`'s `estimate` task, and the same step run by hand, set it; every other task pins `DT_DB_ROLE` and
 `PGDT_ENGINE_DSN_FILE` empty. What the role may read and write, and its one-time setup, are in "The pipeline", "The estimate's
 login". The superuser is break-glass access for the estimate as for everything else.
+
+### The nightly test identity (pgdt_verify_ro)
+
+`pgdt_verify_ro` (migrate_202612241900, #1973) is the login of `pgdt_verify`'s dbt tests (#1482's target `verify_read`) on the
+warehouse of record: read-only sessions, a member of `pgdt_read` alone, CONNECTION LIMIT 2, admitted over TCP by `record_hba.sh`'s
+fifth line. **No person makes, types or sees its password.** `governance/host_tasks.py migrate`, the release step of `pgdt-svc`,
+ends with `dt/db/logins.py`: after every target's Flyway steps passed, it makes the file the host setting
+`PGDT_VERIFY_RO_PASSWORD_FILE` names (empty: `~/.config/pgdt/verify_ro/password`) once, at 0600 in a 0700 folder, and reuses it
+after that; sets the password as `pgdt_migrator` with a SCRAM verifier computed on the client, on every release (a restored dump
+carries no role password); and connects as the login to check that its session is read-only. It prints one line per login and
+never the password. A file that is a symlink, another account's, or readable by group or other stops the step (exit 2), untouched.
+
+Once, after the first release that applies the migration, the Lead runs `record admit-tcp-roles` as `pgdt-svc` (above, "Warehouse
+of record on ESI"): until then the probe prints a warning naming that command, and the release still passes. If `ALTER ROLE` is
+refused (exit 1, permission denied), the superuser runs, once, through the logged route:
+`GRANT pgdt_verify_ro TO pgdt_migrator WITH ADMIN TRUE, INHERIT FALSE, SET FALSE`, and the release is run again. Never route the
+password through the superuser, `docker exec`, an environment variable, Airflow or a GitHub secret.
+
+**Undo.** The reversal in migrate_202612241900's header, the login's entry in `dt/db/logins.py` and its line in `record_hba.sh`, in
+one change; then delete the password file through `retention.py`.
 
 ## Migrations through Flyway
 
