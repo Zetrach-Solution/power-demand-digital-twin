@@ -17,8 +17,8 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 
 FILE = REPO / "db" / "migrate_071_source_catalog_from_dbt_prod.sql"
 ROLLBACK_FILE = REPO / "db" / "rollback" / "071_source_catalog_from_dbt_prod_before.sql"
-SEED = REPO / "dbt" / "seeds" / "source_catalog.csv"
-SEED_YML = REPO / "dbt" / "seeds" / "source_catalog.yml"
+SEED = REPO / "dbt" / "seeds" / "register_source_document.csv"                   # the seed source_catalog, renamed by #2138
+SEED_YML = REPO / "dbt" / "seeds" / "register_source_document.yml"
 BUILDER = REPO / "dt" / "foundation" / "build_canonical_roster.py"
 SQL = FILE.read_text(encoding="utf-8")
 ROLLBACK = ROLLBACK_FILE.read_text(encoding="utf-8")
@@ -46,7 +46,7 @@ def _seed():
 
 
 def _seed_config():
-    return next(s for s in yaml.safe_load(SEED_YML.read_text(encoding="utf-8"))["seeds"] if s["name"] == "source_catalog")
+    return next(s for s in yaml.safe_load(SEED_YML.read_text(encoding="utf-8"))["seeds"] if s["name"] == "register_source_document")
 
 
 def test_no_other_file_claims_the_number():
@@ -59,7 +59,7 @@ def test_the_seed_has_the_builders_columns_and_types_and_is_never_fully_refreshe
     assert header == COLUMNS
     config = _seed_config()["config"]
     assert ", ".join(f"{c} {config['column_types'][c]}" for c in COLUMNS) == TYPED
-    assert "full_refresh" not in config                                            # a column change ships with dbt build --full-refresh -s source_catalog+, which rebuilds the reader view too
+    assert "full_refresh" not in config                                            # a column change ships with dbt build --full-refresh -s register_source_document+
     blocks = _code(SQL).split("DO $$")
     for block in (blocks[2], blocks[3]):                                           # the preconditions and the closing assertions
         assert f"typed constant text := '{TYPED}';" in block

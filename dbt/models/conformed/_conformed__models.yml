@@ -105,7 +105,7 @@ models:
         data_tests:
           - relationships:
               arguments:
-                to: ref('source_catalog')
+                to: ref('register_source_document')
                 field: source_id
       - name: available_capacity_mw
         description: "The substation's available capacity, in MW: the headroom its utility publishes in its list, from the canonical roster. Not hosting capacity and not indicative headroom. Null where the match rule found no single roster row or the list gives none. Grain: one per substation. Concept: available capacity (docs/GLOSSARY.md)."
@@ -128,7 +128,7 @@ models:
         data_tests:
           - relationships:
               arguments:
-                to: ref('source_catalog')
+                to: ref('register_source_document')
                 field: source_id
       - name: capacity_list_date
         description: "The date the utility's capacity list states, the edition the roster's capacities were read from. Grain: one per substation. Concept: canonical roster. A date, no unit."
@@ -149,7 +149,7 @@ models:
         data_tests:
           - relationships:
               arguments:
-                to: ref('source_catalog')
+                to: ref('register_source_document')
                 field: source_id
 
   - name: dim_substation_match_exception

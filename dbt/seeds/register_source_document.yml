@@ -1,11 +1,11 @@
 version: 2
 
 seeds:
-  - name: source_catalog
-    description: "The documents the register's values rest on, one row per source id: the id each src_* column of canonical.haihen_roster holds (T1, K1, ...), with its kind, title, publisher, document date, page address and the path of the copy held. canonical.source_catalog is a view over this relation as the prod target builds it, dbt_prod.source_catalog, which dbt builds too (models/reader_views/reader_source_catalog.sql). The CSV beside this file is the one home of these rows; the roster build no longer writes them."
-    # Loaded by a manual run of the Airflow DAG pgdt_dbt (dbt build loads every seed): dbt truncates the table and inserts the rows again, so the view over it
-    # stays. A change of columns ships with `dbt build --full-refresh -s source_catalog+`, which drops the table with CASCADE, loads it again and then builds
-    # the view canonical.source_catalog over it again (dbt/README.md, "Changing a model readers read").
+  - name: register_source_document
+    description: "The register's source documents, one row per source id: the id each src_* column of canonical.haihen_roster holds (T1, K1, ...), with its kind, title, publisher, document date, page address and the path of the copy held. Readers read it by its one name, dbt_prod.register_source_document, as the prod target builds it; no view is built over it. The CSV beside this file is the one home of these rows; the roster build does not write them. Not the ingest provenance ledger metadata.source_catalog (docs/GLOSSARY.md)."
+    # Loaded by a manual run of the Airflow DAG pgdt_dbt (dbt build loads every seed): dbt truncates the table and inserts the rows again. A change of
+    # columns ships with `dbt build --full-refresh -s register_source_document+`, which drops the table and loads it again (dbt/README.md,
+    # "Changing a model readers read").
     config:
       column_types: {source_id: text, kind: text, title: text, publisher: text, doc_date: date, url: text, local_path: text, note: text}
     columns:

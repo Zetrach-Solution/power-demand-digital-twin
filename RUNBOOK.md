@@ -136,8 +136,8 @@ These inputs are reloaded in place, never dropped: the city totals read the one 
 (the dbt test `fit_area_pv_has_the_pinned_month` fails if a reload loses that month's Table B snapshot); moving to a newer month is a change of that line plus a release note. The same
 manual run refreshes `dbt_prod.substation_pv`, which `canonical.substation_pv`, the engine's PV input, is a view over (migrate_070),
 so after any change of the mesh PV or of the register allocation the engine reads the new PV per substation once that run has ended;
-it also loads the seed `dbt/seeds/source_catalog.csv` into `dbt_prod.source_catalog`, the one name the register's source documents are read by
-(migrate_202612250001 dropped the reader view over it, #2120);
+it also loads the seed `dbt/seeds/register_source_document.csv` into `dbt_prod.register_source_document`, the one name the register's source
+documents are read by (#2138);
 no builder is run by hand any more. The same manual run refreshes the PV roll-up on the 500 m grid, `dbt_prod.pv_capacity_cell`, `dbt_prod.substation_pv_area_weighted`,
 `dbt_prod.pv_rollup_report` and `dbt_prod.pv_rollup_movement`, which the four `grid` relations of the same names are views over
 (migrate_067), and `dbt_prod.crosswalk_utility_area` and `dbt_prod.pv_cell_weight`, which `grid.crosswalk_utility_area` and

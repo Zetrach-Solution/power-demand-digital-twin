@@ -1806,8 +1806,8 @@ def test_every_conformed_model_is_silver_contracted_and_each_column_names_its_un
                 assert c["name"].endswith("_mw") and meta["unit"] == "MW" and "in MW" in c["description"], where
     capacities = [c["name"] for c in entries["dim_substation"]["columns"] if c["name"].endswith("_capacity_mw")]
     assert capacities == ["operating_capacity_mw", "equipment_capacity_mw", "available_capacity_mw"]       # each concept once
-    # The location and its coordinate source (#1756): the register's point, and the source-catalogue id of the document it was read from, held
-    # to source_catalog as the capacities' source ids are; a located station without one is a coordinate_not_traced exception.
+    # The location and its coordinate source (#1756): the register's point, and the id of the register source document it was read from, held
+    # to register_source_document as the capacities' source ids are; a located station without one is a coordinate_not_traced exception.
     columns = {c["name"]: c for c in entries["dim_substation"]["columns"]}
     assert {k: columns[k]["meta"]["system_of_record"] for k in ("longitude", "latitude", "coordinate_source_id")} == {
         "longitude": "estimates.substation_master.lon",
@@ -1815,7 +1815,7 @@ def test_every_conformed_model_is_silver_contracted_and_each_column_names_its_un
         "coordinate_source_id": "canonical.haihen_roster.src_coord",
     }
     for k in ("equipment_capacity_source_id", "available_capacity_source_id", "coordinate_source_id"):
-        assert {"relationships": {"arguments": {"to": "ref('source_catalog')", "field": "source_id"}}} in columns[k]["data_tests"], k
+        assert {"relationships": {"arguments": {"to": "ref('register_source_document')", "field": "source_id"}}} in columns[k]["data_tests"], k
     reasons = next(c for c in entries["dim_substation_match_exception"]["columns"] if c["name"] == "reason")["data_tests"][1]
     assert "coordinate_not_traced" in reasons["accepted_values"]["arguments"]["values"]
     assert "'coordinate_not_traced'" in queries["dim_substation_match_exception"]
@@ -1901,7 +1901,7 @@ def test_the_tokyo_line_endpoints_seed_is_the_tracked_edge_table_and_builds_the_
         "artifacts/fit/fit_regional_capacity_202409.csv", "artifacts/out/tepco_edges_raw.csv"]
     assert ignore.match_file("../artifacts/out/untracked.csv") and ignore.match_file("../artifacts/out/sub/x.yml")
     assert ignore.match_file("../artifacts/fit/untracked.csv")
-    assert not any(ignore.match_file(f) for f in ("seeds/source_catalog.csv", "models/substation_pv.sql", "macros/guards.sql"))
+    assert not any(ignore.match_file(f) for f in ("seeds/register_source_document.csv", "models/substation_pv.sql", "macros/guards.sql"))
     header = seed.read_text(encoding="utf-8-sig").splitlines()[0].split(",")
     (entry,) = [s for s in yaml.safe_load(_text("seeds/tepco_edges_raw.yml"))["seeds"] if s["name"] == "tepco_edges_raw"]
     assert [c["name"] for c in entry["columns"]] == header and all(c["description"].strip() for c in entry["columns"])
@@ -2423,13 +2423,20 @@ def test_the_substation_mesh_is_a_materialized_view_dbt_never_replaces_with_one_
 
 
 def test_the_source_documents_are_read_under_one_name_the_seeds():
-    """One name per concept (#2120): the reader view canonical.source_catalog and its reader model are gone, so the register's source documents are
-    read as the seed source_catalog (dbt_prod.source_catalog) alone; no dbt SQL or YAML names the old view."""
+    """One name per concept (#2120, #2138): the reader view canonical.source_catalog and its reader model are gone, and the seed is
+    register_source_document, so the register's source documents are read as dbt_prod.register_source_document alone and source_catalog names
+    only the ingest provenance ledger, metadata.source_catalog. No dbt SQL or YAML names the old view or refs the old seed."""
     assert not (DBT / "models" / "reader_views" / "reader_source_catalog.sql").exists()
     assert "source_catalog" not in _text("models/reader_views/_reader_views__models.yml")
-    assert (DBT / "seeds" / "source_catalog.csv").exists()
+    assert not [*(DBT / "seeds").glob("source_catalog.*")]
+    assert (DBT / "seeds" / "register_source_document.csv").exists()
+    seeds = yaml.safe_load(_text("seeds/register_source_document.yml"))["seeds"]
+    assert [s["name"] for s in seeds] == ["register_source_document"]
+    assert seeds[0]["config"]["column_types"] == {"source_id": "text", "kind": "text", "title": "text", "publisher": "text", "doc_date": "date",
+                                                  "url": "text", "local_path": "text", "note": "text"}
     assert not [f.name for f in [*DBT.glob("models/**/*.sql"), *DBT.glob("models/**/*.yml"), *DBT.glob("tests/**/*.sql"), *DBT.glob("macros/**/*.sql")]
-                if re.search(r"canonical\.source_catalog|reader_source_catalog", f.read_text(encoding="utf-8"))]
+                if re.search(r"canonical\.source_catalog|reader_source_catalog|ref\(\s*['\"]source_catalog['\"]\s*\)", f.read_text(encoding="utf-8"))]
+    assert _text("models/conformed/_conformed__models.yml").count("ref('register_source_document')") == 3
 
 
 def test_a_change_of_the_substation_mesh_sql_is_seen_because_a_build_does_not_apply_it():

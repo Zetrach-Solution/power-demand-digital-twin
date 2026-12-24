@@ -3,7 +3,7 @@
 The third-party KML exports, the force-added area supply-demand copies and two utilities' publications are untracked and ignored, and stay
 at their paths in the private data root. The one a build reads, data/matsuo_live/tepco.kml, is pinned in PRIVATE (governance/data_files.py),
 and its pin is the data/MANIFEST.yaml entry for the same bytes. Each reader stops before any database call when its file is absent, and
-names the file. The source catalogue (dbt/seeds/source_catalog.csv) says so on the row of each such source it lists, M1 today. No database:
+names the file. The register's source documents (dbt/seeds/register_source_document.csv) say so on the row of each such source it lists, M1 today. No database:
 the client is replaced by one that fails if it is called.
 """
 import csv
@@ -51,8 +51,8 @@ def test_git_tracks_none_of_them_and_ignores_each_one_the_manifest_lists():
     assert sorted(ignored) == listed
 
 
-def test_the_source_catalogue_says_which_sources_are_not_redistributed_and_git_holds_no_copy_of_them():
-    with (REPO / "dbt" / "seeds" / "source_catalog.csv").open(encoding="utf-8", newline="") as fh:
+def test_the_register_source_documents_say_which_sources_are_not_redistributed_and_git_holds_no_copy_of_them():
+    with (REPO / "dbt" / "seeds" / "register_source_document.csv").open(encoding="utf-8", newline="") as fh:
         rows = list(csv.DictReader(fh))
     closed = {r["source_id"]: r["local_path"] for r in rows if r["note"].startswith("Not redistributed: ")}
     assert "M1" in closed and closed["M1"] == "data/matsuo_live/*.kml"          # the KML exports: no licence, the author asks first
