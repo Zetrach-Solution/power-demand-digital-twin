@@ -92,7 +92,6 @@ MARKED = {
     "db/migrate_006_station_features.sql": 95,
     "db/migrate_008_year_agnostic_demand.sql": 73,
     "db/migrate_009_msm_site.sql": 91,
-    "db/migrate_010_smartmeter_proprietary.sql": 304,
     "db/migrate_013_archive_legacy_estimates.sql": 28,
     "db/migrate_014_revert_013_ssot_partitions.sql": 42,
     "db/migrate_020_metric_full_year_window.sql": 160,
