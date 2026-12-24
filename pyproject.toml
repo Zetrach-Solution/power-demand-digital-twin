@@ -130,6 +130,7 @@ exclude = [
 # imports no model code of the scenario engine (api-no-model-code), which is why pddt_scenarios is a root package: import-linter sees its modules.
 # dt.api imports no loader framework, dlt (api-no-loader, #1844).
 # pipelines is a root (a namespace package, no __init__.py) for persist-engine-seam: the persist pipeline imports no engine module.
+# dt.engine imports no module of dt.validate, through any chain of imports (engine-no-validator, #2045).
 # `lint-imports` reads the source and runs nothing; the unit job runs it on every pull request through tests/unit/test_import_contracts.py.
 [tool.importlinter]
 root_packages = ["dt", "pddt_scenarios", "pipelines"]
@@ -219,6 +220,14 @@ name = "The persist pipeline imports no engine module"
 type = "forbidden"
 source_modules = ["pipelines.persist_stage2_fy2024"]
 forbidden_modules = ["dt.engine.estimate"]
+
+# dt/README.md and CLAUDE.md discipline 1: the scorer reads the estimate, and the estimate does not read the scorer, directly or through another module.
+[[tool.importlinter.contracts]]
+id = "engine-no-validator"
+name = "The engine imports no module of the validator"
+type = "forbidden"
+source_modules = ["dt.engine"]
+forbidden_modules = ["dt.validate"]
 
 [tool.mypy]
 python_version = "3.12"

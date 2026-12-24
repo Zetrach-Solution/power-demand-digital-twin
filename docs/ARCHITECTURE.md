@@ -59,7 +59,7 @@ Where each box of the container and deployment views is drawn from:
 
 Two rules shape everything:
 
-1. **Each model declares its own data.** Its model card (`docs/MODEL_CARD.md`) names the inputs it learns from, its evaluation set is registered with it (`dt/validate/evaluation_set.py`), and every estimate run is an MLflow run (`dt/registry/tracking.py`, decision 0082 point 2). Data lineage (OpenLineage into Marquez) showing what a run read is decision 0082 point 3 (and 0069): the deploy starts Marquez's units on `pgdt-svc`, and Airflow there sends its events to them (#1543); dbt's own events and every production DAG follow in the next slices of #1319. `dt/validate` is never imported by `dt/engine`: the scorer reads the estimate, never the reverse (see `dt/README.md`).
+1. **Each model declares its own data.** Its model card (`docs/MODEL_CARD.md`) names the inputs it learns from, its evaluation set is registered with it (`dt/validate/evaluation_set.py`), and every estimate run is an MLflow run (`dt/registry/tracking.py`, decision 0082 point 2). Data lineage (OpenLineage into Marquez) showing what a run read is decision 0082 point 3 (and 0069): the deploy starts Marquez's units on `pgdt-svc`, and Airflow there sends its events to them (#1543); dbt's own events and every production DAG follow in the next slices of #1319. `dt/validate` is never imported by `dt/engine`: the scorer reads the estimate, never the reverse (import-linter's `engine-no-validator` contract, `pyproject.toml`).
 2. **Published figures come only from `docs/key_numbers.json`.** No number is typed into a document, a slide or the map.
 
 ### 1.3 Containers, target (decisions 0049, 0080, 0081 and 0082)
