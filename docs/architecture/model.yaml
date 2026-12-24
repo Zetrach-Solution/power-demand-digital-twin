@@ -777,15 +777,17 @@ host_jobs:
   # The four ESI timers pgdt-warehouse-pitr-* (decision 0062) run on the account pgdt-svc, so they are listed in `tasks` and add nothing to the
   # drawn line. The check unit, the restore drill and pgdt-svc's three backups each ping their own -svc check;
   # the full, diff and incr backups ping none, their outcome judged by the check unit (warehouse-pitr-check-svc). pgdt-prd's Keycloak and
-  # publication backups and its off-site copy ping their own -prd checks. Every WSL timer, the seal task and their checks retired with the Windows exit
-  # (#744).
+  # publication backups and its off-site copy ping their own -prd checks. The restic backups ping none: each account's judge
+  # (pgdt-restic-fresh, pgdt-prd-restic-fresh) pings restic-svc or restic-prd (#1992). Every WSL timer, the seal task and their checks retired
+  # with the Windows exit (#744).
   backups:
     line: "backups: systemd timers on ESI"
     scheduler: systemd
     tasks: [pgdt-warehouse-pitr-full (ESI), pgdt-warehouse-pitr-diff (ESI), pgdt-warehouse-pitr-incr (ESI),
             pgdt-warehouse-pitr-check (ESI)]
     checks: [keycloak-backup-prd, pub-backup-prd, offsite-backup-prd,
-             warehouse-backup-svc, airflow-db-backup-svc, offsite-backup-svc, warehouse-pitr-check-svc, restore-drill-svc]
+             warehouse-backup-svc, airflow-db-backup-svc, offsite-backup-svc, warehouse-pitr-check-svc, restore-drill-svc,
+             restic-svc, restic-prd]
   housekeeping:
     line: "retention 03:40"
     tasks: [PGDT_Retention]
