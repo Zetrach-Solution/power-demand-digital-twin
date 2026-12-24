@@ -137,7 +137,6 @@ MARKED = {
     "dt/foundation/build_canonical_roster.py": 829,
     "dt/foundation/build_capacity_crosswalk.py": 187,
     "dt/foundation/build_fit_regional.py": 263,
-    "dt/foundation/build_isj_chomoku.py": 18,
     "dt/foundation/build_mesh_grid_national.py": 79,
     "dt/foundation/build_pv_com_mesh.py": 82,
     "dt/foundation/build_v5r_reconciled.py": 162,

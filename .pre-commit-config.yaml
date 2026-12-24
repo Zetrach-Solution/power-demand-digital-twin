@@ -195,7 +195,6 @@ repos:
             dt/foundation/build_canonical_roster\.py$|
             dt/foundation/build_capacity_crosswalk\.py$|
             dt/foundation/build_fit_regional\.py$|
-            dt/foundation/build_isj_chomoku\.py$|
             dt/foundation/build_mesh_grid_national\.py$|
             dt/foundation/build_pv_com_mesh\.py$|
             dt/foundation/build_v5r_reconciled\.py$|
@@ -559,7 +558,6 @@ repos:
             dt/foundation/build_admin_simplified\.py$|
             dt/foundation/build_canonical_roster\.py$|
             dt/foundation/build_capacity_crosswalk\.py$|
-            dt/foundation/build_isj_chomoku\.py$|
             dt/foundation/build_mesh_allocation_v2\.py$|
             dt/foundation/build_mesh_grid_national\.py$|
             dt/foundation/build_substation_voronoi\.py$|
