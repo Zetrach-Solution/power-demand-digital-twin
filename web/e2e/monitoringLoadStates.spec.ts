@@ -21,7 +21,7 @@ for (const lang of ["en", "ja"] as const)
     test("(a) a failed bundle is an alert in Status, never an empty grid", async ({ page }) => {
       await page.goto(`/monitoring?lang=${lang}&bundle=500`);
       const alert = status(page).getByRole("alert");
-      await expect(alert).toHaveText(row(lang, "Monitoring, could not load"), AFTER_RETRY);
+      await expect(alert).toHaveText(row(lang, "Monitoring, could not read"), AFTER_RETRY);
       await expect(alert).toHaveAttribute("data-testid", "monitoring-could-not-load");
       await expect(page.getByTestId("monitoring-grid")).toHaveCount(0);
       await expect(status(page)).not.toContainText("—");
@@ -40,7 +40,7 @@ for (const lang of ["en", "ja"] as const)
     test("(c) a link to Validation keeps its view while the bundle fails or is held", async ({ page }) => {
       await page.goto(`/monitoring/validation?lang=${lang}&bundle=500`);
       const panel = page.getByTestId("monitoring-panel");
-      await expect(panel.getByRole("alert")).toHaveText(row(lang, "Monitoring, could not load"), AFTER_RETRY);
+      await expect(panel.getByRole("alert")).toHaveText(row(lang, "Monitoring, could not read"), AFTER_RETRY);
       await expect(page).toHaveURL(/\/monitoring\/validation\?/);
       await expect(page.getByTestId("monitoring-tab-validation")).toHaveAttribute("aria-selected", "true");
 
