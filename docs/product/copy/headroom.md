@@ -1059,7 +1059,7 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, sites, download, geojson, name | Download GeoJSON: the substations screened, for a GIS |
 | What-if, file, order, firm | Substations in the order of the table: the counted substations first, by the first part's firm size, the largest first. |
 | What-if, sites, order, revenue | Trading revenue of the first store, the largest first |
-| What-if, sites, scope, revenue | {counted} of the {n} substations screened are counted substations. They come first, the largest trading revenue of the first store first, on one price curve for every substation. |
+| What-if, sites, scope, revenue | {counted} of the {n} substations screened are counted substations. They come first, the largest trading revenue of the first store first, each on the price curve it was priced on. |
 | What-if, sites, colour by revenue | Colour the map by trading revenue |
 | What-if, file, order, revenue | Substations in the order of the table: the counted substations first, by the first store's trading revenue within the operating margin, the largest first. |
 | What-if, rename | Rename |
@@ -1387,7 +1387,7 @@ JA UI copy:
 | What-if, sites, download, geojson, name | GeoJSONをダウンロード:GISで使う、試算した配変の一覧 |
 | What-if, file, order, firm | 画面の表と同じ順です。集計対象の配変を先に、1つ目の要素のファーム容量が大きいものから並べています。 |
 | What-if, sites, order, revenue | 1つ目の蓄電池の売買収益(大きい順) |
-| What-if, sites, scope, revenue | 試算した{n}か所のうち{counted}か所が集計対象の配変で、1つ目の蓄電池の売買収益が大きいものから先に並べています。価格カーブはすべての配変に共通の1本です。 |
+| What-if, sites, scope, revenue | 試算した{n}か所のうち{counted}か所が集計対象の配変で、1つ目の蓄電池の売買収益が大きいものから先に並べています。収益はそれぞれの配変を試算した価格カーブによるものです。 |
 | What-if, sites, colour by revenue | 地図を売買収益で色分け |
 | What-if, file, order, revenue | 画面の表と同じ順です。集計対象の配変を先に、1つ目の蓄電池が運用マージンの範囲で得られる売買収益が大きいものから並べています。 |
 | What-if, rename | 名前を変更 |
