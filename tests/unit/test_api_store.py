@@ -441,8 +441,9 @@ def test_a_connect_that_fails_twice_raises_and_one_that_is_not_transient_is_not_
     monkeypatch.setattr(pubstore, "CONNECT_RETRY_PAUSE", 0)
     counter = {"calls": 0}
     query = pubstore.pg_query({"PGDT_PUB_DSN_RO": "ro"}, connect=_flaky_connect(5, counter), transient=(OSError,))
-    with pytest.raises(OSError):
+    with pytest.raises(pubstore.StoreUnavailable) as raised:                       # an outage, which the app answers 503
         query("member", "SELECT 1")
+    assert isinstance(raised.value.__cause__, OSError)
     assert counter["calls"] == 2                                                   # the first try and one retry, no more
     counter["calls"] = 0
     other = pubstore.pg_query({"PGDT_PUB_DSN_RO": "ro"}, connect=_flaky_connect(5, counter), transient=(KeyError,))

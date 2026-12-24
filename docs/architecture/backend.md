@@ -21,6 +21,8 @@ GET and HEAD only. The disclosure middleware runs on every request before and af
 
 The gateway (Caddy) serves one origin (`/`, `/api`, `/auth`, `/basemap`); it strips `/api` and refuses a request with no bearer token, except `GET /api/v1/copy` and `/key-numbers`; it forwards `/v1/*` with the token to the middleware. Each feature router declares its grain, and `check_routes` runs at start.
 
+**The read deadline** (ASVS 5.0 V15.1.3, V15.2.2, V16.5.2). Every connection of the read pool (`store.pg_query`) sets PostgreSQL's `statement_timeout` to `READ_STATEMENT_TIMEOUT_MS`, below the web page's `SLOW_START_MS` (`web/src/lib/useSlowStart.ts`), so a read held by a lock or a slow plan gives its worker thread back before the page offers Retry. A read the database cancels (SQLSTATE 57014) or a database that cannot be reached is raised as `StoreUnavailable`, and the middleware answers it `503 unavailable` with `Retry-After: RETRY_AFTER_SECONDS`, refusal `store-unavailable`; any other error stays the generic 500. The file routes (`FILE_ROUTE`: every path under `/v1/export/`, `/v1/headroom/export` and a scenario run's two exports) and the background builds of the aggregates and the dataset files read without the bound: each of their statements runs in its own transaction with `set_config('statement_timeout', '0', true)`, carried by the context variable `UNBOUNDED_READ`, so a pooled connection never keeps another call's setting. The access log and the scenario writer keep their own timeouts.
+
 ### Adding a read-only route and its view
 
 A brief that adds a route says "use the scaffold" and means these steps, never a script: a new route is a few lines in a feature router, and two tests name what is still missing.

@@ -91,9 +91,14 @@ def build_app(
     telemetry.instrument(app, env)
     if warm:
         threading.Thread(target=query.warm, name="connection-warm", daemon=True).start()
-        threading.Thread(target=pub.warm, name="aggregate-warm", daemon=True).start()
+        # the two builds read without the read bound (store.UNBOUNDED_READ): no page waits on them
         threading.Thread(
-            target=app.state.dataset_files.warm, name="dataset-files-warm", daemon=True
+            target=store.unbounded(pub.warm), name="aggregate-warm", daemon=True
+        ).start()
+        threading.Thread(
+            target=store.unbounded(app.state.dataset_files.warm),
+            name="dataset-files-warm",
+            daemon=True,
         ).start()
     return app
 

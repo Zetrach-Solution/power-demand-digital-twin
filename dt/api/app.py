@@ -11,7 +11,10 @@ The middleware runs on every request, before and after the handler, so nothing d
      audience, with refusal `unauthorised:<reason>`; every refusal word is a key of REFUSALS; the token is never logged); if the write of an answered request fails the request is refused (fail closed);
   6. every answer carries SECURITY_HEADERS (a deny-all Content-Security-Policy with frame-ancestors 'none', and nosniff), replacing any a route set;
   7. every request gets a server-made UUID, never one a client sent: the access log row's `entry_id`, the `request_id` of every JSON log line written
-     while answering it, and the `X-Request-ID` response header (ASVS 5.0 V16.2.1, V16.2.4).
+     while answering it, and the `X-Request-ID` response header (ASVS 5.0 V16.2.1, V16.2.4);
+  8. a read the publication database cannot answer within its statement_timeout (dt/api/store.py, READ_STATEMENT_TIMEOUT_MS), or a database that
+     cannot be reached, is `503 unavailable` with Retry-After, never the generic 500; a file route (FILE_ROUTE) reads without that bound
+     (ASVS 5.0 V15.1.3, V15.2.2, V16.5.2).
 HEAD is served as GET with the same disclosure path and an empty body.
 Every file answer names itself through `attachment`, one allow-listed ASCII filename rule; no route builds a Content-Disposition of its own.
 `check_routes` fails at startup if a route has no declared grain and is not on the open list, or if a parameter of its contract has no bound.
@@ -43,7 +46,13 @@ from dt import disclosure
 from dt.api import audience as claim_audience
 from dt.api import disclose
 from dt.api.logjson import REQUEST_ID
-from dt.api.store import SELECTED_YEAR, SERIES_COLUMN, FiscalYearUnknown
+from dt.api.store import (
+    SELECTED_YEAR,
+    SERIES_COLUMN,
+    UNBOUNDED_READ,
+    FiscalYearUnknown,
+    StoreUnavailable,
+)
 from dt.core import disclosure_rules as rules
 
 FRAME_VARIABLES = tuple(
@@ -107,6 +116,12 @@ INTERNAL = json.dumps(
 ).encode(
     "utf-8"
 )  # the one answer to an unexpected error: no exception text, query, key or token reaches the client
+UNAVAILABLE = json.dumps({"code": "unavailable", "message": "unavailable"}).encode()
+RETRY_AFTER_SECONDS = 5  # the Retry-After of the 503 for a publication database that did not answer (RFC 9110 §10.2.3)
+RETRY_AFTER = (b"retry-after", str(RETRY_AFTER_SECONDS).encode())
+# The file routes, whose reads run without the read bound (UNBOUNDED_READ): every path under /v1/export/, and every path ending in /export
+# (the headroom file and a scenario run's two files). A test holds every route that answers through `attachment` to it.
+FILE_ROUTE = re.compile(r"/v1/export/.+|/v1/.+/export")
 log = logging.getLogger(__name__)
 CACHE_KEY = "x-cache"  # "immutable" for a body that is the same for every audience and never changes within a run
 NO_STORE = (b"cache-control", b"no-store")
@@ -240,6 +255,7 @@ REFUSALS: dict[str, str] = {
     "request-invalid": "a request the framework or a route could not read, where no more specific word applies (400)",
     "not-found": "a path no route matches, or a key the route does not hold (the fixed 404)",
     "request-refused": "any other 4xx no route named and STATUS_REFUSALS has no row for (a framework 413 or 415, say)",
+    "store-unavailable": "the publication database did not answer within the read deadline or could not be reached (503)",
     "internal": "the handler raised; the generic 500",
     "aborted": "the request was cancelled before an answer",
 }
@@ -520,9 +536,11 @@ class DisclosureMiddleware:
         request_id = str(uuid.uuid4())
         scope["request_id"] = request_id
         token = REQUEST_ID.set(request_id)
+        exempt = UNBOUNDED_READ.set(bool(FILE_ROUTE.fullmatch(scope["path"])))
         try:
             await self._serve(scope, receive, send, request_id)
         finally:
+            UNBOUNDED_READ.reset(exempt)
             REQUEST_ID.reset(token)
 
     async def _serve(self, scope: Scope, receive: Receive, send: Send, request_id: str) -> None:
@@ -575,6 +593,16 @@ class DisclosureMiddleware:
                 )
             else:
                 reply = await self._answer(scope, receive, audience, opened, method, path)
+        except StoreUnavailable as e:  # the database is shed as a 503 the client may retry, never a server bug (ASVS 5.0 V16.5.2)
+            cause = e.__cause__
+            log.warning(
+                "publication database unavailable answering %s %s (%s, sqlstate %s)",
+                method,
+                path,
+                type(cause).__name__,
+                getattr(cause, "sqlstate", None),
+            )
+            reply = _packed(503, UNAVAILABLE, [RETRY_AFTER], refusal="store-unavailable")
         except Exception:  # the last-resort handler: a handler that raised is answered with the one generic 500; the traceback goes to the log only
             log.exception("unhandled exception answering %s %s", method, path)
             reply = _packed(500, INTERNAL, refusal="internal")
@@ -588,9 +616,7 @@ class DisclosureMiddleware:
         if (
             not logged and reply.status != 401
         ):  # the log write failing refuses the request; a 401 stands, the failed sign-in is not worth a 503
-            reply = _packed(
-                503, json.dumps({"code": "unavailable", "message": "unavailable"}).encode()
-            )
+            reply = _packed(503, UNAVAILABLE)
         # one security rule for every answer, beside the caching rule: a route's own policy is replaced by the API's deny-all one
         headers = [
             (k, v)

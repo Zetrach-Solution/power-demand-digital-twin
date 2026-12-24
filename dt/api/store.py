@@ -153,6 +153,30 @@ class FiscalYearUnknown(LookupError):
     """A request named a fiscal year with no sealed build, or an internal run id whose build is of another year: the app answers its 404 problem."""
 
 
+# The read pool's statement_timeout (ASVS 5.0 V15.1.3, V15.2.2): under the web page's 20 s SLOW_START_MS (web/src/lib/useSlowStart.ts), so the server gives up
+# on a held or slow read, and frees its worker thread, before the page offers Retry.
+READ_STATEMENT_TIMEOUT_MS = 15_000
+# True for a call whose statements run without the read bound: a file route (the middleware sets it from the path) and the background warm threads (`unbounded`).
+# The dataset files are bulkheaded on their own (dt/api/routes/exports.py); a measured bound for the file routes is a later slice.
+UNBOUNDED_READ: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "unbounded_read", default=False
+)
+
+
+class StoreUnavailable(Exception):
+    """The publication database did not answer within the read bound (SQLSTATE 57014) or could not be reached: the app answers 503 with Retry-After."""
+
+
+def unbounded(work: Callable[[], Any]) -> Callable[[], Any]:
+    """`work`, run with the read bound lifted: the target of a background thread, which starts with a context of its own."""
+
+    def run() -> Any:
+        UNBOUNDED_READ.set(True)
+        return work()
+
+    return run
+
+
 def with_year(href: str) -> str:
     """An href the answer builds, with the request's `fy` when it named one, so a follow-up call reads the same build."""
     year = SELECTED_YEAR.get()
@@ -493,7 +517,8 @@ def pg_query(
     """The production `query`: one short read-only connection per statement, role chosen by the view, DSN from the environment. Every connection is asked
     `current_user` first and refused unless it is the view's own role, so a swapped DSN cannot make the member view read as internal. `connect` is injectable.
     A connect that fails in transit (`transient`: psycopg's OperationalError, which a connect timeout is) is tried once more after a short pause, and at most CONNECT_SLOTS
-    connects run at once, so a burst of page calls on an empty pool does not open them all together and lose one to a timeout. `query.warm()` opens one connection per view."""
+    connects run at once, so a burst of page calls on an empty pool does not open them all together and lose one to a timeout. `query.warm()` opens one connection per view.
+    Every statement is bounded by READ_STATEMENT_TIMEOUT_MS but under UNBOUNDED_READ; a `transient` error in checkout or execute is raised as StoreUnavailable."""
     if connect is None:
         import psycopg
         from psycopg.rows import dict_row
@@ -506,7 +531,7 @@ def pg_query(
                 row_factory=dict_row,
                 autocommit=True,
                 connect_timeout=5,
-                options="-c default_transaction_read_only=on",
+                options=f"-c default_transaction_read_only=on -c statement_timeout={READ_STATEMENT_TIMEOUT_MS}",
             )
 
     idle: dict[str, list[Any]] = {
@@ -548,11 +573,22 @@ def pg_query(
         return conn
 
     def query(view: str, sql: str, params: Sequence[Any] = ()) -> list[Row]:
-        conn = checkout(view)
         try:
-            rows = list(conn.execute(sql, params).fetchall())
-        except BaseException:
+            conn = checkout(view)
+        except transient as e:
+            raise StoreUnavailable(f"the {view} view could not be reached") from e
+        try:
+            if UNBOUNDED_READ.get():
+                # the bound lifted for this transaction only, so the pooled connection keeps no other call's setting
+                with conn.transaction():
+                    conn.execute("SELECT set_config('statement_timeout', '0', true)")
+                    rows = list(conn.execute(sql, params).fetchall())
+            else:
+                rows = list(conn.execute(sql, params).fetchall())
+        except BaseException as e:
             conn.close()  # a connection that failed is not reused
+            if isinstance(e, transient):
+                raise StoreUnavailable(f"the {view} view did not answer") from e
             raise
         with lock:
             if len(idle[view]) < POOL_MAX:

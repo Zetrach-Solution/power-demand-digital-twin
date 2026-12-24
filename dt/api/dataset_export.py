@@ -46,7 +46,7 @@ import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 
 from dt.api import datasets, disclose, export
-from dt.api.store import SERIES_COLUMN
+from dt.api.store import SERIES_COLUMN, unbounded
 from dt.core.fiscal_calendar import fiscal_year_hours
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -390,8 +390,11 @@ class DatasetFiles:
         with self._guard:
             if self._warming is not None and self._warming.is_alive():
                 return
+            # a build reads without the read bound, as the download route does (store.UNBOUNDED_READ)
             self._warming = threading.Thread(
-                target=self._warm, args=(run, wanted), name="dataset-files", daemon=True
+                target=unbounded(lambda: self._warm(run, wanted)),
+                name="dataset-files",
+                daemon=True,
             )
             self._warming.start()
 
