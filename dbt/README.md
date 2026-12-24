@@ -10,7 +10,7 @@ use became a view over the model. That strangler phase is over: no hand-built ta
 | | |
 |---|---|
 | `models/substation_pv.sql` | the first model, the engine's PV input: `canonical.substation_pv` is a view over it (migrate_070, built by dbt since #1245); the retired builder had the same SQL |
-| `models/reader_views/` | the thirteen views readers read over models in `dbt_prod`, under the names they read them by (`canonical.substation_pv`, `public_data.input_coverage`, the six `grid` names, ...): one model each, a view with an enforced contract, its descriptions persisted to the database and its readers as dbt grants, in its reader schema (config `schema` and `alias`). dbt builds and owns them since migrate_202612181610 (below, "Changing a model readers read") |
+| `models/reader_views/` | the twelve views readers read over models in `dbt_prod`, under the names they read them by (`canonical.substation_pv`, `public_data.input_coverage`, the six `grid` names, ...): one model each, a view with an enforced contract, its descriptions persisted to the database and its readers as dbt grants, in its reader schema (config `schema` and `alias`). dbt builds and owns them since migrate_202612181610 (below, "Changing a model readers read") |
 | `models/engine_inputs/<engine>/` | an engine's inputs as views with an enforced contract, one per input file the engine reads, each naming its file in `meta.engine_input`; `substation_load/` holds the substation load engine's (docs/proposals/2026-12-15_engine_input_contracts.md). The folder's materialization and contract are set once in `dbt_project.yml` |
 | `models/sources.yml` | every table dbt may read, declared once |
 | `config: meta` of each declared table and model | its catalogue facts (`sensitivity`, `usage`, `owner`, `update_freq`, `source`), and its `notes` where the catalogue row has some: a row a migration writes as the newest migration that writes it leaves it, read from the migration files (#1345); any other as `metadata.table_catalog` held it on 2026-12-18; all null where the catalogue has no row. A table a loader family writes (`orchestration/pgdt_loaders.py`) carries an `update_freq` that `dt/ingest/cadence.py` reads, which `tests/unit/test_cadence.py` holds. The model `table_catalog` (below) generates the catalogue's rows from them; `metadata.table_catalog` stays the record until it becomes a view over that model (#1172). `owner` is one of the var `owners` |
@@ -51,7 +51,7 @@ not a setting: each target names its own in `profiles.yml` (below).
 
 **Two targets** (`profiles.yml`, dbt's development and production pattern). `dev` is the default: a run with no `--target`
 builds `dbt_dev`, and that is what an agent's manual run uses. `prod` builds `dbt_prod`, the schema production objects read
-(`public_data.input_coverage`, migrate_062; `canonical.station_features`, migrate_063; `canonical.substation_mesh`, migrate_064; `canonical.mesh_city_map` and `public_data.pv_mesh_1km`, migrate_066; `grid.pv_capacity_cell`, `grid.substation_pv_area_weighted`, `grid.pv_rollup_report` and `grid.pv_rollup_movement`, migrate_067; `grid.crosswalk_utility_area` and `grid.pv_cell_weight`, migrate_069; `canonical.substation_pv`, the engine's PV input, migrate_070; `canonical.source_catalog`, from the seed, migrate_071), and only the Airflow DAG `pgdt_dbt` runs it: the guard refuses `--target prod`
+(`public_data.input_coverage`, migrate_062; `canonical.station_features`, migrate_063; `dbt_prod.substation_mesh` itself, by its own name; `canonical.mesh_city_map` and `public_data.pv_mesh_1km`, migrate_066; `grid.pv_capacity_cell`, `grid.substation_pv_area_weighted`, `grid.pv_rollup_report` and `grid.pv_rollup_movement`, migrate_067; `grid.crosswalk_utility_area` and `grid.pv_cell_weight`, migrate_069; `canonical.substation_pv`, the engine's PV input, migrate_070; `canonical.source_catalog`, from the seed, migrate_071), and only the Airflow DAG `pgdt_dbt` runs it: the guard refuses `--target prod`
 unless `AIRFLOW_CTX_DAG_ID`, which Airflow sets for each task, is that DAG's id. The two targets share the server; the schema,
 pinned in `dbt_project.yml` (var `target_schemas`), and the login differ. `dev` logs in as `dbt_dev_runner`, which holds nothing on
 `dbt_prod`, so the database itself refuses a dev session's write there; `prod` logs in as `dbt_runner`, which owns `dbt_prod`
@@ -119,13 +119,13 @@ and owns every model there, and holds nothing on `dbt_prod`. Both are closed to 
 schema, the prod target writes only the views of `models/reader_views/`, each in its reader schema: since
 migrate_202612181610 `dbt_runner` holds `USAGE` and `CREATE` on `canonical`, `grid`, `public_data` and `staging` (directly,
 not through `pgdt_transform`, which the dev login shares; `grants.yml`, `reader_schemas_by_migration`) and owns those
-thirteen views, none of them in `staging` since migrate_202612242000 dropped `staging.fit_pv_city_solar` (#1965).
+twelve views, none of them in `staging` since migrate_202612242000 dropped `staging.fit_pv_city_solar` (#1965).
 `macros/guards.sql` admits those four schemas for that folder alone (var `reader_schemas`); the
 folder is off on the dev target, whose login may create nothing outside `dbt_dev`.
 
 **Production reads the prod target, through views dbt builds.** The rows stay where the DAG's prod run writes them,
 `dbt_prod`, owned by `dbt_runner`. The relation readers know (`public_data.input_coverage`, migrate_058 and 062;
-`canonical.station_features`, 063; `canonical.substation_mesh`, 064; `canonical.mesh_city_map`
+`canonical.station_features`, 063; `canonical.mesh_city_map`
 and `public_data.pv_mesh_1km`, 066; the six `grid` names, 067 and 069; `canonical.substation_pv`, the engine's PV input,
 070; `canonical.source_catalog`, from the seed, 071) is a plain view over the model in `dbt_prod`. The migrations named
 created them; since migrate_202612181610 (#1245) each is a model in `models/reader_views/`, and dbt owns the whole chain:
