@@ -14,11 +14,11 @@ import pytest
 
 from dt.core import disclosure_rules
 from dt.core.fiscal_calendar import fiscal_year_hours
-from dt.publish import gen_key_numbers as gen
+from dt.publish import key_numbers as gen
 from dt.publish import headroom
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-GEN = REPO / "dt" / "publish" / "gen_key_numbers.py"
+GEN = REPO / "dt" / "publish" / "key_numbers.py"  # the generator's code; dt/publish/gen_key_numbers.py runs its main()
 
 
 def test_the_share_is_ninety_and_the_position_is_the_one_the_map_value_has_always_been_read_at():

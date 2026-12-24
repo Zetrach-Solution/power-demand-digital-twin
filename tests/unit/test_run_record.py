@@ -82,7 +82,7 @@ def test_the_queries_read_only_and_the_fresh_one_is_the_old_scans_grouping():
 
 
 def test_c15_reads_the_record_and_scans_the_rows_only_in_the_full_tier():
-    src = (REPO / "dt" / "publish" / "gen_key_numbers.py").read_text(encoding="utf-8")
+    src = (REPO / "dt" / "publish" / "key_numbers.py").read_text(encoding="utf-8")
     code = "\n".join(l for l in src.splitlines() if not l.strip().startswith("#"))
     assert "FROM lab_data.estimated_demand_fy2024" not in code                                                       # no scan of the rows is left in the generator's `--check`'s own queries
     assert "_rr.load(_db, year)" in src and "_rr.summarise(records)" in src and "persist_record" in src

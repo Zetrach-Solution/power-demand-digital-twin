@@ -144,10 +144,10 @@ class Conn:
 @pytest.mark.parametrize("run", [None, *RUNS])
 def test_gen_key_numbers_binds_the_run_or_the_seal_name_with_the_same_text(monkeypatch, run, year):
     """The generator's function (importing it reads no database), with only the driver's connection faked."""
-    from dt.publish import gen_key_numbers
+    from dt.publish import key_numbers
 
     monkeypatch.setenv("PGDT_PUB_DSN_RO", "postgresql://pub_api_ro@127.0.0.1:55433/pgdt_pub")
     seen = []
     monkeypatch.setattr(psycopg, "connect", lambda dsn, **kw: Conn(seen))
-    assert gen_key_numbers.pub_no_value(year, run) == (1, "r", 2)
+    assert key_numbers.pub_no_value(year, run) == (1, "r", 2)
     assert seen[-1] == old_pub_sql(run, year)

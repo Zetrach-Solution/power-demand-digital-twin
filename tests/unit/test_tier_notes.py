@@ -265,7 +265,7 @@ def test_register_bridge_keys_the_headline_as_the_sql_did_and_stops_on_a_publish
 
 
 def test_c15_takes_the_lean_path_and_its_bridge_selects_what_load_selects():
-    src = (pathlib.Path(__file__).resolve().parents[2] / "dt" / "publish" / "gen_key_numbers.py").read_text(encoding="utf-8")
+    src = (pathlib.Path(__file__).resolve().parents[2] / "dt" / "publish" / "key_numbers.py").read_text(encoding="utf-8")
     code = "\n".join(line for line in src.splitlines() if not line.strip().startswith("#"))
     assert "_tn.tier_counts(published_pairs, _db)" in code and "_tn.load(" not in code
     tn = (pathlib.Path(__file__).resolve().parents[2] / "dt" / "validate" / "tier_notes.py").read_text(encoding="utf-8")

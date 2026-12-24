@@ -162,7 +162,7 @@ def test_generating_without_the_private_data_root_still_stops(tmp_path):
 def test_gen_key_numbers_takes_its_skip_and_its_pass_line_from_these_functions_and_verify_shows_that_line():
     """gen_key_numbers' wiring, read from its text: the figures, the comparison and the PASS line come from the functions above, and verify.py's
     stage 2 reports the script's last line."""
-    text = (ROOT / "dt" / "publish" / "gen_key_numbers.py").read_text(encoding="utf-8")
+    text = (ROOT / "dt" / "publish" / "key_numbers.py").read_text(encoding="utf-8")
     flat = " ".join(text.split())                                   # as ruff format lays it out, or on one line
     assert "n_validation, validation_panel, not_compared = _panel.private_figures(ROOT, check)" in flat
     assert "drift, notes = _panel.compare(cur, data, keys, not_compared)" in flat
