@@ -4,6 +4,7 @@ CI has no Airflow, so the DAG file is loaded against small stand-ins for the nam
 environment it gets, and how it is judged. The producer task's command is also run in bash against a stand-in Python, to show that its rows reach the landing
 folder whole (a temporary name, then a rename) whatever the producer's exit code, and that nothing here writes the publication database.
 """
+import ast
 import importlib.util
 import os
 import pathlib
@@ -151,10 +152,28 @@ def test_the_targets_are_pinned_and_no_task_writes_the_publication_database(dag,
         assert "ALLOW_DB_WRITE=1" not in cmd and "docker exec" not in cmd and "pgdt_pub" not in cmd, t.task_id
 
 
+def _code(text):
+    """A DAG file's code without its docstrings and comments: prose may name the publication database (an asset name it documents), code may not."""
+    tree = ast.parse(text)
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if isinstance(body, list) and body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+            if isinstance(body[0].value.value, str):
+                node.body = body[1:] or [ast.Pass()]
+    return ast.unparse(tree)
+
+
 def test_no_dag_file_names_the_publication_database_or_its_loader():
     for path in DAG_FILE.parent.glob("*.py"):
-        text = path.read_text(encoding="utf-8")
-        assert not re.search(r"pgdt_pub\b|DT_PUB_CONTAINER|load_check_results", text), path.name
+        code = _code(path.read_text(encoding="utf-8"))
+        assert not re.search(r"pgdt_pub\b|DT_PUB_CONTAINER|load_check_results", code), path.name
+
+
+def test_the_code_check_sees_code_and_skips_prose():
+    prose = '"""Assets are pgdt_pub.<schema>.<table>."""\n# pgdt_pub here too\ndef f():\n    """DT_PUB_CONTAINER."""\n    return 1\n'
+    assert not re.search(r"pgdt_pub\b|DT_PUB_CONTAINER", _code(prose))
+    assert re.search(r"pgdt_pub\b", _code('"""Doc."""\nDB = "pgdt_pub"\n'))
+    assert re.search(r"load_check_results", _code("from x import load_check_results\n"))
 
 
 def test_an_unset_landing_folder_makes_the_producer_refuse_and_name_it(monkeypatch, tmp_path):
