@@ -13,9 +13,9 @@
 # evaluation to a webhook delivery works. It is repeated every 5 minutes, the check's period (infra/terraform/healthchecks), and never
 # resolved: a resolved notification would be a success ping from a store that stopped sending.
 #
-# Four inhibit rules, so one outage opens one issue (#2096; Alertmanager's inhibition, the SRE Workbook's multi-window burn-rate alerts):
-# the dead-man rule below, two that let a fast burn withhold its own slow burn, and one that lets the members' site probe withhold the API's
-# burn alerts. Checked by tests/unit/test_observability_config.py; amtool has no offline test of inhibition.
+# Five inhibit rules, so one outage opens one issue (#2096; Alertmanager's inhibition, the SRE Workbook's multi-window burn-rate alerts):
+# the dead-man rule below, two that let a fast burn withhold its own slow burn, one that lets the members' site probe withhold the API's
+# burn alerts, and one that lets an expired certificate withhold its expiring-soon ticket. Checked by tests/unit/test_observability_config.py; amtool has no offline test of inhibition.
 #
 # A failing issue receiver silences the dead-man (#1619; meta-monitoring of the alerting pipeline): while PgdtAlertDeliveryFailing fires
 # (rules.yaml, from alertmanager_notifications_failed_total), inhibit_rules withhold every `deadman` alert, so alerting-svc misses its
@@ -38,6 +38,11 @@ inhibit_rules:
   # and both are production's alone.
   - source_matchers: ['alertname="PgdtMembersSiteDown"', 'probe=~"members-site|members-api"']
     target_matchers: ['alertname=~"PgdtMembersApi(Error|Latency)Budget(Fast|Slow)Burn"']
+  # An expired certificate is also one under 21 days: the page alone is the incident (#2153). Equal on the probe's instance, the label
+  # both alerts carry.
+  - source_matchers: ['alertname="PgdtMembersCertificateExpired"']
+    target_matchers: ['alertname="PgdtMembersCertificateExpiringSoon"']
+    equal: [instance]
 
 route:
   receiver: github-issues

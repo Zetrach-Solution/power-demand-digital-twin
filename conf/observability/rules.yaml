@@ -184,6 +184,27 @@ groups:
         annotations:
           summary: "the metrics store has had no result of the members' site probe {{ $labels.probe }} for the last 15 minutes"
           runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmemberssiteunseen"
+      # The site's certificate (#2153; the blackbox exporter's TLS metrics, as kube-prometheus and Awesome Prometheus Alerts read them):
+      # the probes skip verification (blackbox.yml), so an expired certificate keeps probe_success at 1 while every browser refuses the
+      # site. The exporter still reads the served leaf's expiry and issuer. Expired pages, whatever the issuer; under 21 days, a lead time
+      # sized for the UPKI certificate the Lead renews and places by hand, opens a ticket. Caddy's internal CA (the loopback mode, `tls
+      # internal`) issues leaves of hours that Caddy renews itself, so its issuer never opens the ticket.
+      - alert: PgdtMembersCertificateExpired
+        expr: probe_ssl_earliest_cert_expiry{job="blackbox-members"} - time() <= 0
+        for: 5m
+        labels: {severity: page, team: grid, service: members-site}
+        annotations:
+          summary: "the certificate the members' site probe {{ $labels.probe }} was served has expired"
+          runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmemberscertificateexpired"
+      - alert: PgdtMembersCertificateExpiringSoon
+        expr: |
+          probe_ssl_earliest_cert_expiry{job="blackbox-members"} - time() < 21 * 86400
+          unless on (instance) probe_ssl_last_chain_info{job="blackbox-members", issuer=~".*Caddy Local Authority.*"}
+        for: 1h
+        labels: {severity: ticket, team: grid, service: members-site}
+        annotations:
+          summary: "the certificate the members' site probe {{ $labels.probe }} was served expires in {{ $value | humanizeDuration }}"
+          runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtmemberscertificateexpiringsoon"
 
   # The dead-man's switch of the alerting path itself (#1117; the kube-prometheus Watchdog pattern): an alert that always fires, which
   # Alertmanager routes by its severity `deadman` to the Healthchecks check alerting-svc (alertmanager.yml, receiver healthchecks-deadman)
