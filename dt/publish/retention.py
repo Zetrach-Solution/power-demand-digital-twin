@@ -68,7 +68,8 @@ def periods(path=METADATA):
     last-request check would then read a deleted request as none)."""
     doc = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))
     meta = {
-        f"{s['schema']}.{t['name']}": ((t.get("config") or {}).get("meta") or {}).get("retention") or {}
+        f"{s['schema']}.{t['name']}": ((t.get("config") or {}).get("meta") or {}).get("retention")
+        or {}
         for s in doc["sources"]
         for t in s.get("tables") or []
     }
@@ -77,12 +78,18 @@ def periods(path=METADATA):
         r = meta.get(rel) or {}
         days = r.get("period_days")
         if r.get("enforced_by") != ENFORCED_BY or r.get("rule") != rule:
-            raise ValueError(f"{rel}: its retention meta does not name {ENFORCED_BY} and the rule {rule} ({path})")
+            raise ValueError(
+                f"{rel}: its retention meta does not name {ENFORCED_BY} and the rule {rule} ({path})"
+            )
         if type(days) is not int or days <= 0:
-            raise ValueError(f"{rel}: period_days is {days!r}, not a positive whole number of days ({path})")
+            raise ValueError(
+                f"{rel}: period_days is {days!r}, not a positive whole number of days ({path})"
+            )
         out[rel] = days
     if out[LOG] < out[RUNS]:
-        raise ValueError(f"{LOG} is kept {out[LOG]} days, less than the {out[RUNS]} the last-request rule of {RUNS} reads it for")
+        raise ValueError(
+            f"{LOG} is kept {out[LOG]} days, less than the {out[RUNS]} the last-request rule of {RUNS} reads it for"
+        )
     return out
 
 
@@ -114,9 +121,17 @@ def anonymise(db, cutoff, limit=BATCH):
         batch = []
         for p in picked:
             spec = redact(p["spec"])
-            batch.append({"run_id": p["run_id"], "spec_json": spec, "spec_hash": document_hash(spec)})
-        n = _count(db.text(ANONYMISE, params={"anonymised": ANONYMISED, "batch": json.dumps(batch), "cutoff": cutoff}))
-        if n == 0:  # every picked run's member came back between the two statements: nothing left that the rule selects
+            batch.append(
+                {"run_id": p["run_id"], "spec_json": spec, "spec_hash": document_hash(spec)}
+            )
+        n = _count(
+            db.text(
+                ANONYMISE,
+                params={"anonymised": ANONYMISED, "batch": json.dumps(batch), "cutoff": cutoff},
+            )
+        )
+        # none updated: every picked run's member came back between the two statements, and nothing is left that the rule selects
+        if n == 0:
             return rows, batches
         rows, batches = rows + n, batches + 1
 
@@ -133,7 +148,9 @@ def run(db, path=METADATA, limit=BATCH):
     """{relation: (rows, batches)} after the two steps, in RULES's order, as `db`'s session; one report line per store on stderr."""
     who = db.text(WHOAMI)
     if who != ROLE:
-        raise SystemExit(f"refusing to run: the session is {who!r}, not {ROLE} (set DT_DB_ROLE={ROLE} and PGDT_PUB_RETENTION_DSN_FILE)")
+        raise SystemExit(
+            f"refusing to run: the session is {who!r}, not {ROLE} (set DT_DB_ROLE={ROLE} and PGDT_PUB_RETENTION_DSN_FILE)"
+        )
     days = periods(path)
     now = datetime.datetime.fromisoformat(db.text(NOW))
     steps = {RUNS: anonymise, LOG: delete}
@@ -141,7 +158,10 @@ def run(db, path=METADATA, limit=BATCH):
     for rel, rule in RULES.items():
         cutoff = (now - datetime.timedelta(days=days[rel])).isoformat()
         out[rel] = steps[rel](db, cutoff, limit)
-        print(f"retention store={rel} rule={rule} cutoff={cutoff} rows={out[rel][0]} batches={out[rel][1]}", file=sys.stderr)
+        print(
+            f"retention store={rel} rule={rule} cutoff={cutoff} rows={out[rel][0]} batches={out[rel][1]}",
+            file=sys.stderr,
+        )
     return out
 
 
