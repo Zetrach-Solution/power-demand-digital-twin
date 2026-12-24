@@ -19,6 +19,7 @@ from pddt_scenarios.d3_added_storage import (
     arbitrage_plan,
     capture,
     dispatch,
+    follow,
     peak_shave,
     schedule,
 )
@@ -445,6 +446,55 @@ def test_an_arbitrage_store_stays_within_its_limits_and_both_margins(
     assert kpis["arbitrage_revenue_lost_to_margin_yen"] == pytest.approx(
         kpis["arbitrage_revenue_unconstrained_yen"] - kpis["arbitrage_revenue_yen"]
     )
+
+
+def _follow_every_hour(target, spec, up, down):
+    """`follow`'s rule stepped through every hour, idle ones included: the reference its active-hours-only stepping must equal."""
+    efficiency, capacity = spec.round_trip_efficiency, spec.energy_capacity_kwh
+    flow, soc = np.zeros_like(target), np.zeros_like(target)
+    cut = np.zeros(target.shape, dtype=bool)
+    hours = list(zip(target.tolist(), up.tolist(), down.tolist(), strict=True))
+    stored = 0.0
+    for _ in range(2):
+        for h, (t, u, d) in enumerate(hours):
+            if t > 0:
+                charge = min(t, (capacity - stored) / efficiency)
+                cut[h] = u < charge
+                charge = min(charge, u)
+                stored = min(capacity, stored + efficiency * charge)
+                flow[h] = charge
+            elif t < 0:
+                discharge = min(-t, stored)
+                cut[h] = d < discharge
+                discharge = min(discharge, d)
+                stored = max(0.0, stored - discharge)
+                flow[h] = -discharge
+            else:
+                flow[h] = 0.0
+            soc[h] = stored
+    return flow, soc, cut
+
+
+@pytest.mark.parametrize("idle", [0.0, 0.5, 0.9, 1.0])
+@pytest.mark.parametrize("bounded", [False, True])
+def test_follow_steps_only_the_active_hours_and_equals_the_rule_of_every_hour(
+    idle: float, bounded: bool
+):
+    # The arbitrage plan is idle in most hours (#2077: a 2,500-station screening is that loop); a plan that starts and ends idle, one that
+    # is never idle and one that is always idle all keep the hour-by-hour flow, state of charge and cut exactly.
+    rng = np.random.default_rng(2077)
+    target = rng.uniform(-40, 40, 24 * 30) * (rng.uniform(0, 1, 24 * 30) >= idle)
+    if idle:
+        target[:3] = 0.0
+        target[-3:] = 0.0
+    spec = AddStorage(station_id="S1", power_kw=40, duration_h=2, round_trip_efficiency=0.85)
+    unbound = np.full(target.size, np.inf)
+    up = rng.uniform(0, 30, target.size) if bounded else unbound
+    down = rng.uniform(0, 30, target.size) if bounded else unbound
+    got = follow(target, spec, up, down) if bounded else follow(target, spec)
+    want = _follow_every_hour(target, spec, up, down)
+    for g, w in zip(got, want, strict=True):
+        np.testing.assert_array_equal(g, w)
 
 
 def test_a_price_curve_of_another_length_than_the_base_case_is_refused():

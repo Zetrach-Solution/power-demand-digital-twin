@@ -352,18 +352,27 @@ def follow(
     An hour with `t > 0` charges `min(t, room / efficiency, up)` and keeps `efficiency` of it (all of the loss counted on charge); an hour
     with `t < 0` discharges `min(-t, stored, down)`. `up` and `down` are the most an hour's charge and discharge may take, without bound when
     absent; an hour is cut when one of them, not the state of charge, is what stops it. The year runs twice from empty, and the second year
-    is kept, as in `peak_shave` and `capture`."""
+    is kept, as in `peak_shave` and `capture`.
+
+    An hour of `t == 0` moves nothing, so only the other hours are stepped and each hour's state of charge is that of the last stepped hour
+    at or before it: the same arithmetic in the same order, so an arbitrage plan, idle in most hours, costs its active hours only."""
     efficiency = spec.round_trip_efficiency
     capacity = spec.energy_capacity_kwh
-    unbound = [math.inf] * target.size
-    ups = unbound if up is None else up.tolist()
-    downs = unbound if down is None else down.tolist()
+    active = np.flatnonzero(target)
+    unbound = [math.inf] * active.size
+    ups = unbound if up is None else up[active].tolist()
+    downs = unbound if down is None else down[active].tolist()
     flow = np.zeros_like(target)
-    soc = np.zeros_like(target)
+    level = np.zeros(active.size, dtype=np.float64)
     cut = np.zeros(target.shape, dtype=bool)
     stored = 0.0
-    for _ in range(2):
-        for h, (t, u, d) in enumerate(zip(target.tolist(), ups, downs, strict=True)):
+    carried = 0.0  # the state of charge the first year ends on, which the kept year's hours before its first stepped hour hold
+    for year in range(2):
+        if year:
+            carried = stored
+        for i, (h, t, u, d) in enumerate(
+            zip(active.tolist(), target[active].tolist(), ups, downs, strict=True)
+        ):
             if t > 0:
                 charge = min(t, (capacity - stored) / efficiency)
                 cut[h] = u < charge
@@ -376,9 +385,11 @@ def follow(
                 discharge = min(discharge, d)
                 stored = max(0.0, stored - discharge)
                 flow[h] = -discharge
-            else:
+            else:  # a NaN target, which flatnonzero keeps: no move, as before
                 flow[h] = 0.0
-            soc[h] = stored
+            level[i] = stored
+    last = np.searchsorted(active, np.arange(target.size), side="right") - 1
+    soc = np.where(last >= 0, level[np.maximum(last, 0)] if active.size else 0.0, carried)
     return flow, soc, cut
 
 
