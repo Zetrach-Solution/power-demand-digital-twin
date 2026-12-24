@@ -565,7 +565,6 @@ repos:
             dt/foundation/build_isj_chomoku\.py$|
             dt/foundation/build_mesh_allocation_v2\.py$|
             dt/foundation/build_mesh_grid_national\.py$|
-            dt/foundation/build_pv_com_mesh\.py$|
             dt/foundation/build_substation_voronoi\.py$|
             dt/foundation/build_v5r_reconciled\.py$|
             dt/foundation/hc_engine\.py$|
