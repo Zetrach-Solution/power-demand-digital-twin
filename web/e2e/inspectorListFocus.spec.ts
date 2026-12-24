@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from "./base";
+import type { Locator } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { createFixtureData } from "../src/data/fixture";
 import { openNational, show } from "./helpers";
 
