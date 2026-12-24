@@ -177,13 +177,6 @@ vars:
         tepco_pdf_edge_candidate: data_engineer
         tepco_tier1_assembly: data_engineer
         tepco_topo_edge: estimation
-      raw_data:
-        estat_econ_census: data_engineer
-        estat_mesh_pop: data_engineer
-        kyudenflow_tr: data_engineer
-        tepcoflow: data_engineer
-      staging:
-        fit_city_xwalk: data_engineer
     pgdt_pub:
       pub:
         area_series: platform

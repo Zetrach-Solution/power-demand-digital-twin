@@ -139,6 +139,17 @@ def test_the_assertions_check_the_declared_relations_of_both_schemas():
     assert "s NOT IN ('lab_data')" in code                                                 # the schema 047 opened by name is left out of the no-USAGE check, and only that one
 
 
+def test_the_declared_crosswalk_table_has_the_views_pinned_columns_in_order():
+    """staging.fit_city_xwalk, the pinned crosswalk with no generator (IWA-94), is declared under the catalogue-only source staging with the
+    columns grants.yml pins on the view over it and the view's own declaration lists, in that order (#2088)."""
+    sources = yaml.safe_load((REPO / "dbt" / "models" / "sources_inputs.yml").read_text(encoding="utf-8"))["sources"]
+    tables = {(s["name"], t["name"]): t for s in sources for t in s["tables"]}
+    table, view = tables.get(("staging", "fit_city_xwalk"), {}), tables[("canonical_fit_views", "v_fit_city_xwalk")]
+    columns = [c["name"] for c in table.get("columns") or []]
+    assert columns == GRANTS["views_by_migration"]["052"][V_XWALK]["columns"] == [c["name"] for c in view["columns"]]
+    assert [c["description"] for c in table["columns"]] == [c["description"] for c in view["columns"]]
+
+
 def test_the_view_migrate_066_dropped_is_gone_from_grants_yml_and_the_dbt_project_and_066_drops_it():
     for rel, mig in DROPPED.items():
         assert rel not in [t for rels in GRANTS["select_by_migration"].values() for t in rels]
