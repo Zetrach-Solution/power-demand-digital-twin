@@ -117,6 +117,7 @@ paths:
   dt/ingest/:        {owner: data_engineer}
   data/:             {owner: data_engineer}                 # the untracked raw files' manifest; raw files are never committed
   conf/gateway/:     {owner: control_plane, tier: full}     # decision 0033: identity (Keycloak) and the reverse proxy (Caddy)
+  docs/security/:    {owner: control_plane, tier: light}    # the application security verification of the gateway, API and web (#1454), and the standards vendored for it
   conf/deploy/:      {owner: platform, decide: "deployment settings"}
   conf/run/:         {owner: platform, decide: "run settings"}
   conf/lake/:        {owner: platform, decide: "the lake services of decision 0060 on development"}
