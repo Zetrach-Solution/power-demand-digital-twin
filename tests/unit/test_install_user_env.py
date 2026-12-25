@@ -1887,6 +1887,8 @@ def test_check_of_the_role_prd_plans_its_units_and_the_backup_tools_and_enables_
     assert enabled == {"pgdt-docker-hygiene.timer", "pgdt-disk-budget.timer", "pgdt-prd-keycloak-backup.timer", "pgdt-prd-pub-backup.timer",
                        "pgdt-prd-offsite-backup.timer", "pgdt-prd-check-results.timer",
                        "systemd-tmpfiles-clean.timer"}                                                     # the ping and every service: written only
+    assert "pgdt-prd-admission-audit (06:15) written, disabled until the Lead's first run by hand" in out          # #2041, decision 0079
+    assert set(re.findall(r"liveness_ping\.py ([\w-]+)", PRD_UNITS["pgdt-prd-admission-audit.service"])) == {"admission-audit-prd"}
 
 
 @needs_bash

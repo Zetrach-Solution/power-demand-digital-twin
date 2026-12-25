@@ -815,8 +815,8 @@ host_jobs:
   check_results:
     line: "pgdt_check_results 04:00: check results"
     scheduler: Airflow
-    tasks: [pgdt_check_results, pgdt-prd-check-results (ESI)]
-    checks: [check-results-prd]
+    tasks: [pgdt_check_results, pgdt-prd-check-results (ESI), pgdt-prd-admission-audit (ESI)]
+    checks: [check-results-prd, admission-audit-prd]
 
 # The views, in the order of diagrams/README.md. version and date are the title block's; decisions are the ids it cites; target: the view
 # draws the target state (each element's to_be, with its change marker and a chip per deciding record).

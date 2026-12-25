@@ -1,0 +1,11 @@
+[Unit]
+Description=PGDT production admission audit: the running API and web containers are the served GHCR digests, admitted by a release and still attested (staging_deploy.py audit; one line in the deploy log, nothing changed)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pgdt/repo
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStartPre=-%h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py admission-audit-prd start
+ExecStart=/bin/bash -c 'pyyaml="$$(grep ^pyyaml== requirements_lock.txt | cut -d= -f3 | cut -d" " -f1)"; exec uv run --no-project --quiet --python 3.12 --with "pyyaml==$$pyyaml" -- python -I conf/deploy/staging_deploy.py audit --environment production'
+ExecStopPost=/bin/sh -c 'if [ "$SERVICE_RESULT" = success ]; then %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py admission-audit-prd; else %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py admission-audit-prd fail; fi; exit 0'
+TimeoutStartSec=10min
