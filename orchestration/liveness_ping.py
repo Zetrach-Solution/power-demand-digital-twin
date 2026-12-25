@@ -22,9 +22,7 @@ The check `alerting-svc` is pinged by Alertmanager, which delivers the always-fi
 a ping by hand here only tests its URL file.
 The two `watchdog-*` checks are pinged by `governance/watchdog.py`, which runs its checks first. `db/archive_warehouse.py --healthcheck <name>` calls
 `ping` itself: start, then success or fail by its exit code, and so do `db/archive_keycloak.py --healthcheck <name>` and
-`db/archive_warehouse.py offsite --healthcheck <name>`. The WSL timers of the transition backups (conf/deploy/host_tasks.yaml wsl_timers) back up
-the stores the members' site serves today and ping the checks of WSL_UNTIL_EXIT, which the account holds by hand outside
-infra/terraform/healthchecks local.checks. A name not in NAMES is answered `failed` without a call.
+`db/archive_warehouse.py offsite --healthcheck <name>`. A name not in NAMES is answered `failed` without a call.
 No Airflow DAG pings a check: a scheduled DAG is judged by the metrics store's pgdt-airflow rules (decision 0086).
 """
 import importlib.util
@@ -39,12 +37,6 @@ NAMES = ("pub-backup-prd",
          "offsite-backup-prd",
          "warehouse-backup-svc", "airflow-db-backup-svc", "offsite-backup-svc",
          "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd")
-# The checks of the WSL timers of the transition backups (conf/deploy/host_tasks.yaml wsl_timers), which back up the Windows host's pgdt_pub and
-# copy the backup archives off-site: a failed or missed run of theirs must alarm (the `lan` Keycloak's timer retired on 2026-12-21). Retire
-# condition: #744's retirement of the Windows site; the same pull request deletes this tuple and wsl_timers, and the Lead
-# deletes the two checks (RUNBOOK, "The outside dead-man switch (Healthchecks.io)", The free plan's limit).
-WSL_UNTIL_EXIT = ("pub-backup-wsl", "offsite-backup-wsl")
-NAMES += WSL_UNTIL_EXIT
 SIGNALS = ("start", "fail")
 ACCOUNT_SETTING = "PGDT_HEALTHCHECKS_DIR"     # the host setting naming the URL folder of an account with no state folder
 BODY_MAX = 200

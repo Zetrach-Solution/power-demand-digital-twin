@@ -20,12 +20,12 @@ OLD_TABLE = {
     "check-results-prd": "pgdt-check-results-prd",
     "alerting-svc": "pgdt-alerting-svc", "watchdog-databases": "pgdt-watchdog-databases", "watchdog-exposure": "pgdt-watchdog-exposure",
 }
-DECLARED_COUNT = 13       # the header of main.tf; with the two WSL checks held by hand, 15 of the free plan's 20
+DECLARED_COUNT = 13       # the header of main.tf, of the free plan's 20
 ACCOUNT_CHECK_LIMIT = 20  # Healthchecks' free plan; the project spends nothing extra
 # A job that may run longer than the default grace (two periods, at most an hour) has one past its run: (period, grace).
 LONG_GRACE = {"pub-backup-prd": (86400, 12600), "offsite-backup-prd": (86400, 12600),
               "offsite-backup-svc": (86400, 12600), "warehouse-pitr-check-svc": (3600, 7200), "restore-drill-svc": (7 * 86400, 14 * 3600)}
-# Out of the table: retired with the Windows exit (#744), the WSL timers' checks (the Keycloak backup's on 2026-12-21) and the seal task's; the four availability checks,
+# Out of the table: retired with the Windows exit (#744), the WSL timers' checks and the seal task's; the four availability checks,
 # retired with the blackbox exporter (#1117), whose alerts go through Alertmanager; and the two checks Airflow DAGs pinged, judged by the store's rules (#1349).
 NOT_DECLARED = {"warehouse-pitr-full-svc", "warehouse-pitr-diff-svc", "warehouse-pitr-incr-svc", "warehouse-backup-wsl",
                 "pub-backup-wsl", "keycloak-backup-wsl", "offsite-backup-wsl", "t0",
@@ -45,10 +45,10 @@ def test_every_check_of_the_old_table_is_declared_and_no_other():
 
 def test_the_checks_fit_the_free_plan():
     """The table fits the free plan's slots: a new check past them means retiring one first."""
-    assert len(CHECKS) == DECLARED_COUNT and DECLARED_COUNT + 2 <= ACCOUNT_CHECK_LIMIT          # the two WSL checks held by hand
+    assert len(CHECKS) == DECLARED_COUNT and DECLARED_COUNT <= ACCOUNT_CHECK_LIMIT
     assert len({v[0] for v in CHECKS.values()}) == len(CHECKS)
     header = MAIN_TF.read_text(encoding="utf-8")
-    assert f"this list uses {DECLARED_COUNT} " in header and f"{DECLARED_COUNT + 2} of {ACCOUNT_CHECK_LIMIT}" in header
+    assert f"this list uses {DECLARED_COUNT} " in header and f"{DECLARED_COUNT} of {ACCOUNT_CHECK_LIMIT}" in header
 
 
 def test_each_period_is_the_interval_of_the_declaration_that_pings_the_check():

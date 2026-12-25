@@ -1062,8 +1062,8 @@ export interface paths {
         /**
          * A succeeded scenario run's hours at every served station as one CSV file.
          * @description The hourly route's delta for every station of the run as a file a member takes away (#1650), a sub-resource of the Async Request-Reply result. The
-         *     organisation, the 403, the one 404, the 409 `not_ready`, the 404 `not_served` and the 503 are the hourly route's; any parameter but `lang`, or a
-         *     repeat, is the one fixed 400. Long format, one row per station and hour: `station_key`, `hour_jst`, `net_flow_without_project_kw`,
+         *     organisation, the 403, the one 404, the 409 `not_ready`, the 404 `not_served` and the 503 are the hourly route's; any parameter but `lang` and
+         *     `compare`, or a repeat, is the one fixed 400. Long format, one row per station and hour: `station_key`, `hour_jst`, `net_flow_without_project_kw`,
          *     `net_flow_with_project_kw`, `net_flow_change_kw`, `demand_change_kw`, `pv_change_kw`, `pv_curtailed_kw`, `load_curtailed_kw`, `storage_kw`,
          *     `storage_soc_kwh`, the stations in the register's order. The change columns are the run's delta as stored, after curtailment; the curtailed
          *     columns are the curtailment profile (#1704), the kW an added PV and a flexible added load lose in the hour, each summing over the year to the
@@ -1075,6 +1075,17 @@ export interface paths {
          *     estimate run id, model version, commit or build id is in the file or its name, `pddt_whatif_hourly_<station>_<data date>_<spec hash, 8
          *     characters>.csv`. A screening delta, never a verdict. Every file made is recorded by the disclosure audit (organisation, spec hash, row count,
          *     SHA-256); 503 without a kept audit location or when the build lacks the file's copy rows. Declared grain station_hourly.
+         *
+         *     With `compare`, another run of the organisation, the file is an hourly comparison (#2168): the two runs' hours side by side, one row per station
+         *     and hour, every station either run holds in the register's order. Columns `station_key`, `hour_jst`, `net_flow_without_project_kw`,
+         *     `net_flow_with_first_run_kw`, `net_flow_with_second_run_kw`, `net_flow_change_first_run_kw`, `net_flow_change_second_run_kw`,
+         *     `net_flow_difference_kw` (the second run's change less the first's), `pv_curtailed_first_run_kw`, `pv_curtailed_second_run_kw`,
+         *     `load_curtailed_first_run_kw` and `load_curtailed_second_run_kw`. Without and with are filled only when both runs are on the served base case and
+         *     build, else they are empty and the header says so; a value a run lacks is empty, never zero, and no row is ordered by a value. The header names
+         *     each run's spec hash and project lines, the shared base case's assumptions once, the sign convention and the curtailed columns' note. Either run
+         *     unknown or another organisation's is the one 404, either not succeeded the 409 `not_ready`, either without served hours the 404 `not_served`,
+         *     runs on different base cases the 409 `different_base_case`. The name is
+         *     `pddt_whatif_hourly_compare_<station>_<data date>_<hash A, 8>_<hash B, 8>.csv`; the audit names both spec hashes.
          */
         get: operations["getScenarioRunHourlyExport"];
         put?: never;
@@ -3643,6 +3654,8 @@ export interface operations {
         parameters: {
             query?: {
                 lang?: "en" | "ja";
+                /** @description The second run of an hourly comparison, a UUID in its 36-character form, as the path's run id. */
+                compare?: string;
             };
             header?: never;
             path: {
@@ -3665,13 +3678,13 @@ export interface operations {
             400: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description the run has not succeeded */
+            /** @description a run has not succeeded, or the two runs of a comparison name different base cases */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ScenarioRunNotReady"];
+                    "application/json": components["schemas"]["ScenarioRunNotReady"] | components["schemas"]["ScenarioRunsDifferentBaseCase"];
                 };
             };
             503: components["responses"]["Error"];

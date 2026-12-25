@@ -4,7 +4,8 @@ public data only.
 
 The estimator of the submitted manuscript, from its clean-room implementation. Modules:
 inputs (the one loader), features (deterministic feature building), estimator (fit and predict),
-pyfunc (the MLflow model), batch (the jobs), evaluate (the calibration-area metrics).
+pyfunc (the MLflow model), batch (the jobs). It scores nothing: the platform's evaluation
+harness, dt/validate/evaluation_harness.py, scores every estimate.
 """
 
 from .config import Constants, load

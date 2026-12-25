@@ -26,6 +26,7 @@ hour, with no person in between. A homegrown poller that writes issues was rejec
    Prometheus endpoint (`hc_check_up`), with the project's read-only key, from a scrape file kept on the host. A check that is down
    (failed, or late beyond its grace) fires an alert with the label `incident`, and only those alerts reach the receiver.
 4. **The first incident alert is `pgdt-verify`** (`incident: data-check`, label `incident/data-check`), down or not seen at all.
+   Superseded by 0086 (point 3): the check `pgdt-verify` is removed, and the store's `pgdt-airflow` rules judge the DAG `pgdt_verify`.
 5. Healthchecks keeps its own integrations, e-mail included. The availability bridge of 0058 point 3 is unchanged.
 
 ## Mainstream equivalent

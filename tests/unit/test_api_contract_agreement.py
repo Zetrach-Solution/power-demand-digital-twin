@@ -300,6 +300,15 @@ def answers():
             for run_id in (scenarios.DONE, scenarios.MINE, scenarios.THEIRS):                                          # a file (no JSON schema to hold it to), 409, 404
                 got = call(app, f"/v1/scenarios/runs/{run_id}/hourly/export", headers=scenarios.bearer([scenarios.ORG], audience=audience))
                 out.append(("/v1/scenarios/runs/{run_id}/hourly/export", audience, got["status"], None if got["status"] == 200 else json.loads(got["body"])))
+            runs = scenarios.FakeRuns()                                                                          # the hourly comparison (#2168)
+            app = scenarios.hourly_export_app(runs)[0]
+            runs.rows[scenarios.SECOND] = runs.rows[scenarios.DONE] | {"spec_hash": "h6"}
+            runs.hourly_rows[scenarios.SECOND] = {"A/1": scenarios.HOURLY_ROWS}
+            for other, base in ((scenarios.SECOND, scenarios.SERVED_BASE), (scenarios.SECOND, None), (scenarios.MINE, None)):  # a file, 409 x2
+                runs.specs[scenarios.SECOND] = scenarios.EXPORT_SPEC | {"base_case": base}
+                got = call(app, f"/v1/scenarios/runs/{scenarios.DONE}/hourly/export", headers=scenarios.bearer([scenarios.ORG], audience=audience),
+                           query=f"compare={other}")
+                out.append(("/v1/scenarios/runs/{run_id}/hourly/export", audience, got["status"], None if got["status"] == 200 else json.loads(got["body"])))
     got = call(real, "/healthz")
     out.append(("/healthz", "none", got["status"], json.loads(got["body"])))
     from urllib.parse import urlencode

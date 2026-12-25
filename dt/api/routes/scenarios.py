@@ -825,69 +825,109 @@ def add_routes(
     @router.get(
         "/v1/scenarios/runs/{run_id}/hourly/export", **hourly_export_route
     )  # every served station's hours: the hourly route's grain, as a file
-    def scenario_run_hourly_export(request: Request, run_id: str, lang: str | None = None) -> Any:
+    def scenario_run_hourly_export(
+        request: Request, run_id: str, lang: str | None = None, compare: str | None = None
+    ) -> Any:
         """A succeeded run's hours at every served station as one CSV file (`scenario_export.render_hourly`), recorded with dt.disclosure.release once
-        it exists. The hourly route's 403, 404, 409 `not_ready`, 404 `not_served` and 503; 400 for any parameter but lang, a repeat, or a lang outside
-        en|ja. The body is held whole until audited; its size is bounded by the serving bound (dbt var lake_target.hourly_stations_max)."""
+        it exists. With `compare`, another succeeded run of the organisation on the same base case: the two runs' hours side by side
+        (`scenario_export.render_hourly_compare`, #2168), 409 `different_base_case` on another base case. The hourly route's 403, 404, 409
+        `not_ready`, 404 `not_served` (either run) and 503; 400 for any parameter but lang and compare, a repeat, or a lang outside en|ja. The body is
+        held whole until audited; its size is bounded by the serving bound (dbt var lake_target.hourly_stations_max), twice for a comparison."""
         organisation, name = request.scope.get("organisation"), request.scope.get("audience_name")
         if not isinstance(organisation, str) or not organisation:
             return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
         if scenario_export.hourly_request_problem(request.query_params):
             return JSONResponse(status_code=400, content=api.MEMBER_REFUSED)
-        lang = request.query_params.get("lang", "en")
+        lang, other = request.query_params.get("lang", "en"), request.query_params.get("compare")
+        asked: list[Any] = []
         try:
-            found = runs().hourly(organisation, run_id, None)
-            spec = runs().spec(organisation, run_id) if found is not None else None
+            for rid in (run_id, *([] if other is None else [other])):
+                found = runs().hourly(organisation, rid, None)
+                asked.append(None if found is None else (*found, runs().spec(organisation, rid)))
         except Exception as e:  # as the hourly route
             log.warning("the scenario run hourly export is unavailable: %s", type(e).__name__)
             return JSONResponse(status_code=503, content=UNAVAILABLE)
-        if found is None:
+        if any(a is None for a in asked):
             return run_not_found(request)
-        row, rows, served = found
-        if row["status"] != "succeeded":
-            return JSONResponse(status_code=409, content={**NOT_READY, "status": row["status"]})
-        if not served:
+        waiting = [a[0]["status"] for a in asked if a[0]["status"] != "succeeded"]
+        if waiting:
+            return JSONResponse(status_code=409, content={**NOT_READY, "status": waiting[0]})
+        if not all(a[2] for a in asked):
             return JSONResponse(status_code=404, content=NOT_SERVED)
+        sides = [
+            {
+                "row": r,
+                "hourly": h,
+                "spec": json.loads(s) if isinstance(s, str | bytes) else (s or {}),
+                "digest": r["spec_hash"],
+            }
+            for r, h, _, s in asked
+        ]
+        second = sides[1] if other is not None else None
+        if second is not None and not scenario_export.same_base_case(
+            base_case_of(sides[0]["spec"]), base_case_of(second["spec"])
+        ):
+            return JSONResponse(status_code=409, content=DIFFERENT_BASE_CASE)
+        row, rows, spec = sides[0]["row"], sides[0]["hourly"], sides[0]["spec"]
         digest, view = row["spec_hash"], request.scope["audience_view"]
         if disclosure.audit_problem() is not None or not disclosure.evaluate(
             name, "station_hourly", evidence_class="estimated", labelled=True
         ):  # no delivery that cannot be recorded or that the rules refuse
             return JSONResponse(status_code=503, content=UNAVAILABLE)
         try:
-            spec = json.loads(spec) if isinstance(spec, str | bytes) else (spec or {})
-            keys = sorted({r["station_id"] for r in rows})
+            keys = sorted({r["station_id"] for s in sides for r in s["hourly"]})
             register = store.station_list("keys", None, None, None, False, view, keys)
             run = register["run"] if isinstance(register, dict) else store.run(None, view)
             built = register["built"] if isinstance(register, dict) else store.built_on(run, view)
             if not built:
                 raise RuntimeError("no build date: the file cannot carry its data date")
+            wanted = (
+                scenario_export.HOURLY_COMPARE_COPY_KEYS
+                if second
+                else scenario_export.HOURLY_COPY_KEYS
+            )
             copy = {
                 k.partition(".")[2]: texts[lang]
-                for k, texts in store.copy_rows(run, scenario_export.HOURLY_COPY_KEYS, view).items()
+                for k, texts in store.copy_rows(run, wanted, view).items()
                 if lang in texts
             }
             base = None  # a delta on another base case, or on an earlier build of it (#1742), is never added to the served year (#1488)
             # run is the newest sealed build (LATEST_RUN); a run that records no build is read as before
-            on_served = base_build_of(row) in (None, run)
+            on_served = all(base_build_of(s["row"]) in (None, run) for s in sides)
             if on_served and same_base_case(base_case_of(spec), base_case_answer(store)):
                 arrays = store.series_export_arrays(run, keys, view, stored=("net",))
                 base = {k: v["net"] for k, v in arrays.items()}
-            body, count = scenario_export.render_hourly(
-                copy,
-                spec,
-                built=built,
-                digest=digest,
-                hourly_rows=rows,
-                base=base,
-                register=register["rows"] if isinstance(register, dict) else [],
-                assumed=assumptions_of(copy, base_case_of(spec), lang),
-                fiscal_year=store.fiscal_year(run, view),
-            )
+            listed = register["rows"] if isinstance(register, dict) else []
+            assumed = assumptions_of(copy, base_case_of(spec), lang)
+            if second:
+                body, count = scenario_export.render_hourly_compare(
+                    copy,
+                    sides[0],
+                    second,
+                    built=built,
+                    base=base,
+                    register=listed,
+                    assumed=assumed,
+                    fiscal_year=store.fiscal_year(run, view),
+                )
+                what = f"scenario hourly comparison export csv: organisation {organisation}, specs {digest} and {second['digest']}"
+            else:
+                body, count = scenario_export.render_hourly(
+                    copy,
+                    spec,
+                    built=built,
+                    digest=digest,
+                    hourly_rows=rows,
+                    base=base,
+                    register=listed,
+                    assumed=assumed,
+                    fiscal_year=store.fiscal_year(run, view),
+                )
+                what = f"scenario hourly export csv: organisation {organisation}, spec {digest}"
             disclosure.release(
                 name,
                 "station_hourly",
-                what=f"scenario hourly export csv: organisation {organisation}, spec {digest}, {count} rows, "
-                f"sha256 {hashlib.sha256(body).hexdigest()}",
+                what=f"{what}, {count} rows, sha256 {hashlib.sha256(body).hexdigest()}",
                 actor=request.scope.get("subject") or "api",
                 evidence_class="estimated",
                 labelled=True,
@@ -895,7 +935,13 @@ def add_routes(
         except Exception as e:  # an incomplete build (no date, a copy row missing) or an audit that cannot be written: no file
             log.warning("the scenario run hourly export is unavailable: %s", type(e).__name__)
             return JSONResponse(status_code=503, content=UNAVAILABLE)
-        file = scenario_export.file_name(spec, built, digest, "csv", stem="whatif_hourly")
+        file = scenario_export.file_name(
+            spec,
+            built,
+            digest,
+            "csv",
+            *(("whatif_hourly_compare", second["digest"]) if second else ("whatif_hourly",)),
+        )
         return Response(
             content=body,
             media_type="text/csv; charset=utf-8",

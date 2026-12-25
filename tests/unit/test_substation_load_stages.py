@@ -2,6 +2,8 @@
 
 Japanese characters are built with chr(): a test file holds none (the language rule).
 """
+import importlib.util
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -9,6 +11,7 @@ from sklearn.base import clone
 from sklearn.exceptions import NotFittedError
 
 from substation_load import (
+    cli,
     config,
     inputs,
     level,
@@ -253,3 +256,12 @@ def test_the_estimator_follows_scikit_learn_conventions(cfg, published):
     fitted = SubstationLoadEstimator.from_calibration(published, cfg)
     assert fitted.calibration_ == published and fitted.calibration_source_ == "artefact"
     assert not hasattr(clone(fitted), "calibration_")              # clone drops what fit learnt
+
+
+# ---- the command line -----------------------------------------------------------------------------
+
+def test_the_package_scores_nothing_the_evaluation_harness_does():
+    """#2171: dt/validate/evaluation_harness.py is the one scorer; the image has no evaluate command or module."""
+    with pytest.raises(SystemExit) as exit_:
+        cli.main(["evaluate", "--estimate", "x", "--truth", "y"])
+    assert exit_.value.code == 2 and importlib.util.find_spec("substation_load.evaluate") is None

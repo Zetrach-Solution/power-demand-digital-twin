@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Check that `lab_data.uncertainty_band` still holds the rows it was frozen with (IWA-93).
 
-The table is live: the map reads it, and the view `lab_data.estimated_demand_fy2024_ub`
-multiplies each hour's estimate by its ratios. It has no generator. It was calibrated on
+The table is live: the view `lab_data.estimated_demand_fy2024_ub` multiplies each hour's
+estimate by its ratios, and nothing else of the repository reads it but the role probes. It has no generator. It was calibrated on
 2026-07-18 by a split-half on TEPCO truth (1,199 stations, fit 603 / test 596, test
 coverage 73.5-82.2% at a nominal 80%), scored against the v5 estimate of that day. The
 code is in neither this repository nor the pre-migration archive, the v5 estimate is in

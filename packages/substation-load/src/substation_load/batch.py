@@ -8,8 +8,8 @@ the ground truth is read, because the calibration-area load factor is recomputed
 every run and checked against the version's; it writes
 hourly_<AREA>.parquet with the run id and model version on every row, and beside it derived_<AREA>.json,
 the run's derived quantities, for the orchestrating step to record. `run` reproduces the
-clean-room repository's output folder (every area, substations.csv and the other records) for the
-evaluation and the parity check. `fit` estimates the calibration-area coefficients and writes them.
+clean-room repository's output folder (every area, substations.csv and the other records) for
+dt/validate/evaluation_harness.py and the parity check. `fit` estimates the calibration-area coefficients and writes them.
 """
 
 from __future__ import annotations
