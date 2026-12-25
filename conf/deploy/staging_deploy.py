@@ -1000,6 +1000,7 @@ def user_expire(stage, host, apply=False, now=_now, profile=STAGING) -> list[dic
         if not chosen:
             log("dry run: no quarantine volume is due", profile.name)
         return chosen
+    stage.mkdir(parents=True, exist_ok=True)
     done = []
     for c in chosen:
         ok = host.docker("volume", "rm", c["volume"]).returncode == 0

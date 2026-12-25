@@ -505,6 +505,22 @@ def test_an_expire_line_has_its_shape_and_a_dry_run_writes_nothing(tmp_path):
                     "rule": "quarantine, 14 days (decision 0055)"}
 
 
+def test_expire_apply_creates_the_stage_folder_before_it_removes_a_volume(tmp_path, monkeypatch):
+    stage, host, first = served_release(tmp_path)
+    host.vols.add(Q14)
+    real_mkdir = pathlib.Path.mkdir
+
+    def mkdir(self, *a, **k):
+        if self == stage:
+            raise PermissionError("the stage folder cannot be created")
+        return real_mkdir(self, *a, **k)
+
+    monkeypatch.setattr(pathlib.Path, "mkdir", mkdir)
+    with pytest.raises(PermissionError):
+        expire(stage, host, apply=True)
+    assert Q14 in host.vols and not [c for c in host.calls if c[:3] == ("docker", "volume", "rm")]   # nothing is deleted without its log line
+
+
 def test_expire_never_selects_the_served_the_rollback_target_a_mounted_volume_or_an_unparsable_stamp(tmp_path):
     stage, host, first = served_release(tmp_path)
     ok = lambda: (True, "ok")  # noqa: E731
