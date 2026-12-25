@@ -90,7 +90,8 @@ roles:
     usage: [scenario]
     select: [scenario.scenario_run, scenario.scenario_result_kpi, scenario.scenario_result_hourly]
     insert: [scenario.scenario_run]
-    update: {scenario.scenario_run: [display_name]}   # column-level UPDATE of the member's name of a run, and only it (migrate_pub_202612231700)
+    update: {scenario.scenario_run: [display_name, status, updated_at]}   # column-level UPDATE of the member's name of a run (migrate_pub_202612231700) and its
+                                                                          # cancel (migrate_pub_202612251200: a trigger admits queued or running -> cancelled alone)
   pub_scenario_runner: # the DAG scenario_run (pddt_scenarios.job, migrate_pub_202612152230): reads every organisation's runs and updates their progress,
     login: true        # reads a published build's base case (pddt_scenarios.pub_source, migrate_pub_202612181611) and its headroom's inputs (migrate_pub_202612211300),
                        # and appends a running run's KPIs and hours from the lake (dbt target lake, migrate_pub_202612211600 and 202612230200), and reads

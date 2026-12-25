@@ -260,6 +260,8 @@ export type ScenarioSpec = {
 export type ScenarioRunAccepted = components["schemas"]["ScenarioRunAccepted"];
 /** One scenario run, as the status route and the list both serve it: its status and the project as it was entered (#1726). */
 export type ScenarioRun = components["schemas"]["ScenarioRun"];
+/** The cancel route's answer (#2189): the run's five status fields, its status cancelled. */
+export type ScenarioRunState = components["schemas"]["ScenarioRunState"];
 /** One page of a succeeded run's KPIs, ordered by station then KPI; `next` is the cursor of the next page, null on the last. */
 export type ScenarioKpiPage = components["schemas"]["ScenarioRunKpis"];
 export type ScenarioKpiRow = ScenarioKpiPage["rows"][number];
@@ -289,6 +291,8 @@ export interface GridData {
   listScenarioRuns(pageToken?: string): Promise<ScenarioRunPage>;
   /** Name one of the member's own runs, null or "" to clear it (PATCH /v1/scenarios/runs/{run_id}). A refusal (403, 404, 422, 503) throws an `ApiError`. */
   renameScenarioRun(runId: string, displayName: string | null): Promise<ScenarioRun>;
+  /** Cancel one of the member's own queued or running runs (POST /v1/scenarios/runs/{run_id}:cancel, #2189). A refusal (403, 404, 409 not_cancellable, 503) throws an `ApiError`. */
+  cancelScenarioRun(runId: string): Promise<ScenarioRunState>;
   /** One page of a scenario run's KPIs. A run that has not succeeded throws an `ApiError` 409 whose body has `code` not_ready. */
   getScenarioKpis(runId: string, cursor?: string): Promise<ScenarioKpiPage>;
   /** A succeeded run's hourly delta at one station. 409 not_ready, 404 and 404 `not_served` (over the serving bound) throw an `ApiError`. */

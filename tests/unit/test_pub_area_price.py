@@ -317,12 +317,13 @@ FLAT = " ".join(CODE.split())
 
 
 def test_the_migration_is_the_newest_and_runs_only_in_pgdt_pub_without_transaction_control():
-    versions = [apply_pub.version_of(p) for p in apply_pub.files()]
+    # a later migration's pull request bounds this to the versions below its own: pub_202612251200 (#2189) came after it
+    versions = [v for v in (apply_pub.version_of(p) for p in apply_pub.files()) if v < "pub_202612251200"]
     assert apply_pub.version_of(MIGRATION) == "pub_202612242301" == versions[-1]
     numbers = [int(re.match(r"migrate_(?:pub_)?(\d+)_", p.name)[1]) for p in [*(REPO / "db").glob("migrate_*.sql"), *(REPO / "db" / "pub").glob("migrate_pub_*.sql")]]
     assert numbers.count(202612242301) == 1 and max(n for n in numbers if n < 202612242301) == 202612242300      # the warehouse's read of jepx_spot
     above = [p.name for p in migrate.files_above_baseline("pub")]
-    assert above[-1] == MIGRATION.name and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
+    assert above[above.index(MIGRATION.name) + 1] == "migrate_pub_202612251200_scenario_run_cancel.sql" and migrate.TARGETS["pub"]["pattern"].match(MIGRATION.name)
     first = CODE.index("DO $$")
     assert CODE[:first].strip() == "" and "current_database() <> 'pgdt_pub'" in CODE[first:first + 300]
     assert not re.search(r"(?im)^ *(BEGIN|COMMIT|ROLLBACK)\s*;", CODE) and not re.search(r"(?i)WITH +PASSWORD|ENCRYPTED +PASSWORD|PASSWORD +'", CODE)

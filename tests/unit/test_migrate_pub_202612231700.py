@@ -71,7 +71,8 @@ def test_the_closing_assertions_read_the_column_the_policies_and_the_privileges_
 
 def test_grants_yml_declares_the_one_column_and_the_api_updates_only_it():
     grants = yaml.safe_load((PUB / "grants.yml").read_text(encoding="utf-8"))
-    assert grants["roles"]["pub_scenario_w"]["update"] == {TABLE: ["display_name"]}
+    # status and updated_at came later, for the cancel alone (migrate_pub_202612251200, #2189)
+    assert grants["roles"]["pub_scenario_w"]["update"] == {TABLE: ["display_name", "status", "updated_at"]}
     store = (REPO / "dt" / "api" / "store.py").read_text(encoding="utf-8")
     joined = re.sub(r'"\s*\n\s*f?"', "", store)
     assert re.findall(r"UPDATE scenario\.scenario_run SET (\w+) = %s", joined) == ["display_name"]

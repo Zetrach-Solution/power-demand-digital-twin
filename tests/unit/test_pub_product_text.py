@@ -214,14 +214,14 @@ def test_a_published_row_whose_text_calls_the_site_an_internal_preview_stops_in_
 
 
 def test_the_real_copy_files_are_all_classified_and_their_counts_are_pinned():
-    """2432 rows published and 216 held back (#2091 added headroom.md's four run link rows in en and ja). A new row or file in docs/product/copy
+    """2452 rows published and 216 held back (#2189 added headroom.md's three cancel rows in en and ja). A new row or file in docs/product/copy
     changes them on purpose: the product manager's change then shows here, and the Validator sees it with the lists. The history of the counts is in git."""
     rows, held = product_text.published_rows(COPY_DIR, rules)
     nested = product_text.nested_all(COPY_DIR)
     assert set(nested) <= set(rules.COPY_PUBLISHED_STEMS) | set(rules.COPY_HELD_BACK_STEMS)
     assert len(rows) + held == sum(len(v["en"]) + len(v["ja"]) for v in nested.values())        # every row is published or held back, none is lost
     assert not {r["key"] for r in rows} & set(rules.COPY_HELD_BACK_KEYS)
-    assert (len(rows), held) == (2446, 216)
+    assert (len(rows), held) == (2452, 216)
 
 
 # ---- the model and its tests, compiled and run in DuckDB ----------------------------------------------------------------------------------------

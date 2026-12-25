@@ -119,6 +119,8 @@ export function createApiData(baseUrl: string, fetchImpl?: typeof fetch): GridDa
       ),
     renameScenarioRun: async (run_id, display_name) =>
       await need(client.PATCH("/v1/scenarios/runs/{run_id}", { params: { path: { run_id } }, body: { display_name } })),
+    cancelScenarioRun: async (run_id) =>
+      await need(client.POST("/v1/scenarios/runs/{run_id}:cancel", { params: { path: { run_id } } })),
     getScenarioKpis: async (run_id, cursor) =>
       await need(
         client.GET("/v1/scenarios/runs/{run_id}/kpis", {

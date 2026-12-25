@@ -4,6 +4,7 @@ Two loopback servers on 127.0.0.1: the Airflow stand-in, and an "elsewhere" serv
 """
 
 import http.server
+import json
 import threading
 from collections.abc import Iterator
 from typing import Any
@@ -11,19 +12,19 @@ from typing import Any
 import pytest
 
 from dt.api import dag_runs
-from dt.api.dag_runs import DagRuns, TriggerFailed
+from dt.api.dag_runs import DagRuns, StopFailed, TriggerFailed
 
 
 class _Server:
     def __init__(self, answer: Any) -> None:
         self.requests: list[tuple[str, str, dict[str, str]]] = []
+        self.bodies: list[bytes] = []
         owner = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def _handle(self) -> None:
                 length = int(self.headers.get("content-length") or 0)
-                if length:
-                    self.rfile.read(length)
+                owner.bodies.append(self.rfile.read(length) if length else b"")
                 owner.requests.append(
                     (self.command, self.path, {k.lower(): v for k, v in self.headers.items()})
                 )
@@ -35,7 +36,7 @@ class _Server:
                 self.end_headers()
                 self.wfile.write(body)
 
-            do_GET = do_POST = do_PUT = _handle
+            do_GET = do_POST = do_PUT = do_PATCH = _handle
 
             def log_message(self, *args: Any) -> None:
                 pass
@@ -125,3 +126,65 @@ def test_a_base_url_outside_the_allow_list_fails_before_the_credentials_are_read
     missing = str(tmp_path / "no_such_file")
     with pytest.raises(TriggerFailed, match=rf"{dag_runs.URL_ENV} must be an http or https URL"):
         _client(url, missing).trigger("r1")
+    with pytest.raises(StopFailed, match=rf"{dag_runs.URL_ENV} must be an http or https URL"):
+        _client(url, missing).stop("r1")
+
+
+# ---- stop (#2189): PATCH the DAG run's state to failed -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("status", [200, 404])
+def test_stop_patches_the_dag_run_failed_and_a_dag_run_airflow_does_not_have_is_stopped(
+    status: int, credentials: str
+) -> None:
+    airflow = _airflow(TOKEN, (status, {}, b""))
+    try:
+        _client(airflow.url, credentials).stop("r1")
+    finally:
+        airflow.close()
+    assert [(m, p) for m, p, _ in airflow.requests] == [
+        ("POST", "/auth/token"),
+        ("PATCH", f"/api/v2/dags/{dag_runs.DAG_ID}/dagRuns/{dag_runs.dag_run_id('r1')}"),
+    ]
+    assert airflow.requests[1][2]["authorization"] == "Bearer service-token"
+    assert json.loads(airflow.bodies[1]) == {"state": "failed"}
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 409, 500])
+def test_stop_fails_on_any_other_answer_naming_the_status_and_never_a_credential(
+    status: int, credentials: str
+) -> None:
+    airflow = _airflow(TOKEN, (status, {}, b""))
+    try:
+        with pytest.raises(StopFailed, match=rf"refused the stop \(status {status}\)") as e:
+            _client(airflow.url, credentials).stop("r1")
+    finally:
+        airflow.close()
+    assert "service-token" not in str(e.value) and "secret-password" not in str(e.value)
+
+
+def test_stop_fails_when_the_airflow_api_cannot_be_reached(credentials: str) -> None:
+    def unreachable(url: str, body: Any, headers: Any, method: str = "POST") -> Any:
+        if url.endswith("/auth/token"):
+            return 200, {"access_token": "service-token"}
+        raise TimeoutError("timed out")
+
+    client = DagRuns(
+        env={dag_runs.URL_ENV: "http://airflow", dag_runs.CREDENTIALS_ENV: credentials},
+        post=unreachable,
+    )
+    with pytest.raises(StopFailed, match=r"cannot be reached \(TimeoutError\)"):
+        client.stop("r1")
+
+
+@pytest.mark.parametrize("status", [301, 302, 307, 308])
+def test_a_redirect_on_stop_fails_and_reaches_nothing(
+    status: int, credentials: str, elsewhere: _Server
+) -> None:
+    airflow = _airflow(TOKEN, (status, {"location": f"{elsewhere.url}/stolen"}, b""))
+    try:
+        with pytest.raises(StopFailed, match=rf"refused the stop \(status {status}\)"):
+            _client(airflow.url, credentials).stop("r1")
+    finally:
+        airflow.close()
+    assert elsewhere.requests == []

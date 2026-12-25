@@ -4,7 +4,8 @@ succeeded, its KPIs (GET /v1/scenarios/runs/{run_id}/kpis; 409 `not_ready` befor
 and one station's hourly delta (GET .../stations/{key}/hourly, #1564, from scenario.scenario_result_hourly), and every served station's hours as one
 CSV file (GET .../hourly/export, #1650). A multi-site screening's stations, counted first and ordered by a constraint KPI, are GET .../stations (#1940).
 A member finds their own runs again in GET /v1/scenarios/runs (#1478): the token's subject's runs, newest first, in pages with an opaque page token.
-A member names a run of their own with PATCH /v1/scenarios/runs/{run_id} (#1727): its display_name, never part of the spec or its hash.
+A member names a run of their own with PATCH /v1/scenarios/runs/{run_id} (#1727): its display_name, never part of the spec or its hash; and cancels
+one still queued or running with POST /v1/scenarios/runs/{run_id}:cancel (#2189), which frees its quota slot and stops its DAG run.
 
 The submit validates the body with `pddt_scenarios.spec.ScenarioSpec` (its bounds and its cost cap; 422 otherwise), then, in one transaction of the
 caller's organisation, reuses that organisation's open run of the same spec hash, or its succeeded one on the newest sealed build (#1742), or inserts a
@@ -51,7 +52,7 @@ from dt.api import app as api
 from dt.api import scenario_export
 from dt.api.body import UNSUPPORTED, UnsupportedMediaType, loads_unique, read_bounded
 from dt.api.scenario_export import same_base_case
-from dt.api.store import NOT_OWNER, QuotaSpent
+from dt.api.store import NOT_CANCELLABLE, NOT_OWNER, QuotaSpent
 from pddt_scenarios.base_case import OPERATING_MARGIN
 from pddt_scenarios.spec import (
     PUBLISHED_WEATHER_YEAR,
@@ -97,6 +98,17 @@ NOT_SERVED = {
     "message": "the run's hours are not served: it holds more stations than the serving bound",
 }
 INVALID_NAME = {"code": "invalid", "message": "the body is not a valid display name"}
+# the cancel (#2189): an AIP-136 custom method on the run, beside its GET and PATCH
+CANCEL_PATH = "/v1/scenarios/runs/{run_id}:cancel"
+NOT_YOURS = {
+    "code": "refused",
+    "message": "only the member who submitted the run may cancel it",
+    "refusedBy": "subject",
+}
+NOT_CANCELLABLE_ANSWER = {
+    "code": "not_cancellable",
+    "message": "the run has ended: only a queued or running run is cancelled",
+}
 # a run's name (#1727): the column's bound, and the rename body's bytes (80 characters of up to 4 bytes, JSON-escaped, with the key)
 DISPLAY_NAME_MAX, DISPLAY_NAME_BODY_MAX = 80, 1024
 KPI_LIMIT_DEFAULT, KPI_LIMIT_MAX = 1000, 5000  # KPI rows per page
@@ -525,6 +537,59 @@ def add_routes(
             return refused(request, 404, NOT_FOUND, "run-not-owned")
         audit("renamed" if name else "cleared", str(row["run_id"]))
         return run_listed(row, base_states(store, [row]))
+
+    @router.post(
+        CANCEL_PATH,
+        **api.route("area_hourly", [], organisation_writes=["scenario.scenario_run"]),
+    )  # the status route's five fields: its grain
+    async def cancel_scenario_run(request: Request, run_id: str) -> Any:
+        """Cancel one of the caller's own queued or running runs (#2189, the AIP-151 cancel of a long-running operation as an AIP-136 custom
+        method). The row first, for the database is the truth: the run is cancelled, which frees its quota slot; then its DAG run is stopped
+        (`DagRuns.stop`), and a stop that fails is logged and still answered 200, for the runner's guarded statements end it without touching the row.
+        200 with the status route's five fields, the same for a run already cancelled; 403 when the token names no single organisation or subject,
+        and for a colleague's run; 409 `not_cancellable` for a run that succeeded or failed; the one 404 for the rest; 503 as the submit route. It takes
+        no body. Each request is one line of the disclosure audit."""
+        organisation, subject = request.scope.get("organisation"), request.scope.get("subject")
+
+        def audit(decision: str, found: str | None = None) -> None:
+            disclosure.record_write(
+                subject=subject,
+                organisation=organisation,
+                spec_hash=None,
+                decision=decision,
+                run_id=found,
+            )
+
+        if disclosure.audit_problem() is not None:  # no line can be kept: nothing is written
+            return JSONResponse(status_code=503, content=UNAVAILABLE)
+        if not all(isinstance(v, str) and v for v in (organisation, subject)):
+            audit("no-organisation")
+            return refused(request, 403, NO_ORGANISATION, "refused:no-organisation")
+        try:
+            row = await run_in_threadpool(lambda: runs().cancel(organisation, subject, run_id))
+        except Exception as e:  # as the submit route
+            log.warning("the scenario run cancel is unavailable: %s", type(e).__name__)
+            audit("unavailable")
+            return JSONResponse(status_code=503, content=UNAVAILABLE)
+        if row is None:
+            audit("not-found")
+            return run_not_found(request)
+        # a colleague's run: the organisation reads it (`own` false), and only its submitter ends it
+        if row is NOT_OWNER:
+            audit("not-owner")
+            return refused(request, 403, NOT_YOURS, "run-not-owned")
+        if row is NOT_CANCELLABLE:
+            audit("not-cancellable", str(uuid.UUID(run_id)))
+            return refused(request, 409, NOT_CANCELLABLE_ANSWER, "run-not-cancellable")
+        found = str(row["run_id"])
+        # every 200 stops again, so a second cancel retries a stop that failed; Airflow answers 404 for a DAG run it never had
+        if dag_runs is not None and dag_runs.configured():
+            try:
+                await run_in_threadpool(dag_runs.stop, found)
+            except Exception as e:
+                log.warning("the scenario run's DAG run was not stopped: %s", type(e).__name__)
+        audit("cancelled", found)
+        return run_answer(row)
 
     @router.get(
         "/v1/scenarios/runs/{run_id}/kpis",

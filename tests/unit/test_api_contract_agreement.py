@@ -42,7 +42,7 @@ import test_api_series as series  # noqa: E402
 import test_api_station_search as search  # noqa: E402
 import test_api_store as store  # noqa: E402
 import test_service_areas as geo  # noqa: E402
-from test_api_contract import RENAME_PATH, SPEC, TO_COME, WRITE_PATH  # noqa: E402
+from test_api_contract import CANCEL_PATH, RENAME_PATH, SPEC, TO_COME, WRITE_PATH  # noqa: E402
 from test_api_disclosure import call, resolve  # noqa: E402
 
 from dt.api import app as api  # noqa: E402
@@ -61,6 +61,7 @@ def document():
 # path also has a GET, the caller's runs, #1478; and RENAME_PATH, the run's own, #1727).
 WRITE = f"POST {WRITE_PATH}"
 RENAME = f"PATCH {RENAME_PATH}"
+CANCEL = f"POST {CANCEL_PATH}"
 LOGOUT = "POST /v1/session/backchannel-logout"
 
 
@@ -291,6 +292,13 @@ def answers():
                                                (scenarios.DONE, {"display_name": "a\nb"}, [scenarios.ORG]), (scenarios.DONE, {"display_name": "a"}, [])):
                 got = scenarios.post(app, body, path=f"/v1/scenarios/runs/{run_id}", method="PATCH", organization=organisation, audience=audience)
                 out.append((RENAME, audience, got["status"], json.loads(got["body"])))
+        for audience in AUDIENCES:                                                                                   # the cancel (#2189): 200, 403, 409, 404
+            held = scenarios.held_runs((scenarios.MINE, scenarios.ORG, "u1", "queued"), (scenarios.UNKNOWN, scenarios.ORG, "u2", "queued"),
+                                       (scenarios.DONE, scenarios.ORG, "u1", "succeeded"))
+            app = scenarios.write_app(pathlib.Path(d), held)
+            for run_id in (scenarios.MINE, scenarios.UNKNOWN, scenarios.DONE, scenarios.THEIRS):
+                got = scenarios.post(app, b"", path=f"/v1/scenarios/runs/{run_id}:cancel", audience=audience)
+                out.append((CANCEL, audience, got["status"], json.loads(got["body"])))
         for audience in AUDIENCES:
             app = scenarios.export_app(scenarios.FakeRuns())[0]
             for run_id in (scenarios.DONE, scenarios.MINE, scenarios.THEIRS):                                          # a file (no JSON schema to hold it to), 409, 404
@@ -378,6 +386,7 @@ def test_what_each_implemented_route_answers_a_member_and_an_internal_caller_is_
     assert schema_of(SPEC, WRITE, "202") is not None and {s for p, _, s, _ in seen if p == WRITE} == {202, 403, 422, 429, 503}      # the write route answers 202
     assert {s for p, _, s, _ in seen if p == WRITE_PATH} == {200, 400, 403}                         # the list of the caller's runs (#1478)
     assert {s for p, _, s, _ in seen if p == RENAME} == {200, 403, 404, 422}                        # the rename (#1727)
+    assert {s for p, _, s, _ in seen if p == CANCEL} == {200, 403, 404, 409}                        # the cancel (#2189)
     assert {s for p, _, s, _ in seen if p == LOGOUT} == {200, 400, 503}                             # Keycloak's back-channel logout (#1866)
 
 

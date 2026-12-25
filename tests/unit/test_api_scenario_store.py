@@ -38,8 +38,14 @@ class FakeConn:
         self.seen.append((sql, tuple(params), self.in_tx))
         if sql.startswith("SELECT current_user"):
             out = [{"who": self.who}]
-        elif sql == store.SCENARIO_OPEN_RUNS:
-            out = [{"n": self.open_runs}]
+        elif sql == store.SCENARIO_OPEN_RUNS:   # "rows": counted from the rows, as the statement counts them
+            out = [{"n": self.open_runs if self.open_runs != "rows" else
+                    sum(r["organisation"] == params[0] and r["status"] in ("queued", "running") for r in self.rows)}]
+        elif sql == store.SCENARIO_CANCEL:      # the conditional UPDATE: the subject's own row of the organisation, still queued or running
+            out = [r for r in self.rows if r["run_id"] == params[0] and r["organisation"] == self._organisation() and r.get("subject") == params[1]
+                   and r["status"] in ("queued", "running")]
+            for r in out:
+                r["status"], r["updated_at"] = "cancelled", "now"
         elif sql == store.SCENARIO_INSERT:
             out = [{"run_id": uuid.UUID(int=1), "status": "queued", "spec_hash": params[0], "created_at": "t", "updated_at": None}]
         elif sql == store.SCENARIO_SAME_SPEC:
@@ -288,6 +294,50 @@ def test_a_rename_is_one_bound_update_of_the_name_alone_of_the_subjects_own_run_
     assert "organisation" not in sql and "spec_hash =" not in sql and "spec_json =" not in sql                # RLS bounds the organisation; the spec is untouched
     with pytest.raises(ValueError):
         r.rename(ORG, "", str(mine), "x")
+
+
+def test_a_cancel_is_one_bound_conditional_update_of_the_subjects_own_open_run_and_tells_the_rest_apart():
+    queued, running, done, failed, theirs, other_org = (uuid.uuid4() for _ in range(6))
+    rows = [{"run_id": i, "organisation": org, "subject": sub, "status": status, "spec_hash": HASH}
+            for i, org, sub, status in ((queued, ORG, "sub-1", "queued"), (running, ORG, "sub-1", "running"), (done, ORG, "sub-1", "succeeded"),
+                                        (failed, ORG, "sub-1", "failed"), (theirs, ORG, "sub-2", "queued"), (other_org, "org-b", "sub-1", "queued"))]
+    conn = FakeConn(rows=rows)
+    r = runs(conn)
+    assert r.cancel(ORG, "sub-1", str(queued))["status"] == "cancelled" and conn.transactions == 1
+    assert [(s, p) for s, p, in_tx in conn.seen if in_tx] == [(store.SCENARIO_SET_ORGANISATION, (ORG,)), (store.SCENARIO_CANCEL, (queued, "sub-1"))]
+    assert r.cancel(ORG, "sub-1", str(running))["status"] == "cancelled"
+    again = r.cancel(ORG, "sub-1", str(queued))                                                            # a second cancel answers the same run
+    assert again["status"] == "cancelled" and again["run_id"] == queued and [s for s, _, _ in conn.seen][-1] == store.SCENARIO_READ
+    assert r.cancel(ORG, "sub-1", str(done)) is store.NOT_CANCELLABLE and r.cancel(ORG, "sub-1", str(failed)) is store.NOT_CANCELLABLE
+    assert r.cancel(ORG, "sub-1", str(theirs)) is store.NOT_OWNER and rows[4]["status"] == "queued"        # a colleague's run is left as it is
+    assert r.cancel(ORG, "sub-1", str(other_org)) is None and r.cancel(ORG, "sub-1", str(uuid.uuid4())) is None   # RLS hides it: no run
+    assert [row["status"] for row in rows] == ["cancelled", "cancelled", "succeeded", "failed", "queued", "queued"]
+    before = conn.transactions
+    for bad in ("not-a-uuid", "", "1; DROP TABLE x"):
+        assert r.cancel(ORG, "sub-1", bad) is None
+    assert conn.transactions == before                                                                     # a malformed id never reaches the database
+    sql = store.SCENARIO_CANCEL
+    assert sql.startswith("UPDATE scenario.scenario_run SET status = 'cancelled', updated_at = now() WHERE run_id = %s AND subject = %s "
+                          "AND status IN ('queued', 'running') RETURNING ")
+    assert sql.partition(" RETURNING ")[2] == "run_id, status, spec_hash, created_at, updated_at" and sql.count("%s") == 2
+    assert "organisation" not in sql and "sub-1" not in sql                                                # bound; RLS bounds the organisation
+    with pytest.raises(ValueError):
+        r.cancel(ORG, "", str(queued))
+
+
+def test_a_cancelled_run_frees_its_quota_slot_and_is_never_reused():
+    rows = [{"run_id": uuid.UUID(int=10 + i), "organisation": ORG, "subject": "sub", "status": "queued", "spec_hash": f"{i}" * 64}
+            for i in range(store.SCENARIO_OPEN_RUNS_MAX)]
+    conn = FakeConn(open_runs="rows", rows=rows)
+    r = runs(conn)
+    with pytest.raises(store.QuotaSpent):
+        r.submit(ORG, "sub", HASH, "{}", 1, 1)
+    r.cancel(ORG, "sub", str(rows[0]["run_id"]))
+    row, inserted = r.submit(ORG, "sub", HASH, "{}", 1, 1)                                                  # the slot is free again
+    assert inserted and row["run_id"] == uuid.UUID(int=1)
+    row, inserted = r.submit(ORG, "sub", rows[0]["spec_hash"], "{}", 1, 1)                                  # the cancelled run's spec: a new run
+    assert inserted and row["run_id"] == uuid.UUID(int=1)
+    assert "'cancelled'" not in store.SCENARIO_OPEN_RUNS and "'cancelled'" not in store.SCENARIO_SAME_SPEC
 
 
 def test_no_organisation_is_refused_before_any_connection():

@@ -98,7 +98,8 @@ def release(audience, grain, *, what, actor="pipeline", **kw):
 
 
 # a submit's decisions, and a rename's (#1727): renamed, cleared, not-found (a run the organisation does not hold) and not-owner (a colleague's run,
-# an object-level authorisation failure, #1951); a rename's line never holds the name
+# an object-level authorisation failure, #1951); a rename's line never holds the name. A cancel's (#2189): cancelled, not-cancellable (a run that has
+# ended), and the rename's not-found and not-owner
 WRITE_DECISIONS = (
     "accepted",
     "reused",
@@ -110,6 +111,8 @@ WRITE_DECISIONS = (
     "cleared",
     "not-found",
     "not-owner",
+    "cancelled",
+    "not-cancellable",
 )
 
 

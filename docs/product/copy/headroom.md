@@ -553,6 +553,11 @@ first. The rows live here, not in a file of their own, because the tab is part o
   Escape cancels and focus returns to "What-if, rename". An empty name clears it. A refused name reads "What-if,
   rename, refused". The scenario report's header starts with "What-if, report, name" when the run has one. The name
   is the member's own words, shown as text: never a verdict, and the list is never ordered by it.
+- **Cancelled run** ([#2189](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2189)): a queued
+  or running run of the list has "What-if, cancel run", which cancels it at once and frees the organisation's slot;
+  focus returns to its row. The row then reads "What-if, status, cancelled", is never ticked for a comparison and
+  still re-opens its project to run it again. A run that ended before the cancel reached it reads "What-if, cancel,
+  ended"; any other refusal reads its "What-if, refused" row.
 - **Scenario comparison** ([#1488](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/1488),
   [#2062](https://github.com/Zetrach-Solution/power-demand-digital-twin/issues/2062)): a succeeded run of the list that
   names the selected substation has a "What-if, compare, select" box; ticking two or three opens "What-if, compare", the
@@ -1067,6 +1072,9 @@ first. The rows live here, not in a file of their own, because the tab is part o
 | What-if, rename, save | Save |
 | What-if, rename, cancel | Cancel |
 | What-if, rename, refused | The name was not saved. Use up to {max} characters, with no line break. |
+| What-if, status, cancelled | Cancelled |
+| What-if, cancel run | Cancel run |
+| What-if, cancel, ended | This run had already finished, so it was not cancelled. |
 | What-if, report, parts | The project as entered (indicative) |
 | What-if, report, kpis | The year without and with the project (indicative) |
 | What-if, report, limiting | Limiting hour (indicative) |
@@ -1395,6 +1403,9 @@ JA UI copy:
 | What-if, rename, save | 保存 |
 | What-if, rename, cancel | キャンセル |
 | What-if, rename, refused | 名前を保存できませんでした。改行を含まない{max}文字以内で入力してください。 |
+| What-if, status, cancelled | 取り消し済み |
+| What-if, cancel run | 試算を取り消す |
+| What-if, cancel, ended | この試算はすでに終了していたため、取り消されませんでした。 |
 | What-if, report, parts | 入力した事業(目安) |
 | What-if, report, kpis | 事業なしと事業ありの1年間(目安) |
 | What-if, report, limiting | 制約となる時間(目安) |

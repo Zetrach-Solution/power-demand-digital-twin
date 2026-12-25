@@ -13,7 +13,7 @@ import {
 } from "@/data/hooks";
 import { ApiError } from "@/data/api";
 import { gridData } from "@/data/index";
-import { SCENARIO_RUNS, notServed, scenarioRunKey } from "@/data/scenario";
+import { SCENARIO_RUNS, isCancellable, notServed, scenarioRunKey } from "@/data/scenario";
 import type {
   HeadroomKind,
   Lang,
@@ -1128,6 +1128,7 @@ function MyScenarios({
                   ))}
                 </button>
                 <RenameRun run={r} />
+                <CancelRun run={r} returnTo={`${heading}-${r.run_id}`} />
               </div>
             </li>
           ))}
@@ -1252,6 +1253,54 @@ function RenameRun({ run }: { run: ScenarioRunListed }) {
           : ""}
       </p>
     </form>
+  );
+}
+
+/**
+ * A queued or running run's "Cancel" (#2189): one press cancels the run, which frees the organisation's slot. The cancelled run replaces the run in its
+ * status query, so its polling stops, and the list is read again; focus returns to the run's row, as the control is gone. A refusal is announced in the
+ * alert: a run that ended meanwhile reads "What-if, cancel, ended".
+ */
+function CancelRun({ run, returnTo }: { run: ScenarioRunListed; returnTo: string }) {
+  const { t } = useTranslation("headroom");
+  const client = useQueryClient();
+  const alert = useId();
+  const cancel = useMutation({
+    mutationFn: () => gridData.cancelScenarioRun(run.run_id),
+    onSuccess: async (state) => {
+      client.setQueryData<ScenarioRunListed>(scenarioRunKey(run.run_id), (shown) => shown && { ...shown, ...state });
+      document.getElementById(returnTo)?.focus();
+      await client.invalidateQueries({ queryKey: SCENARIO_RUNS });
+    },
+    // A run that ended meanwhile: the list is read again, so its row shows its end.
+    onError: async (e) => {
+      if (e instanceof ApiError && e.status === 409) await client.invalidateQueries({ queryKey: SCENARIO_RUNS });
+    },
+  });
+  if (!isCancellable(run.status) && !cancel.isError) return null;
+  return (
+    <>
+      {isCancellable(run.status) && (
+        <button
+          type="button"
+          className={button()}
+          disabled={cancel.isPending}
+          onClick={() => cancel.mutate()}
+          aria-describedby={returnTo}
+          data-testid="whatif-run-cancel"
+          data-run={run.run_id}
+        >
+          {t("What-if, cancel run")}
+        </button>
+      )}
+      <p id={alert} role="alert" className="text-xs" data-testid="whatif-run-cancel-refused">
+        {cancel.isError
+          ? cancel.error instanceof ApiError && cancel.error.status === 409
+            ? t("What-if, cancel, ended")
+            : t(refusalRow(cancel.error))
+          : ""}
+      </p>
+    </>
   );
 }
 

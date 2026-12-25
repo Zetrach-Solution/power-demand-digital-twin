@@ -917,6 +917,32 @@ export interface paths {
         patch: operations["updateScenarioRun"];
         trace?: never;
     };
+    "/v1/scenarios/runs/{run_id}:cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel one of the caller's own scenario runs that is still queued or running.
+         * @description The cancel method of a long-running operation (#2189; Google AIP-151, as the AIP-136 custom method `:cancel`), so a run sent by mistake frees its
+         *     organisation's quota slot and the run queue. The run's status becomes `cancelled`, a terminal status: the run is never reused by a submit of the
+         *     same spec and is not counted against the quota. Its Airflow run is then stopped; a stop that fails is logged and the answer is still 200, for the
+         *     runner changes only a run that is still queued or running. A run already cancelled answers the same 200. Only the run's own submitter may cancel
+         *     it: a colleague's run is 403. A run that has succeeded or failed is 409 `not_cancellable`. Another organisation's run, an unknown run and a run id
+         *     that is not a UUID answer the status route's one 404. The status route's 403 and 503. It takes no body. Every request is recorded in the disclosure
+         *     audit. Declared grain area_hourly, the coarsest: the answer carries no station data.
+         */
+        post: operations["cancelScenarioRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/scenarios/runs/{run_id}/kpis": {
         parameters: {
             query?: never;
@@ -1467,8 +1493,11 @@ export interface components {
             display_name: string | null;
             /** Format: uuid */
             run_id: string;
-            /** @enum {string} */
-            status: "queued" | "running" | "succeeded" | "failed";
+            /**
+             * @description cancelled: its member cancelled it while it was queued or running (#2189); terminal, as succeeded and failed are.
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
             /** @description The hash of the run's scenario specification, as the write half recorded it. */
             spec_hash: string;
             /**
@@ -1488,6 +1517,29 @@ export interface components {
         ScenarioRunUpdate: {
             /** @description The run's new name, 80 characters at most once surrounding whitespace is stripped; empty or null clears it. */
             display_name: string | null;
+        };
+        ScenarioRunState: {
+            /** Format: uuid */
+            run_id: string;
+            /** @enum {string} */
+            status: "cancelled";
+            /** @description The hash of the run's scenario specification, as the write half recorded it. */
+            spec_hash: string;
+            /**
+             * Format: date-time
+             * @description When the run was submitted, ISO 8601 in UTC.
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When the run was cancelled, ISO 8601 in UTC.
+             */
+            updated_at: string;
+        };
+        ScenarioRunNotCancellable: {
+            /** @enum {string} */
+            code: "not_cancellable";
+            message: string;
         };
         ScenarioRunList: {
             runs: components["schemas"]["ScenarioRun"][];
@@ -1767,7 +1819,7 @@ export interface components {
             code: "not_ready";
             message: string;
             /** @enum {string} */
-            status: "queued" | "running" | "failed";
+            status: "queued" | "running" | "failed" | "cancelled";
         };
         ScenarioRunsDifferentBaseCase: {
             /** @enum {string} */
@@ -3501,6 +3553,41 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             422: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    cancelScenarioRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The scenario run's id, a UUID in its 36-character form. Any other value is the run's one 404, as an unknown run. */
+                run_id: components["parameters"]["ScenarioRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunState"];
+                };
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description the run has ended */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioRunNotCancellable"];
+                };
+            };
             503: components["responses"]["Error"];
         };
     };

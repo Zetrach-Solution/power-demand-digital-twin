@@ -26,6 +26,7 @@ import {
   compareRunParts,
   compareRuns,
   focusAfterCompare,
+  tickable,
   focusAfterParts,
   nextPicks,
   outOfRange,
@@ -959,6 +960,12 @@ describe("the focus when a comparison ends", () => {
   });
   it("goes to the second pick's tick while the list draws it", () => {
     expect(focusAfterCompare(["a", "b"], [listed("a"), listed("b")], "A/1")).toBe("b");
+  });
+  it("never ticks a cancelled run for a comparison, as it never ticks one that has not succeeded (#2189)", () => {
+    expect(
+      (["succeeded", "cancelled", "failed", "running"] as const).map((s) => tickable(listed("a", s), "A/1")),
+    ).toEqual([true, false, false, false]);
+    expect(focusAfterCompare(["a", "b"], [listed("a"), listed("b", "cancelled")], "A/1")).toBe("a");
   });
   it("goes to the last pick's tick of three, else the one before it (#2062)", () => {
     expect(focusAfterCompare(["a", "b", "c"], [listed("a"), listed("b"), listed("c")], "A/1")).toBe("c");
