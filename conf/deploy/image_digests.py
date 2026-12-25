@@ -611,15 +611,10 @@ def build_bundle():
 
 
 def find_uv() -> str:
-    """uv on PATH, or where a per-user or machine-wide install puts it (orchestration/setup_pgdt_env.ps1 looks in the same places)."""
+    """uv on PATH, as the hosted runner of build_images.yml `prepare` has it (the Windows install places retired with the Windows host, #744)."""
     found = shutil.which("uv")
     if found:
         return found
-    places = [pathlib.Path(os.environ.get("LOCALAPPDATA", "~")) / "Microsoft" / "WinGet" / "Links" / "uv.exe",
-              pathlib.Path.home() / ".local" / "bin" / "uv.exe", pathlib.Path(os.environ.get("ProgramFiles", "~")) / "uv" / "uv.exe"]
-    for p in places:
-        if p.is_file():
-            return str(p)
     raise RecordError("uv was not found for this account: the dataset definitions are cut with dbt's own locked environment (dbt/uv.lock)")
 
 

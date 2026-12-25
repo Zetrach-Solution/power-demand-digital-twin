@@ -793,12 +793,8 @@ def verify_command(ref, gh="gh") -> list[str]:
 
 def healthz_check(origin=ORIGIN, fetch=None) -> tuple[bool, str]:
     """GET <origin>/healthz answers 200 with a body that is not empty, and the public copy (the API behind the proxy) answers 200: (ok, detail)."""
-    if fetch is None:
-        ctx = probes.unverified_context()
-
-        def fetch(req, timeout):
-            return urllib.request.urlopen(req, context=ctx, timeout=timeout)
-    req = urllib.request.Request(origin + HEALTHZ, method="GET", headers={"User-Agent": promote.PROBE_AGENT})
+    fetch = fetch or (lambda req, timeout: urllib.request.urlopen(req, context=probes.unverified_context(), timeout=timeout))
+    req =urllib.request.Request(origin + HEALTHZ, method="GET", headers={"User-Agent": promote.PROBE_AGENT})
     try:
         with fetch(req, timeout=promote.PROBE_TIMEOUT) as r:
             status, body = r.status, r.read()
@@ -950,7 +946,7 @@ def user_show(stage, host, profile=STAGING) -> list[str]:
     held = [v for v in found if QUARANTINE.search(v)]
     if held:
         lines.append(f"quarantine volumes (kept by `rebuild`; rule: {QUARANTINE_RULE}, removed by `expire`, which logs it): "
-                     + ", ".join(f"{v} (expires {when.strftime('%Y-%m-%d %H:%MZ')})" if (when := quarantine_expiry(v)) else f"{v} (stamp does not parse: kept)"
+                     + ", ".join(f"{v} (expires {(when + datetime.timedelta(days=QUARANTINE_KEEP_DAYS)).strftime('%Y-%m-%d %H:%MZ')})" if (when := quarantine_stamp(v)) else f"{v} (stamp does not parse: kept)"
                                  for v in held))
     return lines
 
@@ -964,11 +960,6 @@ def quarantine_stamp(volume) -> datetime.datetime | None:
         return datetime.datetime.strptime(m.group()[len(QUARANTINE_INFIX):], QUARANTINE_STAMP).replace(tzinfo=datetime.UTC)
     except ValueError:
         return None
-
-
-def quarantine_expiry(volume) -> datetime.datetime | None:
-    stamp = quarantine_stamp(volume)
-    return stamp + datetime.timedelta(days=QUARANTINE_KEEP_DAYS) if stamp else None
 
 
 def user_expire(stage, host, apply=False, now=_now, profile=STAGING) -> list[dict]:
@@ -1009,7 +1000,6 @@ def user_expire(stage, host, apply=False, now=_now, profile=STAGING) -> list[dic
         if not chosen:
             log("dry run: no quarantine volume is due", profile.name)
         return chosen
-    stage.mkdir(parents=True, exist_ok=True)
     done = []
     for c in chosen:
         ok = host.docker("volume", "rm", c["volume"]).returncode == 0
@@ -1060,8 +1050,7 @@ def main(argv=None) -> int:
             user_images(stage, host, a.api, a.web, profile=profile, release=a.release)
         elif a.cmd == "audit":
             found = user_audit(stage, host, profile=profile)
-            for f in found or ["audit ok"]:
-                log(f"FINDING: {f}" if found else f, profile.name)
+            print(NL.join(f"[{profile.name}] FINDING: {f}" for f in found) or f"[{profile.name}] audit ok", flush=True)
             return 1 if found else 0
         elif a.cmd == "expire":
             if any(e["outcome"] == "failed" for e in user_expire(stage, host, apply=a.apply, profile=profile) if "outcome" in e):
