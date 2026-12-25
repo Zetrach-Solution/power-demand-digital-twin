@@ -5,7 +5,7 @@ estat_manufacturing_2025_* through dlt (#1226).
 Loader: dt/ingest/estat_municipal_stats.py, its callable main with --load, and ALLOW_DB_WRITE=1 on its command alone; it takes the database lock
 itself and replaces each table whole. It reads only the workbooks pinned in data/MANIFEST.yaml; fetching them (--fetch) is the operator's step
 before, and it refuses to load until every workbook's layout has been checked against the published file. The tables' cadence is `once`
-(migrate_202612162000): an edition is loaded once, so only a manual run loads.
+(migrate_202612162000): an edition is loaded once, so the clock loads while a table has no completed load.
 
 The family, its loader and its tables are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
 15:00 Tokyo time, `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the

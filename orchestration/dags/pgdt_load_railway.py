@@ -1,7 +1,7 @@
 """pgdt_load_railway: MLIT's KSJ railway lines and stations (N02) and station ridership (S12), loaded into public_data.ksj_* through dlt (#1217).
 
 Loader: dt/ingest/ksj_railway.py, its callable main with --load, and ALLOW_DB_WRITE=1 on its command alone; it takes the database lock itself and
-replaces each table whole. The tables' cadence is `irregular` (migrate_202612161200): a new KSJ edition is a new file to pin, so only a manual run loads.
+replaces each table whole. The tables' cadence is `irregular` (migrate_202612161200): the clock loads while a table has no completed load.
 
 The family, its loader and its tables are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
 15:00 Tokyo time, `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the
