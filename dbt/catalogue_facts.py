@@ -38,9 +38,13 @@ docs/security/session_inventory.md has one (#2134): the session inventory, one r
 periods read from the realm and the modules' constants, its concurrent-session cell from the realm's authentication flows.
 docs/security/crypto_inventory.md has one (#2144): the cryptographic inventory, one row per use of cryptography of the register's `crypto_inventory`,
 each algorithm or setting read from the realm, the Caddyfile, compose.yaml or the module constants and calls it names.
+docs/security/limit_inventory.md has one (#2193): the limits inventory, one row per limit of the register's `limit_inventory`, each value read from the
+constant or the Caddyfile zone that enforces it, then the resource-demanding functions of its `resource_demanding` with their defences; --check refuses
+a `_MAX` constant of limits.py or dt/api, or a rate-limit zone of the Caddyfile, that has not exactly one row (limit_problems).
 """
 import argparse
 import ast
+import csv
 import fnmatch
 import json
 import pathlib
@@ -691,15 +695,48 @@ def _period(seconds):
     return f"{n} {unit}" + ("" if n == 1 else "s")
 
 
+ARITHMETIC = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.Mult: lambda a, b: a * b, ast.FloorDiv: lambda a, b: a // b,
+              ast.Pow: lambda a, b: a**b}
+
+
+def _integer_or_literal(node, known):
+    """A literal, or an integer built from literals and the earlier module-level names `known` with + - * // **; never imported."""
+    if isinstance(node, ast.BinOp) and type(node.op) in ARITHMETIC:
+        a, b = (known[n.id] if isinstance(n, ast.Name) and n.id in known else _integer_or_literal(n, known) for n in (node.left, node.right))
+        if not all(type(x) is int for x in (a, b)):
+            raise ValueError(f"{ast.unparse(node)}: not integer arithmetic")
+        return ARITHMETIC[type(node.op)](a, b)
+    return ast.literal_eval(node)
+
+
 def _module_constant(ref):
-    """The value of `<path>:<NAME>`: a Python module-level constant read with ast, or a TypeScript `export const NAME = <integer>;` line."""
+    """The value of `<path>:<NAME>`: a Python module-level constant read with ast (a name of a tuple assignment too, and integer arithmetic on
+    literals and earlier names), a TypeScript `export const NAME = <integer>;` line, or the dotted key NAME of a JSON or YAML file."""
     path, name = ref.split(":")
+    text = (REPO / path).read_text(encoding="utf-8")
     if path.endswith(".ts"):
-        m = re.search(rf"^export const {re.escape(name)} = (\d+);", (REPO / path).read_text(encoding="utf-8"), re.M)
+        m = re.search(rf"^export const {re.escape(name)} = (\d+);", text, re.M)
         if not m:
             raise ValueError(f"{ref}: no exported integer constant of that name")
         return int(m[1])
-    return ast.literal_eval(_constant_node(path, name))
+    if path.endswith((".json", ".yml", ".yaml")):
+        value = yaml.safe_load(text)
+        for key in name.split("."):
+            value = value[key]
+        return value
+    known = {}
+    for node in ast.parse(text).body:
+        for target in node.targets if isinstance(node, ast.Assign) else []:
+            tuple_ = isinstance(target, ast.Tuple) and isinstance(node.value, ast.Tuple) and len(target.elts) == len(node.value.elts)
+            for t, v in zip(target.elts, node.value.elts) if tuple_ else [(target, node.value)]:
+                if isinstance(t, ast.Name) and t.id == name:
+                    return _integer_or_literal(v, known)
+                if isinstance(t, ast.Name):
+                    try:
+                        known[t.id] = _integer_or_literal(v, known)
+                    except (ValueError, TypeError, SyntaxError):
+                        known.pop(t.id, None)
+    raise ValueError(f"{ref}: no module-level constant of that name")
 
 
 def session_limits(realm):
@@ -827,6 +864,115 @@ def crypto_text(text, reg):
     return _marked(text, CRYPTO.name, CRYPTO_BEGIN, CRYPTO_END, crypto_block(reg))
 
 
+LIMITS = REPO / "docs" / "security" / "limit_inventory.md"
+LIMITS_BEGIN = "<!-- limit-inventory:begin: written by dbt/catalogue_facts.py --write; do not edit by hand -->"
+LIMITS_END = "<!-- limit-inventory:end -->"
+LIMIT_SCOPES = ("request", "member", "organisation", "client address", "process")
+ENGINE_LIMITS = REPO / "packages" / "scenario-engine" / "src" / "pddt_scenarios" / "limits.py"
+API_ROOT = REPO / "dt" / "api"
+ASVS = REPO / "docs" / "security" / "vendor" / "asvs-5.0.0.csv"
+LIMIT_NAME = re.compile(r"_MAX$|_MAX_|^READ_STATEMENT_TIMEOUT_MS$")
+CADDY_DEFAULT = re.compile(r"\{\$(\w+):([^}]*)\}")
+
+
+def caddy_zones(caddyfile=None):
+    """{zone: {setting: text}} of each `zone <name> { ... }` of the Caddyfile's rate_limit blocks, with its key, window and events as written."""
+    zones, name, depth = {}, None, 0
+    for line in (caddyfile or CADDYFILE).read_text(encoding="utf-8").splitlines():
+        line = line.split("#")[0].strip()
+        m = re.fullmatch(r"zone (\S+) \{", line)
+        if m and name is None:
+            name, depth, zones[m[1]] = m[1], 0, {}
+        if name is not None:
+            depth += line.count("{") - line.count("}")
+            word, _, rest = line.partition(" ")
+            if word in ("key", "window", "events"):
+                zones[name][word] = rest
+            name = name if depth > 0 else None
+    return zones
+
+
+def _caddy_zone(zone):
+    """A zone's value cell: its events per window per key, each `{$VARIABLE:default}` as its default, with the variables that override it."""
+    z = caddy_zones()[zone]
+    found = {k: CADDY_DEFAULT.fullmatch(z.get(k, "not recorded")) for k in ("events", "window")}
+    events, window = (found[k][2] if found[k] else z.get(k, "not recorded") for k in ("events", "window"))
+    overrides = ", ".join(found[k][1] for k in ("events", "window") if found[k])
+    return (f"{events} requests per {window} per {z.get('key', 'not recorded')} (conf/gateway/Caddyfile zone {zone}"
+            + (f"; the defaults, which {overrides} override" if overrides else "") + ")")
+
+
+def _limit_value(v):
+    """A limit's value cell: `{constant: ref}` the value read from the code, `{caddy_zone: zone}` the zone's defaults, text as written."""
+    if isinstance(v, dict) and "constant" in v:
+        return f"{_module_constant(v['constant'])} ({v['constant'].replace(':', ' ')})"
+    if isinstance(v, dict) and "caddy_zone" in v:
+        return _caddy_zone(v["caddy_zone"])
+    return v
+
+
+def code_limits(engine=None, api_root=None):
+    """Every `<path>:<NAME>` a limit row must cover: each module-level name of limits.py and of dt/api/**/*.py ending in _MAX or holding _MAX_, a tuple
+    assignment's names included, and READ_STATEMENT_TIMEOUT_MS; read with ast, named by the path in the repository whatever file is read."""
+    files = [(ENGINE_LIMITS.relative_to(REPO).as_posix(), engine or ENGINE_LIMITS)]
+    root = api_root or API_ROOT
+    files += [((API_ROOT / p.relative_to(root)).relative_to(REPO).as_posix(), p) for p in sorted(root.rglob("*.py"))]
+    out = set()
+    for label, path in files:
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            for target in node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []:
+                out |= {f"{label}:{t.id}" for t in (target.elts if isinstance(target, ast.Tuple) else [target])
+                        if isinstance(t, ast.Name) and LIMIT_NAME.search(t.id)}
+    return out
+
+
+def limit_problems(reg, engine=None, api_root=None, caddyfile=None):
+    """Each coverage or reference problem of the register's `limit_inventory` and `resource_demanding`, named; empty when every code limit and gateway
+    zone has exactly one row, every scope is known, every path exists, every ASVS id is in the vendored CSV and every defence is a limit id."""
+    rows, out = reg["limit_inventory"], []
+    asvs = {r["req_id"] for r in csv.DictReader(ASVS.read_text(encoding="utf-8").splitlines())}
+    for kind, wanted in (("constant", code_limits(engine, api_root)), ("caddy_zone", set(caddy_zones(caddyfile)))):
+        for w in sorted(wanted):
+            n = sum(isinstance(e["value"], dict) and e["value"].get(kind) == w for e in rows)
+            if n != 1:
+                out.append(f"{w} is in {n} limit_inventory rows; it needs exactly one")
+    for e in rows:
+        out += [f"{e['id']}: scope {e['scope']!r} is not one of {', '.join(LIMIT_SCOPES)}"] if e["scope"] not in LIMIT_SCOPES else []
+        out += [f"{e['id']}: enforced_by {p} does not exist" for p in e["enforced_by"] if not (REPO / p).exists()]
+        out += [f"{e['id']}: {a} is not an ASVS 5.0.0 requirement" for a in e["asvs"] if a not in asvs]
+    ids = [e["id"] for e in rows]
+    out += [f"limit_inventory: the id {i} is repeated" for i in sorted({i for i in ids if ids.count(i) > 1})]
+    for f in reg["resource_demanding"]:
+        out += [f"{f['function']}: the defence {d} is not a limit id" for d in f["defences"] if d not in ids]
+        out += [f"{f['function']}: {a} is not an ASVS 5.0.0 requirement" for a in f["asvs"] if a not in asvs]
+    return out
+
+
+def limit_inventory(reg):
+    """([(id, bounds, scope, value, enforced by, when reached, ASVS)] of the register's `limit_inventory`, [(function, defences in order, ASVS)] of its
+    `resource_demanding`) (#2193), every value read from the code or the Caddyfile that enforces it."""
+    limits = [(e["id"], e["bounds"], e["scope"], " ".join(filter(None, (_limit_value(e["value"]), e["unit"]))), ", ".join(e["enforced_by"]), e["answer"], ", ".join(e["asvs"]))
+              for e in reg["limit_inventory"]]
+    bounds = {e["id"]: e["bounds"] for e in reg["limit_inventory"]}
+    functions = [(f["function"], "; ".join(f"{d} ({bounds.get(d, 'not recorded')})" for d in f["defences"]), ", ".join(f["asvs"]))
+                 for f in reg["resource_demanding"]]
+    return limits, functions
+
+
+def limit_block(reg):
+    """The lines between the limits inventory's markers: the limits, then the resource-demanding functions."""
+    limits, functions = limit_inventory(reg)
+    lines = ["| Id | Bounds | Scope | Value | Enforced by | When reached | ASVS |", "|---|---|---|---|---|---|---|"]
+    lines += ["| " + " | ".join(_cell(c) for c in row) + " |" for row in limits]
+    lines += ["", "| Function | Defences in order | ASVS |", "|---|---|---|"]
+    return lines + ["| " + " | ".join(_cell(c) for c in row) + " |" for row in functions]
+
+
+def limit_text(text, reg):
+    """docs/security/limit_inventory.md's `text` with the lines between its markers rewritten; refused when a marker is missing."""
+    return _marked(text, LIMITS.name, LIMITS_BEGIN, LIMITS_END, limit_block(reg))
+
+
 def docs_text(reg, fresh):
     """dbt/models/catalogue_inputs.md: one doc block per declared table, in the register's order, then the source inventory and the personal-data inventory."""
     out = ["<!-- Written by dbt/catalogue_facts.py from dbt/catalogue_facts.yml, the source inventory's rows and the columns' personal-data classes. "
@@ -916,6 +1062,8 @@ def main(argv=None):
     sessions = session_text(sessions_old, reg)
     crypto_old = CRYPTO.read_text(encoding="utf-8")
     crypto = crypto_text(crypto_old, reg)
+    limits_old = LIMITS.read_text(encoding="utf-8")
+    limits = limit_text(limits_old, reg)
     if a.write:
         SOURCES.write_text(new, encoding="utf-8", newline="\n")
         DOCS.write_text(docs, encoding="utf-8", newline="\n")
@@ -924,6 +1072,7 @@ def main(argv=None):
         AUTH_MATRIX.write_text(matrix, encoding="utf-8", newline="\n")
         SESSIONS.write_text(sessions, encoding="utf-8", newline="\n")
         CRYPTO.write_text(crypto, encoding="utf-8", newline="\n")
+        LIMITS.write_text(limits, encoding="utf-8", newline="\n")
         for path, _, new_exposures in exposures:
             path.write_text(new_exposures, encoding="utf-8", newline="\n")
         return 0
@@ -943,6 +1092,8 @@ def main(argv=None):
             bad.append("docs/security/session_inventory.md is not what dbt/catalogue_facts.yml and the realm and the constants it reads produce")
         if crypto != crypto_old:
             bad.append("docs/security/crypto_inventory.md is not what dbt/catalogue_facts.yml and the configuration and code it reads produce")
+        if limits != limits_old:
+            bad.append("docs/security/limit_inventory.md is not what dbt/catalogue_facts.yml and the constants and the Caddyfile it reads produce")
         bad.extend(f"dbt/models/{path.name} is not what the API routes' x-reads and the pages' calls produce"
                    for path, old, new_exposures in exposures if new_exposures != old)
         bad.extend(f"the description of {r} does not end with {doc_call(r)}" for r in reg["tables"] if not description_refers_to_doc(text, r))
@@ -958,7 +1109,10 @@ def main(argv=None):
         complete = completeness_problems()
         for b in complete:
             print(b + "; point it at a source table of the dbt sources with a loaded_at_query block", file=sys.stderr)
-        return 1 if bad or rules or realm or complete else 0
+        covered = limit_problems(reg)
+        for b in covered:
+            print(b + "; list it in dbt/catalogue_facts.yml (limit_inventory, resource_demanding)", file=sys.stderr)
+        return 1 if bad or rules or realm or complete or covered else 0
     sys.stdout.write(new)
     return 0
 
