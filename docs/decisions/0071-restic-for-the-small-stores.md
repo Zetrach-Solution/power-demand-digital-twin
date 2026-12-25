@@ -55,3 +55,7 @@ them, with the tool's own retention and a scheduled check and restore, is common
 - During the pilot the Airflow metadata database is backed up twice each night, by 7-Zip at 03:15 and by restic at 03:45. The 7-Zip
   archive stays the backup of record and the off-site feed until it retires.
 - The restic units ping nothing; each account's judge `*-restic-fresh` pings one Healthchecks check (`pgdt-restic-svc`, `pgdt-restic-prd`) and fails on a stale or missing snapshot or a failed restic unit (#1992).
+  resticprofile's own `send-after` / `send-after-fail` hooks, each judged by its check's Healthchecks timeout, were not used. They need
+  one check per unit, six where the judges use two, out of the free plan's 20. A URL shared by an account's three units would mask a
+  failure, since a later success ping marks the check up again. The judge also reads the outcome, the repository's snapshots, as
+  `pgdt-warehouse-pitr-check` does for pgBackRest.
