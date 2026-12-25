@@ -36,6 +36,11 @@ publication database (migrate_pub_202612152201). A run of this DAG takes that ro
 7. **fail** (trigger rule one_failed, downstream of every step but areas): a row still `running` becomes `failed`. A step that raised has
    already marked the row with its error; this covers a task stopped at its time limit or by a lost worker, which records nothing itself,
    and kpi_snapshot and serve, which do not mark the row. A row succeed already marked `succeeded` is left as it is.
+8. **maintain_lake** (after succeed, fail and base_case_headroom; Airflow's teardown of the run, with no setup, `as_teardown()`, trigger
+   rule all_done_setup_success, so it runs after either tier whatever its outcome). Airflow leaves a teardown out of the run's state, so
+   a failed step still fails the run: base_case_headroom, tier 1's one task, stays a leaf that decides it. It expires the Iceberg result
+   tables' snapshots older than each table's own retention properties (`pddt_scenarios.lake.expire_snapshots`) and prints the count per table as JSON. It is not upstream of fail, so it never changes a run row, and it runs inside this DAG's one
+   active run, so no other writer commits meanwhile. No row of a saved run is removed.
 
 The area and the run id reach the command only as environment variables, quoted in it (`"$PGDT_SCENARIO_AREA"`): no value from the row or
 the trigger is part of the shell source. The run id param must be a UUID (its JSON Schema pattern), and the job checks it again; so does
@@ -87,6 +92,7 @@ MINUTES = {
     "serve": 15,
     "succeed": 5,
     "fail": 5,
+    "maintain_lake": 10,
 }
 SERVE = "build --select tag:scenario_lake"  # dbt/dbt_project.yml var lake_target: the one command and tag dbt/macros/guards.sql admits on the lake target
 KPI_SNAPSHOT_VAR = (
@@ -138,11 +144,14 @@ def tier_of(run_id, base_run):
     return "plan" if run_id else "base_case_headroom"
 
 
-def step(name, args=RUN_ID, **kw):
-    """The keyword arguments of one step of pddt_scenarios.job, `<name>_main`, for BashOperator, with the publication database's tables it reads
-    and writes as its inlets and outlets (pgdt_loaders.SCRIPTS), each given only when it names a table."""
-    run = f"{JOB}:{name}_main"
-    return {**pinned_task(name, run, MINUTES[name], args=args, env=ENV, **kw), **declared(run)}
+def step(name, args=RUN_ID, task_id=None, **kw):
+    """The keyword arguments of one step of pddt_scenarios.job, `<name>_main`, for BashOperator (task `task_id`, else `name`), with the publication
+    database's tables it reads and writes as its inlets and outlets (pgdt_loaders.SCRIPTS), each given only when it names a table."""
+    run, task_id = f"{JOB}:{name}_main", task_id or name
+    return {
+        **pinned_task(task_id, run, MINUTES[task_id], args=args, env=ENV, **kw),
+        **declared(run),
+    }
 
 
 def declared(run, inlets=(), outlets=()):
@@ -241,6 +250,10 @@ with DAG(
     [plan, run_area] >> kpi_snapshot
     kpi_snapshot >> serve >> succeed
     [plan, run_area, kpi_snapshot, serve, succeed] >> fail
+    # a teardown with no setup: it runs once the tasks before it have ended, and Airflow leaves it out of the run's state, so a failed step
+    # (base_case_headroom, tier 1's leaf with no fail task) still fails the run
+    maintain_lake = BashOperator(**step("maintain", args="", task_id="maintain_lake")).as_teardown()
+    [succeed, fail, headroom] >> maintain_lake
     # the provider sends each task run, its code version and its assets to Marquez: the publication database's tables each step reads and writes
     # (pgdt_loaders.SCRIPTS: the run row, the published build, the served results) and the Iceberg results; no step reads or writes the warehouse
     enable(dag)

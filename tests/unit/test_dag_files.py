@@ -112,6 +112,7 @@ class _Op:
     def __init__(self, task_id, **kw):
         self.task_id, self.kw, self.dag, self.upstream = task_id, kw, _Dag.current, []
         self.mapped = ()                                     # the arguments Airflow maps over (expand), when the task is mapped
+        self.is_teardown = self.on_failure_fail_dagrun = False
         _Op.made.append(self)
 
     def __rshift__(self, other):
@@ -122,7 +123,11 @@ class _Op:
         self.upstream.extend(o.task_id for o in others)
         return self
 
-    def as_teardown(self, **kw):
+    def as_teardown(self, *, setups=None, on_failure_fail_dagrun=False):
+        """What Airflow 3.3.1's as_teardown does to a task with no setup: mark it and set the teardown's trigger rule."""
+        assert setups is None, "the stand-in wires no setup"
+        self.is_teardown, self.on_failure_fail_dagrun = True, on_failure_fail_dagrun
+        self.kw["trigger_rule"] = "all_done_setup_success"
         return self
 
     @property

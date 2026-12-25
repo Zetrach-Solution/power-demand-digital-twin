@@ -69,7 +69,7 @@ def test_tier_one_is_one_task_that_writes_the_base_case_headroom_and_declares_it
 
 def test_the_tasks_and_their_order(monkeypatch):
     tasks, _ = _load(monkeypatch)
-    assert set(tasks) == {"tier", "base_case_headroom", "plan", "areas", "run_area", "kpi_snapshot", "serve", "succeed", "fail"}
+    assert set(tasks) == {"tier", "base_case_headroom", "plan", "areas", "run_area", "kpi_snapshot", "serve", "succeed", "fail", "maintain_lake"}
     assert tasks["plan"].upstream == ["tier"] and tasks["base_case_headroom"].upstream == ["tier"] and tasks["tier"].upstream == []
     assert tasks["areas"].upstream == ["plan"]
     assert tasks["run_area"].upstream == ["areas"]
@@ -79,6 +79,50 @@ def test_the_tasks_and_their_order(monkeypatch):
     assert tasks["succeed"].upstream == ["serve"]
     # succeed too: a succeed stopped at its time limit or by a lost worker records nothing, and fail then marks the running row
     assert sorted(tasks["fail"].upstream) == ["kpi_snapshot", "plan", "run_area", "serve", "succeed"]
+    assert sorted(tasks["maintain_lake"].upstream) == ["base_case_headroom", "fail", "succeed"]
+
+
+def test_maintain_lake_expires_snapshots_last_after_either_tier_and_never_reaches_a_run_row(monkeypatch):
+    tasks, pins = _load(monkeypatch)
+    t = tasks["maintain_lake"]
+    assert t.is_teardown and t.on_failure_fail_dagrun is False and t.kw["trigger_rule"] == "all_done_setup_success" and _gaps(t, pins) == ()
+    assert [name for name, other in tasks.items() if other.is_teardown] == ["maintain_lake"]
+    assert all(other.kw.get("trigger_rule") != "all_done" for other in tasks.values())   # a leaf that runs after a failure would decide the run
+    assert "from pddt_scenarios.job import maintain_main; sys.exit(maintain_main())" in t.kw["bash_command"]
+    assert "--run-id" not in t.kw["bash_command"] and "inlets" not in t.kw and "outlets" not in t.kw
+    assert all("maintain_lake" not in other.upstream for other in tasks.values())    # the last task: fail is not downstream of it
+
+
+def _effective_leaves(tasks):
+    """The leaves Airflow 3.3.1 judges a run by (airflow-core, models/dagrun.py, DagRun._tis_for_dagrun_state), transcribed: a teardown is left
+    out unless on_failure_fail_dagrun, and a task whose only downstream tasks are left out is a leaf."""
+    def ignorable(name):
+        return tasks[name].is_teardown and not tasks[name].on_failure_fail_dagrun
+
+    down = {name: [d for d, other in tasks.items() if name in other.upstream] for name in tasks}
+    return {name for name in tasks if not ignorable(name) and all(ignorable(d) for d in down[name])}
+
+
+def _run_state(tasks, states):
+    """The DAG run's state from its effective leaves, as Airflow derives it: failed when one of them failed or was upstream_failed, else
+    success. `states` maps each task to its end state."""
+    return "failed" if any(states[name] in ("failed", "upstream_failed") for name in _effective_leaves(tasks)) else "success"
+
+
+def test_a_failed_headroom_still_fails_the_run_though_maintain_lake_runs_after_it(monkeypatch):
+    tasks, _ = _load(monkeypatch)
+    # the leaves the run is judged by are those it had before maintain_lake: the teardown after them is left out
+    assert _effective_leaves(tasks) == {"base_case_headroom", "fail"}
+    tier_zero = ("plan", "areas", "run_area", "kpi_snapshot", "serve", "succeed", "fail")
+    # tier 1: base_case_headroom failed (a build already written, say); tier 0's path is skipped, and maintain_lake still runs and succeeds
+    headroom_failed = {"tier": "success", "base_case_headroom": "failed", "maintain_lake": "success", **dict.fromkeys(tier_zero, "skipped")}
+    assert _run_state(tasks, headroom_failed) == "failed"
+    assert _run_state(tasks, {**headroom_failed, "maintain_lake": "failed"}) == "failed"
+    assert _run_state(tasks, {**headroom_failed, "base_case_headroom": "success"}) == "success"
+    # a failed expiry alone does not fail a run whose steps all succeeded: its own task is red, the run is not
+    done = {"tier": "success", "base_case_headroom": "skipped", "fail": "skipped", "maintain_lake": "failed",
+            **dict.fromkeys(("plan", "areas", "run_area", "kpi_snapshot", "serve", "succeed"), "success")}
+    assert _run_state(tasks, done) == "success"
 
 
 def test_serve_builds_the_lake_target_through_the_one_dbt_task_with_no_dsn_in_any_task(monkeypatch):
@@ -195,7 +239,7 @@ def test_each_task_declares_the_publication_database_tables_it_reads_and_writes(
         "serve": ([ICEBERG["hourly"], ICEBERG["kpi"]], _pub("scenario.scenario_result_kpi", "scenario.scenario_result_hourly")),
         "succeed": ([], run + [ICEBERG["hourly"], ICEBERG["kpi"]]),
         "fail": ([], run),
-        "tier": ([], []), "areas": ([], []), "kpi_snapshot": ([], []),
+        "tier": ([], []), "areas": ([], []), "kpi_snapshot": ([], []), "maintain_lake": ([], []),
     }
     found = {name: ([(a.name, a.uri) for a in t.kw.get("inlets", ())], [(a.name, a.uri) for a in t.kw.get("outlets", ())])
              for name, t in tasks.items()}
@@ -212,7 +256,8 @@ def test_every_task_has_its_time_limit(monkeypatch):
     tasks, _ = _load(monkeypatch)
     minutes = {name: t.kw["execution_timeout"] for name, t in tasks.items()}
     assert minutes == {name: datetime.timedelta(minutes=m) for name, m in
-                       {"tier": 2, "base_case_headroom": 30, "plan": 15, "areas": 2, "run_area": 60, "kpi_snapshot": 5, "serve": 15, "succeed": 5, "fail": 5}.items()}
+                       {"tier": 2, "base_case_headroom": 30, "plan": 15, "areas": 2, "run_area": 60, "kpi_snapshot": 5, "serve": 15, "succeed": 5, "fail": 5,
+                        "maintain_lake": 10}.items()}
 
 
 def test_the_readme_lists_the_dag():

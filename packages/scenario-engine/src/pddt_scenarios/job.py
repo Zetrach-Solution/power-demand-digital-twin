@@ -15,7 +15,9 @@ The steps, each a separate process under Airflow:
 3. `kpi_snapshot(run_id)`: the KPI table's snapshot that the run's last logged hourly snapshot names, which the DAG's `serve` (dbt, target
    lake) reads the KPIs at, while the row is still `running`;
 4. `succeed(run_id)`: the run's summary metrics, from every delta it wrote (`tracking.log_summary`), then the row becomes `succeeded`; or
-   `fail(run_id)`: a row still `running` becomes `failed`.
+   `fail(run_id)`: a row still `running` becomes `failed`;
+5. `maintain()`, after either and after tier 1's headroom: the lake's snapshot expiry (`lake.expire_snapshots`), by each table's own
+   retention properties. It reads and changes no run row and removes no row of a result.
 
 A step that raises after the claim marks the row `failed` with its error before it raises again, so the row says why; so does a claimed
 row whose stored spec no longer validates (a bound of `pddt_scenarios.limits` it is over names itself in the error). `fail` covers what no
@@ -24,7 +26,7 @@ step could record, a task killed at its time limit among them. A row that is not
 
 Each step has a `main()`-style function for `pgdt_pins.task` (argparse over `sys.argv[1:]`, the exit code returned): `plan_main` prints
 the areas as a JSON list on its last line of output, which Airflow keeps as the task's result (`kpi_snapshot_main` its snapshot id, or an
-empty line); `run_area_main` exits `SKIPPED` (99) for an
+empty line, `maintain_main` the expired snapshots by table as JSON); `run_area_main` exits `SKIPPED` (99) for an
 area with no station of the spec.
 
 Where things come from:
@@ -48,6 +50,7 @@ import sys
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from datetime import UTC, datetime
 from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -277,6 +280,13 @@ def succeed(run_id: str, *, store: RunStore, catalog: Catalog, client: MlflowCli
 def fail(run_id: str, *, store: RunStore, error: str) -> bool:
     """Mark the row failed with `error` if it is still running; True when it was. A row in any other status is left as it is."""
     return store.finish(run_id, FAILED, error[:ERROR_MAX])
+
+
+def maintain(*, catalog: Catalog, now: datetime | None = None) -> dict[str, int]:
+    """The lake's tables made sure of (their retention properties among them), then their snapshots expired by those properties; the
+    number expired by table."""
+    lake.ensure_tables(catalog)
+    return lake.expire_snapshots(catalog, now or datetime.now(UTC))
 
 
 # ---- the production pieces and the task entry functions ---------------------------------------------------------------------------------
@@ -513,4 +523,13 @@ def fail_main(argv: Sequence[str] | None = None) -> int:
     error = "a task of the Airflow run failed before it could record why (a time limit, or the worker stopped)"
     changed = fail(args.run_id, store=PgRunStore.from_env(), error=error)
     print(f"run {args.run_id}: {'marked failed' if changed else 'left as it was'}", file=sys.stderr)
+    return 0
+
+
+def maintain_main(argv: Sequence[str] | None = None) -> int:
+    """`maintain` on the catalogue `plan` loads; the expired snapshots by table as JSON on the last line of standard output."""
+    argparse.ArgumentParser(
+        description="the scenario lake's snapshot expiry (pddt_scenarios.job)"
+    ).parse_args(argv)
+    print(json.dumps(maintain(catalog=_catalog())))
     return 0

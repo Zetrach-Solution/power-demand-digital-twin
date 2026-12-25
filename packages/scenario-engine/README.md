@@ -111,7 +111,14 @@ summary (`pddt.kpi-snapshot-id`); a read at an hourly snapshot reads the KPIs th
 the one-station-per-run check of `write_result` read before they write: two writers at once can both pass them.
 
 The tests run on PyIceberg's `SqlCatalog` over SQLite in a temporary folder and reach no network and no database server. On ESI the same
-functions take the Polaris REST catalog (#459). Snapshot expiry and retention are not set here (decision 0081 point 6).
+functions take the Polaris REST catalog (#459).
+
+Retention (decision 0081 point 6): `ensure_tables` sets Iceberg's `history.expire.max-snapshot-age-ms` and
+`history.expire.min-snapshots-to-keep` on each table, at PyIceberg's `TableProperties` defaults (5 days, 1), where a table lacks them.
+`expire_snapshots(catalog, now)` is the snapshot expiry: per table, one commit of PyIceberg's `maintenance.expire_snapshots()` over the
+snapshots older than the table's maximum age, keeping the newest `min-snapshots-to-keep`, every branch and tag head, and the KPI snapshot
+the hourly table's current snapshot names; it returns the count per table. The tables are append-only, so every row stays in the current
+snapshot, and no data file is removed. The DAG `scenario_run` runs it as its last task, `maintain_lake` (`pddt_scenarios.job:maintain_main`).
 
 ## Scenario runs in MLflow
 
