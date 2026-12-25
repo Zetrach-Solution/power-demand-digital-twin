@@ -36,6 +36,8 @@ docs/security/log_inventory.md has one of the same kind (#2097): the log invento
 docs/security/authorisation_matrix.md has one (#2111): the authorisation matrix, one row per route family of the register's `authorisation_matrix`.
 docs/security/session_inventory.md has one (#2134): the session inventory, one row per session holder of the register's `session_inventory`, its
 periods read from the realm and the modules' constants, its concurrent-session cell from the realm's authentication flows.
+docs/security/crypto_inventory.md has one (#2144): the cryptographic inventory, one row per use of cryptography of the register's `crypto_inventory`,
+each algorithm or setting read from the realm, the Caddyfile, compose.yaml or the module constants and calls it names.
 """
 import argparse
 import ast
@@ -751,6 +753,80 @@ def session_text(text, reg):
     return _marked(text, SESSIONS.name, SESSIONS_BEGIN, SESSIONS_END, session_block(reg))
 
 
+CRYPTO = REPO / "docs" / "security" / "crypto_inventory.md"
+CRYPTO_BEGIN = "<!-- crypto-inventory:begin: written by dbt/catalogue_facts.py --write; do not edit by hand -->"
+CRYPTO_END = "<!-- crypto-inventory:end -->"
+CBOM_TYPES = ("algorithm", "certificate", "protocol", "related-crypto-material")   # CycloneDX 1.6 cryptoProperties.assetType
+COMPOSE = REPO / "conf" / "gateway" / "compose.yaml"
+
+
+def not_configured(product):
+    return f"not configured in the repository: {product}'s default; the self-assessment (#1454) records it"
+
+
+def _crypto_fact(v, realm, used_in):
+    """A crypto cell from the register (the forms the register's comment names), read from the realm, the Caddyfile, compose or the code."""
+    if isinstance(v, list):
+        return " ".join(_crypto_fact(x, realm, used_in) for x in v).replace(" ,", ",")
+    if not isinstance(v, dict):
+        return v
+    if "constant" in v:
+        value = _module_constant(v["constant"])
+        return f"{', '.join(value) if isinstance(value, list) else value} ({v['constant'].replace(':', ' ')})"
+    if "not_configured" in v:
+        return not_configured(v["not_configured"])
+    if "realm" in v:
+        return f"{v['realm']}: {realm[v['realm']]} (the realm)" if v["realm"] in realm else not_configured("Keycloak")
+    if "client" in v:
+        [client] = [c for c in realm.get("clients", []) if c.get("clientId") == v["client"]]
+        value = (client.get("attributes") or {}).get(v["attribute"])
+        return not_configured("Keycloak") if value is None else f"{v['attribute']}: {value} (the realm's client {v['client']})"
+    if "component" in v:
+        found = [c.get("providerId") for c in (realm.get("components") or {}).get(v["component"], [])]
+        return f"{', '.join(found)} (the realm's {v['component']})" if found else not_configured("Keycloak")
+    if "password_policy" in v:
+        m = re.search(rf"\b{re.escape(v['password_policy'])}\(([^)]*)\)", realm.get("passwordPolicy") or "")
+        return f"{v['password_policy']}({m[1]}) (the realm's passwordPolicy)" if m else not_configured("Keycloak")
+    if "caddy" in v:
+        lines = [ln.split("#")[0].strip() for ln in CADDYFILE.read_text(encoding="utf-8").splitlines()]
+        hit = [ln for ln in lines if ln.split(" ", 1)[0] == v["caddy"]]
+        return f"{hit[0]} (conf/gateway/Caddyfile)" if hit else not_configured("Caddy")
+    if "compose" in v:
+        services = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
+        hit = [(name, s["environment"][v["compose"]]) for name, s in services.items() if v["compose"] in (s.get("environment") or {})]
+        return ", ".join(f"{v['compose']}: {value} (conf/gateway/compose.yaml, service {name})" for name, value in hit) or not_configured("Docker Compose")
+    if "calls" in v:
+        missing = [p for p in used_in if v["calls"] not in (REPO / p).read_text(encoding="utf-8")]
+        if missing:
+            raise ValueError(f"crypto_inventory: {v['calls']} is not called in {', '.join(missing)}")
+        return v["calls"]
+    raise ValueError(f"crypto_inventory: no such fact {v!r}")
+
+
+def crypto_inventory(reg):
+    """[(asset type, use, algorithm or setting, key or certificate source, used in, may protect, may not protect, set by)] of each entry of the
+    register's `crypto_inventory` (#2144), every setting read from the code or configuration that sets it. An unknown asset type is refused."""
+    realm = json.loads((REPO / reg["identity_provider"]["realm"]).read_text(encoding="utf-8"))
+    rows = []
+    for e in reg["crypto_inventory"]:
+        if e["asset_type"] not in CBOM_TYPES:
+            raise ValueError(f"crypto_inventory: {e['use']}: asset_type {e['asset_type']!r} is not one of {', '.join(CBOM_TYPES)}")
+        rows.append((e["asset_type"], e["use"], _crypto_fact(e["setting"], realm, e["used_in"]),
+                     _crypto_fact(e["key_source"], realm, e["used_in"]), ", ".join(e["used_in"]), e["may_protect"], e["may_not_protect"], e["set_by"]))
+    return rows
+
+
+def crypto_block(reg):
+    """The lines between the cryptographic inventory's markers: the table."""
+    lines = ["| Asset type | Use | Algorithm or setting | Key or certificate source | Used in | May protect | May not protect | Set by |", "|---|---|---|---|---|---|---|---|"]
+    return lines + ["| " + " | ".join(_cell(c) for c in row) + " |" for row in crypto_inventory(reg)]
+
+
+def crypto_text(text, reg):
+    """docs/security/crypto_inventory.md's `text` with the lines between its markers rewritten; refused when a marker is missing."""
+    return _marked(text, CRYPTO.name, CRYPTO_BEGIN, CRYPTO_END, crypto_block(reg))
+
+
 def docs_text(reg, fresh):
     """dbt/models/catalogue_inputs.md: one doc block per declared table, in the register's order, then the source inventory and the personal-data inventory."""
     out = ["<!-- Written by dbt/catalogue_facts.py from dbt/catalogue_facts.yml, the source inventory's rows and the columns' personal-data classes. "
@@ -838,6 +914,8 @@ def main(argv=None):
     matrix = matrix_text(matrix_old, reg)
     sessions_old = SESSIONS.read_text(encoding="utf-8")
     sessions = session_text(sessions_old, reg)
+    crypto_old = CRYPTO.read_text(encoding="utf-8")
+    crypto = crypto_text(crypto_old, reg)
     if a.write:
         SOURCES.write_text(new, encoding="utf-8", newline="\n")
         DOCS.write_text(docs, encoding="utf-8", newline="\n")
@@ -845,6 +923,7 @@ def main(argv=None):
         LOG_INVENTORY.write_text(logs, encoding="utf-8", newline="\n")
         AUTH_MATRIX.write_text(matrix, encoding="utf-8", newline="\n")
         SESSIONS.write_text(sessions, encoding="utf-8", newline="\n")
+        CRYPTO.write_text(crypto, encoding="utf-8", newline="\n")
         for path, _, new_exposures in exposures:
             path.write_text(new_exposures, encoding="utf-8", newline="\n")
         return 0
@@ -862,6 +941,8 @@ def main(argv=None):
             bad.append("docs/security/authorisation_matrix.md is not what dbt/catalogue_facts.yml and the code and contract it reads produce")
         if sessions != sessions_old:
             bad.append("docs/security/session_inventory.md is not what dbt/catalogue_facts.yml and the realm and the constants it reads produce")
+        if crypto != crypto_old:
+            bad.append("docs/security/crypto_inventory.md is not what dbt/catalogue_facts.yml and the configuration and code it reads produce")
         bad.extend(f"dbt/models/{path.name} is not what the API routes' x-reads and the pages' calls produce"
                    for path, old, new_exposures in exposures if new_exposures != old)
         bad.extend(f"the description of {r} does not end with {doc_call(r)}" for r in reg["tables"] if not description_refers_to_doc(text, r))

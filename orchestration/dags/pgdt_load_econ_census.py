@@ -3,7 +3,7 @@ public_data.estat_econ_census_2021_* through dlt (#1219).
 
 Loader: dt/ingest/estat_econ_census_2021.py, its callable main with --load, and ALLOW_DB_WRITE=1 on its command alone; it takes the database lock
 itself and replaces each table whole. It reads only the files pinned in data/MANIFEST.yaml; fetching them (--fetch) is the operator's step before.
-The tables' cadence is `once` (migrate_202612161600): a census edition is loaded once, so only a manual run loads.
+The tables' cadence is `once` (migrate_202612161600): a census edition is loaded once, so the clock loads while a table has no completed load.
 
 The family, its loader and its tables are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
 15:00 Tokyo time, `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the

@@ -1,8 +1,8 @@
 """The backup freshness check (governance/check_backup_fresh.py, IWA-88), on fixed archives.
 
 The archives are shaped like those in the backup folder on 2026-09-11: plain
-dumps up to 9/8, encrypted archives after, the last from 9/9 02:04. Since the Windows exit (#744) no folder of the Windows host is judged
-(the transition backups have their Healthchecks checks), and without an option the check is not applicable there as on any host.
+dumps up to 9/8, encrypted archives after, the last from 9/9 02:04. Since the Windows exit (#744) no folder of the Windows host is judged,
+and without an option the check is not applicable there as on any host.
 """
 import datetime as dt
 import os

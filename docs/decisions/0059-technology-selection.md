@@ -58,7 +58,8 @@ concern registry (`concerns` in `docs/architecture/model.yaml`, held by contract
    Where the registry has no concern for a row of the issue's table, this change adds one (`lake_compute`, `ingestion`, `migrations`,
    `locking`, `code_structure_rules`, `privilege_tests`, `domain_logic`) so that no second list is needed.
 5. **Kept as domain logic, ring `adopt`, `replaces: none`**, because none has an off-the-shelf equivalent (concern `domain_logic`):
-   - the validation firewall (C17, `governance/guard_diff.py`);
+   - the validation firewall (C17, `governance/guard_diff.py`); superseded by 0069 (C17) and the 2026-12-09 removal of
+     `guard_diff` (#678);
    - golden and engine equivalence;
    - the seal;
    - `docs/key_numbers.json` and its generator.

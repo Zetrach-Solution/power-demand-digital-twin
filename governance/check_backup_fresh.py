@@ -10,9 +10,8 @@ signal that does not depend on the job reporting its own failure.
 TWINS are the backup writers whose folders the off-site copy reads (db/archive_offsite.py): the warehouse database (db/archive_warehouse.py),
 the members' site Keycloak (db/archive_keycloak.py, decision 0053: one encrypted <stack>-<UTC stamp>.7z per run), the publication database
 (db/pub/archive_pub.py) and Airflow's metadata database (db/archive_warehouse.py on pgdt_airflow_db). The backups of record run on ESI
-(conf/deploy/systemd/svc and conf/deploy/systemd/prd); until #744's retirement of the Windows site, the WSL timers of
-the transition backups (wsl_timers) also back up the stores the members' site serves on the Windows host. Each has its own Healthchecks check, and no
-folder of the Windows host is judged here (#744). assess_files judges a folder's archives by their files alone: it fails when the folder holds no archive of
+(conf/deploy/systemd/svc and conf/deploy/systemd/prd), each with its own Healthchecks check; no folder of the Windows host is judged
+here (#744). assess_files judges a folder's archives by their files alone: it fails when the folder holds no archive of
 its kind, when the newest is older than MAX_AGE (26 hours, the nightly run plus slack, so a check made while that night's run is still
 writing does not fail), when it is under MIN_RATIO of the previous one of the same kind (what a run killed partway through leaves), or
 when it is a plain .dump (encryption was skipped). Read-only: it lists files and reads them.

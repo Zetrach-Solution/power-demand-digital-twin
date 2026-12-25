@@ -156,13 +156,9 @@ vars:
         v_station_summary: platform
       estimates:
         champion: platform
-        estimated_demand_fy2024_ub: estimation
-        gpn_state: estimation
         latest_ingestion: platform
         run_input: platform
         run_registration: platform
-        uncertainty_band: estimation
-        v5r_monthly_factor: estimation
         v_estimation_features: estimation
       metadata:
         access_log: platform

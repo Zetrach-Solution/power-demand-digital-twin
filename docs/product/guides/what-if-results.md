@@ -1,9 +1,10 @@
 # What-if results reference
 
 This page explains how to read the KPIs that a What-if run returns, whether you read them in the What-if tab, the result file or the
-API's KPI route. It covers the KPIs and how to read them; how to submit a run is in the API contract, `dt/api/openapi.yaml`
-(`ScenarioSpec`). `tests/unit/test_what_if_guide.py` checks this page against the scenario engine: each worked request below is run as
-the run job runs a station. The test fails if the engine emits a KPI that has no row here, or if a row here is never emitted.
+API's KPI route. It also covers the result files a run serves, column by column. How to submit a run is in the API contract,
+`dt/api/openapi.yaml` (`ScenarioSpec`). `tests/unit/test_what_if_guide.py` checks this page against the scenario engine: each worked
+request below is run as the run job runs a station. The test fails if the engine emits a KPI that has no row here, or if a row here is
+never emitted. It also fails if a result file has a column with no row here, or if a row here names no column of its file.
 
 ## How a result is built
 
@@ -92,7 +93,97 @@ when the tab does not show it as a row of its own.
 Arbitrage dispatch (`dispatch: "arbitrage"`) adds `<i>.add_storage.arbitrage_revenue_yen`,
 `<i>.add_storage.arbitrage_revenue_unconstrained_yen`, `<i>.add_storage.arbitrage_revenue_lost_to_margin_yen` and
 `<i>.add_storage.arbitrage_hours_limited`. Their rows are the next slice of this page, after the price source of arbitrage dispatch changes.
-Until then, read them in `packages/scenario-engine/README.md`.
+Until then, read them in `packages/scenario-engine/README.md`. The screening file of a multi-site screening (the result file's route
+with `order`) is the next slice of the result files below, after #2131 and #2139 merge.
+
+## Result files
+
+A succeeded run serves four files. The result file is `GET /v1/scenarios/runs/{run_id}/export`, as CSV or GeoJSON (`format`), in
+English or Japanese (`lang`). The comparison file is the same route with `compare=<run_id>`, a second run of yours on the same base
+case, as CSV only. The hourly file is `GET /v1/scenarios/runs/{run_id}/hourly/export`, and the hourly comparison file is that route
+with `compare=<run_id>`, both as CSV. Two runs on different base cases are not compared: the route refuses them. Each file opens with a
+block of lines that start with `#`, every sentence a copy row: the data date, each project as entered, the spec hash (each run's, in a
+comparison), the run's assumptions and the caveats. The hourly files add the sign of net flow (the row "Series export, sign" of
+[`docs/product/copy/workbench.md`](../copy/workbench.md)) and the meaning of their curtailment columns ("What-if, hourly,
+curtailed"). The rows follow the register's order of substations (one it does not hold after them, by key), then the What-if tab's order of KPIs, or the hours of the year; no
+file is ordered by a value. An empty cell means the value does not exist. It is never written as zero.
+
+### The result file, `dt.api.scenario_export.COLUMNS`
+
+One row per substation and KPI. A combined project's part rows follow the substation's KPIs, then each added load's and added PV's
+firm size and curtailment rows. As GeoJSON, each substation is one feature, and the same values are its properties
+`<kpi>.without_project`, `<kpi>.with_project`, `<kpi>.change` and `part<n>.<kpi>`.
+
+| Column | Meaning | Unit | Empty when |
+|---|---|---|---|
+| `station_key` | The substation's register key | text | never |
+| `station_name` | The substation's name in the register | text | the register does not hold the substation |
+| `area` | The substation's utility area | text | the register does not hold the substation |
+| `kpi` | The KPI's name, as in the Reference table; a part's own row, firm size row or curtailment row is `part<n>.<kpi>`, `<n>` the part's place in the order entered, counted from 1 | text | never |
+| `kpi_label` | The KPI's label on screen, in the file's language; a `part<n>.` row's is the row "What-if, file, part" with the part's number and kind | text | never |
+| `without_project` | The KPI in the base case: its `_base` value | the KPI's | the KPI has no `_base` value, and on every `part<n>.` row |
+| `with_project` | The KPI with the run's parts, or on a `part<n>.` row with that part added | the KPI's | never |
+| `change` | `with_project` less `without_project` | the KPI's | `without_project` is empty |
+
+### The comparison file, `dt.api.scenario_export.COMPARE_COLUMNS`
+
+The result file's rows for two runs side by side, paired by KPI and, for part rows, by the part's place and kind. No column marks a
+run: the header names each run's spec hash and project, the first run first.
+
+| Column | Meaning | Unit | Empty when |
+|---|---|---|---|
+| `station_key` | The substation's register key | text | never |
+| `station_name` | The substation's name in the register | text | the register does not hold the substation |
+| `area` | The substation's utility area | text | the register does not hold the substation |
+| `kpi` | The KPI's name, as in the result file | text | never |
+| `kpi_label` | The KPI's label on screen, as in the result file | text | never |
+| `without_project` | The KPI in the base case, the first run's `_base` value | the KPI's | the first run has no `_base` value for the KPI, and on every `part<n>.` row |
+| `first_run` | The KPI with the first run's parts | the KPI's | the first run does not have the KPI |
+| `second_run` | The KPI with the second run's parts | the KPI's | the second run does not have the KPI |
+| `difference` | `second_run` less `first_run` | the KPI's | either run does not have the KPI |
+
+### The hourly file, `dt.api.scenario_export.HOURLY_COLUMNS`
+
+One row per substation and hour of the base case's year. The change columns are the scenario delta as the run stored it. Net flow is
+positive towards the load, as the row "Series export, sign" says. The without and with columns are filled only when the run's base
+case is the published estimate served now: for a run on an earlier one they are empty, and the header carries the row "What-if,
+hourly, different base case" (`dt.api.scenario_export.DIFFERENT_BASE_CASE`). The header also explains the storage columns ("What-if,
+hourly, storage").
+
+| Column | Meaning | Unit | Empty when |
+|---|---|---|---|
+| `station_key` | The substation's register key | text | never |
+| `hour_jst` | The start of the hour, in Japan time | ISO 8601 timestamp | never |
+| `net_flow_without_project_kw` | Net flow in the base case | kW | another base case, or the served year has no value for the hour |
+| `net_flow_with_project_kw` | Net flow with the project: the base case plus `net_flow_change_kw` | kW | `net_flow_without_project_kw` or `net_flow_change_kw` is empty |
+| `net_flow_change_kw` | The change the run's parts make to net flow | kW | the run lacks the hour |
+| `demand_change_kw` | The change to demand: the added loads' served part, after any curtailment | kW | the run lacks the hour |
+| `pv_change_kw` | The change to PV output: the added PV, after any curtailment | kW | the run lacks the hour |
+| `pv_curtailed_kw` | The added PV's output curtailed in the hour, its curtailment profile | kW | a run served before the curtailment profiles, or the run lacks the hour |
+| `load_curtailed_kw` | The flexible added loads' demand curtailed in the hour, their curtailment profile | kW | a run served before the curtailment profiles, or the run lacks the hour |
+| `storage_kw` | The added storage's flow from the grid, positive while it charges and negative while it discharges | kW | a run served before the storage operating profile, or the run lacks the hour |
+| `storage_soc_kwh` | The energy the added storage holds at the end of the hour | kWh | a run served before the storage operating profile, or the run lacks the hour |
+
+### The hourly comparison file, `dt.api.scenario_export.HOURLY_COMPARE_COLUMNS`
+
+The hourly file for two runs side by side, one row per substation and hour, at every substation either run holds. The without and
+with columns follow the hourly file's rule for another base case. `net_flow_difference_kw` is the second run's change less the
+first's.
+
+| Column | Meaning | Unit | Empty when |
+|---|---|---|---|
+| `station_key` | The substation's register key | text | never |
+| `hour_jst` | The start of the hour, in Japan time | ISO 8601 timestamp | never |
+| `net_flow_without_project_kw` | Net flow in the base case | kW | another base case, or the served year has no value for the hour |
+| `net_flow_with_first_run_kw` | Net flow with the first run's parts | kW | `net_flow_without_project_kw` is empty, or the first run lacks the hour |
+| `net_flow_with_second_run_kw` | Net flow with the second run's parts | kW | `net_flow_without_project_kw` is empty, or the second run lacks the hour |
+| `net_flow_change_first_run_kw` | The change the first run's parts make to net flow | kW | the first run lacks the hour |
+| `net_flow_change_second_run_kw` | The change the second run's parts make to net flow | kW | the second run lacks the hour |
+| `net_flow_difference_kw` | `net_flow_change_second_run_kw` less `net_flow_change_first_run_kw` | kW | either run lacks the hour |
+| `pv_curtailed_first_run_kw` | The first run's added PV output curtailed in the hour | kW | a first run served before the curtailment profiles, or it lacks the hour |
+| `pv_curtailed_second_run_kw` | The second run's added PV output curtailed in the hour | kW | a second run served before the curtailment profiles, or it lacks the hour |
+| `load_curtailed_first_run_kw` | The first run's flexible added loads' demand curtailed in the hour | kW | a first run served before the curtailment profiles, or it lacks the hour |
+| `load_curtailed_second_run_kw` | The second run's flexible added loads' demand curtailed in the hour | kW | a second run served before the curtailment profiles, or it lacks the hour |
 
 ## Worked requests
 

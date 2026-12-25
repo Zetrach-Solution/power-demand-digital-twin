@@ -22,7 +22,7 @@ to build when the two disagree at the configured precision. `fit` on the same in
 the frozen coefficients to about 1e-7 (the load-factor model), which moves hourly values by up to
 1 kW at the output's rounding; `fit_report_` records the difference. Every learned value comes
 from `fit` or from a stored model version; constants.toml holds none.
-Evaluation is not part of the estimator: it is the pipeline's validation step (evaluate.py).
+Evaluation is not part of the estimator: dt/validate/evaluation_harness.py scores its output.
 """
 
 from __future__ import annotations

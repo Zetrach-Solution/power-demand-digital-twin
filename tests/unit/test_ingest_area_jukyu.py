@@ -245,7 +245,11 @@ class Client:
         return self.body(url), {"etag": '"abc"', "last-modified": "Mon, 01 Dec 2026 00:00:00 GMT"}
 
 
-MACHINE_READ = {"FILE_INDEX": dict(jukyu.FILE_INDEX), "MONTH_TEMPLATE": dict(jukyu.MONTH_TEMPLATE)}
+MONTH_LISTS = {n: jukyu.FILE_INDEX[n] for n in ("kansai", "kyushu")}
+MACHINE_READ = {  # Chubu's file list alone: Kansai's and Kyushu's have their own tests (month_lists)
+    "FILE_INDEX": {"chubu": jukyu.FILE_INDEX["chubu"]},
+    "MONTH_TEMPLATE": dict(jukyu.MONTH_TEMPLATE),
+}
 
 
 @pytest.fixture(autouse=True)
@@ -560,6 +564,142 @@ def test_a_template_month_answering_404_is_not_yet_published_when_newest_and_ref
     err = capsys.readouterr().err
     assert f"eria_jukyu_{gone}_07.csv: {missing}: HTTP 404" in err
     assert ("not yet published" in err) == (code == 0)
+
+
+# ---- FILE_INDEX of monthly files: Kansai's filelist.json and Kyushu's eria_jukyu_nendo_list.csv, as read on 2026-12-25 (#2145) -------
+KANSAI_INDEX, KYUSHU_INDEX = (MONTH_LISTS[n][0] for n in ("kansai", "kyushu"))
+KANSAI_FILES = "https://www.kansai-td.co.jp/interchange/denkiyoho/area-performance/"
+KYUSHU_FILES = "https://www.kyuden.co.jp/td_area_jukyu/csv/"
+FY_SUFFIX = _w(0x5E74, 0x5EA6)  # the two characters after a row's year
+
+
+def _kansai_list(drop=(), extra=()):
+    """Kansai's filelist.json: `latest` holds FY2026 up to the month in progress, `past` FY2025 to FY2023; `extra` names join FY2025."""
+
+    def group(fy, last=None):
+        names = [
+            f"eria_jukyu_{ym}_06.csv" for ym in jukyu.fiscal_months(fy) if not last or ym <= last
+        ]
+        names = [n for n in names if n[11:17] not in drop] + (list(extra) if fy == 2025 else [])
+        return {
+            "year": str(fy),
+            "list": [{"name": n, "label": n[11:17], "size": 123343} for n in names],
+        }
+
+    return json.dumps(
+        {
+            "date": "2026-12-25 09:00:00",
+            "latest": [group(2026, "202612")],
+            "past": [group(2025), group(2024), group(2023)],
+        }
+    )
+
+
+def _kyushu_list(drop=(), swap=None):
+    """Kyushu's eria_jukyu_nendo_list.csv: UTF-8, LF, no header; FY2024 to FY2026, the months not out (or in `drop`) as "-"."""
+    rows = []
+    for fy in (2024, 2025, 2026):
+        cells = [
+            "-" if ym > "202612" or ym in drop else f"eria_jukyu_{ym}_09.csv"
+            for ym in jukyu.fiscal_months(fy)
+        ]
+        rows.append(",".join([f"{fy}{FY_SUFFIX}", *cells]))
+    text = "\n".join(rows) + "\n"
+    return text.replace(*swap) if swap else text
+
+
+@pytest.fixture
+def month_lists(monkeypatch, untemplated):
+    """FILE_INDEX of Kansai and Kyushu alone, their recorded lists, blank LISTINGS pages, and FY2024 of both held flat, prefixed."""
+    monkeypatch.setattr(jukyu, "FILE_INDEX", dict(MONTH_LISTS))
+    pages = {u: "<html></html>" for u in jukyu.LISTINGS.values()}
+    pages[KANSAI_INDEX], pages[KYUSHU_INDEX] = _kansai_list(), _kyushu_list()
+    return pages
+
+
+def _hold_fy2024(folder, months=()):
+    for name in ("kansai", "kyushu"):
+        code = jukyu.AREA[name]
+        for ym in [*jukyu.fiscal_months(2024), *months]:
+            (folder / f"{name}_eria_jukyu_{ym}_{code:02d}.csv").write_bytes(
+                _month_csv(f"eria_jukyu_{ym}_{code:02d}")
+            )
+
+
+def test_kansai_and_kyushu_land_every_ended_month_their_lists_name_and_a_second_run_requests_nothing(
+    tmp_path, month_lists
+):
+    _hold_fy2024(tmp_path, ["202507"])
+    month_lists[KANSAI_INDEX] = _kansai_list(extra=["eria_jukyu_202505_09.csv"])
+    client = Client(month_lists)
+    assert jukyu.main(["--fetch"], folder=tmp_path, client=client, now=NOW) == 0
+    ended = [ym for ym in _months("202504", "202611") if ym != "202507"]
+    assert client.files == [f"{KANSAI_FILES}eria_jukyu_{ym}_06.csv" for ym in ended] + [
+        f"{KYUSHU_FILES}eria_jukyu_{ym}_09.csv" for ym in ended
+    ]  # FY2024, the held month, the month in progress and the other area's name never
+    for name, code, index in (("kansai", "06", KANSAI_INDEX), ("kyushu", "09", KYUSHU_INDEX)):
+        assert sorted(p.name for p in tmp_path.glob(f"eria_jukyu_*_{code}.csv")) == [
+            f"eria_jukyu_{ym}_{code}.csv" for ym in ended
+        ]
+        record = json.loads(
+            (tmp_path / f"eria_jukyu_202603_{code}.json").read_text(encoding="utf-8")
+        )
+        assert (record["utility"], record["page"], record["yyyymm"]) == (name, index, "202603")
+        assert "member" not in record
+        assert jukyu.held_years(tmp_path, utility=name.upper()) == [
+            2024,
+            2025,
+        ]  # the release watcher's trigger
+    again = Client(month_lists)
+    assert jukyu.main(["--fetch"], folder=tmp_path, client=again, now=NOW) == 0
+    assert again.files == []
+
+
+@pytest.mark.parametrize("name", ["kansai", "kyushu"])
+@pytest.mark.parametrize("gone, code", [("202611", 0), ("202607", 1)], ids=["newest", "older"])
+def test_a_month_its_list_lacks_is_not_yet_published_when_newest_and_refused_otherwise(
+    tmp_path, capsys, month_lists, name, gone, code
+):
+    _hold_fy2024(tmp_path)
+    index = KANSAI_INDEX if name == "kansai" else KYUSHU_INDEX
+    month_lists[index] = (_kansai_list if name == "kansai" else _kyushu_list)(drop=[gone])
+    client = Client(month_lists)
+    assert jukyu.main(["--fetch"], folder=tmp_path, client=client, now=NOW) == code
+    area = f"{jukyu.AREA[name]:02d}"
+    assert not [u for u in client.files if f"_{gone}_{area}" in u]
+    assert not list(tmp_path.glob(f"eria_jukyu_{gone}_{area}.*"))
+    assert (tmp_path / f"eria_jukyu_202608_{area}.csv").exists()
+    err = capsys.readouterr().err
+    assert f"eria_jukyu_{gone}_{area}.csv: {index} lists no such file" in err
+    assert ("not yet published" in err) == (code == 0)
+
+
+def test_a_name_of_another_area_or_another_fiscal_year_is_left_out():
+    swap = ("eria_jukyu_202505_09.csv", "eria_jukyu_202505_06.csv")
+    kyushu = jukyu._kyushu_files(_kyushu_list(swap=swap), KYUSHU_INDEX, 9)
+    assert "202505" not in kyushu and kyushu["202506"] == f"{KYUSHU_FILES}eria_jukyu_202506_09.csv"
+    assert max(kyushu) == "202612" and min(kyushu) == "202404"
+    wrong_year = _kyushu_list(swap=("2025" + FY_SUFFIX, "2023" + FY_SUFFIX))
+    assert not set(jukyu.fiscal_months(2025)) & set(
+        jukyu._kyushu_files(wrong_year, KYUSHU_INDEX, 9)
+    )
+    kansai = jukyu._kansai_files(_kansai_list(extra=["eria_jukyu_202506_09.csv"]), KANSAI_INDEX, 6)
+    assert kansai["202506"] == f"{KANSAI_FILES}eria_jukyu_202506_06.csv"
+    assert min(kansai) == "202304" and max(kansai) == "202612"
+
+
+def test_a_list_that_fails_to_load_is_named_and_the_other_lands(tmp_path, capsys, month_lists):
+    _hold_fy2024(tmp_path)
+    month_lists[KANSAI_INDEX] = "<!DOCTYPE html><html>moved</html>"
+    month_lists[KYUSHU_INDEX] = month_lists[KYUSHU_INDEX].replace("-,-,-", "-,-")
+    assert jukyu.main(["--fetch"], folder=tmp_path, client=Client(month_lists), now=NOW) == 1
+    assert not list(tmp_path.glob("eria_jukyu_*"))  # a Kyushu row of twelve cells is refused too
+    err = capsys.readouterr().err
+    assert f"kansai: {KANSAI_INDEX}:" in err and f"kyushu: {KYUSHU_INDEX}:" in err
+    month_lists[KYUSHU_INDEX] = _kyushu_list()
+    assert jukyu.main(["--fetch"], folder=tmp_path, client=Client(month_lists), now=NOW) == 1
+    assert len(list(tmp_path.glob("eria_jukyu_*_09.csv"))) == len(_months("202504", "202611"))
+    assert not list(tmp_path.glob("eria_jukyu_*_06.*"))
 
 
 def test_fetch_takes_no_year_and_no_area(tmp_path):

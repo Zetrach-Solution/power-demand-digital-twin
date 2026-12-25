@@ -290,8 +290,9 @@ triggered:
 1. `due`: whether this run loads. `dt/ingest/cadence.py` reads `metadata.table_catalog.update_freq` of the tables the family loads from its files (not of a table a task derives from them) and
    the run's day in Tokyo time from its run id. A manual run always loads. A scheduled run loads on the days the cadence names
    (`daily`; `monthly`, the 1st; `quarterly`, 1 January, April, July and October; `yearly in <Month>`, the 1st of that month) and
-   is skipped (exit 99) on the others; `irregular` and `once` never load by the clock. It is red when a table has no catalogue row,
-   a word outside those, or the family's tables disagree. The cadence is written in the catalogue alone (`db/migrate_076_loader_cadence.sql`):
+   is skipped (exit 99) on the others; `irregular` and `once` load by the clock whenever a table of the family has no completed load
+   (a dlt load record, or any row for a table dlt does not write), so a new environment needs no trigger for its first load. It is red
+   when a table has no catalogue row, a word outside those, the family's tables disagree, or the completed loads cannot be read. The cadence is written in the catalogue alone (`db/migrate_076_loader_cadence.sql`):
    to change when a family loads, change the catalogue row, not a DAG;
 2. the loaders, in order. Each first asks `dt.db.lock --status` for FREE and is red otherwise, then runs the loader module as it
    runs by hand (`ALLOW_DB_WRITE=1` on the command of those whose write needs it). Each declares the tables it writes as
