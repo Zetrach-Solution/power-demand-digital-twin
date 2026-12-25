@@ -33,6 +33,35 @@ describe("searching the units", () => {
   });
 });
 
+describe("searching the municipalities", () => {
+  // A municipality is its code, never its name: Town A2 (area A) and Town C1 (area C) take the name Town A1 and keep their codes.
+  const renamed = units.map((u) =>
+    u.municipality === "Town A2" || u.municipality === "Town C1" ? { ...u, municipality: "Town A1" } : u,
+  );
+  const codeOf = (town: string) => units.find((u) => u.municipality === town)!.municipalityCode!;
+
+  it("keeps two towns of one name apart, in two areas and in one, ordered by name, then area, then code", () => {
+    const hits = searchMunicipalities(renamed, "Town A1");
+    expect(hits.map((h) => [h.name, h.area, h.code])).toEqual([
+      ["Town A1", "AREA_A", codeOf("Town A1")],
+      ["Town A1", "AREA_A", codeOf("Town A2")],
+      ["Town A1", "AREA_C", codeOf("Town C1")],
+    ]);
+    for (const h of hits) {
+      expect(h.units.length).toBeGreaterThan(0);
+      expect(h.units.every((u) => u.municipalityCode === h.code && u.area === h.area)).toBe(true);
+    }
+    expect(new Set(hits.map((h) => h.id)).size).toBe(3);
+  });
+  it("groups a unit served without a code on its area and name", () => {
+    const uncoded = units.map((u) => (u.municipality === "Town B2" ? { ...u, municipalityCode: null } : u));
+    const [hit, ...rest] = searchMunicipalities(uncoded, "Town B2");
+    expect(rest).toEqual([]);
+    expect(hit).toMatchObject({ name: "Town B2", area: "AREA_B", code: null });
+    expect(hit!.units.map((u) => u.key)).toEqual(units.filter((u) => u.municipality === "Town B2").map((u) => u.key));
+  });
+});
+
 describe("the one option list the keyboard moves over", () => {
   const town = units.find((u) => u.municipality)!.municipality!;
   const optionsFor = (text: string) => searchOptions(searchMunicipalities(units, text), searchUnits(units, text));

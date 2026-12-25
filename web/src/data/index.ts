@@ -368,7 +368,22 @@ const copyData: GridData =
 
 // A development build can play the bundle, the map's first load, held or failing, to see the slow-start line and its Retry: ?bundle=stall (no call answers), stall-once (the first call is
 // never answered and later calls are) or 500 (every call fails). The calls are counted in window.__bundleCalls, so a test can see that Retry asks again.
+// ?bundle=shared-names renames the units of Town C1 (area C) and Town A2 (area A) to Town A1, each keeping its own code: one name for three towns, in two areas and twice in one.
 const playedBundle = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("bundle") : null;
+const SHARED_NAME = new Set(["Town C1", "Town A2"]);
+const namesData: GridData =
+  playedBundle === "shared-names"
+    ? {
+        ...copyData,
+        getBundle: async () => {
+          const b = await copyData.getBundle();
+          const units = b.units.map((u) =>
+            u.municipality && SHARED_NAME.has(u.municipality) ? { ...u, municipality: "Town A1" } : u,
+          );
+          return { ...b, units };
+        },
+      }
+    : copyData;
 export const gridData: GridData =
   playedBundle === "stall" || playedBundle === "stall-once" || playedBundle === "500"
     ? {
@@ -381,4 +396,4 @@ export const gridData: GridData =
           return copyData.getBundle();
         },
       }
-    : copyData;
+    : namesData;

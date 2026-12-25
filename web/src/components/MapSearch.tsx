@@ -6,7 +6,7 @@ import { useBand } from "@/shell/band";
 import type { Unit } from "@/data/types";
 import { useToolbarBox } from "@/state/toolbarBox";
 import { cn } from "@/lib/utils";
-import { usePlace } from "@/lib/usePlace";
+import { useAreaName, usePlace } from "@/lib/usePlace";
 import { nextActive, searchMunicipalities, searchOptions, searchUnits, type SearchOption } from "@/lib/search";
 
 /**
@@ -60,6 +60,7 @@ export function MapSearch({
   const shortPlaceholder = bar && phone && i18n.exists("Search, placeholder, short", { ns: "register" });
   // A result's second line names where the station is. The register key is never shown.
   const place = usePlace();
+  const areaName = useAreaName();
   // The tag is drawn only where its row is served (no row, no line).
   const tagged = i18n.exists("Search, tag, not on the map", { ns: "workbench-controls" });
   const hits = searchUnits(units, text);
@@ -155,12 +156,13 @@ export function MapSearch({
         {options.map((o, k) =>
           o.kind === "municipality" ? (
             <li
-              key={`m:${o.municipality.name}`}
+              key={o.municipality.id}
               id={optionId(o)}
               role="option"
               aria-selected={k === active}
               data-testid="map-search-municipality"
               data-municipality={o.municipality.name}
+              data-municipality-code={o.municipality.code ?? undefined}
               className={cn(
                 "flex min-h-11 cursor-pointer flex-col justify-center border-b border-line px-3 py-1 font-medium",
                 k === active && "bg-surface-2",
@@ -169,6 +171,10 @@ export function MapSearch({
               onClick={() => pickTown(o.municipality.units)}
             >
               <PlaceName className="whitespace-normal break-words" text={o.municipality.name} />
+              {/* Two towns can share a name: the area line tells them apart before the pick (WCAG 2.2 SC 2.4.6). */}
+              <span className="truncate text-[11px] font-normal text-mute" data-testid="map-search-municipality-area">
+                {areaName(o.municipality.area)}
+              </span>
             </li>
           ) : (
             <li

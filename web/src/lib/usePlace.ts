@@ -2,16 +2,23 @@ import { useTranslation } from "react-i18next";
 import { useBundle } from "@/data/hooks";
 import type { Unit } from "@/data/types";
 
+/** An area's served name in the page language (it carries the area word); empty where the bundle names none. The one lookup of an area's name for a place. */
+export function useAreaName(): (area: string) => string {
+  const { i18n } = useTranslation();
+  const areaNames = useBundle().data?.areaNames;
+  const lang = i18n.language === "ja" ? "ja" : "en";
+  return (area) => areaNames?.[area]?.[lang] ?? "";
+}
+
 /**
- * Where a station is, in the page language: the served area name (it carries the area word) and the municipality, through the row "Search, result, place".
+ * Where a station is, in the page language: the served area name and the municipality, through the row "Search, result, place".
  * The register key is never part of it. The map search's results and the map's keyboard step both say the place this way.
  */
 export function usePlace(): (u: Unit) => string {
   const { t, i18n } = useTranslation("workbench-controls");
-  const areaNames = useBundle().data?.areaNames;
-  const lang = i18n.language === "ja" ? "ja" : "en";
+  const areaName = useAreaName();
   return (u) => {
-    const area = areaNames?.[u.area]?.[lang] ?? "";
+    const area = areaName(u.area);
     if (!u.municipality) return area;
     return i18n.exists("Search, result, place", { ns: "workbench-controls" })
       ? t("Search, result, place", { area, municipality: u.municipality })
