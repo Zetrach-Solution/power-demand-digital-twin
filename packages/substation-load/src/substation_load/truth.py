@@ -1,7 +1,7 @@
 """Ground truth of the calibration area: the published transformer flows of the Tokyo area.
 
-The evaluation (evaluate.py) reads it; the estimator's `fit` takes the same files as its target
-through features.calibration_target. The files are read by inputs.load_truth, the one loader, from
+The estimator's `fit` takes these files as its target (dt/validate/evaluation_harness.py, the
+scorer, reads its own copy) through features.calibration_target. The files are read by inputs.load_truth, the one loader, from
 their own folder, apart from the estimate's inputs. The truth keeps its own year: its hour grid is
 that of the one fiscal year its hours fall in (a set that spans several is refused).
 """
