@@ -473,10 +473,11 @@ def test_a_projection_task_runs_its_script_as_pgdt_projection_and_the_lock_check
 
 # --- the read layer's docker exec login: pgdt_ops_ro for the tasks that write no database (db/migrate_202612181620, #479 slice 3) ---------
 
-READ_TASKS = ("monthly_blend", "check_contracts")
+READ_TASKS = ("monthly_blend", "key_numbers", "check_contracts")
+READ_ARGS = {"key_numbers": " --fiscal-year current"}      # the current year: the nightly refresh never moves the published year
 
 
-def test_exactly_monthly_blend_and_check_contracts_run_as_pgdt_ops_ro_and_neither_writes(dag):
+def test_exactly_the_read_tasks_run_as_pgdt_ops_ro_and_none_writes(dag):
     module, tasks = dag
     import pgdt_pins  # the one read-layer constant (#1363)
     assert pgdt_pins.READ_ROLE == "pgdt_ops_ro" and module.READ_ROLE is pgdt_pins.READ_ROLE
@@ -492,6 +493,7 @@ def test_exactly_monthly_blend_and_check_contracts_run_as_pgdt_ops_ro_and_neithe
     assert pgdt_pins.READ_ROLE in client.ROLES and pgdt_pins.READ_ROLE not in client.DSN_FILE_ROLES     # docker exec, no DSN file
     doc = module.__doc__
     assert "`dt/validate/stage2_monthly_blend.py` as pgdt_ops_ro" in doc and "`governance/check_contracts.py` as pgdt_ops_ro" in doc
+    assert "`dt/publish/gen_key_numbers.py --fiscal-year current` as pgdt_ops_ro" in doc and "publication database as `pub_api_ro`, as before" in doc
 
 
 @pytest.mark.parametrize("task_id", READ_TASKS)
@@ -500,9 +502,12 @@ def test_a_read_task_runs_its_script_as_pgdt_ops_ro(monkeypatch, tmp_path, task_
         pytest.skip("no POSIX bash on this host")
     stand_in = STAND_IN.replace('echo "ALLOW_DB_WRITE=${{ALLOW_DB_WRITE:-}} $*"', 'echo "DT_DB_ROLE=${{DT_DB_ROLE:-}} $*"')
     monkeypatch.setenv("DT_DB_ROLE", "pgdt_ci_ro")                                    # the scheduler's environment: the task's pins win over it
+    dsn = tmp_path / "dsn.txt"                                                         # key_numbers reads the pub_api_ro DSN file first
+    dsn.write_bytes(b"x\n")
+    monkeypatch.setenv("PGDT_PUB_DSN_RO_FILE", dsn.as_posix())
     r, calls = _run(monkeypatch, tmp_path, task_id, stand_in=stand_in)
     assert r.returncode == 0, r.stderr
-    assert calls == [f"DT_DB_ROLE=pgdt_ops_ro {SCRIPTS[task_id]}"]
+    assert calls == [f"DT_DB_ROLE=pgdt_ops_ro {SCRIPTS[task_id]}{READ_ARGS.get(task_id, '')}"]
 
 
 def test_an_unset_engine_setting_makes_the_estimate_alone_refuse_before_the_lock_and_name_it(monkeypatch):

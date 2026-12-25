@@ -50,9 +50,9 @@ PROJECTION = "pgdt_projection"
 # Decision 0065: a login role holds its privileges through its layer's NOLOGIN group role, which it joins with INHERIT (db/migrate_078, 079, 081),
 # and holds no privilege of its own but what it owns and DECLARED_DIRECT: dbt_dev_runner's on dbt_dev (migrate_081), dbt_runner's on the reader schemas (migrate_202612181610; dbt/grants.yml).
 LAYERS = {PLAT: "pgdt_ingest", CI_RO: "pgdt_read", OPS_RO: "pgdt_read", VERIFY_RO: "pgdt_read", "dbt_runner": "pgdt_transform", "dbt_dev_runner": "pgdt_transform"}
-# What the five publication extracts read (db/pub/build_values.sql, db/pub/*_input.sql; runs by champion since #2101): pgdt_ops_ro reads each through pgdt_read.
-EXTRACT_READS = ("canonical.haihen_roster", "canonical.mesh_substation_allocation", "canonical.substation_voronoi", "canonical.v_champion_run",
-                 f"{ESTIMATES}.estimated_demand_fy2024", f"{ESTIMATES}.substation_master", "public_data.census_mesh_1km", "public_data.jepx_spot", "validation.station_key_map")
+# What the five publication extracts read (db/pub/build_values.sql, db/pub/*_input.sql; runs by champion since #2101), and the warehouse reads of the published-figures generator (orchestration/pgdt_loaders.py SCRIPTS): pgdt_ops_ro reads each through pgdt_read.
+EXTRACT_READS = ("canonical.haihen_roster", "canonical.mesh_substation_allocation", "canonical.substation_voronoi", "canonical.v_champion_run", f"{ESTIMATES}.estimated_demand_fy2024", f"{ESTIMATES}.substation_master", "public_data.census_mesh_1km", "public_data.jepx_spot", "validation.station_key_map")
+KEY_NUMBERS_READS = ("canonical.demand", "canonical.station_features", f"{ESTIMATES}.estimated_demand", f"{ESTIMATES}.estimation_run", f"{ESTIMATES}.substation_master", "metadata.raw_ingestion", "public_data.input_coverage", "validation.station_key_map")
 DECLARED_DIRECT = {"dbt_dev_runner": ("schema dbt_dev",), "dbt_runner": ("schema canonical", "schema grid", "schema public_data", "schema staging")}
 # The login roles that join no layer and hold their own grants, each by its decision; check_role_grants fails any other login outside LAYERS. A
 # holder of DIRECT_READS also inherits that one read layer, for its reads alone.
@@ -249,15 +249,15 @@ PROBES = {
         ("cannot create in canonical", "denied", "CREATE TABLE canonical._probe(x int);"),
     ],
     OPS_RO: [("reads the register through the read layer's policy", "ok", _on_estimates("SELECT count(*) FROM (SELECT 1 FROM {s}.substation_master LIMIT 1) s;")),
-             *((f"reads {rel}, which a publication extract reads", "ok", f"SELECT count(*) FROM (SELECT 1 FROM {rel} LIMIT 1) s;") for rel in EXTRACT_READS),  # noqa: S608 (EXTRACT_READS)
+             *((f"reads {rel}, which {who} reads", "ok", f"SELECT count(*) FROM (SELECT 1 FROM {rel} LIMIT 1) s;") for who, rels in (("a publication extract", EXTRACT_READS), ("the published-figures generator", KEY_NUMBERS_READS)) for rel in rels),  # noqa: S608 (the two lists)
              ("cannot write public_data", "denied", "DELETE FROM public_data.area_demand_by_voltage WHERE false;"),
              ("cannot write canonical", "denied", "INSERT INTO canonical.correction_log SELECT * FROM canonical.correction_log WHERE false;"),
              # a login takes ALTER ROLE ... SET at connection and SET ROLE does not, so its rolconfig is read: 1 / 0 fails when it is not on
              ("its session is read-only", "ok", "SELECT 1 / count(*) FROM pg_roles WHERE rolname = current_user AND 'default_transaction_read_only=on' = ANY(rolconfig);")],
 }
 
-# The nightly tests' login: ops_ro's probes but the extracts' reads (migrate_202612241900): the register, no write, a read-only session
-PROBES[VERIFY_RO] = [p for p in PROBES[OPS_RO] if not p[0].endswith("which a publication extract reads")]
+# The nightly tests' login: ops_ro's probes but the extracts' and the generator's reads (migrate_202612241900): the register, no write, a read-only session
+PROBES[VERIFY_RO] = [p for p in PROBES[OPS_RO] if not p[0].endswith(("which a publication extract reads", "which the published-figures generator reads"))]
 
 for _role in (EST, PLAT):
     PROBES[_role] = PROBES[_role] + GRID_PROBES

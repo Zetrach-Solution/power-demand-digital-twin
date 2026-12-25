@@ -24,7 +24,7 @@ moves it.
    refreshes `dbt_prod.station_features`, which `canonical.station_features` is a view over (migrate_063). This task is green only when that run
    is green; its tasks stay in `pgdt_dbt`, and none is repeated here.
 6. **monthly_blend**: `dt/validate/stage2_monthly_blend.py` as pgdt_ops_ro, the blind validation.
-7. **key_numbers**: `dt/publish/gen_key_numbers.py --fiscal-year current`, the published figures of the year docs/key_numbers.json is of, so a
+7. **key_numbers**: `dt/publish/gen_key_numbers.py --fiscal-year current` as pgdt_ops_ro, the published figures of the year docs/key_numbers.json is of, so a
    sealed build of a later year never changes the published year on its own (that is the project lead's `--promote`). It reads the publication database with the role
    `pub_api_ro`, from the DSN in PGDT_PUB_DSN_RO (see "The publication database's DSN").
 8. **claims_accounts**: `dt/publish/claims_check.py --render`, the claims accounts (`docs/product/claims/*.md`) rewritten from their templates
@@ -75,10 +75,11 @@ exec for that role. With the setting unset and `estimate` true, the task refuses
 skips as before. sync_canonical and publish_capture set one, `DT_DB_ROLE=pgdt_projection`, on their scripts' command lines: the login of
 db/migrate_202612181600 (decision 0083), which reads through pgdt_read and writes canonical.demand, canonical.node, the audit trail
 canonical.correction_log, the naming bridge validation.station_key_map and the run register's t2_capture_pct, and nothing else. It connects
-through docker exec as pgdt_platform does, with no password and no DSN file. Their lock check runs as the pinned session. monthly_blend and
-check_contracts, which write no database, set `DT_DB_ROLE=pgdt_ops_ro` on their command lines: the read layer's docker exec login of
-db/migrate_202612181620, which joins pgdt_read, holds nothing of its own, and whose sessions are read-only by default; no task that sets it sets
-ALLOW_DB_WRITE. Every other script runs as it runs by hand, as dt/db's default pgdt_platform, which no longer writes the projection.
+through docker exec as pgdt_platform does, with no password and no DSN file. Their lock check runs as the pinned session. monthly_blend,
+key_numbers (gen_key_numbers.py) and check_contracts, which write no database, set `DT_DB_ROLE=pgdt_ops_ro` on their command lines: the read
+layer's docker exec login of db/migrate_202612181620, which joins pgdt_read, holds nothing of its own, and whose sessions are read-only by
+default; no task that sets it sets ALLOW_DB_WRITE. gen_key_numbers.py reads the publication database as `pub_api_ro`, as before. Every other
+script runs as it runs by hand, as dt/db's default pgdt_platform, which no longer writes the projection.
 
 **The run's ids.** The estimate task's environment carries `PGDT_DAG_RUN_ID`, Airflow's `run_id`, and `PGDT_LINEAGE_RUN_ID`, the OpenLineage
 run id of the task (the OpenLineage provider's `lineage_run_id` macro; empty where the provider is off). Airflow renders both into the
@@ -139,7 +140,7 @@ from pgdt_pins import (  # noqa: E402
     NO_ENGINE_DSN,
     OWNER,
     PYTHON,
-    READ_ROLE,  # monthly_blend and check_contracts read as it, and write no database
+    READ_ROLE,  # monthly_blend, key_numbers and check_contracts read as it, and write no database
     REFUSED,
     call,
     enable,
@@ -357,7 +358,7 @@ with DAG(
     )
     figures = step(
         "key_numbers",
-        f"{READ_PUB_DSN}; {script('dt/publish/gen_key_numbers.py --fiscal-year current')}",
+        f"{READ_PUB_DSN}; {script('dt/publish/gen_key_numbers.py --fiscal-year current', role=READ_ROLE)}",
         20,
         tables="dt/publish/gen_key_numbers.py",
     )  # the one task given the DSN
