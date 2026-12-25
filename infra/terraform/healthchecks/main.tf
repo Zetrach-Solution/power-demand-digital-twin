@@ -9,9 +9,9 @@
 # one differs, so move a trigger and this number together. The grace is two periods and at most an hour, unless the job may run longer:
 # then it is past the unit's time limit, so a killed run alarms as a failed one, not a late one.
 #
-# The account is on the free plan, 20 checks, and this list uses 13 (t0 and seal-backups retired with the Windows exit, #744; the four
+# The account is on the free plan, 20 checks, and this list uses 14 (t0 and seal-backups retired with the Windows exit, #744; the four
 # availability checks with the blackbox exporter, #1117; verify and check-results with the Airflow rules, #1349;
-# the WSL checks with #744's retirement of the Windows site): 13 of 20 (RUNBOOK, The free plan's limit). Where an alert goes is declared here with the check, monitors as code: every check routes to the project's e-mail channel, which
+# the WSL checks with #744's retirement of the Windows site; admission-audit-prd added with #2041): 14 of 20 (RUNBOOK, The free plan's limit). Where an alert goes is declared here with the check, monitors as code: every check routes to the project's e-mail channel, which
 # data.healthchecksio_channel.email looks up by kind, so a check adopted or created by Terraform can never be left with no channel (the
 # incident of 2026-12-21, docs/incidents.md: 13 of 14 checks alerted nobody). A destroyed check would come back with a new ping URL and its
 # job would go quiet, so no check may be destroyed here; retiring one is a hand step (RUNBOOK).
@@ -83,6 +83,12 @@ locals {
       timeout = 86400
       grace   = 3600
       desc    = "the check results of the production account pgdt-prd, the systemd user timer pgdt-prd-check-results, 04:30 daily, time limit 1 hour: the restore check of pgdt_pub_prd (restore_check.py --key-numbers source), its rows and every file of the landing folder loaded into its metadata.check_result; the unit pings start, then success or fail by its result (a failed restore check fails it after its rows are loaded); the reason is in the unit's journal"
+    }
+    "admission-audit-prd" = {
+      name    = "pgdt-admission-audit-prd"
+      timeout = 86400
+      grace   = 3600
+      desc    = "the admission audit of the production account pgdt-prd, the systemd user timer pgdt-prd-admission-audit, 06:15 daily, time limit 10 minutes: the running pgdt-prd-api and pgdt-prd-web are the served GHCR digests of an images --release entry, current.env holds them and each still verifies its attestation; the unit pings start, then success or fail (any finding fails it); the findings are in the unit's journal and in staging_deploy.py show --environment production"
     }
     "alerting-svc" = {
       name    = "pgdt-alerting-svc"

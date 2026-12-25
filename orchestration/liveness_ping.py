@@ -13,7 +13,7 @@ fail a backup. A job that must not be broken by a missing ping runs this as its 
 and drill units ping their checks themselves: `start` before the run (ExecStartPre), then success or `fail` by
 $SERVICE_RESULT (ExecStopPost), each its own check: `warehouse-pitr-check-svc` for the hourly pgBackRest check, whose freshness judge also
 catches a failed or missing full, diff or incr backup (they ping nothing themselves), and `restore-drill-svc` for the restore drill. The production
-account pgdt-prd's units ping `keycloak-backup-prd`, `pub-backup-prd`, `offsite-backup-prd` and `check-results-prd` the same way, from its own
+account pgdt-prd's units ping `keycloak-backup-prd`, `pub-backup-prd`, `offsite-backup-prd`, `check-results-prd` and `admission-audit-prd` the same way, from its own
 PGDT_HEALTHCHECKS_DIR.
 The silence is the alarm: Healthchecks raises it when no ping arrives within the check's period plus its grace time (see RUNBOOK, "The outside dead-man switch").
 A caller may send a short body with the ping (`ping(..., body=...)`, a POST): Healthchecks keeps it with the event, so a `fail` can say why. The body is the caller's
@@ -36,7 +36,7 @@ NAMES = ("pub-backup-prd",
          "alerting-svc", "watchdog-databases", "watchdog-exposure",
          "offsite-backup-prd",
          "warehouse-backup-svc", "airflow-db-backup-svc", "offsite-backup-svc",
-         "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd")
+         "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd", "admission-audit-prd")
 SIGNALS = ("start", "fail")
 ACCOUNT_SETTING = "PGDT_HEALTHCHECKS_DIR"     # the host setting naming the URL folder of an account with no state folder
 BODY_MAX = 200

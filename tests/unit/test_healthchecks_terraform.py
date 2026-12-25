@@ -17,10 +17,10 @@ OLD_TABLE = {
     "offsite-backup-prd": "pgdt-offsite-backup-prd", "warehouse-backup-svc": "pgdt-warehouse-backup-svc",
     "airflow-db-backup-svc": "pgdt-airflow-db-backup-svc", "offsite-backup-svc": "pgdt-offsite-backup-svc",
     "warehouse-pitr-check-svc": "pgdt-warehouse-pitr-check-svc", "restore-drill-svc": "pgdt-restore-drill-svc", "retention": "pgdt-retention",
-    "check-results-prd": "pgdt-check-results-prd",
+    "check-results-prd": "pgdt-check-results-prd", "admission-audit-prd": "pgdt-admission-audit-prd",
     "alerting-svc": "pgdt-alerting-svc", "watchdog-databases": "pgdt-watchdog-databases", "watchdog-exposure": "pgdt-watchdog-exposure",
 }
-DECLARED_COUNT = 13       # the header of main.tf, of the free plan's 20
+DECLARED_COUNT = 14      # the header of main.tf, of the free plan's 20
 ACCOUNT_CHECK_LIMIT = 20  # Healthchecks' free plan; the project spends nothing extra
 # A job that may run longer than the default grace (two periods, at most an hour) has one past its run: (period, grace).
 LONG_GRACE = {"pub-backup-prd": (86400, 12600), "offsite-backup-prd": (86400, 12600),
@@ -89,7 +89,7 @@ def test_each_grace_is_two_periods_at_most_an_hour_unless_the_job_runs_longer():
     ("offsite-backup-prd", "pgdt-prd-offsite-backup"), ("warehouse-backup-svc", "pgdt-warehouse-backup"),
     ("airflow-db-backup-svc", "pgdt-airflow-db-backup"), ("offsite-backup-svc", "pgdt-offsite-backup"),
     ("warehouse-pitr-check-svc", "pgdt-warehouse-pitr-check"), ("restore-drill-svc", "pgdt-restore-drill"),
-    ("check-results-prd", "pgdt-prd-check-results"), ("alerting-svc", "PgdtWatchdog")])
+    ("check-results-prd", "pgdt-prd-check-results"), ("admission-audit-prd", "pgdt-prd-admission-audit"), ("alerting-svc", "PgdtWatchdog")])
 def test_each_description_names_the_job_that_pings_it(key, job):
     assert job in CHECKS[key][3]
 

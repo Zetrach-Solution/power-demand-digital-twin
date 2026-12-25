@@ -23,8 +23,9 @@ MOVED = {"common": ("user_host_timers", {"pgdt-docker-hygiene.timer", "pgdt-disk
                                      "pgdt-prd-check-results.timer"})}
 # the units changed after the move: the restore drill weekly, with the development database's dump (#1355; tests/unit/test_host_tasks.py)
 CHANGED = {"pgdt-restore-drill.service", "pgdt-restore-drill.timer"}
-# the units added to a moved folder after the move, which their own tests hold: Marquez's restic backup (#1368)
-ADDED = {"svc": {"pgdt-lineage-restic.service", "pgdt-lineage-restic.timer"}}
+# the units added to a moved folder after the move, which their own tests hold: Marquez's restic backup (#1368), production's admission audit (#2041)
+ADDED = {"svc": {"pgdt-lineage-restic.service", "pgdt-lineage-restic.timer"},
+         "prd": {"pgdt-prd-admission-audit.service", "pgdt-prd-admission-audit.timer"}}
 NEW = {"user"}                                         # the folders no section of host_tasks.yaml declared: the development account's (#1355)
 sys.path.insert(0, str(ROOT / "governance"))
 import host_tasks as ht  # noqa: E402

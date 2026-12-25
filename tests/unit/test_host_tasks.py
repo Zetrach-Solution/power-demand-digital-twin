@@ -646,7 +646,7 @@ def test_the_role_prd_has_its_five_services_and_its_timers_are_unit_files(monkey
         assert "127.0.0.1" not in text and "--publish 127." not in text, unit                  # the bind is the served file's, never a unit's literal
     assert {f.stem: "[Install]" in f.read_text(encoding="utf-8") for f in PRD_UNITS.glob("*.timer")} == {
         "pgdt-prd-keycloak-backup": True, "pgdt-prd-pub-backup": True, "pgdt-prd-offsite-backup": True, "pgdt-prd-check-results": True,
-        "pgdt-prd-restore-drill": False, "pgdt-prd-offsite-drill": False, "pgdt-prd-quarantine-expiry": False,
+        "pgdt-prd-restore-drill": False, "pgdt-prd-offsite-drill": False, "pgdt-prd-quarantine-expiry": False, "pgdt-prd-admission-audit": False,
         "pgdt-prd-keycloak-restic": False, "pgdt-prd-pub-restic": False, "pgdt-prd-restic-check": False}
     for stem, at in (("pgdt-prd-keycloak-backup", "01:45"), ("pgdt-prd-pub-backup", "02:50"), ("pgdt-prd-offsite-backup", "04:00")):
         when = [ln for ln in prd_unit(stem + ".timer").splitlines() if ln.startswith("OnCalendar=")]
@@ -857,6 +857,22 @@ def test_the_prd_quarantine_expiry_timer_is_written_disabled():
     assert "Environment=DOCKER_HOST=unix://%t/docker.sock\n" in service and "Type=oneshot\n" in service
     assert "OnCalendar=*-*-* 05:30:00 Asia/Tokyo\n" in timer and "Persistent=true\n" in timer
     assert (ROOT / "conf" / "deploy" / "staging_deploy.py").is_file()
+
+
+def test_the_prd_admission_audit_runs_daily_pings_its_own_check_and_is_written_disabled():
+    """#2041: `audit --environment production` daily 06:15 Tokyo time, run as the quarantine expiry is, pinging admission-audit-prd as the publication
+    backup pings its check; written disabled (no [Install], decision 0079) until the Lead's first run by hand."""
+    service, timer = prd_unit("pgdt-prd-admission-audit.service"), prd_unit("pgdt-prd-admission-audit.timer")
+    expiry = prd_unit("pgdt-prd-quarantine-expiry.service")
+    run = next(ln for ln in service.splitlines() if ln.startswith("ExecStart="))
+    assert run == next(ln for ln in expiry.splitlines() if ln.startswith("ExecStart=")).replace("expire --environment production --apply", "audit --environment production")
+    pub = prd_unit("pgdt-prd-pub-backup.service")
+    for prefix in ("ExecStartPre=", "ExecStopPost="):
+        line = next(ln for ln in pub.splitlines() if ln.startswith(prefix))
+        assert line.replace("pub-backup-prd", "admission-audit-prd") in service.splitlines(), prefix
+    assert set(re.findall(r"liveness_ping\.py ([\w-]+)", service)) == {"admission-audit-prd"} and "admission-audit-prd" in healthchecks_tf.checks()
+    assert "TimeoutStartSec=10min\n" in service and "Type=oneshot\n" in service and "WorkingDirectory=%h/pgdt/repo\n" in service
+    assert "[Install]" not in timer and "OnCalendar=*-*-* 06:15:00 Asia/Tokyo\n" in timer and "Persistent=true\n" in timer
 
 
 def test_the_svc_pitr_timers_and_the_weekly_drill_are_written_disabled():

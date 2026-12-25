@@ -38,7 +38,7 @@ def state_with(tmp_path, name, text):
     return tmp_path
 
 
-@pytest.mark.parametrize("name", ["retention", "pub-backup-prd", "check-results-prd"])
+@pytest.mark.parametrize("name", ["retention", "pub-backup-prd", "check-results-prd", "admission-audit-prd"])
 def test_each_check_pings_its_own_url_file(tmp_path, name):
     o = opener_with()
     assert lp.ping(name, state_with(tmp_path, name, URL + "\n"), opener=o) == "ok" and o.seen == [(URL, 10)]
@@ -183,7 +183,7 @@ def mutant(old, new):
      '         "alerting-svc", "watchdog-databases", "watchdog-exposure",\n'
      '         "offsite-backup-prd",\n'
      '         "warehouse-backup-svc", "airflow-db-backup-svc", "offsite-backup-svc",\n'
-     '         "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd")',
+     '         "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd", "admission-audit-prd")',
      'NAMES = ("retention",)'),
     ('if not url.startswith("https://"):', 'if not url:'),
     ('return "ok" if 200 <= r.status < 300 else "failed"', 'return "ok"'),

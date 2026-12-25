@@ -505,6 +505,22 @@ def test_an_expire_line_has_its_shape_and_a_dry_run_writes_nothing(tmp_path):
                     "rule": "quarantine, 14 days (decision 0055)"}
 
 
+def test_expire_apply_creates_the_stage_folder_before_it_removes_a_volume(tmp_path, monkeypatch):
+    stage, host, first = served_release(tmp_path)
+    host.vols.add(Q14)
+    real_mkdir = pathlib.Path.mkdir
+
+    def mkdir(self, *a, **k):
+        if self == stage:
+            raise PermissionError("the stage folder cannot be created")
+        return real_mkdir(self, *a, **k)
+
+    monkeypatch.setattr(pathlib.Path, "mkdir", mkdir)
+    with pytest.raises(PermissionError):
+        expire(stage, host, apply=True)
+    assert Q14 in host.vols and not [c for c in host.calls if c[:3] == ("docker", "volume", "rm")]   # nothing is deleted without its log line
+
+
 def test_expire_never_selects_the_served_the_rollback_target_a_mounted_volume_or_an_unparsable_stamp(tmp_path):
     stage, host, first = served_release(tmp_path)
     ok = lambda: (True, "ok")  # noqa: E731
@@ -757,6 +773,8 @@ def test_the_production_profile_names_the_units_of_prd_host_services_and_never_a
     assert not [u for u in p.units if "keycloak" in u or "kcdb" in u]
     keycloak = [u for u, (entry, _) in units.items() if entry == "Keycloak"]
     assert keycloak == ["pgdt-prd-kcdb.service", "pgdt-prd-keycloak.service"]
+    for box, unit in zip(p.containers, ("pgdt-prd-api.service", "pgdt-prd-web.service"), strict=True):   # what `audit` inspects
+        assert f"--name {box} " in units[unit][1], unit
     assert 'PGDT_ISSUER="$$PGDT_PRD_ORIGIN"/auth/realms/pgdt ' in units["pgdt-prd-api.service"][1]
     assert 'KC_HOSTNAME="$$PGDT_PRD_ORIGIN"/auth ' in units["pgdt-prd-keycloak.service"][1]
 
@@ -951,6 +969,10 @@ class FakeRegistryHost(FakeUserHost):
         self.repo = {}                                                     # ref -> its RepoDigests after a pull
         self.pulled_as = None
         self.gh = "gh"                                                     # UserHost's resolved verifier; None: no gh on the host
+        self.containers = {}                                               # container name -> (running, image Id), as `docker inspect` says
+
+    def container_image(self, name):
+        return self.containers.get(name)
 
     def verify(self, ref):
         self.calls.append(("verify", ref))
@@ -1256,3 +1278,146 @@ def test_the_served_file_takes_a_registry_pin_only_by_digest():
             sd.served_text(dict(entry, images=dict(entry["images"], **{"pgdt-api": bad})))
     with pytest.raises(sd.Stop, match="not a plain value"):
         sd.served_text(dict(entry, volume="pgdt/stg"))                                       # a path stays refused outside the pins
+
+
+# ---- `audit`: production re-verifies what it runs after admission (#2041) ---------------------------------------------------------------------------------------------
+
+AUDIT_AT = "2026-12-25T06:15:00Z"
+
+
+def running_on(host, pins):
+    """Both production containers running, each on the image its pin names (by RepoDigests, as a pull by digest records it)."""
+    for box, pin in zip(sd.PRODUCTION.containers, pins, strict=True):
+        image = host.image_id(pin) or digest_of("image of " + pin)
+        host.containers[box], host.repo[image] = (True, image), [pin]
+
+
+def admitted(tmp_path, monkeypatch):
+    """Production serving an `images --release` entry, its two containers running on the two pulls."""
+    stage, host, _ = served_production(tmp_path, monkeypatch)
+    entry = sd.user_images(stage, host, prober=lambda: (True, "ok"), profile=sd.PRODUCTION, release=REL, gh=FakeRecords(prd_record(5)))
+    running_on(host, (GHCR_API, GHCR_WEB))
+    return stage, host, entry
+
+
+def target_of(entries):
+    try:
+        return sd.rollback_target(entries)
+    except sd.Stop as e:
+        return str(e)
+
+
+def audited(stage, host):
+    """user_audit's findings, holding what every case must: one `audit` line, the served file byte-identical, the served and rollback entries
+    unchanged, nothing pulled, verified past the pins or restarted."""
+    before, log, calls, restarts = (stage / sd.SERVED_FILE).read_bytes(), sd.read_log(stage / sd.DEPLOY_LOG), len(host.calls), host.restarts
+    found = sd.user_audit(stage, host, now=lambda: AUDIT_AT)
+    after = sd.read_log(stage / sd.DEPLOY_LOG)
+    assert (stage / sd.SERVED_FILE).read_bytes() == before and after[:-1] == log and host.restarts == restarts
+    assert sd.served_entry(after) == sd.served_entry(log) and target_of(after) == target_of(log) and sd.tagged(after) == sd.tagged(log)
+    assert {c[0] for c in host.calls[calls:]} <= {"verify"}
+    line = after[-1]
+    assert (line["action"], line["at"], line["findings"], line["outcome"]) == ("audit", AUDIT_AT, found, "finding" if found else "ok")
+    return found, line
+
+
+def test_audit_of_an_admitted_release_running_its_attested_digests_is_ok(tmp_path, monkeypatch, capsys):
+    stage, host, entry = admitted(tmp_path, monkeypatch)
+    found, line = audited(stage, host)
+    assert found == [] and line["tag"] == entry["tag"]
+    assert line["running"] == {box: host.containers[box][1] for box in sd.PRODUCTION.containers}
+    assert [c[1] for c in host.calls if c[0] == "verify"][-2:] == [GHCR_API, GHCR_WEB]
+    monkeypatch.setattr(sd, "UserHost", lambda **kw: host)
+    assert sd.main(["audit", "--environment", "production", "--stage-dir", str(stage)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "[production] audit ok"
+    assert f"last audit: {sd.read_log(stage / sd.DEPLOY_LOG)[-1]['at']}: ok" in sd.user_show(stage, host, sd.PRODUCTION)
+
+
+def test_audit_of_a_bundle_served_entry_finds_it_and_main_exits_1(tmp_path, monkeypatch, capsys):
+    stage, host, first = served_production(tmp_path, monkeypatch)
+    running_on(host, (first["images"]["pgdt-api"], first["images"]["pgdt-web"]))
+    found, line = audited(stage, host)
+    assert found[0] == f"{TAG1} is served by `deploy`: its API and web were loaded from a bundle, not admitted from GHCR (images --release)"
+    assert f"the served pgdt-api pin {first['images']['pgdt-api']!r} is not a GHCR image by digest" in found
+    assert not [c for c in host.calls if c[0] == "verify"] and line["tag"] == TAG1                  # a bundle's local pins are not verified
+    monkeypatch.setattr(sd, "UserHost", lambda **kw: host)
+    capsys.readouterr()                                                                            # the deploy's own lines
+    assert sd.main(["audit", "--environment", "production", "--stage-dir", str(stage)]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == f"[production] FINDING: {found[0]}" and len(out) == len(found)
+    shown = sd.user_show(stage, host, sd.PRODUCTION)
+    assert f"last audit: {sd.read_log(stage / sd.DEPLOY_LOG)[-1]['at']}: {len(found)} findings: {found[0]}" in shown
+
+
+def test_audit_of_a_rollback_to_an_admitted_release_is_ok_and_of_a_rollback_to_a_bundle_finds_it(tmp_path, monkeypatch):
+    stage, host, entry = admitted(tmp_path, monkeypatch)
+    api2, web2 = (GHCR_API.split("@")[0] + "@" + digest_of("api 2"), GHCR_WEB.split("@")[0] + "@" + digest_of("web 2"))
+    sd.user_images(stage, host, prober=lambda: (True, "ok"), profile=sd.PRODUCTION, release="grid-0.9.0", gh=FakeRecords(prd_record(6, "grid-0.9.0", ghcr=(api2, web2))))
+    back = sd.user_rollback(stage, host, prober=lambda: (True, "ok"), profile=sd.PRODUCTION, values=PRD_VALUES)
+    assert (back["action"], back["tag"], back["release"], back["deployment"]) == ("rollback", entry["tag"], REL, entry["deployment"])
+    running_on(host, (GHCR_API, GHCR_WEB))
+    assert audited(stage, host)[0] == []
+    first = sd.user_rollback(stage, host, prober=lambda: (True, "ok"), profile=sd.PRODUCTION, values=PRD_VALUES)   # back past the admitted entry to the bundle
+    assert first["tag"] == TAG1 and "release" not in first
+    running_on(host, (first["images"]["pgdt-api"], first["images"]["pgdt-web"]))
+    found, _ = audited(stage, host)
+    assert found[0] == f"{TAG1} is served by `rollback`: its API and web were loaded from a bundle, not admitted from GHCR (images --release)"
+
+
+def test_audit_finds_a_container_on_another_digest(tmp_path, monkeypatch):
+    stage, host, _ = admitted(tmp_path, monkeypatch)
+    image = host.containers["pgdt-prd-web"][1]
+    host.repo[image] = ["ghcr.io/zetrach-solution/pgdt-web@" + digest_of("another build")]
+    found, _ = audited(stage, host)
+    assert found == [f"the container pgdt-prd-web runs {image}, whose RepoDigests do not carry @{GHCR_WEB.split('@', 1)[1]}"]
+
+
+def test_audit_finds_a_served_file_that_differs_from_the_served_entry(tmp_path, monkeypatch):
+    stage, host, _ = admitted(tmp_path, monkeypatch)
+    other = "ghcr.io/zetrach-solution/pgdt-api@" + digest_of("typed by hand")
+    path = stage / sd.SERVED_FILE
+    path.write_text(path.read_text(encoding="utf-8").replace(GHCR_API, other), encoding="utf-8")
+    found, _ = audited(stage, host)
+    assert found == [f"current.env has PGDT_API_IMAGE={other!r}, not the served pgdt-api pin"]
+
+
+@pytest.mark.parametrize("state, said", [((False, "x"), "stopped"), (None, "not there")])
+def test_audit_finds_a_stopped_or_missing_container(tmp_path, monkeypatch, state, said):
+    stage, host, _ = admitted(tmp_path, monkeypatch)
+    host.containers["pgdt-prd-api"] = state
+    found, line = audited(stage, host)
+    assert found == [f"the container pgdt-prd-api is {said}"] and line["running"]["pgdt-prd-api"] == (state[1] if state else None)
+
+
+def test_audit_finds_a_pin_whose_provenance_no_longer_verifies(tmp_path, monkeypatch):
+    stage, host, _ = admitted(tmp_path, monkeypatch)
+    host.unverified = {GHCR_API}
+    found, _ = audited(stage, host)
+    assert found == [f"the build provenance of {GHCR_API} does not verify: no attestation found"]
+
+
+def test_audit_with_no_gh_finds_the_images_stop_text_once(tmp_path, monkeypatch):
+    stage, host, _ = admitted(tmp_path, monkeypatch)
+    host.gh = None
+    found, _ = audited(stage, host)
+    assert found == ["no gh at ~/.local/bin/gh or on PATH: run orchestration/host/install_user_env.sh --role prd"]
+
+
+def test_audit_is_refused_for_staging_and_writes_nothing(tmp_path, capsys):
+    stage, host, _ = served_bundle(tmp_path)
+    log = sd.read_log(stage / sd.DEPLOY_LOG)
+    with pytest.raises(sd.Stop, match="audit is production's alone: staging serves the references typed"):
+        sd.user_audit(stage, host, profile=sd.STAGING)
+    assert sd.read_log(stage / sd.DEPLOY_LOG) == log
+    assert sd.main(["audit", "--stage-dir", str(stage)]) == 1 and "[staging] STOP: audit is production's alone" in capsys.readouterr().err
+
+
+def test_the_audit_reads_a_containers_state_and_image_by_docker_inspect(tmp_path):
+    seen = []
+
+    def run(argv, env=None):
+        seen.append(argv)
+        return Done(0, "true sha256:" + "c" * 64 + "\n") if argv[-1] == "pgdt-prd-api" else Done(1, "", "No such object")
+    host = sd.UserHost(docker=tmp_path / "no docker", run=run)
+    assert host.container_image("pgdt-prd-api") == (True, "sha256:" + "c" * 64) and host.container_image("pgdt-prd-web") is None
+    assert seen[0] == ["docker", "inspect", "--format", "{{.State.Running}} {{.Image}}", "pgdt-prd-api"]

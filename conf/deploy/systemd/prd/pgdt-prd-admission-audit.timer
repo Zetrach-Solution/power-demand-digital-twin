@@ -1,0 +1,7 @@
+[Unit]
+Description=PGDT production admission audit of the running API and web images, daily 06:15 Tokyo time
+
+[Timer]
+OnCalendar=*-*-* 06:15:00 Asia/Tokyo
+Persistent=true
+AccuracySec=1min

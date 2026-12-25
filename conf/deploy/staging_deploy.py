@@ -8,6 +8,7 @@
     python conf/deploy/staging_deploy.py expire [--apply]                 # ... the quarantine volumes 14 days old or more removed (a dry run without --apply)
     python conf/deploy/staging_deploy.py images --api REF@sha256:D --web REF@sha256:D   # ... the API and web images from GHCR by digest, provenance verified first
     python conf/deploy/staging_deploy.py bundle --environment production --dir RELEASE_BUNDLE   # the same for production on ESI (PROFILES); its `images` takes --release TAG
+    python conf/deploy/staging_deploy.py audit --environment production   # production only: the running API and web are the served, admitted, attested GHCR digests
 
 Staging on a user-space host (RUNBOOK, "Staging on ESI"), run by the Lead as the staging account of the ESI server: three user units of conf/deploy/host_tasks.yaml
 (stg_host_services, `staging`), the publication database, the API and the proxy, each a container of one release pinned by digest on rootless Docker, only the proxy
@@ -28,6 +29,8 @@ published, on 127.0.0.1:18443. The units read what they run from the served file
             digest's build provenance is verified (verify_command, by the gh install_user_env.sh pins: GH) before anything is pulled; a failed probe serves the
             previous pins again (switch). A refusal (no gh, the record, a pin, the verifier, the pull) appends a `refused` line and leaves the served file alone.
   show      prints the served release (or that none is, and why), the rollback target and the staging volumes that neither of them uses; it changes nothing.
+  audit     (production, #2041) re-verifies what runs after admission (user_audit): the served entry an `images --release` one, its two pins GHCR's, current.env
+            holding them, each container running on its pin's digest (RepoDigests) and each pin's provenance verified. It changes nothing but one `audit` line.
 Each of these appends one line to the deploy log: the time, the action, the outcome, the release's tag, commit, run, pins and volumes, and the line it would roll back
 to. The passwords never reach this script: the database steps run under `sops exec-env` (secrets_problems: the secrets file and the age key, encrypted and this
 account's alone), and `docker run --env NAME` passes each by name. Every `docker run` of a pinned image has `--pull never`: an image not in the local store is an error.
@@ -117,6 +120,7 @@ SECRETS_FILE = "~/.config/pgdt/staging.sops.env"                   # the four pa
 AGE_KEY = "~/.config/sops/age/keys.txt"                            # the account's age key, mode 0600, made by the Lead on the host; never in the repository
 SOPS = "~/.local/bin/sops"                                         # installed by orchestration/host/install_user_env.sh, checksum pinned
 GH = "~/.local/bin/gh"                                             # the verifier of `images`: installed by install_user_env.sh --role stg|prd, checksum pinned
+NO_GH = f"no gh at {GH} or on PATH: run orchestration/host/install_user_env.sh --role {{role}}"   # `images`' refusal and `audit`'s finding
 DOCKER = "~/bin/docker"                                            # rootless Docker's client
 USER_UNITS = ("pgdt-stg-pubdb.service", "pgdt-stg-api.service", "pgdt-stg-web.service")   # host_tasks.yaml stg_host_services `staging`
 SECRET_NAMES = ("PUB_DB_PASSWORD", "PUB_API_RO_PASSWORD", "PUB_API_INTERNAL_PASSWORD", "PUB_LOG_W_PASSWORD")   # pub-restore.sh's and the units' names
@@ -164,6 +168,7 @@ class Profile(NamedTuple):
     probe_paths: tuple                 # the paths the deploy-time probe asks on the origin, each to answer 200
     host_values: tuple = ()            # (served name, host setting, kind): read from the account's host env file at each switch; kind "origin",
                                        # "origin_host" (that origin's host name), "bind", "file" or "key"
+    containers: tuple = ()             # the API's and the web's container names (host_tasks.yaml --name), which `audit` inspects
 
     def origin_in(self, values) -> str:
         """The origin: the profile's own, else the served value of the kind "origin" in `values` (host_served's)."""
@@ -193,7 +198,8 @@ PRODUCTION = Profile(
     probe_paths=(*promote.PROBE_PATHS, "/"),                                                    # the public copy, the Keycloak sign-in page, the web shell
     host_values=(("PGDT_PRD_ORIGIN", "PGDT_MEMBERS_SITE_ORIGIN", "origin"), ("PGDT_PRD_HOST", "PGDT_MEMBERS_SITE_ORIGIN", "origin_host"),
                  ("PGDT_PRD_BIND", gateway_preflight.MEMBERS_SITE_SETTING, "bind"),
-                 ("PGDT_PRD_TLS_CERT", "PGDT_MEMBERS_SITE_CERT", "file"), ("PGDT_PRD_TLS_KEY", "PGDT_MEMBERS_SITE_KEY", "key")))
+                 ("PGDT_PRD_TLS_CERT", "PGDT_MEMBERS_SITE_CERT", "file"), ("PGDT_PRD_TLS_KEY", "PGDT_MEMBERS_SITE_KEY", "key")),
+    containers=("pgdt-prd-api", "pgdt-prd-web"))
 PROFILES = {p.name: p for p in (STAGING, PRODUCTION)}
 
 
@@ -338,8 +344,8 @@ def read_log(path) -> list[dict]:
 
 
 def tagged(entries) -> list[dict]:
-    """The entries that name a release: every line of the deploy log but the `expire` lines and the `refused` ones of `images`, which carry no tag."""
-    return [e for e in entries if e.get("action") != "expire" and e.get("outcome") != "refused"]
+    """The entries that name a release: every line of the deploy log but the `expire` and `audit` lines and the `refused` ones of `images`."""
+    return [e for e in entries if e.get("action") not in ("expire", "audit") and e.get("outcome") != "refused"]
 
 
 def served_entry(entries) -> dict | None:
@@ -441,6 +447,12 @@ class UserHost:
         except ValueError:
             return []
         return [str(d) for d in found] if isinstance(found, list) else []
+
+    def container_image(self, name) -> tuple[bool, str] | None:
+        """(whether the container `name` runs, the Id of its image), or None when there is no such container."""
+        r = self.docker("inspect", "--format", "{{.State.Running}} {{.Image}}", name)
+        running, _, image = (r.stdout or "").strip().partition(" ")
+        return (running == "true", image) if r.returncode == 0 and image else None
 
     def load(self, archive) -> bool:
         return self.docker("load", "--input", str(archive)).returncode == 0
@@ -768,7 +780,7 @@ def user_rollback(stage, host, prober=None, now=_now, profile=STAGING, values=No
             raise Stop(f"the volume {v} of {target['tag']} is gone: deploy its bundle again instead")
     entry = {"id": max(e.get("id", 0) for e in entries) + 1, "at": now(), "action": "rollback", "tag": target["tag"], "commit": target["commit"],
              "run_id": target["run_id"], "images": dict(target["images"]), "volume": target["volume"], "basemap": target["basemap"],
-             "bundle": target.get("bundle", ""),
+             "bundle": target.get("bundle", ""), **{k: target[k] for k in ("release", "deployment") if k in target},
              "previous": target.get("previous"), "rolled_back_from": current["tag"]}
     return switch(stage, host, entry, current, prober, profile, values)
 
@@ -781,12 +793,8 @@ def verify_command(ref, gh="gh") -> list[str]:
 
 def healthz_check(origin=ORIGIN, fetch=None) -> tuple[bool, str]:
     """GET <origin>/healthz answers 200 with a body that is not empty, and the public copy (the API behind the proxy) answers 200: (ok, detail)."""
-    if fetch is None:
-        ctx = probes.unverified_context()
-
-        def fetch(req, timeout):
-            return urllib.request.urlopen(req, context=ctx, timeout=timeout)
-    req = urllib.request.Request(origin + HEALTHZ, method="GET", headers={"User-Agent": promote.PROBE_AGENT})
+    fetch = fetch or (lambda req, timeout: urllib.request.urlopen(req, context=probes.unverified_context(), timeout=timeout))
+    req =urllib.request.Request(origin + HEALTHZ, method="GET", headers={"User-Agent": promote.PROBE_AGENT})
     try:
         with fetch(req, timeout=promote.PROBE_TIMEOUT) as r:
             status, body = r.status, r.read()
@@ -845,7 +853,7 @@ def user_images(stage, host, api=None, web=None, prober=None, now=_now, profile=
         raise Stop("production takes --release TAG alone (the references its release record names), never --api or --web; staging takes --api and --web, never --release")
     try:
         if host.gh is None:
-            raise Stop(f"no gh at {GH} or on PATH: run orchestration/host/install_user_env.sh --role {'prd' if profile.name == 'production' else 'stg'}")
+            raise Stop(NO_GH.format(role="prd" if profile.name == "production" else "stg"))
         rec = release_refs(release, gh or promote.GitHub(ATTESTATION_REPO, os.environ.get("GITHUB_TOKEN"))) if release else {"commit": "", "run_id": ""}
         refs = {"pgdt-api": rec.get("api", api), "pgdt-web": rec.get("web", web)}
         bad = [f"--{n[5:]} {r!r}" for n, r in refs.items() if not REGISTRY_REF.fullmatch(r or "")]
@@ -878,6 +886,39 @@ def user_images(stage, host, api=None, web=None, prober=None, now=_now, profile=
     return switch(stage, host, entry, current, prober, profile, values)
 
 
+def user_audit(stage, host, now=_now, profile=PRODUCTION) -> list[str]:
+    """`audit`: what production runs re-verified against its admission (continuous validation after deploy): every finding, not the first. It pulls,
+    restarts, rolls back and rewrites nothing and reads no release record; it appends one `audit` line (`running`: container -> its image Id)."""
+    if profile.name != "production":
+        raise Stop("audit is production's alone: staging serves the references typed to `images --api --web`, which no release record admits")
+    stage, found, running = pathlib.Path(stage), [], {}
+    cur = served_entry(read_log(stage / DEPLOY_LOG))
+    if cur is None:
+        found.append("nothing is served: the deploy log has no served entry")
+    elif cur.get("action") not in ("images", "rollback") or not cur.get("release") or not cur.get("deployment"):   # a rollback carries its target's admission
+        found.append(f"{cur['tag']} is served by `{cur.get('action')}`: its API and web were loaded from a bundle, not admitted from GHCR (images --release)")
+    path = stage / SERVED_FILE
+    env = dict(ln.split("=", 1) for ln in path.read_text(encoding="utf-8").splitlines() if "=" in ln and not ln.startswith("#")) if path.is_file() else {}
+    for n, var, box in zip(("pgdt-api", "pgdt-web"), ("PGDT_API_IMAGE", "PGDT_WEB_IMAGE"), profile.containers, strict=True):
+        pin = cur["images"].get(n, "") if cur else ""
+        if cur and not REGISTRY_REF.fullmatch(pin):
+            found.append(f"the served {n} pin {pin!r} is not a GHCR image by digest")
+        if cur and env.get(var) != pin:
+            found.append(f"{SERVED_FILE} has {var}={env.get(var)!r}, not the served {n} pin")
+        state = host.container_image(box)
+        running[box] = state[1] if state else None
+        if not state or not state[0]:
+            found.append(f"the container {box} is {'stopped' if state else 'not there'}")
+        elif pin and not pulled_by_digest(pin, host.repo_digests(state[1])):
+            found.append(f"the container {box} runs {state[1]}, whose RepoDigests do not carry @{pin.split('@', 1)[1]}")
+        ok, detail = host.verify(pin) if host.gh and REGISTRY_REF.fullmatch(pin) else (not REGISTRY_REF.fullmatch(pin), "")
+        if not ok:
+            found.append(f"the build provenance of {pin} does not verify: {detail}" if host.gh else NO_GH.format(role="prd"))
+    found = list(dict.fromkeys(found))
+    append_log(stage, {"action": "audit", "outcome": "finding" if found else "ok", "at": now(), "tag": cur["tag"] if cur else None, "running": running, "findings": found})
+    return found
+
+
 def user_show(stage, host, profile=STAGING) -> list[str]:
     """What is served (or that nothing is, and why), the newest `images` refusal since, what a rollback would serve, and the profile's volumes neither
     uses (a deploy never removes one). Changes nothing."""
@@ -886,6 +927,7 @@ def user_show(stage, host, profile=STAGING) -> list[str]:
     last = tagged(entries)[-1] if tagged(entries) else None
     failed = [f"last {last['action']}: {last['tag']} failed at {last['at']}: {last.get('detail', '')}"] if last and last.get("outcome") == "failed" else []
     refused = [f"last refusal: {e['at']}: {e.get('detail', '')}" for e in [e for e in entries[entries.index(now_served) + 1 if now_served else 0:] if e.get("outcome") == "refused"][-1:]]
+    refused += [f"last audit: {e['at']}: " + (f"{len(e['findings'])} findings: {e['findings'][0]}" if e["findings"] else "ok") for e in [e for e in entries if e.get("action") == "audit"][-1:]]
     if now_served is None:
         return [f"served: nothing; the {profile.name} units were stopped, as there was no release before the one that failed" if failed else "served: nothing yet", *failed, *refused]
     lines = [f"served: {now_served['tag']}{' of release ' + now_served['release'] if now_served.get('release') else ''} ({now_served['commit'][:10]}, run {now_served['run_id']}), {now_served['action']} at {now_served['at']}, "
@@ -904,7 +946,7 @@ def user_show(stage, host, profile=STAGING) -> list[str]:
     held = [v for v in found if QUARANTINE.search(v)]
     if held:
         lines.append(f"quarantine volumes (kept by `rebuild`; rule: {QUARANTINE_RULE}, removed by `expire`, which logs it): "
-                     + ", ".join(f"{v} (expires {when.strftime('%Y-%m-%d %H:%MZ')})" if (when := quarantine_expiry(v)) else f"{v} (stamp does not parse: kept)"
+                     + ", ".join(f"{v} (expires {(when + datetime.timedelta(days=QUARANTINE_KEEP_DAYS)).strftime('%Y-%m-%d %H:%MZ')})" if (when := quarantine_stamp(v)) else f"{v} (stamp does not parse: kept)"
                                  for v in held))
     return lines
 
@@ -918,11 +960,6 @@ def quarantine_stamp(volume) -> datetime.datetime | None:
         return datetime.datetime.strptime(m.group()[len(QUARANTINE_INFIX):], QUARANTINE_STAMP).replace(tzinfo=datetime.UTC)
     except ValueError:
         return None
-
-
-def quarantine_expiry(volume) -> datetime.datetime | None:
-    stamp = quarantine_stamp(volume)
-    return stamp + datetime.timedelta(days=QUARANTINE_KEEP_DAYS) if stamp else None
 
 
 def user_expire(stage, host, apply=False, now=_now, profile=STAGING) -> list[dict]:
@@ -993,7 +1030,8 @@ def main(argv=None) -> int:
     im.add_argument("--api", help="staging: ghcr.io/<owner>/<name>@sha256:<digest> of the API image")
     im.add_argument("--web", help="staging: ghcr.io/<owner>/<name>@sha256:<digest> of the web image")
     im.add_argument("--release", help="production, alone: grid-X.Y.Z, whose newest production record names the references served")
-    for p in (b, r, s, rb, ex, im):
+    au = sub.add_parser("audit", help="production: the running API and web are the served GHCR digests, admitted by a release and still attested; changes nothing but one log line")
+    for p in (b, r, s, rb, ex, im, au):
         p.add_argument("--environment", choices=sorted(PROFILES), default=ENVIRONMENT,
                        help=f"the environment of this account (PROFILES; default {ENVIRONMENT}): its folder, units, secrets file, volumes and probe")
         p.add_argument("--stage-dir", default=None, help=f"the served file and the deploy log (default: the environment's, {STAGE_DIR} for staging)")
@@ -1011,6 +1049,10 @@ def main(argv=None) -> int:
             user_rebuild(stage, host, profile=profile)
         elif a.cmd == "images":
             user_images(stage, host, a.api, a.web, profile=profile, release=a.release)
+        elif a.cmd == "audit":
+            found = user_audit(stage, host, profile=profile)
+            print(NL.join(f"[{profile.name}] FINDING: {f}" for f in found) or f"[{profile.name}] audit ok", flush=True)
+            return 1 if found else 0
         elif a.cmd == "expire":
             if any(e["outcome"] == "failed" for e in user_expire(stage, host, apply=a.apply, profile=profile) if "outcome" in e):
                 return 1
