@@ -2064,17 +2064,24 @@ class FakeStore:
 
 
 class FakeAirflow:
-    """The Airflow REST API behind `DagRuns`: a token, then a DAG run per dag_run_id; a second trigger of one id is 409."""
+    """The Airflow REST API behind `DagRuns`: a token, then a DAG run per dag_run_id; a second trigger of one id is 409. A PATCH sets a DAG run's
+    state, 404 for one it does not have (#2189)."""
 
     def __init__(self, fail=False):
         self.posts, self.runs, self.fail = [], {}, fail
 
-    def __call__(self, url, body, headers):
+    def __call__(self, url, body, headers, method="POST"):
         if self.fail:
             raise TimeoutError("timed out")
         self.posts.append((url, body, headers))
         if url.endswith("/auth/token"):
             return 201, {"access_token": "tok"}
+        if method == "PATCH":
+            found = self.runs.get(url.rpartition("/")[2])
+            if found is None:
+                return 404, None
+            found["state"] = body["state"]
+            return 200, {"state": body["state"]}
         if body["dag_run_id"] in self.runs:
             return 409, None
         self.runs[body["dag_run_id"]] = body
@@ -2541,7 +2548,7 @@ def test_a_trigger_that_fails_is_503_the_row_stays_queued_and_a_resubmit_trigger
 
 @pytest.mark.parametrize("status", [401, 403, 500])
 def test_the_client_raises_on_any_other_answer_and_on_a_missing_credentials_file(tmp_path, status):
-    def refusing(url, body, headers):
+    def refusing(url, body, headers, method="POST"):
         return (201, {"access_token": "tok"}) if url.endswith("/auth/token") else (status, None)
 
     with pytest.raises(dag_runs.TriggerFailed, match=str(status)):
