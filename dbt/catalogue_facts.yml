@@ -506,3 +506,132 @@ session_inventory:
     ended_by: "the entry's expiry; an API restart forgets the list (the residual risk dt/api/sessions.py accepts)"
     reauthentication: "none: it holds no sign-in; it refuses every token of an ended session (back-channel logout by sid or sub)"
     set_by: "#1866"
+
+# The cryptographic inventory (#2144, ASVS 5.0 V11.1.2), for docs/security/crypto_inventory.md: one entry per use of cryptography in the member stack.
+# `asset_type` is a CycloneDX 1.6 CBOM asset type. A setting or source is read, never typed: `{constant: <path>:<NAME>}` a module-level constant
+# (ast), `{realm: <key>}` a realm setting, `{client: <clientId>, attribute: <key>}` a client attribute of the realm, `{component: <providerType>}` the
+# realm's components of that type, `{password_policy: <policy>}` that policy of the realm's passwordPolicy, `{caddy: <directive>}` the directive's
+# line in the Caddyfile, `{compose: <VARIABLE>}` a service's environment in conf/gateway/compose.yaml, `{calls: <name>}` a call every `used_in` file
+# makes; `{not_configured: <product>}` a value the repository does not set. A list is joined with spaces. `set_by` is `not recorded` unless a ruling says.
+crypto_inventory:
+  - asset_type: algorithm
+    use: "the signature of a member's access token, checked by the API"
+    setting: {constant: "dt/api/tokens.py:ALGORITHMS"}
+    key_source: ["the realm's public keys by key id, fetched by PyJWT's PyJWKClient from the issuer plus", {constant: "dt/api/main.py:JWKS_PATH"},
+                 "or PGDT_JWKS_URL, trusting PGDT_JWKS_CA when set"]
+    used_in: [dt/api/tokens.py, dt/api/main.py]
+    may_protect: "the integrity and origin of the token's claims (sub, aud, iss, exp, auth_time)"
+    may_not_protect: "confidentiality: a signed token is readable by whoever holds it"
+    set_by: "not recorded"
+  - asset_type: algorithm
+    use: "the signature of the back-channel logout token the realm sends the API"
+    setting: {constant: "dt/api/tokens.py:ALGORITHMS"}
+    key_source: "the same key set as the access token (dt/api/tokens.py jwks_keys)"
+    used_in: [dt/api/sessions.py]
+    may_protect: "the origin of a logout request: only the realm can end a session"
+    may_not_protect: "confidentiality of the logout token"
+    set_by: "#1866"
+  - asset_type: algorithm
+    use: "the signature of the access token, checked again at the gateway before rate limiting (caddy-jwt jwtauth)"
+    setting: {not_configured: caddy-jwt}
+    key_source: {caddy: jwk_url}
+    used_in: [conf/gateway/Caddyfile]
+    may_protect: "the subject a rate limit counts against"
+    may_not_protect: "authorisation: the API verifies the token itself; this is a second line"
+    set_by: "#1131"
+  - asset_type: related-crypto-material
+    use: "the realm's token signing key"
+    setting: {component: org.keycloak.keys.KeyProvider}
+    key_source: "generated and held by Keycloak in its own database; published as the realm's JWKS"
+    used_in: [conf/gateway/realm-pgdt.json]
+    may_protect: "signing the realm's access, ID and logout tokens"
+    may_not_protect: "any other use: it is never exported to the API, which holds only the public keys"
+    set_by: "not recorded"
+  - asset_type: protocol
+    use: "the sign-in: authorization code with PKCE for the public client pgdt-web"
+    setting: {client: pgdt-web, attribute: pkce.code.challenge.method}
+    key_source: "a code verifier oidc-client-ts generates for each sign-in in the browser"
+    used_in: [conf/gateway/realm-pgdt.json, web/src/auth/session.ts]
+    may_protect: "the authorization code against interception and replay"
+    may_not_protect: "the tokens once issued: they are bearer tokens"
+    set_by: "not recorded"
+  - asset_type: related-crypto-material
+    use: "the nonce of each sign-in redirect, checked against the ID token"
+    setting: [{calls: crypto.getRandomValues}, "(Web Crypto), base64url"]
+    key_source: "the browser's cryptographically secure random generator"
+    used_in: [web/src/auth/session.ts]
+    may_protect: "an ID token against replay into another sign-in"
+    may_not_protect: "a secret: the nonce travels in the redirect and the token"
+    set_by: "#1917"
+  - asset_type: related-crypto-material
+    use: "the realm's password hashing"
+    setting: {password_policy: hashAlgorithm}
+    key_source: "none: a hash, keyed by no secret"
+    used_in: [conf/gateway/realm-pgdt.json]
+    may_protect: "members' passwords at rest in Keycloak's database"
+    may_not_protect: "anything else"
+    set_by: "not recorded"
+  - asset_type: protocol
+    use: "TLS between a browser and the gateway"
+    setting: {caddy: tls}
+    key_source: "the certificate and key files GATEWAY_TLS names in the secrets file, or Caddy's internal CA"
+    used_in: [conf/gateway/Caddyfile, conf/gateway/compose.yaml]
+    may_protect: "every request and response on the origin: pages, tokens, API data"
+    may_not_protect: "traffic behind the proxy, inside the compose network"
+    set_by: "not recorded"
+  - asset_type: protocol
+    use: "the gateway's TLS versions and cipher suites"
+    setting: {not_configured: Caddy}
+    key_source: "the gateway's certificate (the row above)"
+    used_in: [conf/gateway/Caddyfile]
+    may_protect: "the origin's traffic"
+    may_not_protect: "traffic behind the proxy"
+    set_by: "not recorded"
+  - asset_type: protocol
+    use: "the realm's demand for TLS on every request"
+    setting: {realm: sslRequired}
+    key_source: "the gateway's certificate: TLS ends at the proxy"
+    used_in: [conf/gateway/realm-pgdt.json]
+    may_protect: "the realm's pages and endpoints as a browser reaches them"
+    may_not_protect: "the hop from the proxy to Keycloak"
+    set_by: "not recorded"
+  - asset_type: protocol
+    use: "plain HTTP from the proxy to Keycloak and to the API, inside the compose network"
+    setting: {compose: KC_HTTP_ENABLED}
+    key_source: "none"
+    used_in: [conf/gateway/compose.yaml]
+    may_protect: "nothing: the hop is unencrypted, inside one host's network"
+    may_not_protect: "traffic that leaves the host"
+    set_by: "not recorded"
+  - asset_type: protocol
+    use: "TLS from the API to pgdt_pub (libpq sslmode)"
+    setting: {not_configured: libpq}
+    key_source: "the DSN in the secrets file"
+    used_in: [dt/db/client.py]
+    may_protect: "the API's queries and the rows they return"
+    may_not_protect: "data at rest in the database"
+    set_by: "not recorded"
+  - asset_type: algorithm
+    use: "integrity digests of the files and records the API serves and the release builds"
+    setting: {calls: hashlib.sha256}
+    key_source: "none: an unkeyed digest"
+    used_in: [dt/api/dataset_export.py, dt/api/routes/exports.py, dt/api/routes/scenarios.py, dt/api/store.py, dt/publish/build_record.py]
+    may_protect: "detecting a changed or corrupted file or record (an export, a disclosure entry, docs/key_numbers.json as pub.key_number.file_sha256)"
+    may_not_protect: "authenticity or secrets: anyone can recompute an unkeyed digest"
+    set_by: "not recorded"
+  - asset_type: algorithm
+    use: "the digests of a publication-database snapshot"
+    setting: {calls: 'hashlib.file_digest(fh, "sha256")'}
+    key_source: "none: an unkeyed digest"
+    used_in: [db/pub/make_snapshot.py]
+    may_protect: "detecting a changed or corrupted snapshot file before a restore"
+    may_not_protect: "authenticity: a snapshot carries no signature"
+    set_by: "not recorded"
+  - asset_type: related-crypto-material
+    use: "request ids and write-probe names"
+    setting: {calls: uuid.uuid4}
+    key_source: "the operating system's random generator"
+    used_in: [dt/api/app.py, dt/api/dataset_export.py]
+    may_protect: "a request key a caller cannot choose (the access row's entry_id, X-Request-ID)"
+    may_not_protect: "authentication or authorisation: an id is no credential"
+    set_by: "#1792"
