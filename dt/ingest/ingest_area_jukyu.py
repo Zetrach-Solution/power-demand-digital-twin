@@ -23,14 +23,16 @@ written once under its published name with a .json retrieval record (sha256, url
 links the newest month alone) is a URL template: every month from its first month up to the newest one the page links takes the newest
 link's URL with the month replaced in the file name, so the newest month is read from the page on every run. A page that fails, or a
 templated page that links no file of its area, is named and the other pages go on; the exit is non-zero when a page failed or a file was
-refused. Two utilities build their month selectors in script, so their markup holds no anchor, and are read by machine another way.
-FILE_INDEX (Chubu) is the JSON file list its page loads: each fiscal year's eria_jukyu_<FY>.zip, selected by file name, is fetched once
-when it holds an ended month not held, and only its members eria_jukyu_<YYYYMM>_<NN>.csv of that year and area, with no directory part
-and under MEMBER_MAX_BYTES, are landed; the record adds archive_url, archive_sha256 and member. MONTH_TEMPLATE (Chugoku) is the fixed
-file URL its page's script builds: every ended month from the first month on is requested. All three kinds land a month alike (the month
-check, the layout check, write-once). An ended month that is not yet out (a non-200 answer, or a month its year's archive lacks) is printed
-and not refused when it is the newest ended month, and refused otherwise. Three utilities have none of the three: TEPCO's page answers
-HTTP 403 to an automated read; Kansai's page lists no file; Kyushu's page holds the old quarterly series, up to FY2023.
+refused. Four utilities build their month selectors in script, so their markup holds no anchor, and are read by machine another way.
+FILE_INDEX is the machine-readable file list a page's script loads, each entry with its reader. Chubu's JSON (_archives): each fiscal
+year's eria_jukyu_<FY>.zip, selected by file name, is fetched once when it holds an ended month not held, and only its members
+eria_jukyu_<YYYYMM>_<NN>.csv of that year and area, with no directory part and under MEMBER_MAX_BYTES, are landed; the record adds
+archive_url, archive_sha256 and member. Kansai's filelist.json (_kansai_files) and Kyushu's eria_jukyu_nendo_list.csv (_kyushu_files) name
+each month's file: every ended month not held is fetched from the URL its list gives, a name of another area or outside its row's fiscal
+year being left out. MONTH_TEMPLATE (Chugoku) is the fixed file URL its page's script builds: every ended month from the first month on is
+requested. All kinds land a month alike (the month check, the layout check, write-once). An ended month that is not yet out (a non-200
+answer to a template, or a month its list or its year's archive lacks) is printed and not refused when it is the newest ended month, and
+refused otherwise. One utility has none of these: TEPCO's page answers HTTP 403 to an automated read.
 Schema drift (#1865): each file's layout (Layout: the anchor columns, whether the PV and curtailment columns are found, the unit, the slot
 and the Kyushu slot-end label) is compared with the last accepted one. At landing, a month whose layout differs from its utility's newest
 held month before it is refused by name and writes nothing; at load, an area's year whose months do not share one layout exits before any
@@ -423,21 +425,104 @@ LISTINGS = {
 # The pages whose newest link is a URL template, and the first month it fills (listed(since=...)). Hokuriku: its page links only the
 # newest month and sends March 2024 and earlier to another page (read 2026-12-23), and FY2024 is the first year of one file a month.
 TEMPLATE_SINCE = {"hokuriku": "202404"}
-# The publishers' machine-readable file lists, and the first month each fills (read 2026-12-24, #1990). Chubu: the JSON its page loads, a
-# list of {category, year, month, order, filename, path, size, ext}, with one eria_jukyu_<FY>.zip per fiscal year. From 202504: its FY2024
-# is held in a subfolder and its curtailment rows are of record (RECORD_CURTAILMENT_YEARS), so it is never landed again.
+ARCHIVE = re.compile(r"eria_jukyu_(\d{4})\.zip")
+MEMBER_MAX_BYTES = 32 * 2**20  # a month of 30-minute rows is well under 1 MB
+LINKED = re.compile(r"eria_jukyu_(\d{6})_(\d{2})\.csv")
+FETCH_METHOD = "ingest_area_jukyu --fetch"
+
+
+def _archives(text, index, code=None):
+    """{"FY": url} of the eria_jukyu_<FY>.zip entries of a file-index JSON, selected by file name, each path resolved against `index`.
+    `code` is not read: _members checks each member's area."""
+    import json
+    import urllib.parse
+
+    entries = json.loads(text)
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+        raise ValueError("not a list of file entries")
+    out: dict[str, str] = {}
+    for e in entries:
+        if m := ARCHIVE.fullmatch(str(e.get("filename", ""))):
+            out.setdefault(m.group(1), urllib.parse.urljoin(index, str(e.get("path", ""))))
+    return out
+
+
+def _month_files(pairs, index, code):
+    """{"YYYYMM": url} of (fiscal year, file name) pairs: each name of LINKED of area `code` whose month falls in its fiscal year,
+    resolved against `index`. Any other name (another area, a "-" cell) is left out."""
+    import urllib.parse
+
+    out: dict[str, str] = {}
+    for fy, name in pairs:
+        m = LINKED.fullmatch(name)
+        if m and int(m.group(2)) == code and m.group(1) in fiscal_months(fy):
+            out.setdefault(m.group(1), urllib.parse.urljoin(index, name))
+    return out
+
+
+def _kansai_files(text, index, code):
+    """{"YYYYMM": url} of Kansai's filelist.json: {"date", "latest": [{"year", "list"}], "past": [...]}, `year` the fiscal year and
+    each list item {name, label, size}; every list of `latest` and `past` is read."""
+    import json
+
+    doc = json.loads(text)
+    groups = (
+        [g for k in ("latest", "past") for g in (doc.get(k) or [])] if isinstance(doc, dict) else []
+    )
+    if not groups or not all(
+        isinstance(g, dict) and str(g.get("year", "")).isdigit() and isinstance(g.get("list"), list)
+        for g in groups
+    ):
+        raise ValueError("not a file list of {year, list} groups under latest and past")
+    pairs = [
+        (int(g["year"]), str(i.get("name", "")))
+        for g in groups
+        for i in g["list"]
+        if isinstance(i, dict)
+    ]
+    return _month_files(pairs, index, code)
+
+
+def _kyushu_files(text, index, code):
+    """{"YYYYMM": url} of Kyushu's eria_jukyu_nendo_list.csv: no header, one row a fiscal year, its four leading digits (the rest of the
+    cell is not read) and twelve cells for April to March, each a file name or "-"."""
+    pairs = []
+    for row in csv.reader(io.StringIO(text.lstrip("\ufeff"))):
+        if not row:
+            continue
+        if len(row) != 13 or not (m := re.match(r"\d{4}", row[0])):
+            raise ValueError(f"a row of {len(row)} cells is not a fiscal year and twelve months")
+        pairs += [(int(m.group()), c.strip()) for c in row[1:]]
+    return _month_files(pairs, index, code)
+
+
+# The publishers' machine-readable file lists: (list URL, first month, reader of its body). Chubu (read 2026-12-24, #1990): the JSON its
+# page loads, a list of {category, year, month, order, filename, path, size, ext}, with one eria_jukyu_<FY>.zip per fiscal year (_archives:
+# {FY: zip url}). Kansai (read 2026-12-25): the filelist.json its page's data-json-path names (_kansai_files). Kyushu (read 2026-12-25): the
+# csv/eria_jukyu_nendo_list.csv its js/jukyu.js reads (_kyushu_files). Both give {YYYYMM: file url}. From 202504 for all three: their FY2024
+# is held and its curtailment rows are of record (RECORD_CURTAILMENT_YEARS), so it is never landed again.
 FILE_INDEX = {
-    "chubu": ("https://powergrid.chuden.co.jp/denkiyoho/resource/php/getFilesInfo.php", "202504")
+    "chubu": (
+        "https://powergrid.chuden.co.jp/denkiyoho/resource/php/getFilesInfo.php",
+        "202504",
+        _archives,
+    ),
+    "kansai": (
+        "https://www.kansai-td.co.jp/interchange/denkiyoho/area-performance/filelist.json",
+        "202504",
+        _kansai_files,
+    ),
+    "kyushu": (
+        "https://www.kyuden.co.jp/td_area_jukyu/csv/eria_jukyu_nendo_list.csv",
+        "202504",
+        _kyushu_files,
+    ),
 }
 # The fixed monthly file URLs a page's script builds, and the first month. Chugoku: js/script_eriajukyu_1.js on its page builds
 # sys/eria_jukyu_<YYYYMM>_07.csv; its FY2024 is held flat, so only the months after it are requested.
 MONTH_TEMPLATE = {
     "chugoku": ("https://www.energia.co.jp/nw/jukyuu/sys/eria_jukyu_{ym}_07.csv", "202404")
 }
-ARCHIVE = re.compile(r"eria_jukyu_(\d{4})\.zip")
-MEMBER_MAX_BYTES = 32 * 2**20  # a month of 30-minute rows is well under 1 MB
-LINKED = re.compile(r"eria_jukyu_(\d{6})_(\d{2})\.csv")
-FETCH_METHOD = "ingest_area_jukyu --fetch"
 
 
 def _ended_months(since, current):
@@ -481,21 +566,6 @@ def _members(archive, code, fy):
             if len(body) > MEMBER_MAX_BYTES:
                 raise RuntimeError(f"member {info.filename!r} is over {MEMBER_MAX_BYTES} bytes")
             out[m.group(1)] = (info.filename, body)
-    return out
-
-
-def _archives(text, index):
-    """{"FY": url} of the eria_jukyu_<FY>.zip entries of a file-index JSON, selected by file name, each path resolved against `index`."""
-    import json
-    import urllib.parse
-
-    entries = json.loads(text)
-    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
-        raise ValueError("not a list of file entries")
-    out: dict[str, str] = {}
-    for e in entries:
-        if m := ARCHIVE.fullmatch(str(e.get("filename", ""))):
-            out.setdefault(m.group(1), urllib.parse.urljoin(index, str(e.get("path", ""))))
     return out
 
 
@@ -553,7 +623,8 @@ def fetch(folder=FOLDER, client=None, now=None, listing=None):
     """Land every month each page of LISTINGS links that has ended (before the current month, Tokyo time) and `folder` does not hold,
     under its published name and with its retrieval record beside it, one request at a time through the polite client. A held month is
     never requested and no file is overwritten. A body whose rows do not all fall in its month (an HTML page, another month's CSV)
-    writes nothing. Then the months of FILE_INDEX (one zip per fiscal year) and of MONTH_TEMPLATE, landed alike. Returns (landed paths,
+    writes nothing. Then the months of FILE_INDEX (Chubu's zip per fiscal year, Kansai's and Kyushu's monthly files) and of
+    MONTH_TEMPLATE, landed alike. Returns (landed paths,
     refused files, failed pages, ignored hrefs and months not yet published)."""
     import hashlib
     import json
@@ -643,12 +714,29 @@ def fetch(folder=FOLDER, client=None, now=None, listing=None):
         else:
             refused.append(said)
 
-    for name, (index, since) in FILE_INDEX.items():
+    for name, (index, since, read) in FILE_INDEX.items():
         code, months = AREA[name], _ended_months(since, current)
         try:
-            archives = _archives(client.get_page(index)[0], index)
+            archives = read(client.get_page(index)[0], index, code)
         except (RuntimeError, OSError, ValueError) as e:
             failed.append(f"{name}: {index}: {e}")
+            continue
+        if (
+            read is not _archives
+        ):  # {YYYYMM: file url}: each month lands as a MONTH_TEMPLATE month does
+            for ym in months:
+                said = f"eria_jukyu_{ym}_{code:02d}.csv"
+                if (ym, code) in held:
+                    continue
+                if (url := archives.get(ym)) is None:
+                    not_out(ym, months, f"{said}: {index} lists no such file")
+                    continue
+                try:
+                    body, headers = client.get(url)
+                except (RuntimeError, OSError) as e:
+                    refused.append(f"{said}: {e}")
+                    continue
+                land(name, ym, url, index, body, headers)
             continue
         for fy in sorted({int(ym[:4]) - (int(ym[4:]) < 4) for ym in months}):
             want = [ym for ym in fiscal_months(fy) if ym in months and (ym, code) not in held]

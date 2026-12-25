@@ -167,5 +167,89 @@ def test_the_tables_of_migrate_076_carry_its_cadence_words_in_dbt_exactly():
     assert {t: declared.get(f"public_data.{t}") for t in words} == words
 
 
+ONCE = "public_data.estat_pop_census_2020_mesh500_housing"
+CLOCK_RUN = "scheduled__2027-04-02T06:00:00+00:00"
+
+
+class Probe:
+    """The injected "is the table loaded" probe (#2165): the answer it is given, or the RuntimeError a failed read raises."""
+
+    def __init__(self, loaded=None, error=False):
+        self.loaded, self.error, self.calls = loaded or {}, error, []
+
+    def __call__(self, tables, db):
+        self.calls.append(list(tables))
+        if self.error:
+            raise RuntimeError("the completed loads could not be read ([db] query failed)")
+        return {t: self.loaded.get(t, False) for t in tables}
+
+
+@pytest.mark.parametrize("word", ["once", "irregular"])
+def test_a_scheduled_run_materialises_a_table_with_no_completed_load(word, capsys):
+    db = FakeDb(f"{ONCE}|{word}\npublic_data.estat_pop_census_2020_indicator|{word}\n")
+    probe = Probe({"public_data.estat_pop_census_2020_indicator": True})
+    assert cadence.main(["--run-id", CLOCK_RUN, ONCE, "public_data.estat_pop_census_2020_indicator"], db=db, probe=probe) == cadence.DUE
+    assert probe.calls == [["public_data.estat_pop_census_2020_indicator", ONCE]]
+    assert ONCE in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("word", ["once", "irregular"])
+def test_a_scheduled_run_skips_a_family_whose_every_table_has_a_completed_load(word):
+    assert cadence.main(["--run-id", CLOCK_RUN, ONCE], db=FakeDb(f"{ONCE}|{word}\n"), probe=Probe({ONCE: True})) == cadence.NOT_DUE
+
+
+def test_a_probe_that_fails_cannot_be_judged(capsys):
+    assert cadence.main(["--run-id", CLOCK_RUN, ONCE], db=FakeDb(f"{ONCE}|once\n"), probe=Probe(error=True)) == cadence.CANNOT_JUDGE
+    assert "completed load" in capsys.readouterr().err
+
+
+def test_the_probe_is_asked_only_for_an_on_missing_cadence_and_never_in_a_manual_run():
+    probe = Probe()
+    assert cadence.main(["--run-id", "manual__2026-12-11T05:00:00+00:00", ONCE], db=FakeDb(), probe=probe) == cadence.DUE
+    assert cadence.main(["--run-id", CLOCK_RUN, "public_data.jepx_spot"], db=FakeDb("public_data.jepx_spot|yearly in April\n"), probe=probe) == cadence.NOT_DUE
+    assert cadence.main(["--run-id", CLOCK_RUN, ONCE], db=FakeDb(), probe=probe) == cadence.CANNOT_JUDGE            # no catalogue row: red, no probe
+    assert probe.calls == []
+
+
+class ProbeDb(FakeDb):
+    """dt/db's rows() for completed_loads: the catalogue's answer to RELATIONS_SQL, then one boolean per table read."""
+
+    def __init__(self, relations, answers):
+        super().__init__()
+        self.relations, self.answers = relations, list(answers)
+
+    def rows(self, sql, sep="|", options=None, *, params=None):
+        self.calls.append((sql, params))
+        if sql == cadence.RELATIONS_SQL:
+            return [line.split(sep) for line in self.relations.splitlines() if line]
+        return [[self.answers.pop(0)]]
+
+
+def test_completed_loads_reads_the_system_catalogue_then_one_exists_per_table():
+    db = ProbeDb(f"{ONCE}|t\npublic_data.census_mesh_1km|f\n", ["t", "f"])
+    loaded = cadence.completed_loads([ONCE, "public_data.census_mesh_1km", "public_data.missing"], db=db)
+    assert loaded == {"public_data.census_mesh_1km": True, ONCE: False, "public_data.missing": False}   # a missing table has no load
+    assert db.calls[0] == (cadence.RELATIONS_SQL, [["public_data.census_mesh_1km", ONCE, "public_data.missing"]])
+    assert len(db.calls) == 3                                                                         # nothing read of a table that is not there
+    assert not re.search(r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|GRANT|CREATE)\b", cadence.RELATIONS_SQL)
+    assert "'" + "public_data" not in cadence.RELATIONS_SQL and "= ANY(%s::text[])" in cadence.RELATIONS_SQL
+
+
+def test_the_read_of_a_completed_load_joins_dlts_record_of_completed_loads():
+    pytest.importorskip("psycopg")
+    dlt, plain = repr(cadence.loaded_sql(ONCE, True)), repr(cadence.loaded_sql("public_data.census_mesh_1km", False))
+    assert "_dlt_loads" in dlt and "status = 0" in dlt and "_dlt_load_id" in dlt and "estat_pop_census_2020_mesh500_housing" in dlt
+    assert "_dlt_loads" not in plain and "census_mesh_1km" in plain
+    with pytest.raises(ValueError):
+        cadence.loaded_sql("a.b; DROP TABLE x", True)
+
+
+def test_completed_loads_that_cannot_be_read_raise():
+    with pytest.raises(RuntimeError):
+        cadence.completed_loads([ONCE], db=FakeDb(code=2))
+    with pytest.raises(RuntimeError):
+        cadence.completed_loads([ONCE], db=ProbeDb(f"{ONCE}|t\n", ["3"]))                               # not one boolean
+
+
 def test_the_exit_codes_are_the_ones_the_dags_read():
     assert (cadence.DUE, cadence.NOT_DUE, cadence.CANNOT_JUDGE) == (0, 99, 1)          # 99: pgdt_loaders.SKIPPED, the task's skip_on_exit_code

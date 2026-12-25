@@ -65,14 +65,13 @@ The members are told the address of D1 and that their accounts carried over, and
 "Production on ESI" says so: the three `-prd` checks `pgdt-pub-backup-prd`, `pgdt-keycloak-backup-prd` and `pgdt-check-results-prd`
 exist and each has pinged once.
 
-## The transition backups
+## The Windows site's backups
 
-The WSL timers of the transition backups (`conf/deploy/host_tasks.yaml` `wsl_timers`) keep backing up the stopped Windows site's stores
-and pinging `pgdt-pub-backup-wsl` and `pgdt-offsite-backup-wsl` until #744's retirement of the Windows site. Then (RUNBOOK, "The outside
-dead-man switch (Healthchecks.io)", the free plan's limit, step 2) the Lead disables the two WSL timers, deletes those two checks, runs
-`terraform apply` with `TF_VAR_deferred_checks` unset, copies `offsite-backup-prd.url` into `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`, and
-merges the pull request that deletes `wsl_timers` and `WSL_UNTIL_EXIT` in `orchestration/liveness_ping.py`. `pgdt-offsite-backup-prd`
-then pings once. Until then the Lead reads `pgdt-prd-offsite-backup`'s result (`systemctl --user --failed`). Removing the Windows
+The stopped Windows site's stores have no backup since #744's retirement of the Windows site: its last WSL timers and their checks
+retired (RUNBOOK, "Host tasks"), and the archives they wrote stay on `D:`. Once #468 gives `pgdt-prd` its remote, the Lead runs
+`terraform apply` with `TF_VAR_deferred_checks` unset and copies `offsite-backup-prd.url` into `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`
+(RUNBOOK, "The outside dead-man switch (Healthchecks.io)", the free plan's limit, step 3); `pgdt-offsite-backup-prd` then pings once.
+Until then the Lead reads `pgdt-prd-offsite-backup`'s result (`systemctl --user --failed`). Removing the Windows
 site's volumes is a one-way door and #744's own step, never part of this sheet.
 
 ## Decisions for the project lead

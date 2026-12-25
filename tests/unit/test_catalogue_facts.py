@@ -941,3 +941,70 @@ def test_a_planted_realm_changes_the_session_inventory_and_the_check_names_it(re
     if plant != "disabled":
         assert cf.main(["--check"]) == 1 and "session_inventory.md is not what" in capsys.readouterr().err
 
+
+def _crypto_rows(reg):
+    return [line.strip("| ").split(" | ") for line in cf.crypto_block(reg) if line.startswith("| ") and not line.startswith("| Asset type")]
+
+
+def _crypto_row(reg, use_starts):
+    [row] = [r for r in _crypto_rows(reg) if r[1].startswith(use_starts)]
+    return row
+
+
+def test_the_crypto_inventory_is_what_the_register_the_realm_and_the_code_produce_and_every_used_in_path_exists(reg_fresh):
+    """V11.1.2 (#2144): the page is current, each asset type is a CBOM one, each value is read, and the algorithms appear only in the block."""
+    reg, _ = reg_fresh
+    text = cf.CRYPTO.read_text(encoding="utf-8")
+    assert cf.crypto_text(text, reg) == text, "run dbt/catalogue_facts.py --write"
+    rows, realm = _crypto_rows(reg), _realm()
+    assert len(rows) == len(reg["crypto_inventory"]) and {r[0] for r in rows} <= set(cf.CBOM_TYPES)
+    tokens = ", ".join(cf._module_constant("dt/api/tokens.py:ALGORITHMS"))
+    assert _crypto_row(reg, "the signature of a member's access token")[2] == f"{tokens} (dt/api/tokens.py ALGORITHMS)"
+    [web] = [c for c in realm["clients"] if c["clientId"] == "pgdt-web"]
+    assert _crypto_row(reg, "the sign-in")[2].startswith(f"pkce.code.challenge.method: {web['attributes']['pkce.code.challenge.method']} ")
+    assert _crypto_row(reg, "the realm's demand for TLS")[2] == f"sslRequired: {realm['sslRequired']} (the realm)"
+    assert _crypto_row(reg, "the realm's token signing key")[2] == cf.not_configured("Keycloak") and "org.keycloak.keys.KeyProvider" not in json.dumps(realm)
+    for e in reg["crypto_inventory"]:
+        for p in e["used_in"]:
+            assert (REPO / p).is_file(), p
+    outside = text.split(cf.CRYPTO_BEGIN)[0] + text.split(cf.CRYPTO_END)[1]
+    assert not re.search(r"RS256|S256|sha256", outside, re.I)
+    assert not re.search(r"RS256|S256\b", cf.REGISTER.read_text(encoding="utf-8").split("crypto_inventory:")[1])
+
+
+@pytest.mark.parametrize("plant", ["algorithm", "pkce"])
+def test_a_planted_algorithm_or_realm_changes_the_crypto_inventory_and_the_check_names_it(reg_fresh, tmp_path, monkeypatch, capsys, plant):
+    reg, fresh = reg_fresh
+    if plant == "algorithm":
+        planted = tmp_path / "tokens.py"
+        planted.write_text(re.sub(r"^ALGORITHMS = .*$", 'ALGORITHMS = ["ES256"]', (REPO / "dt/api/tokens.py").read_text(encoding="utf-8"), flags=re.M), encoding="utf-8")
+        entries = [{**e, "setting": {"constant": f"{planted}:ALGORITHMS"}} if e["setting"] == {"constant": "dt/api/tokens.py:ALGORITHMS"} else e
+                   for e in reg["crypto_inventory"]]
+        preg = {**reg, "crypto_inventory": entries}
+        assert _crypto_row(preg, "the signature of a member's access token")[2].startswith("ES256 (")
+    else:
+        realm = _realm()
+        for c in realm["clients"]:
+            c.get("attributes", {}).pop("pkce.code.challenge.method", None)
+        planted = tmp_path / "realm-pgdt.json"
+        planted.write_text(json.dumps(realm), encoding="utf-8")
+        preg = {**reg, "identity_provider": {**reg["identity_provider"], "realm": str(planted)}}
+        assert _crypto_row(preg, "the sign-in")[2] == cf.not_configured("Keycloak")
+    monkeypatch.setattr(cf, "load", lambda: (preg, fresh))
+    assert cf.main(["--check"]) == 1 and "crypto_inventory.md is not what" in capsys.readouterr().err
+
+
+CRYPTO_CALL = re.compile(r"\b(hashlib|secrets|hmac|jwt)\.|\buuid\.uuid4\b|\bcrypto\.(getRandomValues|subtle)\b")
+
+
+def test_every_file_of_the_api_and_the_web_page_that_uses_cryptography_is_in_the_crypto_inventory(reg_fresh):
+    """Discovery (#2144): a call of hashlib, secrets, hmac, jwt, uuid.uuid4 or Web Crypto in a non-test file of dt/api or web/src is named in a row's used_in."""
+    reg, _ = reg_fresh
+    listed = {p for e in reg["crypto_inventory"] for p in e["used_in"]}
+    found = {p.relative_to(REPO).as_posix() for root in ("dt/api", "web/src") for p in (REPO / root).rglob("*")
+             if p.suffix in (".py", ".ts", ".tsx") and not (p.name.startswith("test_") or ".test." in p.name or {"__tests__", "tests", "test"} & set(p.parts))
+             and CRYPTO_CALL.search(p.read_text(encoding="utf-8"))}
+    assert found and sorted(found - listed) == []
+    with pytest.raises(ValueError, match="is not called in"):
+        cf._crypto_fact({"calls": "hmac.new"}, {}, ["dt/api/app.py"])
+

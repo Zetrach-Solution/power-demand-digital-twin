@@ -59,6 +59,14 @@ jobs:
       - name: the Python environment from the lock file, the repository installed
         uses: ./.github/actions/setup-pgdt  # zizmor: ignore[self-repository] the job checks out the workflow's own commit, so ./ names the same action
 
+      # The 256 glyph files are pinned by the manifest's commit, so a warm run fetches nothing from GitHub, whose raw host rate-limits the cold fetch (429, 503).
+      # A hit is still verified: the web build checks every file against the manifest's blob hash, PGDT_GLYPHS=offline (Dockerfile.web).
+      - name: the glyph folder from the cache, keyed on the glyph manifest
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0  # zizmor: ignore[cache-poisoning] a poisoned entry cannot be published: every file is checked against the committed manifest's hash
+        with:
+          path: ${{ runner.temp }}/glyphs
+          key: glyphs-${{ hashFiles('web/scripts/glyphs.manifest.json') }}
+
       - name: the build inputs beyond the checkout (the dataset definitions and the glyph folder)
         id: inputs
         run: .venv/bin/python conf/deploy/image_digests.py prepare --glyphs "$RUNNER_TEMP/glyphs" --github-output "$GITHUB_OUTPUT"

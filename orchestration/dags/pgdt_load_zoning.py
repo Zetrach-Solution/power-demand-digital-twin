@@ -4,7 +4,7 @@ aggregate public_data.ksj_zoning_mesh500 built after the load (#1222).
 Loader: dt/ingest/ksj_zoning.py, its callable main with --load, and ALLOW_DB_WRITE=1 on its command alone; it takes the database lock itself,
 replaces each table whole and rebuilds the aggregate in one statement batch. It reads only the files pinned in data/MANIFEST.yaml; fetching them
 (--fetch) and saving the data list are the operator's steps before. The tables' cadence is `irregular` (migrate_202612161800): a new A55 edition
-is new files to pin, so only a manual run loads.
+is new files to pin, so the clock loads while a table has no completed load.
 
 The family, its loader and its tables are declared in orchestration/pgdt_loaders.py, whose docstring says how every loader DAG runs: daily at
 15:00 Tokyo time, `due` (the cadence of metadata.table_catalog, through dt/ingest/cadence.py; a manual run always loads), then the

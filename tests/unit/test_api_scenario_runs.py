@@ -1529,6 +1529,93 @@ def test_the_hourly_export_route_declares_the_series_grain_its_reads_and_the_org
     assert "organisation" not in sql and "%s" in sql and "'" not in sql                 # row-level security is the only organisation filter
 
 
+# ---- two runs' hours as one file: GET .../hourly/export?compare= (#2168) -----------------------------------------------------------------------
+@pytest.fixture
+def hourly_compared(hourly_exported):
+    """`hourly_exported` with SECOND, another succeeded run of ORG on DONE's base case, 2000 kW at A/1 alone, its PV curtailed in hour 0."""
+    runs = hourly_exported.runs
+    runs.rows[SECOND] = runs.rows[DONE] | {"run_id": uuid.UUID(SECOND), "spec_hash": "h6"}
+    runs.specs[SECOND] = runs.specs[DONE] | {"modifications": [EXPORT_SPEC["modifications"][0] | {"size_kw": 2000.0}]}
+    runs.hourly_rows[SECOND] = {"A/1": [{"hour": h, "net_flow_kw": 2000.0 + 2 * h, "pv_curtailed_kw": 1.0 if h == 0 else 0.0} for h in range(8760)]}
+    return hourly_exported
+
+
+def test_two_runs_hours_are_one_long_file_in_register_order_and_the_difference_is_the_second_change_less_the_first(hourly_compared, audit):
+    status, headers, body = hourly_compared(query=f"compare={SECOND}&lang=en")
+    assert status == 200 and headers[b"content-type"] == b"text/csv; charset=utf-8"
+    assert headers[b"content-disposition"] == b'attachment; filename="pddt_whatif_hourly_compare_A_1_2026-10-22_h3_h6.csv"'
+    notes, rows = hourly_file(body)
+    assert notes == ["# What-if screening result, data as of 2026-10-22.",
+                     "# First run h3.", "# Project as entered: Added load at A/1, 5000 kW.", "# Connection: Firm",
+                     "# Second run h6.", "# Project as entered: Added load at A/1, 2000 kW.", "# Connection: Firm", *assumed(PUBLISHED_WEATHER_YEAR),
+                     "# A screening result on an estimate.", "# Net flow is demand less PV.", "# The curtailed columns: what curtailment takes, in kW.",
+                     "# Estimates by this project.", "# For the member's own use."]
+    assert rows[0] == ["station_key", "hour_jst", "net_flow_without_project_kw", "net_flow_with_first_run_kw", "net_flow_with_second_run_kw",
+                       "net_flow_change_first_run_kw", "net_flow_change_second_run_kw", "net_flow_difference_kw", "pv_curtailed_first_run_kw",
+                       "pv_curtailed_second_run_kw", "load_curtailed_first_run_kw", "load_curtailed_second_run_kw"]
+    assert len(rows) == 1 + 3 * 8760 and [r[0] for r in rows[1::8760]] == ["B/1", "A/1", "Z/9"]  # every station either run holds, register order
+    b1, a1 = rows[1:8761], rows[8761:17521]
+    assert a1[0] == ["A/1", "2024-04-01T00:00:00+09:00", "1500", "6500", "3500", "5000", "2000", "-3000", "", "1", "", ""]
+    assert a1[5][2:5] == ["", "", ""] and a1[5][5:8] == ["5005", "2010", "-2995"]       # no served value: the changes and difference stay
+    assert all(float(r[7]) == float(r[6]) - float(r[5]) for r in a1)                    # the difference in every hour
+    assert b1[0][5:8] == ["5000", "", ""] and b1[3][5:] == [""] * 7                     # a run lacks the station or the hour: empty, never zero
+    [line] = audit()
+    assert line["grain"] == "station_hourly" and line["allowed"] and line["actor"] == "u1"
+    assert line["what"] == (f"scenario hourly comparison export csv: organisation {ORG}, specs h3 and h6, {3 * 8760} rows, "
+                            f"sha256 {hashlib.sha256(body).hexdigest()}")
+
+
+def test_the_hourly_file_without_compare_is_byte_identical_whether_or_not_a_second_run_exists(hourly_compared):
+    _, named, body = hourly_compared()
+    del hourly_compared.runs.rows[SECOND]
+    _, alone, same = hourly_compared()
+    assert same == body and alone[b"content-disposition"] == named[b"content-disposition"]
+    assert tuple(hourly_file(body)[1][0]) == scenario_export.HOURLY_COLUMNS
+
+
+def test_two_runs_off_the_served_build_have_no_without_or_with_and_the_header_says_so(hourly_compared, audit):
+    hourly_compared.runs.rows[SECOND]["base_build"] = "r0"                              # the second run screened on an earlier build
+    status, _, body = hourly_compared(query=f"compare={SECOND}")
+    notes, rows = hourly_file(body)
+    assert status == 200 and "# Screened on an earlier estimate: no year without or with the project." in notes
+    assert all(r[2] == r[3] == r[4] == "" for r in rows[1:]) and rows[8761][5:8] == ["5000", "2000", "-3000"]
+    assert not any("pub.station_series" in sql for _, sql in hourly_compared.db.calls) and len(audit()) == 1
+
+
+def test_the_hourly_comparison_answers_the_one_404_409_not_ready_404_not_served_and_409_different_base_case_and_records_nothing(hourly_compared, audit):
+    answers = [hourly_compared(query=f"compare={r}")[::2] for r in (THEIRS_DONE, UNKNOWN)] + [hourly_compared(UNKNOWN, query=f"compare={SECOND}")[::2]]
+    assert {a[0] for a in answers} == {404} and len(set(answers)) == 1 and json.loads(answers[0][1]) == scenarios.NOT_FOUND
+    status, _, body = hourly_compared(query=f"compare={MINE}")                          # MINE is running
+    assert status == 409 and json.loads(body) == {**NOT_READY_BODY, "status": "running"}
+    hourly_compared.runs.hourly_rows[SECOND] = {}
+    status, _, body = hourly_compared(query=f"compare={SECOND}")
+    assert status == 404 and json.loads(body) == scenarios.NOT_SERVED
+    hourly_compared.runs.hourly_rows[SECOND] = {"A/1": HOURLY_ROWS}
+    hourly_compared.runs.specs[SECOND] = hourly_compared.runs.specs[SECOND] | {"base_case": SERVED_BASE | {"alias": "challenger"}}
+    status, _, body = hourly_compared(query=f"compare={SECOND}")
+    assert status == 409 and json.loads(body) == scenarios.DIFFERENT_BASE_CASE
+    assert audit() == []
+
+
+@pytest.mark.parametrize("query", [f"compare={SECOND}&compare={SECOND}", "compare=not-a-uuid", "compare=", f"compare={SECOND}&format=csv"])
+def test_a_repeated_malformed_or_extra_compare_is_the_fixed_400_and_the_store_is_never_asked(hourly_compared, audit, query):
+    status, _, body = hourly_compared(query=query)
+    assert status == 400 and hourly_compared.runs.calls == [] and json.loads(body)["code"] == "bad-request" and audit() == []
+
+
+def test_the_route_check_passes_compare_and_leaves_its_name_and_form_to_the_contract():
+    # the ParameterValidator holds compare's name, repeat and UUID form; the route's own check refuses only a lang outside en|ja (#2176)
+    assert not scenario_export.hourly_request_problem({"compare": SECOND})
+    assert not scenario_export.hourly_request_problem({"compare": SECOND, "lang": "ja"})
+    assert scenario_export.hourly_request_problem({"compare": SECOND, "lang": "fr"})
+
+
+def test_the_longest_station_id_still_names_the_hourly_comparison_by_the_one_attachment_rule():
+    spec = {"modifications": [{"station_id": "A" * 31 + "/" + "B" * 32}]}
+    name = scenario_export.file_name(spec, "2026-10-22", "a" * 64, "csv", stem="whatif_hourly_compare", second="b" * 64)
+    assert api.DOWNLOAD_NAME.fullmatch(name)
+
+
 @pytest.mark.parametrize("case", ASSUMPTION_CASES, ids=[c["name"] for c in ASSUMPTION_CASES])
 def test_the_assumption_lines_are_the_panels_on_the_shared_vectors(case):
     base = None if case["weather_year"] is None else {"model_name": "m", "alias": "champion", "weather_year": case["weather_year"]}

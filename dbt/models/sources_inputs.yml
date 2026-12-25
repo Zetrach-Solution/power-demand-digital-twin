@@ -562,6 +562,43 @@ sources:
         config:
           meta: {catalogue_only: true, sensitivity: "internal", usage: null, owner: "PI", update_freq: "as needed", source: "utilities' KML / National Land Numerical Information"}
         description: "The actual routes of transmission lines, as LineStrings by voltage: the spatial geometry layer of grid_topology, for drawing maps and for spatial analysis."
+      - name: uncertainty_band
+        config:
+          meta: {catalogue_only: true, sensitivity: "internal", usage: null, owner: "platform", update_freq: null, source: "not recorded",
+                 notes: "Calibrated on 2026-07-18 on TEPCO's measured flow (the calibration area) and frozen: no generator, pinned by dt/validate/uncertainty_band.py."}
+        description: "Empirical prediction-interval ratios (P10, P50 and P90 of truth over estimate) by tier and daypart, for TEPCO alone; read by the view estimated_demand_fy2024_ub."
+        columns:
+          - {name: utility, data_type: text, description: "The utility area."}
+          - {name: tier, data_type: text, description: "The estimate's tier, joined to the estimate's src."}
+          - {name: daypart, data_type: text, description: "Day (07:00 to 18:59) or night."}
+          - {name: q10, data_type: real, description: "The 10th percentile of truth over estimate."}
+          - {name: q50, data_type: real, description: "The median of truth over estimate."}
+          - {name: q90, data_type: real, description: "The 90th percentile of truth over estimate."}
+          - {name: method, data_type: text, description: "How the ratios were calibrated."}
+          - {name: calibrated_at, data_type: timestamp with time zone, description: "When the ratios were calibrated."}
+      - name: estimated_demand_fy2024_ub
+        config:
+          meta: {catalogue_only: true, sensitivity: "internal", usage: null, owner: "platform", update_freq: null, source: "not recorded",
+                 notes: "No migration of the repository creates the view; migrate_024 makes it read only."}
+        description: "A view of the FY2024 estimate with its uncertainty band: each hour's net flow times the uncertainty_band ratios of its tier and daypart, null outside TEPCO."
+      - name: v5r_monthly_factor
+        config:
+          meta: {catalogue_only: true, sensitivity: "internal", usage: null, owner: "platform", update_freq: null, source: "dt/foundation/build_v5r_reconciled.py",
+                 notes: "Built from examiner statistics by build_v5r_reconciled.py, so no validation claim rests on it (the comment of the view estimated_demand_fy2024_v5r)."}
+        description: "The monthly reconciliation factor of each utility area, one row per area and month; the view estimated_demand_fy2024_v5r multiplies the estimate by it."
+        columns:
+          - {name: utility, data_type: text, description: "The utility area."}
+          - {name: ym, data_type: text, description: "The month, as YYYY-MM."}
+          - {name: factor, data_type: double precision, description: "The factor applied to the month's net flow."}
+          - {name: run_id, data_type: text, description: "The reconciled run, in estimation_run."}
+          - {name: alpha, data_type: double precision, description: "The meter-calendar coefficient of the reconciliation."}
+          - {name: beta, data_type: double precision, description: "The level coefficient of the reconciliation."}
+          - {name: computed_at, data_type: timestamp with time zone, description: "When the row was written."}
+      - name: gpn_state
+        config:
+          meta: {catalogue_only: true, sensitivity: "internal", usage: null, owner: "platform", update_freq: null, source: "not recorded",
+                 notes: "Nothing in the repository reads or writes it; its table comment names a script the repository does not hold. A decommissioning candidate for the project lead."}
+        description: "Estimated gross demand, PV and net flow of each distribution substation over a representative week, separated by one run of a script the repository does not hold."
   - name: canonical_checks
     schema: canonical
     description: "Read only. dbt never writes this schema. Three relations of canonical that only dbt tests read, not catalogue entries: what the checks of the decision layer moved from governance/check_contracts.py count and compare. Two are views a migration made so that dbt_runner reads the columns those tests need and nothing more of the table behind them."

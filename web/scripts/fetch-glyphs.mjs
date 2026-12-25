@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { makeFetchRetrying } from "./fetchRetrying.mjs";
 
 const manifest = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), "glyphs.manifest.json"), "utf8"),
@@ -27,6 +28,9 @@ if (!process.env.VITE_PLACE_NAMES_URL && !process.env.VITE_BASEMAP_PMTILES_URL) 
   process.exit(0);
 }
 const blobSha = (buf) => createHash("sha1").update(`blob ${buf.length}\0`).update(buf).digest("hex");
+// GitHub's raw host answers a burst of 256 requests with 429 or 5xx, most of all when several builds of main start together with a cold cache (#2167):
+// those and network errors are retried (fetchRetrying.mjs), 8 attempts a file and at most 10 minutes of waiting in all; then the last answer stands.
+const fetchRetrying = makeFetchRetrying(8, 600_000);
 const files = Object.entries(manifest.files);
 if (files.length !== 256) throw new Error(`fetch-glyphs: the manifest lists ${files.length} files, expected 256`);
 mkdirSync(OUT, { recursive: true });
@@ -42,7 +46,7 @@ for (const [name, sha] of files) {
       throw new Error(
         `fetch-glyphs: ${name} is not in public/glyphs/${FONT} and PGDT_GLYPHS=offline forbids fetching it`,
       );
-    const res = await fetch(`https://raw.githubusercontent.com/${REPO}/${COMMIT}/glyphs/${FONT}/${name}`);
+    const res = await fetchRetrying(`https://raw.githubusercontent.com/${REPO}/${COMMIT}/glyphs/${FONT}/${name}`);
     if (!res.ok) throw new Error(`fetch-glyphs: ${name}: ${res.status}`);
     buf = Buffer.from(await res.arrayBuffer());
     fetched++;

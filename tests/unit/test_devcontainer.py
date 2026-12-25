@@ -16,7 +16,8 @@ DC = REPO / ".devcontainer"
 ALLOWLIST = (DC / "egress-allowlist.sh").read_text(encoding="utf-8")
 DOCKERFILE = (DC / "Dockerfile").read_text(encoding="utf-8")
 
-AGREED_NAMES = ["api.anthropic.com", "pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]   # the egress allowlist; change it with the script
+AGREED_NAMES = ["api.anthropic.com", "pypi.org", "files.pythonhosted.org", "registry.npmjs.org",    # the egress allowlist; change it with the script
+                "hub.getdbt.com", "codeload.github.com"]                                       # dbt Hub's index and the tarballs it points to
 AGREED_GITHUB_KEYS = ["web", "api", "git"]
 AGREED_RUNNER_DOMAINS = "actions_inbound.full_domains"             # api.github.com/meta .domains.<this>: the runner image's names only
 RUNNER_PROFILE = "/etc/pgdt/egress-profile"
@@ -26,7 +27,7 @@ META_COPY = "/etc/pgdt/github-meta.json"                           # the scaler'
 def _array(name):
     m = re.search(rf"^{name}=\((.*?)\)", ALLOWLIST, re.S | re.M)
     assert m, f"{name}=( ... ) is not in egress-allowlist.sh"
-    return m.group(1).split()
+    return [w for ln in m.group(1).splitlines() for w in ln.split("#", 1)[0].split()]                # a name's comment is not a name
 
 
 def test_devcontainer_json_is_plain_json_with_the_allowlist_caps_ipv6_off_and_the_start_order():
@@ -53,6 +54,7 @@ def test_the_allowlist_is_exactly_the_agreed_names_and_github_keys_with_no_wildc
     names, keys = _array("ALLOWED_NAMES"), _array("GITHUB_META_KEYS")
     assert names == AGREED_NAMES and keys == AGREED_GITHUB_KEYS
     assert all(re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", n) for n in names), names                          # no *, no ?, no bare suffix
+    assert ")" not in re.search(r"^ALLOWED_NAMES=\((.*?)\n\)", ALLOWLIST, re.S | re.M).group(1)               # a comment cannot end the array early
     assert ALLOWLIST.count("ALLOWED_NAMES=(") == 1 and "ALLOWED_PROBE=api.anthropic.com" in ALLOWLIST
     assert "DENIED_PROBE=example.com" in ALLOWLIST and "example.com" not in names
 
