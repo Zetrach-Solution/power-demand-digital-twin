@@ -1,5 +1,6 @@
 """The write routes accept only the media type their contract declares (ASVS 5.0 V3.5.2, V2.2.1, V16.3.3; #2057): a scenario submit or rename sent
-without `application/json` is refused 415 before a byte of its body is read, and the back-channel logout keeps its 400. No database, no container.
+without `application/json` is refused 415 before a byte of its body is read, and the back-channel logout keeps its 400. The cancel takes no body,
+so it has no media type (#2189). No database, no container.
 """
 
 import asyncio
@@ -96,4 +97,6 @@ def test_each_write_route_media_type_is_the_one_its_contract_declares():
     spec = api.contract()
     declared = {(m, p): list(spec["paths"][p][m.lower()]["requestBody"]["content"]) for m, p in api.WRITE_MEDIA_TYPES}
     assert {k: [v] for k, v in api.WRITE_MEDIA_TYPES.items()} == declared
-    assert set(api.WRITE_MEDIA_TYPES) == api.WRITE_ROUTES
+    bodiless = {(m, p) for m, p in api.WRITE_ROUTES if "requestBody" not in spec["paths"][p][m.lower()]}
+    assert bodiless == {("POST", "/v1/scenarios/runs/{run_id}:cancel")}   # the cancel takes no body (#2189)
+    assert set(api.WRITE_MEDIA_TYPES) == api.WRITE_ROUTES - bodiless
