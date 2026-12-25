@@ -298,9 +298,7 @@ def expire_snapshots(catalog: Catalog, now: datetime) -> dict[str, int]:
         max_age = int(settings[TableProperties.MAX_SNAPSHOT_AGE_MS])
         keep_n = int(settings[TableProperties.MIN_SNAPSHOTS_TO_KEEP])
         snapshots = table.snapshots()
-        keep = (
-            {s.snapshot_id for s in snapshots[len(snapshots) - keep_n :]} if keep_n > 0 else set()
-        )
+        keep = {s.snapshot_id for s in snapshots[max(0, len(snapshots) - keep_n) :]}
         keep |= {ref.snapshot_id for ref in table.metadata.refs.values()}
         if identifier == KPI_TABLE and named:
             keep.add(int(named))

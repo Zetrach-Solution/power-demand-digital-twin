@@ -320,6 +320,14 @@ def test_expiry_keeps_the_newest_to_keep_a_tagged_snapshot_and_the_named_kpi_sna
     assert set(lake.expire_snapshots(catalog, later).values()) == {0}                           # a second expiry expires nothing
 
 
+def test_expiry_keeps_every_snapshot_when_min_snapshots_to_keep_exceeds_their_count(catalog: SqlCatalog):
+    _three_runs(catalog)
+    with catalog.load_table(lake.VERSION_TABLE).transaction() as tx:
+        tx.set_properties({"history.expire.min-snapshots-to-keep": "5"})                          # 3 snapshots, 5 to keep
+    expired = lake.expire_snapshots(catalog, datetime.now(UTC) + timedelta(days=6))
+    assert expired[".".join(lake.VERSION_TABLE)] == 0 and len(catalog.load_table(lake.VERSION_TABLE).snapshots()) == 3
+
+
 # A 2,500-station area screening's write (#2113), run in a fresh interpreter so its peak resident memory is its own and not an earlier test's on
 # the same xdist worker. The stations' deltas are distinct arrays, as run_area's are: about 1.3 GB of the peak is the input itself.
 _AREA_WRITE = """
