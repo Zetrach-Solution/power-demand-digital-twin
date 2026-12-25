@@ -5,3 +5,6 @@ Description=PGDT restic repository check, Sunday 05:00 Tokyo time
 OnCalendar=Sun *-*-* 05:00:00 Asia/Tokyo
 Persistent=true
 AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

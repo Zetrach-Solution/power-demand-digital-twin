@@ -32,7 +32,7 @@ tool, not by this repository's code.
    (MAX_AGE, 26 hours); `db/pub/restore_drill.py --restic <kind>` restores into a labelled throwaway with no network and counts every
    table on both sides.
 8. **The pilot** is Airflow's metadata database on `pgdt-svc`: the unit `pgdt-airflow-db-restic` daily at 03:45, after the 7-Zip run of
-   03:15, and `pgdt-restic-check`. Both are written disabled; the Lead enables them after the first run by hand.
+   03:15, and `pgdt-restic-check`. The deploy enables every restic backup and check timer by its `[Install]` (#1992); the drill stays disabled.
 
 ### What retires when
 
@@ -54,5 +54,8 @@ them, with the tool's own retention and a scheduled check and restore, is common
   loss of the host. The off-site copy (E24) and key escrow (E19) are not here.
 - During the pilot the Airflow metadata database is backed up twice each night, by 7-Zip at 03:15 and by restic at 03:45. The 7-Zip
   archive stays the backup of record and the off-site feed until it retires.
-- The two units ping no Healthchecks check (the free plan's 20 are in use); a failed run leaves its unit failed, and
-  `check_backup_fresh.py --restic airflow` reports a stale or missing snapshot.
+- The restic units ping nothing; each account's judge `*-restic-fresh` pings one Healthchecks check (`pgdt-restic-svc`, `pgdt-restic-prd`) and fails on a stale or missing snapshot or a failed restic unit (#1992).
+  resticprofile's own `send-after` / `send-after-fail` hooks, each judged by its check's Healthchecks timeout, were not used. They need
+  one check per unit, six where the judges use two, out of the free plan's 20. A URL shared by an account's three units would mask a
+  failure, since a later success ping marks the check up again. The judge also reads the outcome, the repository's snapshots, as
+  `pgdt-warehouse-pitr-check` does for pgBackRest.

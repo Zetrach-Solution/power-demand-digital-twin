@@ -1,0 +1,16 @@
+[Unit]
+Description=PGDT restic backups of pgdt-svc: the freshness of each kind's snapshots, then no failed restic backup or check
+After=pgdt-airflow-db-restic.service pgdt-lineage-restic.service pgdt-restic-check.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pgdt/repo
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStartPre=-%h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py restic-svc start
+ExecStart=%h/pgdt/repo/.venv/bin/python governance/check_backup_fresh.py --restic airflow
+ExecStart=%h/pgdt/repo/.venv/bin/python governance/check_backup_fresh.py --restic lineage
+ExecStart=/bin/sh -c '! systemctl --user is-failed --quiet pgdt-airflow-db-restic.service pgdt-lineage-restic.service pgdt-restic-check.service'
+ExecStopPost=/bin/sh -c 'if [ "$SERVICE_RESULT" = success ]; then %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py restic-svc; else %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py restic-svc fail; fi; exit 0'
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=15min
