@@ -5,7 +5,7 @@
 -- joins the list below or a superuser-owned object turns up in one (#1608): a re-run moves only what a superuser still owns and grants reads only for
 -- the views it moves. The route is dt/db's logged superuser one (DT_DB_SUPERUSER=1, logged to logs/db_superuser.jsonl), as ONE transaction:
 -- psql -1 -v ON_ERROR_STOP=1 -f db/flyway/handover_warehouse.sql (RUNBOOK.md, "Re-apply the handover"). A failed assertion then changes nothing. The file refuses to run outside a transaction block, as a role that is not a superuser, and on any server
--- but the warehouse of record (system_identifier 7715257019992313899). It is not a migration: Flyway never reads db/flyway/.
+-- but the warehouse of record (system_identifier 7715257019992313899). It is not a migration: Flyway never reads this file.
 --
 -- The schemas it hands over: every schema a migration from 060 on creates objects in, read from the files.
 --   canonical    063, 064, 070, 071 (the views over dbt_prod), 065 (canonical.v_demand_values, canonical.v_estimation_run_published), 066 (mesh_city_map)

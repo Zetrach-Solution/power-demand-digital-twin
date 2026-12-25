@@ -1,6 +1,12 @@
 """The one entry point to Flyway for the warehouse and for pgdt_pub: the CI job's and the operator's.
 
-    PYTHONPATH=db/flyway python -c "import sys, migrate; sys.exit(migrate.main(sys.argv[1:]))" --target warehouse|pub [--release] info|validate|migrate|baseline
+    PYTHONPATH=db/flyway python -c "import sys, migrate; sys.exit(migrate.main(sys.argv[1:]))" --target privileged|warehouse|pub [--release] info|validate|migrate|baseline
+
+`--target privileged` is the warehouse's privileged lane (#2192): the grants of db/flyway/privileged/ that only an administrative login can make,
+with db/flyway/privileged.toml and its own history (metadata.flyway_schema_history_privileged). The release runs it before the warehouse's own
+lane. Its connection is the DSN in the environment variable PGDT_DB_ADMIN_DSN itself, never a file or the host env file: the deploy job maps it
+from the `production` environment's secret of that name. Without it the lane stops, naming the variable; it is never skipped. Its password, if
+the DSN carries one, reaches Flyway as FLYWAY_PASSWORD, never on the command line. The same refusal of any server but the warehouse of record.
 
 `--release` is the release step's call (governance/host_tasks.py migrate): it adds release_flags(command), which admits pending migrations to
 `validate` and changes no other command. An operator's own `validate`, without it, still reports pending migrations as errors.
@@ -16,8 +22,9 @@ above calls `main`, as the CI job of decision 0064's slice 4 does.
 What it does, in this order, and what stops it before Flyway starts:
   1. reads the connection from the DSN file the host setting names (PGDT_MIGRATOR_DSN_FILE for the warehouse, PGDT_PUB_MIGRATOR_DSN_FILE for pub),
      through dt/db's one reader of a DSN file (client.read_only_dsn), which refuses a DSN that carries a password: the password is in the pgpass file;
-  2. refuses the wrong server: the warehouse must be the warehouse of record (its system_identifier, read through dt/db on that DSN, is the pin
-     below), the publication database must be named pgdt_pub;
+     the privileged lane reads the DSN in PGDT_DB_ADMIN_DSN instead (admin_dsn);
+  2. refuses the wrong server: the warehouse and its privileged lane must be the warehouse of record (its system_identifier, read through dt/db on
+     that DSN, is the pin below), the publication database must be named pgdt_pub;
   3. copies the target's files whose version is above the baseline into a fresh temporary folder, with the script configuration file beside a file
      that has one, so Flyway reads no other file under db/ (db/pub, db/rollback and db/rehearsal are never scanned);
   4. runs the `flyway` executable on PATH with -configFiles and that location, never through a shell, and prints its output.
@@ -79,7 +86,16 @@ TARGETS = {
         "config": HERE / "pub.toml",
         "setting": "PGDT_PUB_MIGRATOR_DSN_FILE",
     },
+    # the privileged lane: its setting is the DSN itself, in the environment alone (admin_dsn)
+    "privileged": {
+        "folder": HERE / "privileged",
+        "pattern": re.compile(rf"^migrate_{VERSION}_.+\.sql$"),
+        "config": HERE / "privileged.toml",
+        "setting": "PGDT_DB_ADMIN_DSN",
+    },
 }
+PRIVILEGED = "privileged"
+ADMIN_DSN = TARGETS[PRIVILEGED]["setting"]
 
 
 def baseline_of(config: pathlib.Path) -> int:
@@ -112,25 +128,48 @@ def stage(target: str, into: pathlib.Path) -> list[pathlib.Path]:
 
 def setting_value(target: str) -> str | None:
     """The target's DSN-file setting: the environment's, else the host env file's (dt.paths.setting), which is then put in this process's
-    environment for dt/db's reader; None when neither has a value."""
+    environment for dt/db's reader; None when neither has a value. The privileged lane's DSN is the environment's alone, never the host env file's."""
     from dt import paths
 
     setting = TARGETS[target]["setting"]
+    if target == PRIVILEGED:
+        return (os.environ.get(setting) or "").strip() or None
     value = (os.environ.get(setting) or "").strip() or paths.setting(setting, required=False)
     if value:
         os.environ[setting] = value
     return value or None
 
 
-def connection(target: str, read_only: bool = False) -> tuple[str, str]:
-    """(JDBC URL, user) from the target's DSN file, after the refusals. Stops the process when the setting or the file is wrong, or when the server
-    is not the right one for the target. Nothing but the DSN's own connection is opened. `read_only` adds READ_ONLY_OPTIONS to the URL."""
+def admin_dsn() -> str:
+    """The privileged lane's DSN, from PGDT_DB_ADMIN_DSN in the environment; stops the process, naming the variable, when it has no value."""
+    dsn = setting_value(PRIVILEGED)
+    if not dsn:
+        sys.exit(f"[FATAL] {ADMIN_DSN} is not set: the privileged lane runs as the administrative login whose DSN the deploy job maps from the "
+                 f"production environment's secret {ADMIN_DSN} (RUNBOOK.md, \"Migrations through Flyway\"). Refusing; the lane is never skipped.")
+    return dsn
+
+
+def dsn_parts(dsn: str, setting: str) -> dict:
+    """The DSN's fields; stops the process when it is not a libpq connection string, without echoing it (it may carry a password)."""
     from psycopg.conninfo import conninfo_to_dict
 
+    try:
+        return conninfo_to_dict(dsn)
+    except Exception:
+        sys.exit(f"[FATAL] the DSN {setting} names is not a libpq connection string. Refusing.")
+
+
+def connection(target: str, read_only: bool = False) -> tuple[str, str]:
+    """(JDBC URL, user) from the target's DSN file (the privileged lane: admin_dsn), after the refusals. Stops the process when the setting or the
+    file is wrong, or when the server is not the right one for the target. Nothing but the DSN's own connection is opened. `read_only` adds
+    READ_ONLY_OPTIONS to the URL."""
     setting = TARGETS[target]["setting"]
-    setting_value(target)
-    dsn = client.read_only_dsn(setting, MIGRATOR_ROLE)
-    parts = conninfo_to_dict(dsn)
+    if target == PRIVILEGED:
+        dsn = admin_dsn()
+    else:
+        setting_value(target)
+        dsn = client.read_only_dsn(setting, MIGRATOR_ROLE)
+    parts = dsn_parts(dsn, setting)
     dbname = parts.get("dbname") or ""
     if not dbname:
         sys.exit(f"[FATAL] the DSN {setting} names has no dbname. Refusing.")
@@ -146,7 +185,7 @@ def connection(target: str, read_only: bool = False) -> tuple[str, str]:
         sys.exit(f"[FATAL] the DSN {setting} names has no user. Refusing.")
     if target == "pub" and dbname != PUB_DATABASE:
         sys.exit(f"[FATAL] the DSN {setting} names is for the database {dbname!r}, not {PUB_DATABASE}. Refusing.")
-    if target == "warehouse":
+    if target in ("warehouse", PRIVILEGED):
         _require_warehouse_of_record(dsn, setting)
     jdbc_host = f"[{host}]" if ":" in host else host
     url = f"jdbc:postgresql://{jdbc_host}:{port}/{dbname}"
@@ -178,6 +217,16 @@ def _require_warehouse_of_record(dsn: str, setting: str) -> None:
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+
+
+def flyway_env(target: str) -> dict[str, str]:
+    """The environment of the Flyway process: this process's, less the privileged lane's DSN, and for that lane alone the DSN's password, if it
+    carries one, as FLYWAY_PASSWORD (Flyway's own variable), so that no password is on the command line. The other targets' password is the
+    pgpass file's."""
+    env = {k: v for k, v in os.environ.items() if k != ADMIN_DSN}
+    if target == PRIVILEGED and (password := dsn_parts(admin_dsn(), ADMIN_DSN).get("password")):
+        env["FLYWAY_PASSWORD"] = password
+    return env
 
 
 def release_flags(command: str) -> tuple[str, ...]:
@@ -265,8 +314,8 @@ def main(argv: list[str] | None = None) -> int:
         stage(args.target, location)
         line = flyway_argv(args.target, args.command, location, url, user, release=args.release, report=args.report)
         if send is None:
-            return subprocess.run(line, check=False).returncode
-        ran = subprocess.run(line, check=False, capture_output=True, text=True)
+            return subprocess.run(line, check=False, env=flyway_env(args.target)).returncode
+        ran = subprocess.run(line, check=False, capture_output=True, text=True, env=flyway_env(args.target))
     if ran.returncode != 0:
         print(f"flyway info of {args.target} exited {ran.returncode}:\n{ran.stdout}{ran.stderr}", file=sys.stderr)
         return 1

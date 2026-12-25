@@ -1694,7 +1694,8 @@ class _Lock:
         self.calls.append(("release", token))
 
 
-@pytest.mark.parametrize("fail_at", [None, "validate", "migrate", "info"])
+@pytest.mark.parametrize("fail_at", [None, ("privileged", "validate"), ("privileged", "info"), ("warehouse", "validate"),
+                                     ("warehouse", "migrate"), ("warehouse", "info")])
 def test_migrate_runs_validate_migrate_info_under_the_lock_and_stops_at_the_first_failure(monkeypatch, fail_at):
     monkeypatch.setenv("DT_DB_ROLE", "pgdt_ci_ro")
     monkeypatch.delenv("DT_DSN", raising=False)
@@ -1702,19 +1703,30 @@ def test_migrate_runs_validate_migrate_info_under_the_lock_and_stops_at_the_firs
     lock, ran, said = _Lock(), [], []
 
     def run(argv, env):
-        ran.append(argv[-1])
+        ran.append((argv[argv.index("--target") + 1], argv[-1]))
         assert env["PGDT_MIGRATOR_DSN_FILE"] == "/k/dsn" and "DT_DSN" not in env
         assert [c[0] for c in lock.calls] == ["acquire"]                               # every step inside the lock
-        return 1 if argv[-1] == fail_at else 0
+        return 1 if ran[-1] == fail_at else 0
 
     rc = ht.run_migration(dsn, "/k/dsn", lock, run=run, say=said.append)
-    steps = ["validate", "migrate", "info"]
+    # #2192: the privileged lane's three steps, then the warehouse's own three, in one lock
+    steps = [(lane, s) for lane in ("privileged", "warehouse") for s in ("validate", "migrate", "info")]
     assert ran == (steps if fail_at is None else steps[:steps.index(fail_at) + 1])
     assert rc == (0 if fail_at is None else 1)
     assert lock.calls[0] == ("acquire", dsn, None) and lock.calls[-1] == ("release", "token")   # the advisory lock on that database
     assert ht.os.environ["DT_DB_ROLE"] == "pgdt_ci_ro" and "DT_DSN" not in ht.os.environ        # the process's own route is back
     if fail_at:
-        assert said[-1].startswith(f"failed: flyway {fail_at} on warehouse exited 1") and "nothing retries" in said[-1]
+        assert said[-1].startswith(f"failed: flyway {fail_at[1]} on {fail_at[0]} exited 1") and "nothing retries" in said[-1]
+    assert [line for line in said if line.startswith("== flyway validate")] == [
+        "== flyway validate (privileged, as the admin login, over 127.0.0.1)", "== flyway validate (warehouse, as pgdt_migrator, over 127.0.0.1)"
+    ][:1 + (fail_at is None or fail_at[0] == "warehouse")]
+
+
+def test_the_pub_target_has_no_privileged_lane():
+    ran = []
+    assert ht.run_migration("host=127.0.0.1 user=pgdt_migrator", "/k/pub", _Lock(), run=lambda argv, env: ran.append(argv[6]) or 0,
+                            say=lambda line: None, target="pub") == 0
+    assert ran == ["pub"] * 3
 
 
 def test_migrate_runs_nothing_when_the_lock_is_held():
@@ -1770,6 +1782,9 @@ def test_the_release_targets_are_migrate_pys_targets_with_their_settings_warehou
     assert ht.MIGRATOR_SETTING == "PGDT_MIGRATOR_DSN_FILE"
     with pytest.raises(ValueError):
         ht.migrate_argv("info", target="dbt")
+    # the privileged lane (#2192) is migrate.py's target too, but no declared target: it runs inside the warehouse's, before it
+    assert ht.PRIVILEGED_TARGET == migrate.PRIVILEGED and ht.PRIVILEGED_TARGET in migrate.TARGETS and ht.PRIVILEGED_TARGET not in ht.MIGRATE_TARGETS
+    assert ht.migrate_argv("validate", target=ht.PRIVILEGED_TARGET)[5:] == ["--target", "privileged", "--release", "validate"]
 
 
 def test_the_target_list_follows_the_host_setting():
@@ -1822,7 +1837,8 @@ def _migrate_both(monkeypatch, tmp_path, fail=None, refuse=None):
     def run(argv, env):
         target = argv[argv.index("--target") + 1]
         ran.append((target, argv[-1]))
-        assert env[ht.MIGRATE_TARGETS[target]] == {"warehouse": "/k/wh", "pub": "/k/pub"}[target]
+        lane = "warehouse" if target == ht.PRIVILEGED_TARGET else target          # the privileged lane runs in the warehouse's environment
+        assert env[ht.MIGRATE_TARGETS[lane]] == {"warehouse": "/k/wh", "pub": "/k/pub"}[lane]
         return 1 if (target, argv[-1]) == fail else 0
 
     return ht.migrate_main(None, lock=lock, run=run), ran, lock
@@ -1831,7 +1847,9 @@ def _migrate_both(monkeypatch, tmp_path, fail=None, refuse=None):
 def test_migrate_runs_every_declared_target_in_order_each_under_its_own_lock(monkeypatch, tmp_path, capsys):
     rc, ran, lock = _migrate_both(monkeypatch, tmp_path)
     steps = list(ht.MIGRATE_STEPS)
-    assert rc == 0 and ran == [("warehouse", s) for s in steps] + [("pub", s) for s in steps] + [("logins", ("warehouse", "pub"))]
+    # #2192: the privileged lane's three steps come first, before the warehouse's own lane, under the warehouse's lock; pub has none
+    assert rc == 0 and ran == ([("privileged", s) for s in steps] + [("warehouse", s) for s in steps] + [("pub", s) for s in steps]
+                               + [("logins", ("warehouse", "pub"))])
     acquired = [c[1] for c in lock.calls if c[0] == "acquire"]
     assert acquired == ["host=127.0.0.1 port=5432 dbname=warehouse user=pgdt_migrator", "host=127.0.0.1 port=5432 dbname=pub user=pgdt_migrator"]
     assert [c[0] for c in lock.calls] == ["acquire", "release", "acquire", "release"]
@@ -1839,14 +1857,18 @@ def test_migrate_runs_every_declared_target_in_order_each_under_its_own_lock(mon
     assert "release migration targets, in order: warehouse, pub" in out and "migrated warehouse:" in out and "migrated pub:" in out
 
 
-@pytest.mark.parametrize("fail", [("warehouse", "validate"), ("warehouse", "info"), ("pub", "migrate")])
+@pytest.mark.parametrize("fail", [("privileged", "validate"), ("privileged", "migrate"), ("warehouse", "validate"), ("warehouse", "info"),
+                                  ("pub", "migrate")])
 def test_a_failure_on_one_target_stops_the_step_and_names_the_target(monkeypatch, tmp_path, capsys, fail):
     rc, ran, lock = _migrate_both(monkeypatch, tmp_path, fail=fail)
     assert rc == 1 and ran[-1] == fail                                           # the logins' step runs only after every Flyway step passed
     out = capsys.readouterr().out
-    assert f"failed: flyway {fail[1]} on {fail[0]} exited 1" in out and f"the release's migration stopped at {fail[0]}" in out
-    if fail[0] == "warehouse":
+    target = "warehouse" if fail[0] == "privileged" else fail[0]                # the privileged lane is the warehouse's
+    assert f"failed: flyway {fail[1]} on {fail[0]} exited 1" in out and f"the release's migration stopped at {target}" in out
+    if target == "warehouse":
         assert not [t for t, _ in ran if t == "pub"] and "not run: pub" in out
+    if fail[0] == "privileged":                                                  # a failed privileged lane (no secret, a refused server) runs no warehouse step
+        assert not [t for t, _ in ran if t == "warehouse"]
     assert lock.calls[-1] == ("release", "token")
 
 

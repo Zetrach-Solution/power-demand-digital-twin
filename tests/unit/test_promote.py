@@ -928,14 +928,15 @@ def _needed_by(jobs, name):
     return set(needs).union(*(_needed_by(jobs, n) for n in needs))
 
 
-def test_one_job_references_the_production_environment_and_no_job_before_it_writes():
-    """#981, GitHub's pattern: one protected environment, referenced by one job, the gate. GitHub asks for one approval per job that references a protected
-    environment, and again on a re-run of that job. The jobs before it only check: read scopes, promote.py with --check, no tag. Every job that writes needs
-    the gate, so it runs only after the approved job succeeded, and asks for no second approval."""
+def test_the_gate_and_the_deploy_alone_reference_the_production_environment_and_no_job_before_the_gate_writes():
+    """#981, GitHub's pattern: one protected environment, referenced by the gate, and by the deploy without a deployment, for the privileged lane's one
+    secret (#2192). GitHub asks for one approval per job that references a protected environment, and again on a re-run of that job. The jobs before the
+    gate only check: read scopes, promote.py with --check, no tag. Every job that writes needs the gate, so it runs only after the approved job succeeded."""
     jobs = workflow()["jobs"]
     text = (ROOT / ".github" / "workflows" / "promote.yml").read_text(encoding="utf-8")
-    assert {n: j["environment"] for n, j in jobs.items() if "environment" in j} == {"gate": "production"}
-    assert len(re.findall(r"^\s+environment:", text, re.M)) == 1 and "production-deploy" not in text
+    assert {n: j["environment"] for n, j in jobs.items() if "environment" in j} == {
+        "gate": "production", "deploy": {"name": "production", "deployment": False}}
+    assert len(re.findall(r"^\s+environment:", text, re.M)) == 2 and "production-deploy" not in text
     before = _needed_by(jobs, "gate")
     assert before == {"plan"}
     for name in before | {"status"}:
@@ -1038,7 +1039,12 @@ def test_the_inputs_reach_the_script_through_the_environment_only():
     for job in workflow()["jobs"].values():
         for step in job["steps"]:
             assert "${{" not in step.get("run", ""), step.get("name")
-    assert "secrets." not in text and "release_up.sh" not in " ".join(s.get("run", "") for j in workflow()["jobs"].values() for s in j["steps"])
+    assert "release_up.sh" not in " ".join(s.get("run", "") for j in workflow()["jobs"].values() for s in j["steps"])
+    # One secret, the privileged lane's admin DSN (#2192), mapped into the deploy job's Flyway step alone; no other step or job reads a secret.
+    assert re.findall(r"secrets\.\w+", text) == ["secrets.PGDT_DB_ADMIN_DSN"]
+    steps = {s.get("name"): s for s in workflow()["jobs"]["deploy"]["steps"]}
+    assert steps["Flyway migrate"]["env"] == {"PGDT_DB_ADMIN_DSN": "${{ secrets.PGDT_DB_ADMIN_DSN }}"}
+    assert steps["Flyway migrate"]["run"] == ".venv/bin/python -I governance/host_tasks.py migrate"
 
 
 def test_by_tag_reaches_the_check_and_the_record_through_the_environment():

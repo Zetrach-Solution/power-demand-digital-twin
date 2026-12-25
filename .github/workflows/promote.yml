@@ -19,14 +19,15 @@
 # The deployment gate of a grid promotion is the registry record: promote takes the digests from the commit's GHCR publish record (the run artifact
 # image-digests of build_images.yml), read from GitHub with the job's token, never from a host folder. A grid commit with no such record is refused; no staging
 # deployment record is required.
-# One approval per release, GitHub's pattern: one protected environment, `production` (its required reviewer, deployment from main only), referenced by one
-# job, gate. GitHub asks for one approval per job that references a protected environment, and asks again when that job is re-run. The plan job before it
+# The approval of a release, GitHub's pattern: one protected environment, `production` (its required reviewer, deployment from main only), referenced by the
+# job gate, and by the job deploy for its one secret (deployment: false; #2192), so a data-platform release asks twice. GitHub asks for one approval per job
+# that references a protected environment, and asks again when that job is re-run. The plan job before it
 # only checks (promote.py --check, read scopes): no tag, no record, no status. For a grid promotion it is also the release gate (#1414): it downloads the
 # commit's published GHCR record, verifies each image's build provenance (signed by build_images.yml on main) before anything is pulled, and scans the api
 # and web digests with grype (only findings with a fix, .grype.yaml less its expired acceptances): a critical finding with a fix ends the run before the
 # approval. Every write comes after the approval, with a least-privilege token per job:
 # gate (GitHub-hosted or pgdt-svc; contents read, deployments write: finish's status) -> record (GitHub-hosted; contents write: the tag, then the record) -> deploy
-# (pgdt-svc; contents read, deployments write: the outcome). record and deploy need the gate, so its one approval covers them. No job on a self-hosted
+# (pgdt-svc; contents read, deployments write: the outcome). record and deploy need the gate; its approval covers the record, and deploy asks its own. No job on a self-hosted
 # runner holds contents: write (tests/unit/test_promote.py). The environment and the deploy runner's group `pgdt-deploy` (this repository and this workflow
 # on main only) are declared in infra/terraform/github and applied with Terraform (RUNBOOK, "GitHub settings as code (Terraform)"). Actions also records its
 # own deployment of the gate's environment (task `deploy`, ref main); promote.py reads only the records with task `promote` or `rollback`. DevLake's DORA
@@ -349,10 +350,15 @@ jobs:
     # Decision 0073 (RUNBOOK, "Deploying to an ESI account"): the account that runs the data platform deploys it on its own runner, after the gate and the
     # record. The steps are the existing commands; the fallback is the runner's own outbound long poll and GitHub's 24-hour queue. No timer deploys.
     # Product: GitHub Actions self-hosted runner and environments, Flyway (host_tasks.py migrate), systemd; searched: Komodo, Portainer CE, Doco-CD (#795).
-    # No environment: `production` is the gate's alone (one approval per release). Only a dispatch from main reaches this job, and the runner group of
-    # pgdt-svc admits promote.yml on main alone. A re-run of this job alone asks for no approval: it redeploys its run's approved and recorded tag.
+    # It references `production` without a deployment (deployment: false) for one secret, PGDT_DB_ADMIN_DSN, the privileged migration lane's admin
+    # login (#2192): an environment secret reaches only a job in that environment. GitHub's required reviewers still apply to such a job, so a
+    # data-platform release asks for a second approval when this job starts, and again on a re-run of it. Only a dispatch from main reaches this
+    # job, and the runner group of pgdt-svc admits promote.yml on main alone. The record of the release stays the record job's: no deployment here.
     if: ${{ (github.ref == 'refs/heads/main' && (inputs.action == 'promote' || inputs.action == 'rollback') && needs.record.outputs.product == 'data-platform') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: [self-hosted, linux, pgdt-svc]
+    environment:
+      name: production
+      deployment: false
     timeout-minutes: 420          # the first step waits up to 6 h for the window (outside 01:45-07:00 Tokyo, no DAG run running or queued)
     concurrency:
       group: deploy-pgdt-svc
@@ -410,6 +416,10 @@ jobs:
       - name: install the account's environment and units, from the moved clone
         run: bash orchestration/host/install_user_env.sh --role svc
       - name: Flyway migrate
+        # The warehouse's privileged lane first (db/flyway/privileged.toml), as the admin login of the production environment's secret; then each
+        # target as pgdt_migrator. Without the secret the privileged lane stops the release, naming it; it is never skipped.
+        env:
+          PGDT_DB_ADMIN_DSN: ${{ secrets.PGDT_DB_ADMIN_DSN }}
         run: .venv/bin/python -I governance/host_tasks.py migrate
       - name: restart Airflow and wait for its health
         run: |

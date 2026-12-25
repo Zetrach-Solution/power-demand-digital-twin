@@ -513,3 +513,133 @@ def test_every_migration_above_the_warehouse_baseline_guards_a_schema_that_may_n
 ])
 def test_the_schema_guard_rule_sees_an_unguarded_check(sql, expected):
     assert len(unguarded_schema_names(sql)) == expected, unguarded_schema_names(sql)
+
+
+# ---- the privileged lane (#2192): the grants only an administrative login makes, before the warehouse's own lane -----------------------------
+
+PRIVILEGED = FLYWAY / "privileged"
+ADMIN_DSN = "host=127.0.0.1 port=15432 dbname=w user=pgdt_admin password=s3cr3t-value"
+
+
+def test_the_privileged_lane_has_its_own_configuration_history_and_folder():
+    c = _config("privileged")
+    assert c["table"] == "flyway_schema_history_privileged" != _config("warehouse")["table"] and c["defaultSchema"] == "metadata"
+    assert c["sqlMigrationPrefix"] == "migrate_" and c["baselineVersion"] == "0" and c["baselineOnMigrate"] is True   # no by-hand baseline
+    assert c["outOfOrder"] is False and c["cleanDisabled"] is True and c["createSchemas"] is False and c["validateMigrationNaming"] is True
+    text = (FLYWAY / "privileged.toml").read_text(encoding="utf-8")
+    assert not set(re.findall(r"^\s*(\w+)\s*=", text, re.M)) & {"url", "user", "password", "locations", "environments"} and "jdbc:" not in text
+    t = migrate.TARGETS[migrate.PRIVILEGED]
+    assert t["folder"] == PRIVILEGED and t["config"] == FLYWAY / "privileged.toml" and t["setting"] == migrate.ADMIN_DSN == "PGDT_DB_ADMIN_DSN"
+    names = sorted(p.name for p in PRIVILEGED.iterdir())
+    assert names and all(t["pattern"].match(n) for n in names) and [p.name for p in migrate.files_above_baseline("privileged")] == names
+    assert not set(names) & {p.name for p in migrate.files_above_baseline("warehouse")}, "the ordinary lane never stages a privileged file"
+
+
+def _statements(path):
+    import sqlglot
+
+    return sqlglot.parse(path.read_text(encoding="utf-8"), read="postgres", error_level=sqlglot.ErrorLevel.RAISE)
+
+
+# The grants the warehouse's migrate_202612181410 and migrate_202612181600 ask of pgdt_migrator in their preconditions (their headers' Needs).
+EXPECTED_GRANTS = {
+    "migrate_202612250609_migrator_validation_calibration.sql": [
+        "GRANT CREATE ON SCHEMA validation TO pgdt_migrator",
+        "GRANT USAGE ON SCHEMA validation TO pgdt_migrator WITH GRANT OPTION",
+        "GRANT SELECT ON validation.tepco_bank_fy2024_full TO pgdt_migrator WITH GRANT OPTION",
+    ],
+    "migrate_202612250610_migrator_station_key_map_insert.sql": [
+        "GRANT INSERT ON validation.station_key_map TO pgdt_migrator WITH GRANT OPTION",
+    ],
+}
+
+
+@pytest.mark.parametrize("name", sorted(EXPECTED_GRANTS))
+def test_each_grant_file_parses_grants_exactly_its_declared_rights_and_asserts_them(name):
+    import sqlglot.expressions as exp
+
+    path = PRIVILEGED / name
+    statements = _statements(path)
+    grants = [e.sql("postgres", comments=False) for e in statements if isinstance(e, exp.Grant)]
+    assert grants == EXPECTED_GRANTS[name]                                       # each GRANT is one sqlglot parsed, not a fallback
+    # every other statement is a DO block, the lock timeout or the temporary table of the sequences (sqlglot keeps the last two as text)
+    others = [e for e in statements if not isinstance(e, exp.Grant)]
+    assert all(isinstance(e, (exp.Command, exp.Set)) for e in others), [type(e).__name__ for e in others]
+    assert all(e.sql("postgres", comments=False).startswith(("DO $$", "CREATE TEMP TABLE p2")) for e in others if isinstance(e, exp.Command))
+    sql = path.read_text(encoding="utf-8")
+    code = code_of(sql)
+    # the refusal of any server but the warehouse of record comes first, as in every warehouse migration
+    assert code.lstrip().startswith("DO $$") and f"'{migrate.WAREHOUSE_SYSTEM_IDENTIFIER}'" in sql.split("END $$;")[0]
+    # the result is asserted in a DO block after the grants: each right granted is read back with has_*_privilege
+    proof = sql[sql.rindex("DO $$"):]
+    for grant in EXPECTED_GRANTS[name]:
+        privilege = grant.split()[1] + (" WITH GRANT OPTION" if grant.endswith("WITH GRANT OPTION") else "")
+        assert f"'{privilege}')" in proof, (name, privilege)
+    assert "RAISE EXCEPTION" in proof
+    # no transaction control (Flyway's transaction), no role made or changed, nothing revoked, and no role but pgdt_migrator receives a right
+    assert not re.search(r"^\s*(BEGIN|START\s+TRANSACTION|COMMIT|ROLLBACK|END)\s*;", code, re.I | re.M)
+    assert set(re.findall(r"\bTO\s+(\w+)", code, re.I)) == {"pgdt_migrator"}
+    assert not re.search(r"\bREVOKE\b|\bCREATE\s+ROLE\b|\bALTER\s+ROLE\b|\bPASSWORD\b", code, re.I)
+
+
+def test_the_sequence_grant_is_usage_with_grant_option_to_pgdt_migrator_alone():
+    sql = (PRIVILEGED / "migrate_202612250610_migrator_station_key_map_insert.sql").read_text(encoding="utf-8")
+    assert sql.count("EXECUTE format(") == 1 and "'GRANT USAGE ON SEQUENCE %s TO pgdt_migrator WITH GRANT OPTION'" in sql
+    assert "has_sequence_privilege('pgdt_migrator', oid, 'USAGE WITH GRANT OPTION')" in sql
+
+
+def test_without_the_admin_dsn_the_privileged_lane_stops_naming_the_secret(monkeypatch, tmp_path):
+    monkeypatch.delenv("PGDT_DB_ADMIN_DSN", raising=False)
+    host_env = tmp_path / "host.env"
+    host_env.write_text("PGDT_DB_ADMIN_DSN=host=127.0.0.1 port=15432 dbname=w user=pgdt_admin\n", encoding="utf-8")
+    monkeypatch.setenv("PGDT_HOST_ENV", str(host_env))                             # never the host env file's
+    monkeypatch.setattr(migrate.subprocess, "run", lambda *a, **k: pytest.fail("Flyway was started"))
+    monkeypatch.setattr(client, "_driver_run", lambda *a, **k: pytest.fail("a server was contacted"))
+    for step in ("validate", "migrate", "info"):
+        with pytest.raises(SystemExit) as e:
+            migrate.main(["--target", "privileged", "--release", step])
+        assert "PGDT_DB_ADMIN_DSN is not set" in str(e.value) and "never skipped" in str(e.value)
+    monkeypatch.setenv("PGDT_DB_ADMIN_DSN", "   ")
+    with pytest.raises(SystemExit, match="PGDT_DB_ADMIN_DSN is not set"):
+        migrate.connection("privileged")
+
+
+def test_the_privileged_lane_refuses_any_server_but_the_record_and_a_dsn_that_is_not_one_without_echoing_it(monkeypatch):
+    monkeypatch.setenv("PGDT_DB_ADMIN_DSN", ADMIN_DSN)
+    _answers(monkeypatch, 0, b"1\n")
+    with pytest.raises(SystemExit) as e:
+        migrate.connection("privileged")
+    assert "not the warehouse of record" in str(e.value) and "s3cr3t" not in str(e.value)
+    monkeypatch.setenv("PGDT_DB_ADMIN_DSN", "host=127.0.0.1 port=15432 dbname=w password=s3cr3t junk")
+    with pytest.raises(SystemExit) as e:
+        migrate.connection("privileged")
+    assert "not a libpq connection string" in str(e.value) and "s3cr3t" not in str(e.value) and "junk" not in str(e.value)
+    monkeypatch.setenv("PGDT_DB_ADMIN_DSN", "host=127.0.0.1 dbname=w user=pgdt_admin")
+    with pytest.raises(SystemExit, match="explicit host and port"):
+        migrate.connection("privileged")
+
+
+def test_the_admin_password_reaches_flyway_by_its_environment_variable_never_the_command_line(monkeypatch):
+    monkeypatch.setenv("PGDT_DB_ADMIN_DSN", ADMIN_DSN)
+    _answers(monkeypatch, 0, migrate.WAREHOUSE_SYSTEM_IDENTIFIER.encode() + b"\n")
+    ran = []
+    monkeypatch.setattr(migrate.shutil, "which", lambda name: "/usr/bin/flyway")
+    monkeypatch.setattr(migrate.subprocess, "run", lambda a, **k: ran.append((a, k)) or type("R", (), {"returncode": 0})())
+    assert migrate.main(["--target", "privileged", "--release", "migrate"]) == 0
+    (argv, kw), = ran
+    assert "-url=jdbc:postgresql://127.0.0.1:15432/w" in argv and "-user=pgdt_admin" in argv and argv[-1] == "migrate"
+    assert any(a.startswith("-configFiles=") and a.endswith("privileged.toml") for a in argv)
+    assert not any("s3cr3t" in a or a.lower().startswith("-password") for a in argv)
+    assert kw["env"]["FLYWAY_PASSWORD"] == "s3cr3t-value" and "PGDT_DB_ADMIN_DSN" not in kw["env"]
+
+
+def test_the_ordinary_lanes_flyway_never_holds_the_admin_dsn_or_its_password(monkeypatch):
+    monkeypatch.setenv("PGDT_DB_ADMIN_DSN", ADMIN_DSN)
+    monkeypatch.delenv("FLYWAY_PASSWORD", raising=False)
+    ran = []
+    monkeypatch.setattr(migrate, "connection", lambda target: ("jdbc:postgresql://127.0.0.1:5432/w", "pgdt_migrator"))
+    monkeypatch.setattr(migrate.shutil, "which", lambda name: "/usr/bin/flyway")
+    monkeypatch.setattr(migrate.subprocess, "run", lambda a, **k: ran.append(k) or type("R", (), {"returncode": 0})())
+    for target in ("warehouse", "pub"):
+        assert migrate.main(["--target", target, "--release", "migrate"]) == 0
+    assert len(ran) == 2 and all("PGDT_DB_ADMIN_DSN" not in k["env"] and "FLYWAY_PASSWORD" not in k["env"] for k in ran)

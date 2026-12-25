@@ -21,7 +21,7 @@ WAREHOUSE = (FLYWAY / "handover_warehouse.sql").read_text(encoding="utf-8")
 PUB = (FLYWAY / "handover_pub.sql").read_text(encoding="utf-8")
 NEVER = {"proprietary", "dbt_dev", "dbt_prod", "exp_estimation"}
 # A schema pgdt_migrator creates in by a superuser's grant, not by the handover: the one migration that creates in it, whose header writes the grant out
-# (validation was never handed over: migrate_082's header; RUNBOOK.md, "The pipeline", step 5)
+# (validation was never handed over: migrate_082's header; the grant is the privileged lane's, db/flyway/privileged/migrate_202612250609)
 GRANTED = {"validation": "migrate_202612181410_engine_calibration_reads.sql"}
 # A schema handed over so that Flyway can drop what db/init made there (#1320's contract steps, #1608): the db/init file that defines it
 CONTRACTED = {"digital_twin": "08_tables_digital_twin.sql"}
