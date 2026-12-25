@@ -34,27 +34,39 @@ export function searchUnits(units: Unit[], text: string, limit = 8): SearchHit[]
   return hits.slice(0, limit).map(({ index, unit }) => ({ index, unit }));
 }
 
-/** A municipality the text names: its name as the register writes it, and the units in it. */
+/**
+ * A municipality the text names. It is its code, never its name (as the nearby list holds it): `id` is the code, or the area and the name for a unit served without one.
+ * `name` is the name as the register writes it, `area` the area it is in, `code` the code where served, and `units` the units in it.
+ */
 export interface MunicipalityHit {
+  id: string;
   name: string;
+  area: string;
+  code: string | null;
   units: Unit[];
 }
 
-/** The municipalities whose name is the text or starts with it (a whole-word lookup, not a fuzzy one), at most `limit`, in name order. */
+/** The municipalities whose name is the text or starts with it (a whole-word lookup, not a fuzzy one), at most `limit`, by name, then area, then code. */
 export function searchMunicipalities(units: Unit[], text: string, limit = 3): MunicipalityHit[] {
   const q = norm(text);
   if (q === "") return [];
-  const by = new Map<string, Unit[]>();
+  const by = new Map<string, MunicipalityHit>();
   for (const u of units) {
     if (!u.municipality) continue;
     const quality0 = quality(u.municipality, q);
     if (quality0 === null || quality0 > 1) continue;
-    by.set(u.municipality, [...(by.get(u.municipality) ?? []), u]);
+    const code = u.municipalityCode || null;
+    const id = code ? `c:${code}` : `n:${u.area}/${u.municipality}`;
+    const hit = by.get(id) ?? { id, name: u.municipality, area: u.area, code, units: [] };
+    hit.units.push(u);
+    by.set(id, hit);
   }
-  return [...by.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .slice(0, limit)
-    .map(([name, us]) => ({ name, units: us }));
+  return [...by.values()]
+    .sort(
+      (a, b) =>
+        a.name.localeCompare(b.name) || a.area.localeCompare(b.area) || (a.code ?? "").localeCompare(b.code ?? ""),
+    )
+    .slice(0, limit);
 }
 
 /** One rendered result of the search list, a municipality or a station, with a suffix for its element id that stays put while the list does. */
