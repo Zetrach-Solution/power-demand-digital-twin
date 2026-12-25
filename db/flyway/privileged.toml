@@ -1,0 +1,20 @@
+# Flyway's configuration for the warehouse's privileged lane (#2192): the grants only an administrative login can make, the files of
+# db/flyway/privileged/, applied by the release before the warehouse's own lane (governance/host_tasks.py migrate). Its own history table, so that
+# the two lanes' versions never mix and pgdt_migrator's history stays the ordinary lane's alone. No baseline by hand: the first migrate on the
+# record (a schema metadata that is not empty) writes the baseline row at 0 and applies every file above it. Read by db/flyway/migrate.py, which
+# adds the connection (the DSN of PGDT_DB_ADMIN_DSN; its password as FLYWAY_PASSWORD) and the location on the command line. No URL, user or
+# secret belongs in this file.
+[flyway]
+sqlMigrationPrefix = "migrate_"
+sqlMigrationSeparator = "_"
+sqlMigrationSuffixes = [".sql"]
+validateMigrationNaming = true
+
+baselineVersion = "0"
+baselineOnMigrate = true       # the lane has no by-hand step: its first migrate baselines at 0
+outOfOrder = false
+cleanDisabled = true
+createSchemas = false
+
+defaultSchema = "metadata"
+table = "flyway_schema_history_privileged"

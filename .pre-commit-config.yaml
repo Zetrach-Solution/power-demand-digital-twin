@@ -944,7 +944,7 @@ repos:
         entry: squawk --config=db/squawk.toml
         language: python
         additional_dependencies: [squawk-cli==2.75.0]
-        files: &migrations ^db/(migrate_[^/]+|pub/migrate_pub_[^/]+|rollback/[^/]+)\.sql
+        files: &migrations ^db/(migrate_[^/]+|pub/migrate_pub_[^/]+|flyway/privileged/migrate_[^/]+|rollback/[^/]+)\.sql
         exclude: |
           (?x)^(
             db/migrate_002_flow_measured\.sql$|

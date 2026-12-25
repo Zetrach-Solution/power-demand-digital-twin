@@ -55,13 +55,10 @@ cannot connect as `pgdt_engine` stops, and the setup below is finished first. To
    a record restored from now on has both lines from `db/dev_database_init/record_hba.sh`.
 4. `[Lead]` Apply migration 080 by the release step ("Migrations through Flyway"), with no estimate or load running, then
    `ALTER ROLE pgdt_engine PASSWORD ...` from the secret.
-5. `[Lead]` Apply migration 202612181410 the same way (the calibration step's reads). It needs `pgdt_migrator`'s right to create in
-   `validation` and to grant SELECT on `validation.tepco_bank_fy2024_full`, which the superuser still holds (the schema was never handed
-   over); it stops at its preconditions until then. So first, with the project lead's recorded approval (a one-way door: it widens what
-   `pgdt_migrator` may do in `validation`), as the superuser through the logged route (`DT_DB_SUPERUSER=1`), in one transaction:
-   `GRANT CREATE ON SCHEMA validation TO pgdt_migrator; GRANT USAGE ON SCHEMA validation TO pgdt_migrator WITH GRANT OPTION;
-   GRANT SELECT ON validation.tepco_bank_fy2024_full TO pgdt_migrator WITH GRANT OPTION;`. Rehearse the migration, as `pgdt_migrator`:
-   `BEGIN; \i db/migrate_202612181410_engine_calibration_reads.sql; ROLLBACK;`. Nothing reads the view until the reader change merges.
+5. `[Lead]` Once, before the release that carries migration 202612181410 (the calibration step's reads): the project lead creates the
+   secret `PGDT_DB_ADMIN_DSN` in the GitHub environment `production` ("Migrations through Flyway", "The privileged lane"). That release
+   applies the privileged lane's grants to `pgdt_migrator` in `validation`, then 202612181410, with no step by hand. Nothing reads the view
+   until the reader change merges.
 6. `[Lead]` `python governance/check_role_grants.py --container pgdt-db`: the `engine` probes pass (they are skipped until 080 is applied).
 7. `[Lead]` The next run with `estimate` true, after a restore point, logs `as pgdt_engine (dsn)` and ends green.
 
@@ -72,16 +69,14 @@ command lines alone set `DT_DB_ROLE=pgdt_projection`; the lock check before them
 as `pgdt_platform` does, with no password and no DSN file. `pgdt_platform`, and so every loader, no longer writes the projection. To set it
 up, once, in this order, with no load, estimate or `pgdt_pipeline` run in progress:
 
-1. `[Lead]` With the project lead's recorded approval (a one-way door: it widens what `pgdt_migrator` may grant in `validation`), as the
-   superuser through the logged route (`DT_DB_SUPERUSER=1`), in one transaction:
-   `GRANT INSERT ON validation.station_key_map TO pgdt_migrator WITH GRANT OPTION;`. Migration 202612181600 stops at its preconditions until then.
-2. `[Lead]` Rehearse it as `pgdt_migrator` (`BEGIN; \i db/migrate_202612181600_projection_role.sql; ROLLBACK;`), then apply it by the release
-   step ("Migrations through Flyway"). Its closing notice lists the grant of `pgdt_ingest` it could not revoke.
-3. `[Lead]` As the superuser through the logged route, in one transaction: `REVOKE INSERT ON validation.station_key_map FROM pgdt_ingest;`.
-4. `[Lead]` `python governance/check_role_grants.py --container pgdt-db`: the `projection` probes pass (they are skipped until the role exists),
+1. `[Lead]` Apply it by the release step ("Migrations through Flyway"). The privileged lane runs first in the same release and gives
+   `pgdt_migrator` the right to grant INSERT on `validation.station_key_map` (the step 5 setup above). Its closing notice lists the grant of
+   `pgdt_ingest` it could not revoke.
+2. `[Lead]` As the superuser through the logged route, in one transaction: `REVOKE INSERT ON validation.station_key_map FROM pgdt_ingest;`.
+3. `[Lead]` `python governance/check_role_grants.py --container pgdt-db`: the `projection` probes pass (they are skipped until the role exists),
    and so do the `platform` probes that expect `canonical.demand` and `t2_capture_pct` refused.
 
-Until step 2 is done, the two tasks fail at their first statement: the role does not exist. Merge the pull request that carries the migration
+Until step 1 is done, the two tasks fail at their first statement: the role does not exist. Merge the pull request that carries the migration
 and apply it in the same release window.
 
 **The read login (migrate_202612181620, #479 slice 3).** The `monthly_blend`, `key_numbers` and `check_contracts` tasks, `pgdt_check_results`' producer,
@@ -4729,6 +4724,26 @@ not connect to 127.0.0.1, and holds the database write lock (`dt/db/lock.py`: th
 before the next target. A failed step stops the release with exit 1, naming its target (`failed: flyway <step> on <target> ...`, then
 `the release's migration stopped at <target>; not run: ...`); no later target runs, and nothing retries it.
 
+**The privileged lane (#2192).** Some grants only an administrative login can make: `validation` was never handed over, so the
+superuser still owns it. They are Flyway migrations too, in `db/flyway/privileged/`, with `db/flyway/privileged.toml` and their own history,
+`metadata.flyway_schema_history_privileged`. Each file is idempotent, refuses any server but the warehouse of record, and asserts its result
+in a `DO` block. Each one arrives as a pull request, and the project lead's approval of that pull request is the consent to its grants.
+On the warehouse, `migrate` runs the lane's `validate`, `migrate` and `info` (`migrate.py --target privileged --release`) before the
+warehouse's own three steps, under the same lock. The lane runs as the login of the DSN in the environment variable `PGDT_DB_ADMIN_DSN`,
+never a file or the host env file. promote.yml's deploy job maps that variable from the secret of the same name in the GitHub
+environment `production`. So the deploy job references that environment (`deployment: false`), and a data-platform release asks for a
+second approval when the job starts. The DSN's password reaches Flyway as `FLYWAY_PASSWORD`, never on the command line. Without the
+variable, the lane stops the release at its first step, naming it (`PGDT_DB_ADMIN_DSN is not set`, then
+`failed: flyway validate on privileged`); it is never skipped. The lane's first `migrate` writes its baseline row at 0 itself
+(`baselineOnMigrate`), so no step is done by hand.
+
+One-time setup, `[Lead]`: the project lead creates the secret `PGDT_DB_ADMIN_DSN` in the environment `production` (Settings, Environments,
+`production`, Add secret; never a repository secret). Its value is one libpq connection string:
+`host=127.0.0.1 port=15432 dbname=<warehouse> user=<administrative login> password=<its password>`. The login must be one that may grant on
+what the superuser owns in `validation`, and one that the record admits over TCP from 127.0.0.1. Today `db/dev_database_init/record_hba.sh`
+and `record_check.sql` admit five roles over TCP and reject every other, the superuser included. Until such a login exists, the lane stops
+the release at its first step.
+
 **The pub target before its baseline.** Set `PGDT_PUB_MIGRATOR_DSN_FILE` on a host only after that host's pgdt_pub has had the operator's
 one-time handover and baseline: `db/flyway/handover_pub.sql` as the administrative role in one transaction, then
 `migrate.py --target pub baseline` at `pub.toml`'s baseline, after reading the newest applied version in `metadata.schema_migrations`
@@ -4748,7 +4763,7 @@ the setting stays unset there, and the release step migrates the warehouse alone
 The operator calls the same file by hand:
 
 ```bash
-PYTHONPATH=db/flyway python -c "import sys, migrate; sys.exit(migrate.main(sys.argv[1:]))" --target warehouse|pub info|validate|migrate|baseline
+PYTHONPATH=db/flyway python -c "import sys, migrate; sys.exit(migrate.main(sys.argv[1:]))" --target privileged|warehouse|pub info|validate|migrate|baseline
 ```
 
 The module has no `__main__` guard (the entry-point hook admits no new runnable script), so the launcher calls `main`.
