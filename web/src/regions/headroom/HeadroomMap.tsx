@@ -23,7 +23,7 @@ import { areaUnits, centreExtent, centresView, fitPoints, inNationalBox, NATIONA
 import { useFitPlan } from "@/lib/useFitPlan";
 import { withMW } from "@/lib/units";
 import { nf } from "@/lib/time";
-import { firmLayer } from "../whatif/whatIf";
+import { screeningFill } from "../whatif/whatIf";
 import { useMapLayout } from "@/lib/useMapLayout";
 import { useStepSentence } from "@/lib/usePlace";
 import { useRunMapCommands } from "@/state/mapCommand";
@@ -58,33 +58,41 @@ export function HeadroomMapRegion() {
   const showPending = useRef((arrival.state as { show?: boolean } | null)?.show === true);
   const units = useMemo(() => bundle.data?.units ?? [], [bundle.data]);
 
-  // While the what-if run's "Colour the map by firm size" is pressed (#2034), its firm-size layer is the fill, in place of the headroom; the one fill path.
-  const firm = useMemo(
+  // While the what-if run's "Colour the map by firm size" or "by trading revenue" is pressed (#2034, #2073), its layer is the fill, in place of the
+  // headroom; the one fill path. `revenue` picks the layer's rows: its unit, title, no-value row and step.
+  const revenue = screeningLayer?.measure === "revenue";
+  const layerFill = useMemo(
     () =>
       screeningLayer
-        ? firmLayer(
+        ? screeningFill(
             units,
-            Object.entries(screeningLayer.values).map(([station_id, firm_size_kw]) => ({
+            Object.entries(screeningLayer.values).map(([station_id, value]) => ({
               station_id,
               counted: screeningLayer.counted[station_id] === true,
-              firm_size_kw,
+              value,
             })),
+            screeningLayer.measure,
           )
         : null,
     [screeningLayer, units],
   );
+  const layerUnit = (v: number) => `${nf(v, lang, 0)} ${t(revenue ? "What-if, unit, yen" : "What-if, unit, power")}`;
+  // The layer's no-value row, short and long, is its own: not counted, or no firm size; or no revenue or one below zero.
+  const layerNoValue = t(revenue ? "Legend mark, revenue, no value" : "Legend mark, firm size, no value", {
+    ns: "workbench-controls",
+  });
   const values = useMemo(() => {
-    const v = firm ? firm.values : map.data?.values;
+    const v = layerFill ? layerFill.values : map.data?.values;
     if (!v) return undefined;
     if (areas.length === 0) return v;
     // A unit outside the area filter is drawn as an unfiltered neutral, not as a value.
     return Float32Array.from(v, (x, i) => (areas.includes(units[i]?.area ?? "") ? x : Number.NaN));
-  }, [map.data, firm, areas, units]);
+  }, [map.data, layerFill, areas, units]);
   const noValue = useMemo(() => {
     const inArea = (i: number) => areas.length === 0 || areas.includes(units[i]?.area ?? "");
-    if (firm) return firm.noValue.map((v, i) => v && inArea(i));
+    if (layerFill) return layerFill.noValue.map((v, i) => v && inArea(i));
     return map.data ? Array.from(map.data.values, (v, i) => Number.isNaN(v) && inArea(i)) : undefined;
-  }, [map.data, firm, areas, units]);
+  }, [map.data, layerFill, areas, units]);
 
   const counts = useHeadroomCounts();
   const sizeMarks = useSizeMarks();
@@ -197,17 +205,17 @@ export function HeadroomMapRegion() {
   const sentence = useStepSentence();
   const describe = (i: number | null) => {
     const u = i === null ? undefined : units[i];
-    // The firm-size layer says the station and its firm size, its no-value row where hatched, the station alone outside the run.
-    if (firm && u && i !== null) {
-      const kw = firm.values[i];
+    // The screening's layer says the station and its value, its no-value row where hatched, the station alone outside the run.
+    if (layerFill && u && i !== null) {
+      const v = layerFill.values[i];
       const said =
-        kw !== undefined && Number.isFinite(kw)
-          ? t("Map, step, firm size", {
+        v !== undefined && Number.isFinite(v)
+          ? t(revenue ? "Map, step, revenue" : "Map, step, firm size", {
               ns: "workbench-controls",
-              value: `${nf(kw, lang, 0)} ${t("What-if, unit, power")}`,
+              value: layerUnit(v),
             })
-          : firm.noValue[i]
-            ? t("Legend mark, firm size, no value", { ns: "workbench-controls" })
+          : layerFill.noValue[i]
+            ? layerNoValue
             : "";
       return [sentence(u), said].filter(Boolean).join(" ");
     }
@@ -225,10 +233,8 @@ export function HeadroomMapRegion() {
     nPoints > 0 && i18n.exists("Map note, no service area", { ns: "grid-web" })
       ? tg("Map note, no service area", { n_points: nPoints, count: nPoints })
       : null;
-  // The firm-size layer's no-value row, short and long, is its own: not counted, or no firm size (#2034).
-  const firmNoValue = t("Legend mark, firm size, no value", { ns: "workbench-controls" });
-  const noValueText = firm
-    ? firmNoValue
+  const noValueText = layerFill
+    ? layerNoValue
     : wc("Legend mark, no value")
       ? t("Legend mark, no value", { ns: "workbench-controls" })
       : t("Legend, no value", { ns: "workbench-controls" });
@@ -262,7 +268,7 @@ export function HeadroomMapRegion() {
       // The open key's short row; the count and the sentence are behind "All symbols".
       short: (
         <span data-testid="legend-no-value-short">
-          {firm ? firmNoValue : t("Legend, no value", { ns: "workbench-controls" })}
+          {layerFill ? layerNoValue : t("Legend, no value", { ns: "workbench-controls" })}
         </span>
       ),
       sample: (
@@ -277,8 +283,8 @@ export function HeadroomMapRegion() {
       text: (
         <>
           <span data-testid="legend-no-value">{noValueText}</span>
-          {!firm && direction === "reverse" && <NoValueCount counts={counts} lang={lang} />}
-          {!firm && direction === "load" && <NoValueDemand counts={counts} lang={lang} />}
+          {!layerFill && direction === "reverse" && <NoValueCount counts={counts} lang={lang} />}
+          {!layerFill && direction === "load" && <NoValueDemand counts={counts} lang={lang} />}
         </>
       ),
     },
@@ -314,9 +320,12 @@ export function HeadroomMapRegion() {
     .map((id) => ({ id, ...rows[id] }));
 
   // The key's title carries the statistic and the year: the page has no sentence bar over the map to say it.
-  // With the firm-size layer, the part's firm size in this run in kW, its ramp from 0 to the run's largest counted firm size (computed, never typed).
-  const keyTitle = firm
-    ? t(`Legend, firm size, ${screeningLayer?.part === "add_pv" ? "pv" : "demand"}`, { ns: "workbench-controls" })
+  // With a screening's layer, the part's firm size in kW or the store's trading revenue in yen in this run, its ramp from 0 to the run's largest coloured
+  // value (computed, never typed).
+  const keyTitle = layerFill
+    ? t(revenue ? "Legend, revenue" : `Legend, firm size, ${screeningLayer?.part === "add_pv" ? "pv" : "demand"}`, {
+        ns: "workbench-controls",
+      })
     : reachedShare(kn) === undefined
       ? ""
       : t("Legend, headroom statistic", { share: reachedShare(kn) });
@@ -324,8 +333,8 @@ export function HeadroomMapRegion() {
   if (!bundle.data || !map.data || !geometry.data) return <MapSkeleton slow={slowStart} />;
   const scale = map.data.scale;
   // All zeros give a cap of 0: drawn over a scale of 1, so nothing divides by zero and every value is the ramp's foot.
-  const cap = firm ? (firm.cap > 0 ? firm.cap : 1) : scale;
-  const top = firm ? `${nf(firm.cap, lang, 0)} ${t("What-if, unit, power")}` : withMW(scale, lang);
+  const cap = layerFill ? (layerFill.cap > 0 ? layerFill.cap : 1) : scale;
+  const top = layerFill ? layerUnit(layerFill.cap) : withMW(scale, lang);
   return (
     <div
       className="flex h-full w-full flex-col"
@@ -335,8 +344,8 @@ export function HeadroomMapRegion() {
       data-shown={shown.length}
       data-screened={screening.length}
       // What the fill draws and its ramp's top (#2034): "data-fill", as a member page carries no "data-layer" (headroom.spec.ts, the estimate layer).
-      data-fill={firm ? "firm-size" : "headroom"}
-      data-fill-cap={firm ? String(firm.cap) : String(scale)}
+      data-fill={layerFill ? (revenue ? "revenue" : "firm-size") : "headroom"}
+      data-fill-cap={layerFill ? String(layerFill.cap) : String(scale)}
       data-focus-value={focusValue !== undefined && Number.isFinite(focusValue) ? String(focusValue) : ""}
     >
       <div

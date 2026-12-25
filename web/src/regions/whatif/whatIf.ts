@@ -11,6 +11,7 @@ import type {
   ScenarioKpiRow,
   ScenarioRunAccepted,
   ScenarioRunListed,
+  ScenarioScreenKpi,
   ScenarioSpec,
   Unit,
 } from "@/data/types";
@@ -391,14 +392,40 @@ export const areaScreened = (
 export const rowsShown = <T>(rows: readonly T[], whole: boolean): readonly T[] =>
   whole ? rows : rows.slice(0, STATIONS_MAX);
 
+/** The orders a screening's table offers (the contract's ScenarioScreenOrder): a constraint KPI, the first part's firm size or its trading revenue. */
+export type ScreenOrder = ScenarioScreenKpi | "firm_size_kw" | "arbitrage_revenue_yen";
+const KPI_ORDERS: ScenarioScreenKpi[] = [
+  "overload_hours",
+  "overload_energy_kwh",
+  "reverse_flow_hours",
+  "curtailed_energy_kwh",
+];
+/** A run's first modification, as far as the screening's orders read it. */
+export type FirstPart = { type: Modification["type"]; dispatch?: string | null } | undefined;
+
 /**
- * The headroom map's firm-size layer of a screening (#2034), indexed like `units`: a counted row's `firm_size_kw` is its value; an uncounted row, or a
- * counted one with no firm size, is `noValue` (hatched, never coloured); a unit outside the run is NaN and not `noValue` (neutral, as the area filter draws
- * it). `cap` is the largest counted value, 0 when every one is 0 or there is none. Nothing is ordered.
+ * The orders a screening offers, the first the one it opens on (#2022, #2073): the first store's trading revenue where the first part is an arbitrage
+ * store, its firm size where it is an added load or PV, then the constraint KPIs. Nothing is sorted here: each is the API's order.
  */
-export const firmLayer = (
+export const screenOrders = (first: FirstPart): ScreenOrder[] =>
+  first?.type === "add_storage" && first.dispatch === "arbitrage"
+    ? ["arbitrage_revenue_yen", ...KPI_ORDERS]
+    : first?.type === "add_load" || first?.type === "add_pv"
+      ? ["firm_size_kw", ...KPI_ORDERS]
+      : KPI_ORDERS;
+
+/** What a screening's map layer colours by: the first part's firm size (#2034) or the first store's trading revenue (#2073). */
+export type LayerMeasure = "firm" | "revenue";
+
+/**
+ * The headroom map's layer of a screening (#2034, #2073), indexed like `units`: a counted row's `value` is its colour; an uncounted row, a counted one with
+ * no value, or by revenue one below zero, is `noValue` (hatched, never coloured); a unit outside the run is NaN and not `noValue` (neutral, as the area
+ * filter draws it). `cap` is the largest coloured value, 0 when every one is 0 or there is none. Nothing is ordered.
+ */
+export const screeningFill = (
   units: readonly Pick<Unit, "key">[],
-  rows: readonly { station_id: string; counted: boolean; firm_size_kw: number | null }[],
+  rows: readonly { station_id: string; counted: boolean; value: number | null }[],
+  measure: LayerMeasure,
 ) => {
   const byKey = new Map(rows.map((r) => [r.station_id, r]));
   const values = new Float32Array(units.length).fill(Number.NaN);
@@ -407,10 +434,10 @@ export const firmLayer = (
   units.forEach((u, i) => {
     const r = byKey.get(u.key);
     if (!r) return;
-    if (!r.counted || r.firm_size_kw === null) noValue[i] = true;
+    if (!r.counted || r.value === null || (measure === "revenue" && r.value < 0)) noValue[i] = true;
     else {
-      values[i] = r.firm_size_kw;
-      cap = Math.max(cap, r.firm_size_kw);
+      values[i] = r.value;
+      cap = Math.max(cap, r.value);
     }
   });
   return { values, noValue, cap };

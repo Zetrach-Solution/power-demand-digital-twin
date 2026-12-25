@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { PlaceName } from "@/components/PlaceName";
 import { useBundle, useScenarioStations } from "@/data/hooks";
 import { gridData } from "@/data/index";
-import type { Lang, ScenarioScreenKpi, ScenarioScreenOrder } from "@/data/types";
+import type { Lang, ScenarioScreenKpi } from "@/data/types";
 import { button } from "@/lib/controlStyles";
 import { downloadFile } from "@/lib/export";
 import { centresView } from "@/lib/geo";
@@ -11,6 +11,7 @@ import { searchUnits } from "@/lib/search";
 import { nf } from "@/lib/time";
 import { useMapCommand } from "@/state/mapCommand";
 import { useGrid } from "@/state/store";
+import { REVENUE_HEADS, yenCell } from "./ReportScreened";
 import {
   STATIONS_MAX,
   areaScreened,
@@ -19,23 +20,21 @@ import {
   priceUsedOf,
   refusalRow,
   rowsShown,
-  type Modification,
+  screenOrders,
+  type FirstPart,
+  type ScreenOrder,
 } from "./whatIf";
 
 // Multi-site screening (#1940): the form's "Also screen at", and a run's stations as the API orders them. The order is the API's: nothing here sorts.
-// Area screening (#2022): the same at every counted substation of one area, ordered by the first part's firm size.
+// Area screening (#2022): the same at every counted substation of one area, ordered by the first part's firm size, or by the first store's trading
+// revenue (#2073).
 
-/** The constraint KPIs the API orders a screening by (the contract's ScenarioScreenKpi), the first the default of a run whose first part has no firm size. */
-const ORDERS: ScenarioScreenKpi[] = [
-  "overload_hours",
-  "overload_energy_kwh",
-  "reverse_flow_hours",
-  "curtailed_energy_kwh",
-];
 /** The first part's own firm size, the largest first: the default where the first part is an added load or PV, the kinds that have one. */
-const FIRM = "firm_size_kw" satisfies ScenarioScreenOrder;
-/** The orders the table offers: a constraint KPI or the firm size; the API's revenue order (#2073) is not offered here. */
-type Order = ScenarioScreenKpi | typeof FIRM;
+const FIRM = "firm_size_kw" satisfies ScreenOrder;
+/** The first store's trading revenue, the largest first: the default where the first part is an arbitrage store. */
+const REVENUE = "arbitrage_revenue_yen" satisfies ScreenOrder;
+/** The orders the table offers (`screenOrders`): a constraint KPI, the firm size or the trading revenue. */
+type Order = ScreenOrder;
 /** The firm-size row of the first part's kind, as the result's connection table labels it. */
 const FIRM_ROW = { add_load: "What-if, flexible, firm size", add_pv: "What-if, pv, firm size" } as const;
 
@@ -198,11 +197,12 @@ function SitesChips({
  * caveat. A row opens its substation on the same run;
  * the row acted on keeps focus, as nothing it holds is drawn again (#1698). While it is shown, the headroom map rings the run's stations (the store's `screening`,
  * #1989), and "Show on map" fits the map to them by the grid's rule (`centresView`); the button keeps focus.
- * Where the first part is an added load or PV, the firm-size order is offered and is the default (#2022). Past STATIONS_MAX rows, the first STATIONS_MAX
+ * Where the first part is an added load or PV, the firm-size order is offered and is the default (#2022); where it is an arbitrage store, the trading-revenue
+ * order, with its two revenue columns beside the price used (#2073). Past STATIONS_MAX rows, the first STATIONS_MAX
  * are shown in the API's order with "Show all", which moves focus to the first row it adds; the rings follow the rows shown. A run at every counted
  * substation of one area names the area in the scope line.
- * Where the firm-size order is offered, "Colour the map by firm size" (aria-pressed) sets the store's `screeningLayer` from every row of the run (#2034),
- * which the headroom map draws in place of its fill; "Download GeoJSON" fetches the same file as GeoJSON for a GIS.
+ * Under the firm-size or revenue order, "Colour the map by firm size" or "by trading revenue" (aria-pressed) sets the store's `screeningLayer` from every row
+ * of the run (#2034, #2073), which the headroom map draws in place of its fill; "Download GeoJSON" fetches the same file as GeoJSON for a GIS.
  */
 export function ScreenedStations({
   runId,
@@ -213,19 +213,19 @@ export function ScreenedStations({
 }: {
   runId: string;
   focus: string;
-  first: Modification["type"] | undefined;
+  first: FirstPart;
   lang: Lang;
   onOpen: (key: string) => void;
 }) {
   const { t } = useTranslation("headroom");
   const { t: tg, i18n } = useTranslation("grid-web");
   const heading = useId();
-  const firmRow = first === "add_load" || first === "add_pv" ? FIRM_ROW[first] : null;
-  const orders: Order[] = firmRow ? [FIRM, ...ORDERS] : ORDERS;
+  const firmRow = first?.type === "add_load" || first?.type === "add_pv" ? FIRM_ROW[first.type] : null;
+  const orders = screenOrders(first);
   const [order, setOrder] = useState<Order>(orders[0]!);
   const screened = useScenarioStations(runId, order, true);
-  // The constraint KPI the table pairs, null by firm size: its one column is the first part's firm size.
-  const kpi: ScenarioScreenKpi | null = order === FIRM ? null : order;
+  // The constraint KPI the table pairs, null by firm size or revenue: their columns are the first part's firm size or the store's two revenues.
+  const kpi: ScenarioScreenKpi | null = order === FIRM || order === REVENUE ? null : order;
   const bundle = useBundle().data;
   const units = bundle?.units ?? [];
   const { figure, change } = figuresOf(t, lang);
@@ -262,18 +262,26 @@ export function ScreenedStations({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keysKey, setScreening]);
   useEffect(() => () => setScreening([]), [runId, setScreening]);
-  // The map's firm-size layer (#2034): every row of the run, not only the rows shown, while the toggle is pressed; leaving the run clears it with the rings.
+  // The map's layer under the firm-size (#2034) or revenue (#2073) order: every row of the run, not only the rows shown, while the toggle is pressed; a new
+  // order, or leaving the run with the rings, clears it.
   const layer = useGrid((s) => s.screeningLayer);
   const setLayer = useGrid((s) => s.setScreeningLayer);
-  const layerOffered = firmRow !== null && all.length > 1;
+  const measure = order === FIRM ? "firm" : order === REVENUE ? "revenue" : null;
+  const layerOffered = measure !== null && all.length > 1;
+  useEffect(() => {
+    setLayer(null);
+  }, [order, setLayer]);
   const toggleLayer = () =>
     setLayer(
-      layer !== null || !first
+      layer !== null || !first || measure === null
         ? null
         : {
-            values: Object.fromEntries(all.map((r) => [r.station_id, r.firm_size_kw])),
+            values: Object.fromEntries(
+              all.map((r) => [r.station_id, measure === "firm" ? r.firm_size_kw : r.arbitrage_revenue_yen]),
+            ),
             counted: Object.fromEntries(all.map((r) => [r.station_id, r.counted])),
-            part: first,
+            part: first.type,
+            measure,
           },
     );
   const fly = useMapCommand((s) => s.fly);
@@ -314,7 +322,13 @@ export function ScreenedStations({
       >
         {orders.map((k) => (
           <option key={k} value={k}>
-            {t(k === FIRM ? "What-if, sites, order, firm" : `What-if, kpi, ${k}`)}
+            {t(
+              k === FIRM
+                ? "What-if, sites, order, firm"
+                : k === REVENUE
+                  ? "What-if, sites, order, revenue"
+                  : `What-if, kpi, ${k}`,
+            )}
           </option>
         ))}
       </select>
@@ -322,10 +336,17 @@ export function ScreenedStations({
       {all.length > 0 && (
         <p className="text-xs text-mute" data-testid="whatif-screened-scope">
           {area !== null && `${t("What-if, sites, scope, area", { area })} `}
-          {t(order === FIRM ? "What-if, sites, scope, firm" : "What-if, sites, scope", {
-            counted: nf(counted, lang, 0),
-            n: nf(all.length, lang, 0),
-          })}
+          {t(
+            order === FIRM
+              ? "What-if, sites, scope, firm"
+              : order === REVENUE
+                ? "What-if, sites, scope, revenue"
+                : "What-if, sites, scope",
+            {
+              counted: nf(counted, lang, 0),
+              n: nf(all.length, lang, 0),
+            },
+          )}
           {counted < all.length && ` ${t("What-if, sites, scope, rest", { rest: nf(all.length - counted, lang, 0) })}`}
         </p>
       )}
@@ -336,6 +357,12 @@ export function ScreenedStations({
               <th scope="col">{t("What-if, sites, substation")}</th>
               {order === FIRM ? (
                 <th scope="col">{t(firmRow ?? FIRM_ROW.add_load)}</th>
+              ) : order === REVENUE ? (
+                REVENUE_HEADS.map((h) => (
+                  <th key={h} scope="col">
+                    {t(h)}
+                  </th>
+                ))
               ) : (
                 <>
                   <th scope="col">{t("What-if, column, base")}</th>
@@ -368,7 +395,14 @@ export function ScreenedStations({
                     </button>
                     {!r.counted && <span className="block text-mute">{reasonOf(r.reason)}</span>}
                   </th>
-                  {v === null || kpi === null ? (
+                  {order === REVENUE ? (
+                    <>
+                      <td data-testid="whatif-screened-revenue">{yenCell(r.arbitrage_revenue_yen, t, lang)}</td>
+                      <td data-testid="whatif-screened-revenue-lost">
+                        {yenCell(r.arbitrage_revenue_lost_to_margin_yen, t, lang)}
+                      </td>
+                    </>
+                  ) : v === null || kpi === null ? (
                     <td data-testid="whatif-screened-firm">
                       {r.firm_size_kw === null ? "" : `${nf(r.firm_size_kw, lang, 0)} ${t("What-if, unit, power")}`}
                     </td>
@@ -425,9 +459,9 @@ export function ScreenedStations({
               className={button()}
               aria-pressed={layer !== null}
               onClick={toggleLayer}
-              data-testid="whatif-screened-firm-layer"
+              data-testid={measure === "revenue" ? "whatif-screened-revenue-layer" : "whatif-screened-firm-layer"}
             >
-              {t("What-if, sites, colour by firm size")}
+              {t(measure === "revenue" ? "What-if, sites, colour by revenue" : "What-if, sites, colour by firm size")}
             </button>
           )}
         </div>

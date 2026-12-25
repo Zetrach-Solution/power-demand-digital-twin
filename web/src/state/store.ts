@@ -89,10 +89,16 @@ export interface GlobalState {
    */
   screening: string[];
   /**
-   * The screening's firm-size layer (#2034), while "Colour the map by firm size" is pressed: every row of the run, the first part's firm size and whether
-   * counted by register key, and the first part's kind. The headroom map draws it in place of the headroom fill. Cleared with `screening`; never in the URL.
+   * The screening's map layer (#2034, #2073), while "Colour the map by firm size" or "by trading revenue" is pressed: every row of the run, its value by
+   * `measure` (the first part's firm size or the first store's trading revenue) and whether counted by register key, and the first part's kind. The headroom
+   * map draws it in place of the headroom fill. Cleared with `screening`; never in the URL.
    */
-  screeningLayer: { values: Record<string, number | null>; counted: Record<string, boolean>; part: string } | null;
+  screeningLayer: {
+    values: Record<string, number | null>;
+    counted: Record<string, boolean>;
+    part: string;
+    measure: "firm" | "revenue";
+  } | null;
   /** The rows ticked in the station grid, by register key: kept while the person is on the map and comes back to the grid. Not the selection; nothing reads it but the grid. */
   ticked: string[];
   /** A municipality the member picked in the search: its name and its substations' keys, listed in the panel until a station is chosen. */
