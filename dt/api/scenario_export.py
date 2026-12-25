@@ -197,10 +197,28 @@ HOURLY_COPY_KEYS = COPY_KEYS + (
     "workbench.Series export, sign",
 )
 KW_PER_MW = 1000.0
+# The hourly comparison file (#2168): two runs' hours side by side on one base case, one row per station and hour.
+HOURLY_COMPARE_COLUMNS = (
+    *HOURLY_COLUMNS[:3],
+    "net_flow_with_first_run_kw",
+    "net_flow_with_second_run_kw",
+    "net_flow_change_first_run_kw",
+    "net_flow_change_second_run_kw",
+    "net_flow_difference_kw",
+    "pv_curtailed_first_run_kw",
+    "pv_curtailed_second_run_kw",
+    "load_curtailed_first_run_kw",
+    "load_curtailed_second_run_kw",
+)
 # The comparison file (#1767): two runs side by side, the result file's columns with each run's value and the second less the first.
 COMPARE_COLUMNS = (*COLUMNS[:6], "first_run", "second_run", "difference")
 FIRST_RUN, SECOND_RUN = "What-if, file, first run", "What-if, file, second run"
 COMPARE_COPY_KEYS = COPY_KEYS + (f"headroom.{FIRST_RUN}", f"headroom.{SECOND_RUN}")
+HOURLY_COMPARE_COPY_KEYS = COMPARE_COPY_KEYS + (
+    f"headroom.{DIFFERENT_BASE_CASE}",
+    f"headroom.{CURTAILED}",
+    "workbench.Series export, sign",
+)
 # The screening file (#1957): a multi-site run's stations as `screened` orders them, one row per station, each constraint KPI's three values.
 SCREEN_COLUMNS = (
     "position",
@@ -864,6 +882,75 @@ def render_hourly(
                 ]
 
     return sle.write_csv(block, HOURLY_COLUMNS, rows()), len(keys) * n_hours
+
+
+def render_hourly_compare(
+    copy: Mapping[str, str],
+    first: Mapping[str, Any],
+    second: Mapping[str, Any],
+    *,
+    built: str,
+    base: Mapping[str, Any] | None,
+    register: Sequence[Mapping[str, Any]],
+    assumed: Sequence[tuple[str, str]] = (),
+    fiscal_year: int,
+) -> tuple[bytes, int]:
+    """(the hourly comparison file's bytes, its row count, #2168): two runs on one base case, each {spec, digest, hourly}, as one CSV of
+    HOURLY_COMPARE_COLUMNS, every hour of the year at every station either run holds, in the register's order (`stations`). `base` is
+    `render_hourly`'s: None leaves the without and with columns empty and the header says why. The change and difference columns are filled wherever
+    both hours exist; a value a run lacks is an empty cell, never zero, and no row is ordered by a value. The header is `render_compare`'s block with
+    `render_hourly`'s sign and curtailed lines after the What-if caveat."""
+    block = [
+        ("title", sle.fill(copy["What-if, file, title"], built=built)),
+        ("first", sle.fill(copy[FIRST_RUN], hash=first["digest"])),
+        *_projects(copy, first["spec"]),
+        ("second", sle.fill(copy[SECOND_RUN], hash=second["digest"])),
+        *_projects(copy, second["spec"]),
+        *assumed,
+        *_closing(copy),
+    ]
+    extra = [
+        ("sign", sle.fill(copy["Series export, sign"])),
+        ("curtailed", sle.fill(copy[CURTAILED])),
+    ]
+    if base is None:
+        extra.append(("base case", sle.fill(copy[DIFFERENT_BASE_CASE])))
+    at = next(i for i, (k, _) in enumerate(block) if k == "caveat") + 1
+    block[at:at] = extra
+    held: list[dict[str, dict[int, Mapping[str, Any]]]] = [{}, {}]
+    for side, run in zip(held, (first, second), strict=True):
+        for r in run["hourly"]:
+            side.setdefault(r["station_id"], {})[int(r["hour"])] = r
+    keys = [s["station_key"] for s in stations([*first["hourly"], *second["hourly"]], register)]
+    n_hours = fiscal_year_hours(fiscal_year)
+    stamps = [series_export.hour_jst(h, fiscal_year) for h in range(n_hours)]
+
+    def rows() -> Iterator[list[Any]]:
+        for key in keys:
+            a, b = held[0].get(key, {}), held[1].get(key, {})
+            year = None if base is None else base.get(key)
+            for h in range(n_hours):
+                x, y = a.get(h, {}), b.get(h, {})
+                cx, cy = x.get("net_flow_kw"), y.get("net_flow_kw")
+                without = None
+                if year is not None and not math.isnan(year[h]):
+                    without = float(year[h]) * KW_PER_MW
+                yield [
+                    key,
+                    stamps[h],
+                    without,
+                    None if without is None or cx is None else without + cx,
+                    None if without is None or cy is None else without + cy,
+                    cx,
+                    cy,
+                    None if cx is None or cy is None else cy - cx,
+                    x.get("pv_curtailed_kw"),
+                    y.get("pv_curtailed_kw"),
+                    x.get("load_curtailed_kw"),
+                    y.get("load_curtailed_kw"),
+                ]
+
+    return sle.write_csv(block, HOURLY_COMPARE_COLUMNS, rows()), len(keys) * n_hours
 
 
 def _part_kpi(p: Mapping[str, Any]) -> str:
