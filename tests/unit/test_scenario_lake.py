@@ -5,6 +5,7 @@ Nothing here reaches a network or a database server. The tests need the `lake` e
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -254,6 +255,69 @@ def test_a_run_of_several_station_batches_is_one_snapshot_of_every_value(catalog
     read = lake.read_result(catalog, version, "run-1")
     assert [d.station_id for d in read] == [d.station_id for d in written]
     assert all(_same(r, w) for r, w in zip(read, written, strict=True))
+
+
+def _counts(cat: SqlCatalog) -> dict[str, int]:
+    return {".".join(t): len(cat.load_table(t).snapshots()) for t in lake._TABLES}
+
+
+def _three_runs(cat: SqlCatalog) -> dict[tuple[str, str], list[Delta]]:
+    runs = {}
+    for i in range(3):
+        version = lake.register(cat, _spec(1.0 + i), "utility-a", registered_by="tester")
+        lake.write_result(cat, version, f"run-{i}", [_delta("s1", i, {"k": float(i)}), _delta("s2", 10 + i, {"k": 1.0})])
+        runs[version, f"run-{i}"] = lake.read_result(cat, version, f"run-{i}")
+        flags = [{"kind": k, "basis": "b", "reason": None} for k in ("reverse", "load")]
+        lake.write_headroom(cat, f"build-{i}", "m.1", {"s1": {"pub": {}, "load": None, "flags": flags}})
+    return runs
+
+
+def test_every_table_carries_the_retention_properties_including_one_created_before_them(catalog: SqlCatalog):
+    for t in lake._TABLES:
+        assert {k: catalog.load_table(t).properties.get(k) for k in lake.RETENTION} == {
+            "history.expire.max-snapshot-age-ms": "432000000", "history.expire.min-snapshots-to-keep": "1"}
+    _, partition_spec, sort_order, _ = lake._TABLES[lake.KPI_TABLE]
+    catalog.drop_table(lake.KPI_TABLE)
+    catalog.create_table(lake.KPI_TABLE, schema=lake.KPI_SCHEMA, partition_spec=partition_spec, sort_order=sort_order)
+    assert not set(lake.RETENTION) & set(catalog.load_table(lake.KPI_TABLE).properties)
+    lake.ensure_tables(catalog)
+    assert all(catalog.load_table(lake.KPI_TABLE).properties[k] == v for k, v in lake.RETENTION.items())
+
+
+def test_expiry_past_the_maximum_age_keeps_every_run_and_each_current_snapshot(catalog: SqlCatalog):
+    runs = _three_runs(catalog)
+    current = {t: catalog.load_table(t).current_snapshot().snapshot_id for t in lake._TABLES}
+    before = _counts(catalog)
+    assert lake.expire_snapshots(catalog, datetime.now(UTC)) == dict.fromkeys(before, 0)        # nothing is 5 days old yet
+    expired = lake.expire_snapshots(catalog, datetime.now(UTC) + timedelta(days=6))
+    after = _counts(catalog)
+    print(f"snapshots before {before}, after {after}")
+    assert after == dict.fromkeys(before, 1) and expired == {t: before[t] - 1 for t in before}
+    assert {t: catalog.load_table(t).current_snapshot().snapshot_id for t in lake._TABLES} == current   # its parent pointer goes with the parent
+    for (version, run), read in runs.items():
+        assert all(_same(a, b) for a, b in zip(lake.read_result(catalog, version, run), read, strict=True))
+    assert len(lake.read_headroom(catalog, "build-0")) == 1
+
+
+def test_expiry_keeps_the_newest_to_keep_a_tagged_snapshot_and_the_named_kpi_snapshot(catalog: SqlCatalog):
+    runs = _three_runs(catalog)
+    hourly = catalog.load_table(lake.HOURLY_TABLE)
+    tagged = hourly.snapshots()[0].snapshot_id
+    hourly.manage_snapshots().create_tag(tagged, "kept").commit()
+    with catalog.load_table(lake.VERSION_TABLE).transaction() as tx:
+        tx.set_properties({"history.expire.min-snapshots-to-keep": "2"})
+    kpi = catalog.load_table(lake.KPI_TABLE)
+    named = kpi.current_snapshot().snapshot_id
+    kpi.append(lake._arrow(kpi, {"scenario_version": ["v"], "run_id": ["other"], "station_id": ["s9"], "kpi": ["k"], "value": [0.0]}, 1))
+    later = datetime.now(UTC) + timedelta(days=6)
+    lake.expire_snapshots(catalog, later)
+    assert {s.snapshot_id for s in catalog.load_table(lake.HOURLY_TABLE).snapshots()} == {tagged, hourly.current_snapshot().snapshot_id}
+    assert len(catalog.load_table(lake.VERSION_TABLE).snapshots()) == 2
+    kept = catalog.load_table(lake.KPI_TABLE)
+    assert {s.snapshot_id for s in kept.snapshots()} == {named, kept.current_snapshot().snapshot_id} and named != kept.current_snapshot().snapshot_id
+    for (version, run), read in runs.items():
+        assert all(_same(a, b) for a, b in zip(lake.read_result(catalog, version, run), read, strict=True))
+    assert set(lake.expire_snapshots(catalog, later).values()) == {0}                           # a second expiry expires nothing
 
 
 # A 2,500-station area screening's write (#2113), run in a fresh interpreter so its peak resident memory is its own and not an earlier test's on

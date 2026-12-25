@@ -12,7 +12,12 @@ Four tables in the namespace `scenario`:
   `dt.publish.headroom.plan_rows`, taken as plain data: this module imports nothing of `dt`.
 
 The functions take any PyIceberg `Catalog`: a `SqlCatalog` on SQLite in the tests, the REST catalog (Polaris) on ESI. They read and
-write nothing else. Retention and snapshot expiry are not set here: the write path's change sets them (decision 0081 point 6).
+write nothing else.
+
+Retention (decision 0081 point 6): each table carries Iceberg's two retention properties, `history.expire.max-snapshot-age-ms` and
+`history.expire.min-snapshots-to-keep`, set by `ensure_tables` to PyIceberg's `TableProperties` defaults. `expire_snapshots`, the DAG's last
+task, expires the snapshots each table's own properties let go, through PyIceberg's snapshot expiry. That removes snapshots from the table's
+metadata only. The tables are append-only, so every row of an expired snapshot is still in the current one: no row and no data file is removed.
 
 The hour is the index of the hour in the base case's year, 0 to `HOURS - 1`, as in `pddt_scenarios.base_case`.
 
@@ -35,7 +40,7 @@ from pyiceberg.expressions import And, BooleanExpression, EqualTo, In
 from pyiceberg.io.pyarrow import _dataframe_to_data_files
 from pyiceberg.partitioning import PartitionField, PartitionSpec
 from pyiceberg.schema import Schema
-from pyiceberg.table import Table
+from pyiceberg.table import Table, TableProperties
 from pyiceberg.table.sorting import SortField, SortOrder
 from pyiceberg.transforms import IdentityTransform
 from pyiceberg.types import (
@@ -248,10 +253,18 @@ _TABLES = {
 }
 
 
+RETENTION = {
+    TableProperties.MAX_SNAPSHOT_AGE_MS: str(TableProperties.MAX_SNAPSHOT_AGE_MS_DEFAULT),
+    TableProperties.MIN_SNAPSHOTS_TO_KEEP: str(TableProperties.MIN_SNAPSHOTS_TO_KEEP_DEFAULT),
+}
+"""The retention properties every table carries: PyIceberg's declared defaults (5 days and 1 snapshot, Apache Iceberg's own)."""
+
+
 def ensure_tables(catalog: Catalog) -> None:
     """Create the namespace `scenario` and its four tables where they do not exist yet. An existing table that lacks a field of its schema
     here gains it by Iceberg schema evolution (`union_by_name`), as an optional column its earlier rows read as null; a field is never
-    dropped or retyped, and a table that has every field is left as it is."""
+    dropped or retyped, and a table that has every field is left as it is. A table that lacks a retention property (`RETENTION`) gains
+    it in one transaction; a value it already has is left as it is."""
     catalog.create_namespace_if_not_exists(NAMESPACE)
     for identifier, (schema, partition_spec, sort_order, note) in _TABLES.items():
         table = catalog.create_table_if_not_exists(
@@ -259,12 +272,48 @@ def ensure_tables(catalog: Catalog) -> None:
             schema=schema,
             partition_spec=partition_spec,
             sort_order=sort_order,
-            properties={"comment": f"{note} (decision 0081)"},
+            properties={"comment": f"{note} (decision 0081)", **RETENTION},
         )
         have = {f.name for f in table.schema().fields}
         if any(f.name not in have for f in schema.fields):
             with table.update_schema() as update:
                 update.union_by_name(schema)
+        missing = {k: v for k, v in RETENTION.items() if k not in table.properties}
+        if missing:
+            with table.transaction() as tx:
+                tx.set_properties(missing)
+
+
+def expire_snapshots(catalog: Catalog, now: datetime) -> dict[str, int]:
+    """Expire, in each table, the snapshots older than its `history.expire.max-snapshot-age-ms` at `now`, through PyIceberg's snapshot
+    expiry, one commit per table; return the number expired by table name. Kept whatever their age: the newest
+    `history.expire.min-snapshots-to-keep` (in commit order), the head of every branch and tag, and the KPI snapshot the hourly table's
+    current snapshot names (`KPI_SNAPSHOT_PROPERTY`). Only snapshot metadata goes: no row or data file is deleted or rewritten here."""
+    current = catalog.load_table(HOURLY_TABLE).current_snapshot()
+    named = current.summary[KPI_SNAPSHOT_PROPERTY] if current and current.summary else None
+    counts = {}
+    for identifier in _TABLES:
+        table = catalog.load_table(identifier)
+        settings = {**RETENTION, **table.properties}
+        max_age = int(settings[TableProperties.MAX_SNAPSHOT_AGE_MS])
+        keep_n = int(settings[TableProperties.MIN_SNAPSHOTS_TO_KEEP])
+        snapshots = table.snapshots()
+        keep = (
+            {s.snapshot_id for s in snapshots[len(snapshots) - keep_n :]} if keep_n > 0 else set()
+        )
+        keep |= {ref.snapshot_id for ref in table.metadata.refs.values()}
+        if identifier == KPI_TABLE and named:
+            keep.add(int(named))
+        cutoff = int(now.timestamp() * 1000) - max_age
+        expired = [
+            s.snapshot_id
+            for s in snapshots
+            if s.timestamp_ms < cutoff and s.snapshot_id not in keep
+        ]
+        if expired:
+            table.maintenance.expire_snapshots().by_ids(expired).commit()
+        counts[".".join(identifier)] = len(expired)
+    return counts
 
 
 def _exists(table: Table, row_filter: BooleanExpression) -> bool:

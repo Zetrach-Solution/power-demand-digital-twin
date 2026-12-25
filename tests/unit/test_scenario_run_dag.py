@@ -69,7 +69,7 @@ def test_tier_one_is_one_task_that_writes_the_base_case_headroom_and_declares_it
 
 def test_the_tasks_and_their_order(monkeypatch):
     tasks, _ = _load(monkeypatch)
-    assert set(tasks) == {"tier", "base_case_headroom", "plan", "areas", "run_area", "kpi_snapshot", "serve", "succeed", "fail"}
+    assert set(tasks) == {"tier", "base_case_headroom", "plan", "areas", "run_area", "kpi_snapshot", "serve", "succeed", "fail", "maintain_lake"}
     assert tasks["plan"].upstream == ["tier"] and tasks["base_case_headroom"].upstream == ["tier"] and tasks["tier"].upstream == []
     assert tasks["areas"].upstream == ["plan"]
     assert tasks["run_area"].upstream == ["areas"]
@@ -79,6 +79,16 @@ def test_the_tasks_and_their_order(monkeypatch):
     assert tasks["succeed"].upstream == ["serve"]
     # succeed too: a succeed stopped at its time limit or by a lost worker records nothing, and fail then marks the running row
     assert sorted(tasks["fail"].upstream) == ["kpi_snapshot", "plan", "run_area", "serve", "succeed"]
+    assert sorted(tasks["maintain_lake"].upstream) == ["base_case_headroom", "fail", "succeed"]
+
+
+def test_maintain_lake_expires_snapshots_last_after_either_tier_and_never_reaches_a_run_row(monkeypatch):
+    tasks, pins = _load(monkeypatch)
+    t = tasks["maintain_lake"]
+    assert t.kw["trigger_rule"] == "all_done" and _gaps(t, pins) == ()
+    assert "from pddt_scenarios.job import maintain_main; sys.exit(maintain_main())" in t.kw["bash_command"]
+    assert "--run-id" not in t.kw["bash_command"] and "inlets" not in t.kw and "outlets" not in t.kw
+    assert all("maintain_lake" not in other.upstream for other in tasks.values())    # the last task: fail is not downstream of it
 
 
 def test_serve_builds_the_lake_target_through_the_one_dbt_task_with_no_dsn_in_any_task(monkeypatch):
@@ -195,7 +205,7 @@ def test_each_task_declares_the_publication_database_tables_it_reads_and_writes(
         "serve": ([ICEBERG["hourly"], ICEBERG["kpi"]], _pub("scenario.scenario_result_kpi", "scenario.scenario_result_hourly")),
         "succeed": ([], run + [ICEBERG["hourly"], ICEBERG["kpi"]]),
         "fail": ([], run),
-        "tier": ([], []), "areas": ([], []), "kpi_snapshot": ([], []),
+        "tier": ([], []), "areas": ([], []), "kpi_snapshot": ([], []), "maintain_lake": ([], []),
     }
     found = {name: ([(a.name, a.uri) for a in t.kw.get("inlets", ())], [(a.name, a.uri) for a in t.kw.get("outlets", ())])
              for name, t in tasks.items()}
@@ -212,7 +222,8 @@ def test_every_task_has_its_time_limit(monkeypatch):
     tasks, _ = _load(monkeypatch)
     minutes = {name: t.kw["execution_timeout"] for name, t in tasks.items()}
     assert minutes == {name: datetime.timedelta(minutes=m) for name, m in
-                       {"tier": 2, "base_case_headroom": 30, "plan": 15, "areas": 2, "run_area": 60, "kpi_snapshot": 5, "serve": 15, "succeed": 5, "fail": 5}.items()}
+                       {"tier": 2, "base_case_headroom": 30, "plan": 15, "areas": 2, "run_area": 60, "kpi_snapshot": 5, "serve": 15, "succeed": 5, "fail": 5,
+                        "maintain_lake": 10}.items()}
 
 
 def test_the_readme_lists_the_dag():

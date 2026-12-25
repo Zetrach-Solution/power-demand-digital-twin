@@ -418,6 +418,31 @@ def test_the_kpi_snapshot_is_the_one_the_last_hourly_snapshot_names_and_none_wit
         assert capsys.readouterr().out.splitlines()[-1] == line
 
 
+def test_maintain_expires_by_each_tables_retention_and_leaves_the_run_rows_and_results(
+    catalog: SqlCatalog,
+    client: MlflowClient,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from datetime import UTC, datetime, timedelta
+
+    monkeypatch.setattr(job, "_catalog", lambda: catalog)
+    store, source = MemoryRuns(), Synthetic()
+    run_id = store.add(_spec())
+    for a in job.plan(run_id, store=store, catalog=catalog, source=source, client=client):
+        job.run_area(run_id, a, store=store, catalog=catalog, source=source, client=client)
+    job.succeed(run_id, store=store, catalog=catalog, client=client)
+    rows, read = json.dumps(store.rows), lake.read_result(catalog, spec_hash(_spec()), run_id)
+    assert job.maintain_main([]) == 0  # nothing is past the 5 days yet
+    assert set(json.loads(capsys.readouterr().out.splitlines()[-1]).values()) == {0}
+    counts = job.maintain(catalog=catalog, now=datetime.now(UTC) + timedelta(days=6))
+    assert counts[".".join(lake.KPI_TABLE)] == counts[".".join(lake.HOURLY_TABLE)] == 1  # two areas: two appends each, one kept
+    assert json.dumps(store.rows) == rows
+    assert [d.station_id for d in lake.read_result(catalog, spec_hash(_spec()), run_id)] == [
+        d.station_id for d in read
+    ]
+
+
 def test_a_run_that_is_not_queued_is_refused_at_claim_and_left_as_it_is(
     catalog: SqlCatalog, client: MlflowClient
 ):
