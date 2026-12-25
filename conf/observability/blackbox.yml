@@ -6,7 +6,9 @@
 # answer 200 within 10 s.
 # The certificate is not verified, as the deploy-time probe does not verify it (orchestration/http_probe.py); the connection goes to the
 # site's bind address, and the target's `hostname` parameter (blackbox exporter 0.25 or later) carries the origin's host name for TLS and
-# Host, as curl --resolve. Checked by tests/unit/test_observability_config.py.
+# Host, as curl --resolve. The served certificate's expiry and issuer are read even though its chain is not verified
+# (probe_ssl_earliest_cert_expiry, probe_ssl_last_chain_info): rules.yaml's PgdtMembersCertificate* alerts watch them (#2153).
+# Checked by tests/unit/test_observability_config.py.
 modules:
   http_2xx:
     prober: http

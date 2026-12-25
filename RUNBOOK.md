@@ -2613,6 +2613,8 @@ and names their absolute paths in `PGDT_MEMBERS_SITE_CERT` and `PGDT_MEMBERS_SIT
 `staging_deploy.py --environment production` refuses to deploy or roll back until the address is admitted and both paths are files,
 the key this account's alone; it hands the proxy unit the paths, which mounts the two files read-only. It refuses, before anything
 changes, an address with no certificate, one of the two files without the other, and a loopback origin whose host is not `localhost`.
+Nothing renews the placed certificate: the alert `PgdtMembersCertificateExpiringSoon` opens a ticket 21 days before it expires, and
+`PgdtMembersCertificateExpired` pages once it has (`docs/runbook/alerts.md`).
 
 **Keycloak.** The two images are pulled once, by the digests of the `keycloak-db` and `keycloak` services of
 `conf/gateway/compose.yaml`, which the units take (`--pull never` makes a missing one an error), and the database volume is made once:

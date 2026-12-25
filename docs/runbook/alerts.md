@@ -209,6 +209,52 @@ probe").
 Put the targets file back from its template, or restart `pgdt-blackbox.service`; fix the cause through a pull request that names the
 issue.
 
+## PgdtMembersCertificateExpired
+
+### Meaning
+
+The certificate the members' site served to a probe has been past its expiry for 5 minutes (`probe_ssl_earliest_cert_expiry`, the
+earliest expiry of the served chain). The probes skip verification, so `PgdtMembersSiteDown` cannot see this. The summary names the
+probe; every probe of one site serves the same certificate.
+
+### Impact
+
+A `page` of `grid`, service `members-site`. Every member's browser refuses the site. While it fires, it withholds
+`PgdtMembersCertificateExpiringSoon` for the same instance.
+
+### Diagnosis
+
+From `pgdt-svc`: `openssl s_client -connect <site>:8443 -servername <host> </dev/null | openssl x509 -noout -issuer -enddate`. In the
+store: `probe_ssl_earliest_cert_expiry{job="blackbox-members"} - time()` and `probe_ssl_last_chain_info{job="blackbox-members"}`,
+which names the issuer.
+
+### Mitigation
+
+Restore the service first. For the UPKI certificate: renew it and place it as `docs/runbook/members_site_cutover.md` step 2 says, then
+deploy (RUNBOOK.md, "Production on ESI", The certificate). For Caddy's internal CA (the loopback mode), restart the gateway
+(`systemctl --user restart pgdt-prd-web` as `pgdt-prd`), so Caddy issues a new leaf. Then record the cause in the issue.
+
+## PgdtMembersCertificateExpiringSoon
+
+### Meaning
+
+The certificate the members' site served to a probe expires in under 21 days, and has for an hour. The summary names the probe and the
+time left. A certificate of Caddy's internal CA never opens it: Caddy renews its leaves of hours itself.
+
+### Impact
+
+A `ticket` of `grid`, service `members-site`. Nothing fails yet; the certificate is renewed by hand, and 21 days is the lead time for it.
+Withheld while `PgdtMembersCertificateExpired` fires for the same instance.
+
+### Diagnosis
+
+As for `PgdtMembersCertificateExpired`: `openssl s_client` from `pgdt-svc` names the issuer and the end date.
+
+### Mitigation
+
+Renew the certificate and place it as `docs/runbook/members_site_cutover.md` step 2 says, then deploy. The ticket closes once the
+probes see the new leaf.
+
 ## PgdtWatchdog
 
 ### Meaning

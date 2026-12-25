@@ -166,10 +166,6 @@ vars:
         v_estimation_features: estimation
       metadata:
         access_log: platform
-    pgdt_pub:
-      pub:
-        area_series: platform
-        station_mean: platform
   # The schemas the development copy withholds (db/dev_database.py, WITHHELD_SCHEMAS; a unit test holds the two equal). On a server that carries the
   # copy's mark (ci_target's copy_setting and copy_value) and lacks one of them, C43 does not judge that schema's baseline lines gone: they were
   # withheld, not dropped. A server without the mark, the warehouse of record among them, judges every line.
