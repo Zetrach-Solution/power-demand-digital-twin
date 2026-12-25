@@ -33,10 +33,11 @@ const i18n = createI18n(SERVED_COPY, {}, "en");
 const nameOf = (key: string) => `Name ${key}`;
 
 describe("openingOrder", () => {
-  it("opens on the firm size for an added load or PV, on the overload hours otherwise", () => {
-    expect(openingOrder("add_load")).toBe("firm_size_kw");
-    expect(openingOrder("add_pv")).toBe("firm_size_kw");
-    expect(openingOrder("add_storage")).toBe("overload_hours");
+  it("opens on the revenue for an arbitrage store, the firm size for an added load or PV, on the overload hours otherwise", () => {
+    expect(openingOrder({ type: "add_storage", dispatch: "arbitrage" })).toBe("arbitrage_revenue_yen");
+    expect(openingOrder({ type: "add_load" })).toBe("firm_size_kw");
+    expect(openingOrder({ type: "add_pv" })).toBe("firm_size_kw");
+    expect(openingOrder({ type: "add_storage" })).toBe("overload_hours");
     expect(openingOrder(undefined)).toBe("overload_hours");
   });
 });
@@ -51,6 +52,12 @@ describe("printedRows", () => {
     expect(printed.map((r) => r.n)).toEqual(Array.from({ length: STATIONS_MAX }, (_, i) => String(i + 1)));
     expect(printed[0]!.name).toBe("Name K/7");
     expect(printed[0]!.cells).toEqual(["700 kW"]);
+  });
+  it("prints the two revenues in yen by the revenue order, a null as an empty cell", () => {
+    const rich = { ...row(1), arbitrage_revenue_yen: 12000, arbitrage_revenue_lost_to_margin_yen: 0 };
+    const printed = printedRows([rich, row(2)], "arbitrage_revenue_yen", nameOf, i18n, "en");
+    expect(printed[0]!.cells).toEqual(["12,000 yen", "0 yen"]);
+    expect(printed[1]!.cells).toEqual(["", ""]);
   });
   it("prints base, scenario and change by a constraint KPI", () => {
     expect(printedRows(all, "overload_hours", nameOf, i18n, "en")[0]!.cells).toHaveLength(3);

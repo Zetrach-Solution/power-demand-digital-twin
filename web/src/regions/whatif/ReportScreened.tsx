@@ -2,25 +2,29 @@ import type { i18n as I18n } from "i18next";
 import { useTranslation } from "react-i18next";
 import { PlaceName } from "@/components/PlaceName";
 import { useBundle, useScenarioStations } from "@/data/hooks";
-import type { Lang, ScenarioRunStations, ScenarioScreenKpi } from "@/data/types";
+import type { Lang, ScenarioRunStations } from "@/data/types";
 import { nf } from "@/lib/time";
 import { ColumnsTable, TABLE } from "./ScenarioReport";
-import { areaScreened, figuresOf, rowsShown, type Modification } from "./whatIf";
+import { areaScreened, figuresOf, rowsShown, screenOrders, type FirstPart, type ScreenOrder } from "./whatIf";
 
 // The printed report's "Substations screened" (#2128): the first STATIONS_MAX rows of a multi-site or area screening in the on-screen table's opening order,
 // as the route serves them. Nothing here sorts.
-// Sites.tsx should import `openingOrder` from here once #2102 has merged.
 
 type Row = ScenarioRunStations["stations"][number];
 /** The firm-size row of the first part's kind, as the screen's table heads its column. */
 const FIRM_ROW = { add_load: "What-if, flexible, firm size", add_pv: "What-if, pv, firm size" } as const;
 
-/** An order the screen offers: a constraint KPI or the first part's firm size (the revenue order is not offered yet, so not printed). */
-type Opening = ScenarioScreenKpi | "firm_size_kw";
+/** The order the on-screen table opens on (`screenOrders`): the first store's trading revenue, the first part's firm size, or the overload hours. */
+export const openingOrder = (first: FirstPart): ScreenOrder => screenOrders(first)[0]!;
 
-/** The order the on-screen table opens on: the first part's firm size where it is an added load or PV, otherwise the overload hours. */
-export const openingOrder = (first: Modification["type"] | undefined): Opening =>
-  first === "add_load" || first === "add_pv" ? "firm_size_kw" : "overload_hours";
+/** A yen cell as the screen draws it; a null is an empty cell, never 0. */
+export const yenCell = (v: number | null, t: (key: string) => string, lang: Lang) =>
+  v === null ? "" : `${nf(v, lang, 0)} ${t("What-if, unit, yen")}`;
+/** The two revenue columns of the revenue order (#2073): the revenue within the operating margin, and the revenue the margin takes away. */
+export const REVENUE_HEADS = [
+  "What-if, kpi, arbitrage_revenue_yen",
+  "What-if, kpi, arbitrage_revenue_lost_to_margin_yen",
+] as const;
 
 /** A printed row: its number from 1, its key and name, its reason where not counted (grid-web's `notCounted`), and its value cells for the order. */
 export type PrintedRow = { n: string; key: string; name: string; reason: string | null; cells: string[] };
@@ -28,7 +32,7 @@ export type PrintedRow = { n: string; key: string; name: string; reason: string 
 /** The rows the page prints: the first STATIONS_MAX of the route's answer, in its order (`rowsShown`), formatted as the screen formats them. */
 export function printedRows(
   all: readonly Row[],
-  order: Opening,
+  order: ScreenOrder,
   nameOf: (key: string) => string,
   i18n: I18n,
   lang: Lang,
@@ -44,6 +48,8 @@ export function printedRows(
     let cells: string[];
     if (order === "firm_size_kw")
       cells = [r.firm_size_kw === null ? "" : `${nf(r.firm_size_kw, lang, 0)} ${t("What-if, unit, power")}`];
+    else if (order === "arbitrage_revenue_yen")
+      cells = [yenCell(r.arbitrage_revenue_yen, t, lang), yenCell(r.arbitrage_revenue_lost_to_margin_yen, t, lang)];
     else {
       const v = r.kpis[order];
       cells = [
@@ -70,13 +76,14 @@ export function ReportScreened({
   lang,
 }: {
   runId: string;
-  first: Modification["type"] | undefined;
+  first: FirstPart;
   focus: string;
   lang: Lang;
 }) {
   const { t, i18n } = useTranslation("headroom");
   const order = openingOrder(first);
   const firm = order === "firm_size_kw";
+  const revenue = order === "arbitrage_revenue_yen";
   const screened = useScenarioStations(runId, order, true);
   const bundle = useBundle().data;
   const units = bundle?.units ?? [];
@@ -89,23 +96,33 @@ export function ReportScreened({
     all.map((r) => r.station_id),
   );
   const area = code === null ? null : (bundle?.areaNames[code]?.[lang] ?? code);
-  const firmRow = first === "add_pv" ? FIRM_ROW.add_pv : FIRM_ROW.add_load;
+  const firmRow = first?.type === "add_pv" ? FIRM_ROW.add_pv : FIRM_ROW.add_load;
   const heads = firm
     ? [t(firmRow)]
-    : [t("What-if, column, base"), t("What-if, column, scenario"), t("What-if, column, change")];
+    : revenue
+      ? REVENUE_HEADS.map((h) => t(h))
+      : [t("What-if, column, base"), t("What-if, column, scenario"), t("What-if, column, change")];
+  const orderRow = firm
+    ? "What-if, sites, order, firm"
+    : revenue
+      ? "What-if, sites, order, revenue"
+      : "What-if, kpi, overload_hours";
   return (
     <section className="space-y-0.5 print:col-span-2" data-testid="whatif-report-screened">
       <ColumnsTable
         caption={t("What-if, sites, table")}
-        rows={[[t("What-if, sites, order"), t(firm ? "What-if, sites, order, firm" : "What-if, kpi, overload_hours")]]}
+        rows={[[t("What-if, sites, order"), t(orderRow)]]}
         testId="whatif-report-screened-order"
       />
       <p data-testid="whatif-report-screened-scope">
         {area !== null && `${t("What-if, sites, scope, area", { area })} `}
-        {t(firm ? "What-if, sites, scope, firm" : "What-if, sites, scope", {
-          counted: nf(counted, lang, 0),
-          n: nf(all.length, lang, 0),
-        })}
+        {t(
+          firm ? "What-if, sites, scope, firm" : revenue ? "What-if, sites, scope, revenue" : "What-if, sites, scope",
+          {
+            counted: nf(counted, lang, 0),
+            n: nf(all.length, lang, 0),
+          },
+        )}
         {counted < all.length && ` ${t("What-if, sites, scope, rest", { rest: nf(all.length - counted, lang, 0) })}`}
       </p>
       <table className={`${TABLE} tabular-nums`} data-testid="whatif-report-screened-table">

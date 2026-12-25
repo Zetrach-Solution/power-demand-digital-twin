@@ -309,7 +309,7 @@ export function ScenarioReport({
   const bundle = useBundle();
   // A run at more than one substation also prints "Substations screened" (#2128), read in the screen's opening order: the same query, so no second request.
   const multi = stationsOf(run?.modifications).length > 1;
-  const first = run?.modifications?.[0]?.type;
+  const first = run?.modifications?.[0];
   const screened = useScenarioStations(runId, openingOrder(first), multi);
   const capacityMw = load.data?.operatingCapacityMw ?? reverse.data?.operatingCapacityMw ?? null;
   // It waits for every answer it reads (or its refusal), so no section is guessed.

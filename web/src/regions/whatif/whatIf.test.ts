@@ -40,7 +40,8 @@ import {
   STATIONS_MAX,
   areaScreened,
   areaStations,
-  firmLayer,
+  screeningFill,
+  screenOrders,
   rowsShown,
   CUSTOM_PROFILES_MAX,
   SWEEP_PERCENT,
@@ -1095,11 +1096,8 @@ describe("area screening (#2022)", () => {
 
 describe("the firm-size layer (#2034)", () => {
   const units = ["A/1", "A/2", "A/3", "A/4", "B/1"].map((key) => ({ key }));
-  const row = (station_id: string, counted: boolean, firm_size_kw: number | null) => ({
-    station_id,
-    counted,
-    firm_size_kw,
-  });
+  const row = (station_id: string, counted: boolean, value: number | null) => ({ station_id, counted, value });
+  const firmLayer = (u: typeof units, rows: ReturnType<typeof row>[]) => screeningFill(u, rows, "firm");
   it("colours a counted row, hatches one not counted or with no firm size, and leaves a unit outside the run neutral", () => {
     const { values, noValue, cap } = firmLayer(units, [
       row("B/1", true, 70), // the rows in the API's order, not the units'
@@ -1129,12 +1127,54 @@ describe("the firm-size layer (#2034)", () => {
     const { run_id } = await data.submitScenario(spec);
     for (let i = 0; i < 3; i++) await data.getScenarioRun(run_id);
     const { stations } = await data.getScenarioStations(run_id, "firm_size_kw");
-    const { values, cap } = firmLayer(all, stations);
+    const { values, cap } = screeningFill(
+      all,
+      stations.map((s) => ({ ...s, value: s.firm_size_kw })),
+      "firm",
+    );
     const counted = stations.filter((s) => s.counted && s.firm_size_kw !== null).map((s) => s.firm_size_kw!);
     expect(new Set(counted).size).toBeGreaterThan(1);
     expect(cap).toBe(Math.max(...counted));
     expect(cap).toBeGreaterThan(0);
     expect(Array.from(values).filter(Number.isFinite)).toHaveLength(counted.length);
+  });
+});
+
+describe("the revenue layer (#2073)", () => {
+  const units = ["A/1", "A/2", "A/3", "A/4", "A/5", "B/1"].map((key) => ({ key }));
+  const row = (station_id: string, counted: boolean, value: number | null) => ({ station_id, counted, value });
+  it("hatches a row not counted, with no revenue or with a revenue below zero; the cap is the largest counted revenue", () => {
+    const { values, noValue, cap } = screeningFill(
+      units,
+      [
+        row("A/1", true, 4000),
+        row("A/2", false, 90000), // not counted: hatched, never the cap
+        row("A/3", true, null), // no revenue, as in a no market price area
+        row("A/4", true, -50), // below zero
+        row("B/1", true, 0),
+      ],
+      "revenue",
+    );
+    expect(noValue).toEqual([false, true, true, true, false, false]); // A/5 is outside the run: neutral
+    expect([values[0], values[5]]).toEqual([4000, 0]);
+    expect(Number.isNaN(values[3]!) && Number.isNaN(values[4]!)).toBe(true);
+    expect(cap).toBe(4000);
+  });
+  it("gives a cap of 0 for a run whose revenues are all zero, and colours a firm size below zero no differently", () => {
+    const zeros = screeningFill(units, [row("A/1", true, 0), row("A/2", true, 0)], "revenue");
+    expect(zeros.cap).toBe(0);
+    expect(zeros.noValue.some(Boolean)).toBe(false);
+    expect(screeningFill(units, [row("A/1", true, -5)], "firm").noValue[0]).toBe(false);
+  });
+});
+
+describe("screenOrders (#2022, #2073)", () => {
+  const kpis = ["overload_hours", "overload_energy_kwh", "reverse_flow_hours", "curtailed_energy_kwh"];
+  it("offers the revenue first for an arbitrage store, the firm size first for an added load, the constraint KPIs alone for a peak shave", () => {
+    expect(screenOrders({ type: "add_storage", dispatch: "arbitrage" })).toEqual(["arbitrage_revenue_yen", ...kpis]);
+    expect(screenOrders({ type: "add_load" })).toEqual(["firm_size_kw", ...kpis]);
+    expect(screenOrders({ type: "add_storage", dispatch: "peak_shave" })).toEqual(kpis);
+    expect(screenOrders(undefined)).toEqual(kpis);
   });
 });
 

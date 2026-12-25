@@ -7,7 +7,12 @@ import { initialState, useGrid } from "./store";
 
 beforeEach(() => useGrid.setState({ ...initialState }));
 
-const LAYER = { values: { "A/1": 50, "B/2": null }, counted: { "A/1": true, "B/2": false }, part: "add_load" };
+const LAYER = {
+  values: { "A/1": 50, "B/2": null },
+  counted: { "A/1": true, "B/2": false },
+  part: "add_load",
+  measure: "firm" as const,
+};
 
 describe("the screening", () => {
   it("is kept through a pick, a pick added to the set and a cleared selection; the grid's set is not", () => {

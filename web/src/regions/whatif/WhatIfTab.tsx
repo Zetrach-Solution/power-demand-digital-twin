@@ -564,7 +564,7 @@ export function WhatIfTab() {
           key={runId}
           runId={runId}
           focus={focus}
-          first={run.data?.modifications?.[0]?.type}
+          first={run.data?.modifications?.[0]}
           lang={lang}
           onOpen={(key) => key !== focus && select(key)}
         />
