@@ -36,8 +36,9 @@ publication database (migrate_pub_202612152201). A run of this DAG takes that ro
 7. **fail** (trigger rule one_failed, downstream of every step but areas): a row still `running` becomes `failed`. A step that raised has
    already marked the row with its error; this covers a task stopped at its time limit or by a lost worker, which records nothing itself,
    and kpi_snapshot and serve, which do not mark the row. A row succeed already marked `succeeded` is left as it is.
-8. **maintain_lake** (after succeed, fail and base_case_headroom, trigger rule all_done, so it runs after either tier whatever its outcome):
-   expires the Iceberg result tables' snapshots older than each table's own retention properties (`pddt_scenarios.lake.expire_snapshots`)
+8. **maintain_lake** (after succeed, fail and base_case_headroom; Airflow's teardown of the run, with no setup, `as_teardown()`, trigger
+   rule all_done_setup_success, so it runs after either tier whatever its outcome). Airflow leaves a teardown out of the run's state, so
+   a failed step still fails the run: base_case_headroom, tier 1's one task, stays a leaf that decides it. It expires the Iceberg result tables' snapshots older than each table's own retention properties (`pddt_scenarios.lake.expire_snapshots`)
    and prints the count per table as JSON. It is not upstream of fail, so it never changes a run row, and it runs inside this DAG's one
    active run, so no other writer commits meanwhile. No row of a saved run is removed.
 
@@ -249,9 +250,11 @@ with DAG(
     [plan, run_area] >> kpi_snapshot
     kpi_snapshot >> serve >> succeed
     [plan, run_area, kpi_snapshot, serve, succeed] >> fail
+    # a teardown with no setup: it runs once the tasks before it have ended, and Airflow leaves it out of the run's state, so a failed step
+    # (base_case_headroom, tier 1's leaf with no fail task) still fails the run
     maintain_lake = BashOperator(
-        **step("maintain", args="", task_id="maintain_lake"), trigger_rule="all_done"
-    )
+        **step("maintain", args="", task_id="maintain_lake")
+    ).as_teardown()
     [succeed, fail, headroom] >> maintain_lake
     # the provider sends each task run, its code version and its assets to Marquez: the publication database's tables each step reads and writes
     # (pgdt_loaders.SCRIPTS: the run row, the published build, the served results) and the Iceberg results; no step reads or writes the warehouse
