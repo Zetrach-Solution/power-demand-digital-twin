@@ -728,7 +728,7 @@ def _module_constant(ref):
     for node in ast.parse(text).body:
         for target in node.targets if isinstance(node, ast.Assign) else []:
             tuple_ = isinstance(target, ast.Tuple) and isinstance(node.value, ast.Tuple) and len(target.elts) == len(node.value.elts)
-            for t, v in zip(target.elts, node.value.elts) if tuple_ else [(target, node.value)]:
+            for t, v in zip(target.elts, node.value.elts, strict=True) if tuple_ else [(target, node.value)]:
                 if isinstance(t, ast.Name) and t.id == name:
                     return _integer_or_literal(v, known)
                 if isinstance(t, ast.Name):
@@ -868,7 +868,8 @@ LIMITS = REPO / "docs" / "security" / "limit_inventory.md"
 LIMITS_BEGIN = "<!-- limit-inventory:begin: written by dbt/catalogue_facts.py --write; do not edit by hand -->"
 LIMITS_END = "<!-- limit-inventory:end -->"
 LIMIT_SCOPES = ("request", "member", "organisation", "client address", "process")
-ENGINE_LIMITS = REPO / "packages" / "scenario-engine" / "src" / "pddt_scenarios" / "limits.py"
+ENGINE_LIMITS_REF = "packages/scenario-engine/src/pddt_scenarios/limits.py"
+ENGINE_LIMITS = REPO / ENGINE_LIMITS_REF
 API_ROOT = REPO / "dt" / "api"
 ASVS = REPO / "docs" / "security" / "vendor" / "asvs-5.0.0.csv"
 LIMIT_NAME = re.compile(r"_MAX$|_MAX_|^READ_STATEMENT_TIMEOUT_MS$")
@@ -914,9 +915,8 @@ def _limit_value(v):
 def code_limits(engine=None, api_root=None):
     """Every `<path>:<NAME>` a limit row must cover: each module-level name of limits.py and of dt/api/**/*.py ending in _MAX or holding _MAX_, a tuple
     assignment's names included, and READ_STATEMENT_TIMEOUT_MS; read with ast, named by the path in the repository whatever file is read."""
-    files = [(ENGINE_LIMITS.relative_to(REPO).as_posix(), engine or ENGINE_LIMITS)]
     root = api_root or API_ROOT
-    files += [((API_ROOT / p.relative_to(root)).relative_to(REPO).as_posix(), p) for p in sorted(root.rglob("*.py"))]
+    files = [(ENGINE_LIMITS_REF, engine or ENGINE_LIMITS)] + [(f"dt/api/{p.relative_to(root).as_posix()}", p) for p in sorted(root.rglob("*.py"))]
     out = set()
     for label, path in files:
         for node in ast.parse(path.read_text(encoding="utf-8")).body:

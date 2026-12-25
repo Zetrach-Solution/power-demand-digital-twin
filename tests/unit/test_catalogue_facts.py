@@ -5,6 +5,7 @@ has a block and a register entry, a catalogue-only one neither, and every input 
 ones in the product manager's register copy, so they cannot drift from it unnoticed.
 """
 import ast
+import csv
 import json
 import pathlib
 import re
@@ -1007,4 +1008,90 @@ def test_every_file_of_the_api_and_the_web_page_that_uses_cryptography_is_in_the
     assert found and sorted(found - listed) == []
     with pytest.raises(ValueError, match="is not called in"):
         cf._crypto_fact({"calls": "hmac.new"}, {}, ["dt/api/app.py"])
+
+
+def test_the_limits_inventory_is_what_the_register_the_constants_and_the_caddyfile_produce(reg_fresh):
+    """V2.1.3 and V15.1.3 (#2193): the page is current, every row and function is sound, and the page's prose holds no number."""
+    reg, _ = reg_fresh
+    text = cf.LIMITS.read_text(encoding="utf-8")
+    assert cf.limit_text(text, reg) == text, "run dbt/catalogue_facts.py --write"
+    assert cf.limit_problems(reg) == []
+    limits, functions = cf.limit_inventory(reg)
+    assert len(limits) == len(reg["limit_inventory"]) and len(functions) == len(reg["resource_demanding"]) >= 5
+    assert {e["scope"] for e in reg["limit_inventory"]} <= set(cf.LIMIT_SCOPES)
+    asvs = {r["req_id"] for r in csv.DictReader(cf.ASVS.read_text(encoding="utf-8").splitlines())}
+    ids = {e["id"] for e in reg["limit_inventory"]}
+    for e in reg["limit_inventory"]:
+        assert all((REPO / p).exists() for p in e["enforced_by"]) and set(e["asvs"]) <= asvs, e["id"]
+    for f in reg["resource_demanding"]:
+        assert f["defences"] and set(f["defences"]) <= ids and set(f["asvs"]) <= asvs, f["function"]
+    outside = text.split(cf.LIMITS_BEGIN)[0] + text.split(cf.LIMITS_END)[1]
+    assert not re.search(r"\d", outside)
+    zones = cf.caddy_zones()
+    [public] = [r for r in limits if "zone api_public" in r[3]]
+    assert public[3].startswith(f"{zones['api_public']['events'].split(':')[1].rstrip('}')} requests per ")
+
+
+def test_every_limit_of_the_engine_the_api_and_the_gateway_has_exactly_one_row(reg_fresh):
+    """Coverage (#2193): each module-level `_MAX` name of limits.py and dt/api (a tuple assignment's too), READ_STATEMENT_TIMEOUT_MS and each zone."""
+    reg, _ = reg_fresh
+    found = set()
+    for path in [cf.ENGINE_LIMITS, *cf.API_ROOT.rglob("*.py")]:
+        for m in re.finditer(r"^([A-Z][A-Z0-9_]*(?:, *[A-Z][A-Z0-9_]*)*)(?:: *[^=\n]+)? *=", path.read_text(encoding="utf-8"), re.M):
+            found |= {f"{path.relative_to(REPO).as_posix()}:{n.strip()}" for n in m[1].split(",")
+                      if re.search(r"_MAX$|_MAX_", n.strip()) or n.strip() == "READ_STATEMENT_TIMEOUT_MS"}
+    assert found == cf.code_limits() and "dt/api/routes/scenarios.py:RUNS_PAGE_MAX" in found
+    rows = [e["value"] for e in reg["limit_inventory"] if isinstance(e["value"], dict)]
+    for ref in found:
+        assert rows.count({"constant": ref}) == 1, ref
+    for zone in cf.caddy_zones():
+        assert rows.count({"caddy_zone": zone}) == 1, zone
+    assert set(cf.caddy_zones()) >= {"api_public", "api_write", "api_read"}
+
+
+def test_each_engine_row_reads_the_value_the_engine_imports(reg_fresh):
+    reg, _ = reg_fresh
+    import pddt_scenarios.limits as limits
+    engine = cf.ENGINE_LIMITS.relative_to(REPO).as_posix()
+    refs = [e["value"]["constant"] for e in reg["limit_inventory"] if isinstance(e["value"], dict) and e["value"].get("constant", "").startswith(engine + ":")]
+    assert refs
+    for ref in refs:
+        assert cf._module_constant(ref) == getattr(limits, ref.split(":")[1]), ref
+
+
+@pytest.mark.parametrize("plant", ["constant", "zone"])
+def test_a_planted_limit_the_inventory_does_not_list_fails_the_check(reg_fresh, tmp_path, monkeypatch, capsys, plant):
+    if plant == "constant":
+        planted = tmp_path / "limits.py"
+        planted.write_text(cf.ENGINE_LIMITS.read_text(encoding="utf-8") + "\nPLANTED_MAX = 1\n", encoding="utf-8")
+        monkeypatch.setattr(cf, "ENGINE_LIMITS", planted)
+        want = "pddt_scenarios/limits.py:PLANTED_MAX is in 0 limit_inventory rows"
+    else:
+        planted = tmp_path / "Caddyfile"
+        zone = "\t\t\t\tzone planted {\n\t\t\t\t\tkey {client_ip}\n\t\t\t\t\twindow 1m\n\t\t\t\t\tevents 1\n\t\t\t\t}\n"
+        planted.write_text(cf.CADDYFILE.read_text(encoding="utf-8").replace("rate_limit {\n", "rate_limit {\n" + zone, 1), encoding="utf-8")
+        monkeypatch.setattr(cf, "CADDYFILE", planted)
+        assert cf.caddy_zones()["planted"] == {"key": "{client_ip}", "window": "1m", "events": "1"}
+        want = "planted is in 0 limit_inventory rows"
+    assert cf.main(["--check"]) == 1 and want in capsys.readouterr().err
+
+
+def test_the_limit_check_names_a_wrong_scope_path_asvs_id_or_defence(reg_fresh):
+    reg, _ = reg_fresh
+    first = {**reg["limit_inventory"][0], "scope": "tenant", "enforced_by": ["dt/api/nowhere.py"], "asvs": ["V99.1.1"]}
+    preg = {**reg, "limit_inventory": [first, *reg["limit_inventory"][1:]],
+            "resource_demanding": [{"function": "a read", "defences": ["LIM-99"], "asvs": ["V15.1.3"]}]}
+    problems = " | ".join(cf.limit_problems(preg))
+    for want in ("scope 'tenant'", "dt/api/nowhere.py does not exist", "V99.1.1 is not an ASVS", "the defence LIM-99 is not a limit id"):
+        assert want in problems
+
+
+def test_the_constant_reader_evaluates_integer_arithmetic_and_tuple_assignments_and_reads_no_call(tmp_path):
+    module = tmp_path / "m.py"
+    module.write_text('BASE = 10\nA, B = 20, "x"\nC = BASE ** 2 - 2 * A // 4\nD = len("ab")\nE = (D + 1)\nF = "a" + "b"\n', encoding="utf-8")
+    assert (cf._module_constant(f"{module}:A"), cf._module_constant(f"{module}:B"), cf._module_constant(f"{module}:C")) == (20, "x", 90)
+    for name in ("D", "E", "F", "G"):
+        with pytest.raises(ValueError):
+            cf._module_constant(f"{module}:{name}")
+    assert cf._module_constant("dt/api/tokens.py:ALGORITHMS") == ast.literal_eval(cf._constant_node("dt/api/tokens.py", "ALGORITHMS"))
 
