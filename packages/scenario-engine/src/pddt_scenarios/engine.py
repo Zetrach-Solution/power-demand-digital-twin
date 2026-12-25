@@ -36,7 +36,10 @@ discharges in a day's dearest hours, PV hours included, so it takes the peak-sha
 it. `sweep` scales its power; the duration row moves how many hours a day it trades, and the efficiency row which round trips earn.
 Its price curve is its own or the run's one curve (`ScenarioSpec.price_yen_per_kwh`, sent once for every station of an area screening):
 `run` puts the spec's curve on each arbitrage store that carries none (`model_copy`) before it applies the parts, so `sweep`,
-`one_at_a_time` and `job.station_spec`, which keep the spec's curve, give the same KPIs as a store carrying the curve itself.
+`one_at_a_time` and `job.station_spec`, which keep the spec's curve, give the same KPIs as a store carrying the curve itself. With
+neither, the store trades the frame's area price (`BaseCase.area_price`, the JEPX day-ahead price of the station's area that the job
+attaches) the same way; with no area price either (Okinawa, or a build that serves none), it is not dispatched: its delta is empty and its
+one KPI is `<position>.add_storage.arbitrage_no_market_price` (`NO_MARKET_PRICE`), in `sweep` and `one_at_a_time` too.
 
 So a store listed after a part cannot lift that part's own firm size. When a spec holds added storage, each added PV and added load also
 reports its storage-backed firm size (`sizing.storage_backed_firm_size`) on the frame it is given: the largest size of its shape that a
@@ -109,16 +112,35 @@ def _storage_backed(
     )
 
 
-def _priced(modification: BaseModel, spec: ScenarioSpec) -> BaseModel:
-    """The modification, or an arbitrage store that carries no price curve with the run's one curve (`ScenarioSpec.price_yen_per_kwh`)."""
+NO_MARKET_PRICE = "arbitrage_no_market_price"
+"""The one KPI of an arbitrage store with no price curve at all, 1: no curve of its own, none on the spec and no area price on the frame
+(a station JEPX does not price, Okinawa, or a build that serves no area price). The store is not dispatched and its delta is empty."""
+
+
+def _priced(modification: BaseModel, spec: ScenarioSpec, frame: BaseCase) -> BaseModel:
+    """The modification, or an arbitrage store that carries no price curve with the run's one curve (`ScenarioSpec.price_yen_per_kwh`),
+    or failing that the frame's area price (`BaseCase.area_price`); with none of them, the store as it is (`run` does not dispatch it)."""
     if (
         isinstance(modification, AddStorage)
         and modification.dispatch == "arbitrage"
         and modification.price_yen_per_kwh is None
-        and spec.price_yen_per_kwh is not None
     ):
-        return modification.model_copy(update={"price_yen_per_kwh": spec.price_yen_per_kwh})
+        if spec.price_yen_per_kwh is not None:
+            curve: list[float] | None = spec.price_yen_per_kwh
+        else:
+            curve = None if frame.area_price is None else frame.area_price.yen_per_kwh.tolist()
+        if curve is not None:
+            return modification.model_copy(update={"price_yen_per_kwh": curve})
     return modification
+
+
+def _unpriced(modification: BaseModel) -> bool:
+    """True for an arbitrage store `_priced` found no curve for."""
+    return (
+        isinstance(modification, AddStorage)
+        and modification.dispatch == "arbitrage"
+        and modification.price_yen_per_kwh is None
+    )
 
 
 def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
@@ -148,11 +170,14 @@ def run(base_case: BaseCase, spec: ScenarioSpec) -> Delta:
     kpis: dict[str, float] = {}
     curtailed = 0.0
     load_curtailed: float | None = None
-    modifications = [_priced(m, spec) for m in spec.modifications]
-    stores = [m for m in modifications if isinstance(m, AddStorage)]
+    modifications = [_priced(m, spec, base_case) for m in spec.modifications]
+    stores = [m for m in modifications if isinstance(m, AddStorage) and not _unpriced(m)]
     for position, modification in enumerate(modifications):
         given = frame
-        delta = apply_modification(frame, modification)
+        if _unpriced(modification):  # no curve to trade: not dispatched, and said so
+            delta = replace(Delta.empty(frame), kpis={NO_MARKET_PRICE: 1.0})
+        else:
+            delta = apply_modification(frame, modification)
         frame = apply_delta(frame, delta)
         total = Delta(
             base_case.station_id,

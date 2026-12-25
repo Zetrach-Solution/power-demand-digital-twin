@@ -40,7 +40,8 @@ The screening file (#1957, the same route with `order`, `render_screening`) is a
 stations route's order (`screened`, the one place the order is made): the position among the counted substations, whether counted, the grid's
 member sentence for one not counted, each of SCREEN_KPIS without and with the project and the change, the first part's firm size (#2022), which
 an area screening is ordered by, the largest first, and the first arbitrage store's revenue and the revenue the margin takes from it (#2073), the
-battery-siting order, the largest revenue first. A run's one price curve (the spec's `price_yen_per_kwh`) is named once in the header. Its header is the result file's with the order, the scope line and the thermal-only caveat of
+battery-siting order, the largest revenue first, then the curve that priced it (#2102: `price_curve`, uploaded, jepx or no_market_price_area, and
+the JEPX `price_area`). A run's one price curve (the spec's `price_yen_per_kwh`), or the area price its stores trade without one, is named once in the header. Its header is the result file's with the order, the scope line and the thermal-only caveat of
 "Substations screened".
 
 The CSV and GeoJSON writers, the cell escaping and the geometry are the station-list export's (dt/api/station_list_export.py); nothing is copied.
@@ -54,6 +55,7 @@ from typing import Any
 from dt.api import series_export
 from dt.api import station_list_export as sle
 from dt.core.fiscal_calendar import fiscal_year_hours
+from dt.publish import price_areas
 
 COLUMNS = (
     "station_key",
@@ -124,8 +126,16 @@ DISPATCH_ROW = {
     "arbitrage": "What-if, dispatch, arbitrage",
 }
 # An arbitrage store's price curve (#2048) is the member's own: the header says so after its dispatch. The run's one curve (#2073), shared by
-# every store that carries none, is said once after the projects.
+# every store that carries none, is said once after the projects. A run with neither (#2102) trades each station's JEPX area price, said once
+# by PRICE_MARKET with the glossary's source line.
 PRICE_CURVE, PRICE_SHARED = "What-if, price, own", "What-if, price, shared"
+PRICE_MARKET = "What-if, price, market"
+# Which curve priced a station's first arbitrage store (#2102): the member's (uploaded), its area's JEPX day-ahead price (jepx), or none,
+# where JEPX prices no area (no_market_price_area: the engine's `arbitrage_no_market_price` flag, pddt_scenarios.engine.NO_MARKET_PRICE).
+UPLOADED, JEPX, NO_MARKET_PRICE_AREA = "uploaded", "jepx", "no_market_price_area"
+NO_MARKET_PRICE = "arbitrage_no_market_price"
+# A utility area's JEPX price area: the inverse of dt/publish/price_areas.py's utilities(), never retyped.
+PRICE_AREA_OF = {u: a for a, u in price_areas.utilities().items()}
 # An added PV's firm size (#1801) and storage-backed firm size (#1809) are labelled by their own rows: the largest PV of its shape never curtailed.
 # Its curtailed hours and share of its annual energy (#1840) follow; its curtailed energy is the run's own "curtailed_energy_kwh" row, never repeated.
 PV_FIRM_SIZE = "What-if, pv, firm size"
@@ -163,6 +173,7 @@ HEADROOM_ROWS = (
     *DISPATCH_ROW.values(),
     PRICE_CURVE,
     PRICE_SHARED,
+    PRICE_MARKET,
     *CONNECTION_KPIS.values(),
     *(r for r in PV_ROWS.values() if r not in CONNECTION_KPIS.values()),
     *ASSUMPTION_ROWS,
@@ -231,6 +242,8 @@ SCREEN_COLUMNS = (
     FIRM_ORDER,
     REVENUE_ORDER,
     REVENUE_LOST,
+    "price_curve",
+    "price_area",
 )
 ORDER_ROW, SCOPE, SCOPE_REST, SITES_CAVEAT = (
     "What-if, file, order",
@@ -328,12 +341,16 @@ def compare_rows(rows: Sequence[Mapping[str, Any]], station: str) -> list[dict[s
 
 
 def screened(
-    rows: Sequence[Mapping[str, Any]], register: Mapping[str, Mapping[str, Any]], order: str
+    rows: Sequence[Mapping[str, Any]],
+    register: Mapping[str, Mapping[str, Any]],
+    order: str,
+    spec: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """A multi-site screening's stations (#1940, GET .../stations): per station of the KPI rows, its key, `counted` (the register's
     `rank_eligible_member`; a key the register lacks is not counted), its reason when not counted, each of SCREEN_KPIS paired as
     `compare_rows` pairs it, {base, scenario, change}, null where the run serves none, the first part's firm size (`first_firm_size`,
-    #2022), and the first arbitrage store's revenue and the revenue the margin takes from it (`first_arbitrage`, #2073). Counted stations
+    #2022), the first arbitrage store's revenue and the revenue the margin takes from it (`first_arbitrage`, #2073), and the curve that
+    priced it (`price_curve`, #2102: a no-market-price station has no revenue, so it ranks after those with one). Counted stations
     first, by `order`'s scenario value ascending, or by the firm size or the revenue descending (one without it after them), ties by key;
     then the stations not counted, by key."""
     out = []
@@ -356,6 +373,7 @@ def screened(
                 "kpis": kpis,
                 FIRM_ORDER: firm,
                 **first_arbitrage(rows, key),
+                **price_curve(rows, key, spec or {}, held.get("utility")),
             }
         )
 
@@ -381,6 +399,42 @@ def first_arbitrage(rows: Sequence[Mapping[str, Any]], station: str) -> dict[str
     if not first and not _combined(own):
         first = bare
     return {REVENUE_ORDER: first.get(REVENUE_ORDER), REVENUE_LOST: first.get(REVENUE_LOST)}
+
+
+def price_curve(
+    rows: Sequence[Mapping[str, Any]],
+    station: str,
+    spec: Mapping[str, Any],
+    utility: str | None = None,
+) -> dict[str, Any]:
+    """The curve that priced the station's first arbitrage store (#2102): `price_curve` UPLOADED when the spec or that store carries one,
+    NO_MARKET_PRICE_AREA when the engine flagged it (`arbitrage_no_market_price`), else JEPX with its `price_area` (`PRICE_AREA_OF` of the
+    station's utility, the register key's prefix when not given) and `fiscal_year` (the spec's weather year). All None without an
+    arbitrage store at the station."""
+    here = [
+        m
+        for m in spec.get("modifications") or []
+        if m.get("station_id") == station and m.get("dispatch") == "arbitrage"
+    ]
+    curve, area, year = None, None, None
+    if here:
+        flagged = any(
+            r["station_id"] == station
+            and (r["kpi"] == NO_MARKET_PRICE or r["kpi"].endswith(f".{NO_MARKET_PRICE}"))
+            for r in rows
+        )
+        if (
+            spec.get("price_yen_per_kwh") is not None
+            or here[0].get("price_yen_per_kwh") is not None
+        ):
+            curve = UPLOADED
+        elif flagged:
+            curve = NO_MARKET_PRICE_AREA
+        else:
+            curve = JEPX
+            area = PRICE_AREA_OF.get(utility or station.partition("/")[0])
+            year = (spec.get("base_case") or {}).get("weather_year")
+    return {"price_curve": curve, "price_area": area, "fiscal_year": year}
 
 
 def first_firm_size(rows: Sequence[Mapping[str, Any]], station: str) -> float | None:
@@ -601,6 +655,7 @@ def _projects(copy: Mapping[str, str], spec: Mapping[str, Any]) -> list[tuple[st
     """Each modification as entered, an added load's connection, a store's dispatch and an arbitrage store's price curve, as `header` lists them."""
     projects: list[tuple[str, str]] = []
     shared = spec.get("price_yen_per_kwh") is not None
+    market = False
     for i, m in enumerate(spec.get("modifications") or []):
         line = sle.fill(
             copy["What-if, file, project"],
@@ -622,13 +677,17 @@ def _projects(copy: Mapping[str, str], spec: Mapping[str, Any]) -> list[tuple[st
             projects.append(
                 (f"dispatch{i}", f"{sle.fill(copy['What-if, dispatch'])}: {sle.fill(copy[mode])}")
             )
-            # The price curve is the member's own (#2048), never one the project serves; a store taking the run's curve is said once below.
-            if m.get("dispatch") == "arbitrage" and (
-                not shared or m.get("price_yen_per_kwh") is not None
-            ):
-                projects.append((f"price{i}", sle.fill(copy[PRICE_CURVE])))
+            # A store's own curve (#2048) is said by its store; one taking the run's curve, or with neither its area's JEPX price (#2102),
+            # is said once below.
+            if m.get("dispatch") == "arbitrage":
+                if m.get("price_yen_per_kwh") is not None:
+                    projects.append((f"price{i}", sle.fill(copy[PRICE_CURVE])))
+                elif not shared:
+                    market = True
     if shared:
         projects.append(("price", sle.fill(copy[PRICE_SHARED])))
+    elif market:
+        projects.append(("price", sle.fill(copy[PRICE_MARKET])))
     return projects
 
 
@@ -777,7 +836,7 @@ def render_screening(
     station in the same order, its geometry the station list's (`sle.geometry_of`, null for a key the register lacks) and its properties the
     CSV's columns, a null kept as null."""
     held = {r["station_key"]: r for r in register}
-    found = screened(kpi_rows, held, order)
+    found = screened(kpi_rows, held, order, spec)
     counted = sum(1 for s in found if s["counted"])
     block = header(copy, spec, built, digest, assumed)
     rows_of = DESCENDING_ROWS.get(order)
@@ -817,6 +876,8 @@ def render_screening(
                 s[FIRM_ORDER],
                 s[REVENUE_ORDER],
                 s[REVENUE_LOST],
+                s["price_curve"],
+                s["price_area"],
             ]
         )
     if fmt == "geojson":

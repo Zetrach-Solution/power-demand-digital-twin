@@ -64,7 +64,8 @@ def test_grants_yml_declares_what_the_migration_grants_and_the_source_reads():
     # migrate_pub_202612211300 grants more after it (pub_internal and the build definitions): what this one granted is the start of each list
     assert roles["pub_scenario_runner"]["usage"][:3] == ["scenario", "pub", "metadata"]
     assert roles["pub_scenario_runner"]["select"][:4] == ["scenario.scenario_run", *TABLES]
-    # the source reads this migration's three tables and, for the headroom inputs of tier 1 (#1305), the two migrate_pub_202612211300 grants
+    # the source reads this migration's three tables, for the headroom inputs of tier 1 (#1305) the two migrate_pub_202612211300 grants,
+    # and for an arbitrage store with no curve (#2102) the area prices migrate_pub_202612242301 grants
     read = set(re.findall(r"(?:FROM|JOIN) ([a-z_]+\.[a-z_]+)", SOURCE))
-    assert read == {*TABLES, "metadata.build_definition", "pub_internal.station_internal"}, read
+    assert read == {*TABLES, "metadata.build_definition", "pub_internal.station_internal", "pub.area_price"}, read
     assert read <= set(roles["pub_scenario_runner"]["select"]), read

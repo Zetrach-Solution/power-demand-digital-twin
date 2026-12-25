@@ -340,8 +340,9 @@ def test_a_storage_spec_without_a_price_curve_keeps_its_hash_and_one_with_it_rou
 def test_a_price_curve_is_refused_without_its_mode_out_of_bounds_or_of_another_length():
     hours = fiscal_year_hours(2024)
     price = [10.0] * hours
+    # With no curve at all the store trades its station's area price (#2102): accepted, and no curve is written.
+    assert b"price_yen_per_kwh" not in canonical_json(_storage(dispatch="arbitrage"))
     for refused, match in (
-        ({"dispatch": "arbitrage"}, "needs price_yen_per_kwh"),
         ({"price_yen_per_kwh": price}, "takes none"),
         ({"dispatch": "peak_shave", "price_yen_per_kwh": price}, "takes none"),
         ({"dispatch": "schedule", "schedule_kw": price, "price_yen_per_kwh": price}, "takes none"),
@@ -406,9 +407,11 @@ def test_the_runs_curve_is_refused_without_an_arbitrage_store_beside_a_stores_ow
     ):
         with pytest.raises(ValidationError, match=match):
             _shared(**refused)
-    # A store without its own curve and a spec without one: the store has nothing to trade.
-    with pytest.raises(ValidationError, match="on the store or on the spec"):
-        _shared(price_yen_per_kwh=None)
+    # A store without its own curve and a spec without one trades its station's area price (#2102): accepted, no curve written. The
+    # spec and a store both carrying one stays refused.
+    assert b"price_yen_per_kwh" not in canonical_json(_shared(price_yen_per_kwh=None))
+    with pytest.raises(ValidationError, match="modification 1: the arbitrage store carries its own"):
+        _shared(modifications=[_shared().modifications[0], own])
     # The run's curve beside a store of another mode is fine, so long as an arbitrage store takes it.
     _shared(modifications=[pv, _shared().modifications[0]])
 

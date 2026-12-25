@@ -13,6 +13,7 @@ import {
   figuresOf,
   hourlyFileOf,
   partOf,
+  priceUsedOf,
   specOf,
   type Part,
 } from "./whatIf";
@@ -61,10 +62,18 @@ describe("a price curve's file", () => {
 });
 
 describe("an arbitrage store's part", () => {
-  it("is offered at every place, sends its curve as its hourly file, and blocks Run until it has one or while a PV comes after it", () => {
+  it("is offered at every place, sends its curve as its hourly file, needs none (#2102), and blocks Run on a bad file or while a PV comes after it", () => {
     expect(dispatchesOf([store()], 0)).toContain("arbitrage");
     expect(hourlyFileOf(store())).toBe("price_yen_per_kwh");
-    expect(blockers([store()])).toEqual([{ position: 0, file: "price_yen_per_kwh" }]);
+    expect(blockers([store()])).toEqual([]);
+    const bad = {
+      name: "p.csv",
+      header: false,
+      rows: 0,
+      peakHour: null,
+      problems: [{ row: 3, rule: "above" as const }],
+    };
+    expect(blockers([store({ upload: bad })])).toEqual([{ position: 0, file: "price_yen_per_kwh" }]);
     expect(blockers([pv, store({ price_yen_per_kwh: [1, 2] })])).toEqual([]);
     expect(blockers([store({ price_yen_per_kwh: [1, 2] }), pv])).toEqual([{ position: 1, rule: "pv_after_store" }]);
   });
@@ -98,8 +107,34 @@ describe("an area screening with arbitrage (#2118)", () => {
     );
     expect(blockers(parts, stations.length, true)).toEqual([]);
   });
-  it("is blocked at the store while it has no file", () => {
-    expect(blockers([pv, store()], stations.length, true)).toEqual([{ position: 1, file: "price_yen_per_kwh" }]);
+  it("runs with no file (#2102): nothing blocks, and the spec carries no curve, so each store trades its area's JEPX price", async () => {
+    const base = await createFixtureData("member").getScenarioBaseCase();
+    expect(blockers([pv, store()], stations.length, true)).toEqual([]);
+    const spec = specOf(base, stations, [pv, store()], true);
+    expect(spec).not.toHaveProperty("price_yen_per_kwh");
+    for (const m of spec.modifications!) expect(m).not.toHaveProperty("price_yen_per_kwh");
+  });
+  it("names the curve each station was priced on, on the stand-in: its area's JEPX price, none in the unpriced area, or the upload", async () => {
+    const data = createFixtureData("member");
+    const base = await data.getScenarioBaseCase();
+    const t = ((k: string, o?: Record<string, string>) => (o ? `${k} ${o.area} ${o.year}` : k)) as never;
+    const at = ["AREA_A/S01", "AREA_C/S01"];
+    const screen = async (parts: Part[], area: boolean) => {
+      const { run_id } = await data.submitScenario(specOf(base, at, parts, area));
+      while ((await data.getScenarioRun(run_id)).status !== "succeeded");
+      return (await data.getScenarioStations(run_id, "overload_hours")).stations;
+    };
+    const market = await screen([store()], true);
+    expect(market.map((s) => [s.station_id, priceUsedOf(s, s.station_id.split("/")[0], t)])).toEqual([
+      ["AREA_A/S01", "What-if, price, used, market AREA_A 2024"],
+      ["AREA_C/S01", "What-if, price, used, none"],
+    ]);
+    const uploaded = await screen([store({ price_yen_per_kwh: curveOf(fiscalYearHours(base.weather_year)) })], true);
+    expect(uploaded.map((s) => priceUsedOf(s, undefined, t))).toEqual([
+      "What-if, price, used, uploaded",
+      "What-if, price, used, uploaded",
+    ]);
+    expect((await screen([pv], true)).map((s) => priceUsedOf(s, undefined, t))).toEqual([null, null]);
   });
   it("leaves a run at chosen substations as it was: each store sends its own curve and the spec none", async () => {
     const base = await createFixtureData("member").getScenarioBaseCase();
@@ -216,5 +251,12 @@ describe("the revenue rows", () => {
       "What-if, price, shared",
       "What-if, price, shared",
     ]);
+    // #2102: given the curve the stations route says priced the station, a store with none of its own names it.
+    const priced = assumptionsOf({ base_case: null, spec_hash: "h", modifications: [store] }, null, undefined, [], t, {
+      lang: "en",
+      price: "JEPX Tokyo FY2024",
+    });
+    expect(priced.find((r) => r.label === "What-if, price, used")?.value).toBe("JEPX Tokyo FY2024");
+    expect(priced.some((r) => r.label === "What-if, price, file")).toBe(false);
   });
 });

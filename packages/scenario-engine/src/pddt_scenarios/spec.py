@@ -175,7 +175,8 @@ ParameterValue = (
 
 class ScenarioSpec(BaseModel):
     """A scenario: the base case it changes, its modifications in the order they apply, its parameters, and the run's one price curve
-    (`price_yen_per_kwh`), which `engine.run` gives every arbitrage store that carries none of its own."""
+    (`price_yen_per_kwh`), which `engine.run` gives every arbitrage store that carries none of its own. With neither, a store trades the
+    JEPX area price of its station's area for the weather year's fiscal year (`BaseCase.area_price`)."""
 
     model_config = _FROZEN
 
@@ -202,7 +203,8 @@ class ScenarioSpec(BaseModel):
         description=(
             "The run's one price curve, shared by every arbitrage store that carries none of its own: the developer's own price in yen "
             "per kWh in each hour of the weather year's fiscal year from its first hour; a negative price is allowed. Only with an "
-            "arbitrage store, and left out of the canonical JSON when absent."
+            "arbitrage store, and left out of the canonical JSON when absent. Absent, and absent on a store, the store trades the "
+            "JEPX day-ahead area price of its station's area for that fiscal year."
         ),
     )
 
@@ -263,7 +265,8 @@ class ScenarioSpec(BaseModel):
 
     @model_validator(mode="after")
     def _one_price_curve_for_each_arbitrage_store(self) -> Self:
-        # An arbitrage store trades its own price curve or the run's, never both; the run's curve is only for arbitrage stores.
+        # An arbitrage store trades its own price curve or the run's, never both; the run's curve is only for arbitrage stores. A store with
+        # neither trades its station's area price (`BaseCase.area_price`, the JEPX day-ahead price the job attaches), or is not dispatched.
         arbitrage = [
             (i, m)
             for i, m in enumerate(self.modifications)
@@ -279,11 +282,6 @@ class ScenarioSpec(BaseModel):
             if own and shared:
                 raise ValueError(
                     f"modification {position}: the arbitrage store carries its own price_yen_per_kwh and the spec carries one: give one"
-                )
-            if not own and not shared:
-                raise ValueError(
-                    f"modification {position}: the arbitrage dispatch needs price_yen_per_kwh, the price curve in each hour of the "
-                    "year, on the store or on the spec"
                 )
         return self
 

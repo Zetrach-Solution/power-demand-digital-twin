@@ -583,7 +583,8 @@ def add_routes(
         of `order` (one of SCREEN_ORDERS, default overload_hours) ascending, or by the first part's firm size (`firm_size_kw`, #2022) or the first
         arbitrage store's revenue (`arbitrage_revenue_yen`, #2073) descending, ties by key, then the stations not counted by key
         (`scenario_export.screened`): run_id, spec_hash, order and stations, each station_id, counted, reason, the four KPIs' base, scenario and
-        change, firm_size_kw, arbitrage_revenue_yen and arbitrage_revenue_lost_to_margin_yen. The KPI route's 403, 404, 409 `not_ready` and 503; 400 for any other
+        change, firm_size_kw, arbitrage_revenue_yen and arbitrage_revenue_lost_to_margin_yen, and the curve that priced the first arbitrage store
+        (#2102: price_curve uploaded, jepx or no_market_price_area, with price_area and fiscal_year for jepx; all null without one). The KPI route's 403, 404, 409 `not_ready` and 503; 400 for any other
         parameter, a repeat or an order outside SCREEN_ORDERS."""
         organisation = request.scope.get("organisation")
         if not isinstance(organisation, str) or not organisation:
@@ -594,9 +595,11 @@ def add_routes(
         ):  # the contract's enum refuses it first (the ParameterValidator, app.py)
             return JSONResponse(status_code=400, content=api.MEMBER_REFUSED)
         listed: Any = None
+        spec: Any = None
         try:
             found = every_kpi(runs(), organisation, run_id)
             if found is not None and found[0]["status"] == "succeeded":
+                spec = runs().spec(organisation, run_id)  # which curve priced each station (#2102)
                 keys = sorted({r["station_id"] for r in found[1]})
                 view = request.scope["audience_view"]
                 listed = (
@@ -618,7 +621,12 @@ def add_routes(
             "run_id": str(row["run_id"]),
             "spec_hash": row["spec_hash"],
             "order": order,
-            "stations": scenario_export.screened(rows, register, order),
+            "stations": scenario_export.screened(
+                rows,
+                register,
+                order,
+                json.loads(spec) if isinstance(spec, str | bytes) else spec or {},
+            ),
         }
 
     @router.get(

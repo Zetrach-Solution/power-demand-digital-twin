@@ -63,8 +63,9 @@ for (const lang of ["en", "ja"] as const)
       await page.getByTestId("whatif-duration_h").fill("2");
       await page.getByTestId("whatif-dispatch").selectOption("arbitrage");
       await expect(page.getByLabel(rows["What-if, price, file"]!)).toBeVisible();
-      // A file is needed before Run runs.
-      await expect(page.getByTestId("whatif-submit-reason")).toContainText(rows["What-if, price, file"]!);
+      // No file is needed (#2102): with none chosen the control says the store trades its area's JEPX price, and nothing blocks Run.
+      await expect(page.getByTestId("whatif-price-default")).toHaveText(rows["What-if, price, default"]!);
+      await expect(page.getByTestId("whatif-submit-reason")).toHaveCount(0);
       // Cheap, below zero, in the small hours and dear in the evening, every day.
       const curve = Array.from({ length: hours }, (_, h) =>
         h % 24 < 2 ? -1.5 : h % 24 === 18 || h % 24 === 19 ? 32 : 12,
@@ -72,6 +73,7 @@ for (const lang of ["en", "ja"] as const)
       await page.getByTestId("whatif-profile-file").setInputFiles(csv("prices.csv", curve));
       await expect(page.getByTestId("whatif-profile-status")).toContainText("prices.csv");
       await expect(page.getByTestId("whatif-profile-problems")).toHaveCount(0);
+      await expect(page.getByTestId("whatif-price-default")).toHaveCount(0);
       await expect(page.getByTestId("whatif-submit-reason")).toHaveCount(0);
       await page.getByTestId("whatif-submit").click();
       await expect(page.getByTestId("whatif-status")).toHaveAttribute("data-status", "succeeded", { timeout: 30_000 });
