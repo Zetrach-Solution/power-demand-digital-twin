@@ -285,7 +285,9 @@ def request_problem(query: Any) -> bool:
 
 
 def hourly_request_problem(query: Any) -> bool:
-    """True for a query the hourly file's route refuses: a lang outside en|ja (names and repeats as request_problem)."""
+    """True for a query the hourly file's route refuses: a lang outside en|ja. `compare` (#2168) needs no check here: a name the contract does not
+    declare, a repeat, and a `compare` outside its contract schema (a UUID in its 36-character form) are refused before the route, by the
+    ParameterValidator (app.py), as for request_problem."""
     return bool(query.get("lang", "en") not in sle.LANGS)
 
 

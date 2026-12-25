@@ -1603,6 +1603,13 @@ def test_a_repeated_malformed_or_extra_compare_is_the_fixed_400_and_the_store_is
     assert status == 400 and hourly_compared.runs.calls == [] and json.loads(body)["code"] == "bad-request" and audit() == []
 
 
+def test_the_route_check_passes_compare_and_leaves_its_name_and_form_to_the_contract():
+    # the ParameterValidator holds compare's name, repeat and UUID form; the route's own check refuses only a lang outside en|ja (#2176)
+    assert not scenario_export.hourly_request_problem({"compare": SECOND})
+    assert not scenario_export.hourly_request_problem({"compare": SECOND, "lang": "ja"})
+    assert scenario_export.hourly_request_problem({"compare": SECOND, "lang": "fr"})
+
+
 def test_the_longest_station_id_still_names_the_hourly_comparison_by_the_one_attachment_rule():
     spec = {"modifications": [{"station_id": "A" * 31 + "/" + "B" * 32}]}
     name = scenario_export.file_name(spec, "2026-10-22", "a" * 64, "csv", stem="whatif_hourly_compare", second="b" * 64)
