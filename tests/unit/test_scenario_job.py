@@ -5,6 +5,7 @@ network or a database server."""
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections.abc import Iterator
 from dataclasses import replace
@@ -626,6 +627,65 @@ def test_the_store_records_the_base_build_of_a_running_row_only_bound():
     sql = job.PgRunStore.RECORD_BASE
     assert sql.startswith("UPDATE scenario.scenario_run SET base_build = %s WHERE")
     assert "AND status = 'running'" in sql and "build-7" not in sql
+
+
+class _OneRow:
+    """One scenario.scenario_run row behind PgRunStore's statements: each UPDATE takes effect only when the row's status is the one its own WHERE
+    names, as PostgreSQL applies it; LOAD reads the row."""
+
+    def __init__(self, status: str) -> None:
+        self.row = {"spec_json": json.loads(canonical_json(_spec())), "organisation": "utility-a", "status": status,
+                    "error": None, "base_build": None, "dag_run_id": None}
+        self.seen: list[str] = []
+
+    def execute(self, sql: str, params: Any = None) -> _Cursor:
+        if sql.startswith("SELECT current_user"):
+            return _Cursor([{"who": "pub_scenario_runner"}])
+        self.seen.append(sql)
+        if sql == job.PgRunStore.LOAD:
+            return _Cursor([dict(self.row)])
+        guard = re.findall(r"AND status = '(\w+)'", sql)
+        assert sql.startswith("UPDATE scenario.scenario_run SET ") and len(guard) == 1, sql   # every runner UPDATE is guarded on one status
+        if self.row["status"] != guard[0]:
+            return _Cursor([])
+        if sql == job.PgRunStore.CLAIM:
+            self.row.update(status=job.RUNNING, dag_run_id=params[0])
+        elif sql == job.PgRunStore.FINISH:
+            self.row.update(status=params[0], error=params[1])
+        elif sql == job.PgRunStore.RECORD_BASE:
+            self.row["base_build"] = params[0]
+        return _Cursor([{"spec_json": self.row["spec_json"], "organisation": "utility-a", "run_id": params[-1]}])
+
+    def close(self) -> None:
+        pass
+
+
+def test_a_cancelled_row_is_left_as_it_is_by_claim_finish_record_base_and_fail():
+    run_id = str(uuid.uuid4())
+    conn = _OneRow("cancelled")
+    store = job.PgRunStore("dsn", dag_run_id="scenario__x", connect=lambda dsn: conn)
+    with pytest.raises(job.RunRefused, match="is cancelled, not queued"):
+        store.claim(run_id)
+    assert store.finish(run_id, job.SUCCEEDED) is False and store.finish(run_id, job.FAILED, "late") is False
+    store.record_base(run_id, "build-7")
+    assert job.fail(run_id, store=store, error="a task of the Airflow run failed") is False
+    assert conn.row == {**_OneRow("cancelled").row}                                                  # status, error, build and DAG run untouched
+    assert {job.PgRunStore.CLAIM, job.PgRunStore.FINISH, job.PgRunStore.RECORD_BASE} <= set(conn.seen)
+    running = _OneRow("running")                                                                     # the stand-in applies a matching guard
+    assert job.PgRunStore("dsn", connect=lambda dsn: running).finish(run_id, job.FAILED, "x") is True and running.row["status"] == "failed"
+
+
+def test_plan_on_a_cancelled_row_exits_refused_without_a_traceback(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    run_id = str(uuid.uuid4())
+    conn = _OneRow("cancelled")
+    monkeypatch.setattr(job.PgRunStore, "from_env", classmethod(lambda cls, env=None: cls("dsn", connect=lambda dsn: conn)))
+    monkeypatch.setattr(job, "_catalog", lambda: None)
+    monkeypatch.setattr(job, "installed_source", lambda: Synthetic())
+    monkeypatch.setattr(job, "_client", lambda env=None: None)
+    assert job.plan_main(["--run-id", run_id]) == 1
+    err = capsys.readouterr().err
+    assert err.strip() == f"refused: run {run_id} is cancelled, not queued: it is not claimed" and "Traceback" not in err
+    assert conn.row["status"] == "cancelled"
 
 
 def test_the_store_reads_its_dsn_from_the_file_the_setting_names(tmp_path: Path):
