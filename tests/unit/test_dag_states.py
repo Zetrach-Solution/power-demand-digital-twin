@@ -12,12 +12,15 @@ from dt.publish.freshness_rows import ReportError
 
 GIT = ds.git_dags()
 LIVE_POOLS = ds.live_pools
+DECLARED = [f"pgdt.healthchecks_declared.{n}" for n, *_ in check_result.healthchecks_checks().values()]
 
 
 @pytest.fixture(autouse=True)
 def pools_as_git(monkeypatch):
-    """Airflow's pools as git declares them, with Airflow's own default_pool, unless a test says otherwise."""
+    """Airflow's pools as git declares them, with Airflow's own default_pool, unless a test says otherwise; gauges go nowhere unless a
+    test collects them (main sends the declared Healthchecks checks every run)."""
     monkeypatch.setattr(ds, "live_pools", lambda: ds.git_pools() | {"default_pool": 128})
+    monkeypatch.setattr(ds, "statsd_sender", lambda: lambda name: None)
 
 
 def _api(dags, *, token_status=200, list_status=200, page=None, asked=None):
@@ -83,16 +86,65 @@ def test_main_prints_and_sends_one_gauge_per_difference_and_stays_green(monkeypa
     assert ds.main([]) == 0
     assert judged == [GIT]                                                  # only DAGs git declares and Airflow lists
     assert sent == ["pgdt.airflow_dag_drift.extra.x_y", "pgdt.airflow_dag_drift.paused.scenario_run",
-                    "pgdt.airflow_dag_drift.no_lineage.pgdt_dbt"]
+                    "pgdt.airflow_dag_drift.no_lineage.pgdt_dbt", *DECLARED]
     out = capsys.readouterr().out
     assert "extra: x.y\npaused: scenario_run\nno_lineage: pgdt_dbt\n" in out and "3 difference(s)" in out
 
 
-def test_no_difference_sends_nothing_and_needs_no_statsd(monkeypatch):
+def test_no_difference_sends_only_the_declared_checks(monkeypatch):
+    sent = []
     monkeypatch.setattr(ds, "live_dags", lambda: dict.fromkeys(GIT, False))
     monkeypatch.setattr(ds, "no_lineage", lambda dags: [])
-    monkeypatch.setattr(ds, "statsd_sender", lambda: pytest.fail("no gauge to send"))
+    monkeypatch.setattr(ds, "statsd_sender", lambda: sent.append)
     assert ds.main([]) == 0
+    assert sent == DECLARED and len(DECLARED) == 13
+
+
+MAIN_TF = '''locals {
+  checks = {
+    "b-svc" = {
+      name    = "pgdt-b-svc"
+      timeout = 86400 # a day
+      grace   = 3600
+      desc    = "second in name order, first in the file"
+    }
+    "a-prd" = {
+      name    = "pgdt-a.prd"
+      timeout = 600
+      grace   = 300
+      desc    = ""
+    }
+  }
+}
+'''
+
+
+def test_one_gauge_per_declared_check_in_the_file_s_order_and_none_without_a_drift_state(tmp_path, monkeypatch, capsys):
+    """#2186: the clone's main.tf is the inventory; each check it declares is one gauge, in the file's order, whatever Healthchecks holds."""
+    (tmp_path / "main.tf").write_text(MAIN_TF, encoding="utf-8")
+    sent = []
+    monkeypatch.setattr(ds, "live_dags", lambda: dict.fromkeys(GIT, False))
+    monkeypatch.setattr(ds, "no_lineage", lambda dags: [])
+    monkeypatch.setattr(ds, "statsd_sender", lambda: sent.append)
+    assert ds.main(["--healthchecks", str(tmp_path / "main.tf")]) == 0
+    assert sent == ["pgdt.healthchecks_declared.pgdt-b-svc", "pgdt.healthchecks_declared.pgdt-a_prd"]
+    assert "2 Healthchecks check(s) declared" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("text", "step"), [
+    (None, "No such file"),
+    (MAIN_TF.replace("      grace   = 300\n", ""), "not in the expected shape: ['a-prd']"),
+    ("locals {}\n", "cannot be read as local.checks"),
+])
+def test_a_missing_or_misshapen_main_tf_fails_closed(tmp_path, monkeypatch, capsys, text, step):
+    path = tmp_path / "main.tf"
+    if text is not None:
+        path.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(ds, "live_dags", lambda: dict.fromkeys(GIT, False))
+    monkeypatch.setattr(ds, "no_lineage", lambda dags: [])
+    monkeypatch.setattr(ds, "statsd_sender", lambda: pytest.fail("a reader fault sends nothing"))
+    assert ds.main(["--healthchecks", str(path)]) == 1
+    assert step in capsys.readouterr().err
 
 
 def _pools_api(pools, *, page=None, asked=None):
@@ -142,7 +194,7 @@ def test_main_prints_and_sends_one_gauge_per_pool_difference_and_stays_green(mon
     monkeypatch.setattr(ds, "live_pools", lambda: live)
     monkeypatch.setattr(ds, "statsd_sender", lambda: gauges.append)
     assert ds.main([]) == 0
-    assert gauges == sent
+    assert gauges == sent + DECLARED
     out = capsys.readouterr().out
     assert f"pool {sent[0].split('.')[2]}: " in out and "1 difference(s)" in out and "default_pool" not in out
 

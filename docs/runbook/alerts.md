@@ -422,18 +422,19 @@ and the fix in the issue.
 
 ### Meaning
 
-The metrics store read a check's state from Healthchecks and has not read it for 30 minutes, though it reads other checks: the check
-was deleted, renamed, or not scraped.
+Git declares the check in `local.checks` of `infra/terraform/healthchecks/main.tf` at the release tag (`pgdt_healthchecks_declared`,
+sent each morning by `pgdt_verify`'s task `dag_states`), and for 30 minutes the metrics store has read no state of it from Healthchecks,
+though it reads other checks: the check was never applied, or was deleted or renamed by hand.
 
 ### Impact
 
-A `ticket`, of `grid` for a `-prd` check and of `data-platform` for the rest. While it is gone, its `PgdtCheckDown` cannot fire. It
-resolves when the check is read again, or a day after its last reading.
+A `ticket`, of `grid` for a `-prd` check and of `data-platform` for the rest. While Healthchecks does not hold it, nothing pings it and
+its `PgdtCheckDown` cannot fire. It resolves when Healthchecks holds the check, or a day after git stops declaring it (the gauge's `ttl`).
 
 ### Diagnosis
 
-Compare the check on the Healthchecks account with `local.checks` in `infra/terraform/healthchecks/main.tf`. Otherwise: not yet
-recorded.
+The issue names the check. If the pull request that added it to `main.tf` merged after the last Terraform apply, it was never applied;
+otherwise someone deleted or renamed it on the account. Either way: apply, or change git.
 
 ### Mitigation
 

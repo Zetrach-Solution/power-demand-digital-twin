@@ -272,7 +272,8 @@ groups:
   # healthchecks of healthchecks.scrape.yml), so each check keeps its one pinger. The rules are generic over the label `name`, so every
   # check of infra/terraform/healthchecks/main.tf, and every check held on the account by hand, opens an issue the day it exists:
   #   down    a /fail ping or a ping later than the check's grace; one issue per check (service is the check's name);
-  #   gone    a check the store read and has not read for 30 minutes (deleted, renamed, or its own scrape broken);
+  #   gone    a check main.tf declares at the release tag (pgdt_healthchecks_declared, sent each morning by pgdt_verify's dag_states,
+  #           #2186) that the store has not read for 30 minutes: never applied, or deleted or renamed by hand;
   #   unseen  no check at all for 30 minutes (the scrape file missing or its key refused); gone stays quiet then, so one issue says it.
   # Severity: page for pgdt-warehouse-pitr-check-svc alone (WAL archiving and the backup of the only irreplaceable store: the recovery
   # point grows every hour it is red), ticket for every other check. Team: grid for a check of the production account (its name ends
@@ -299,16 +300,16 @@ groups:
           runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtpitrcheckdown"
       - alert: PgdtCheckGone
         expr: |
-          group by (job, name) (last_over_time(hc_check_up{job="healthchecks", name!="pgdt-alerting-svc"}[1d]))
-          unless group by (job, name) (hc_check_up{job="healthchecks"})
+          group by (name) (pgdt_healthchecks_declared{name!="pgdt-alerting-svc"})
+          unless on (name) hc_check_up{job="healthchecks"}
           unless on () absent(hc_check_up{job="healthchecks"})
-        for: 30m                       # resolves a day after the last reading, or when the check is read again
+        for: 30m                       # resolves when Healthchecks holds the check, or a day after git stops declaring it
         labels:
           severity: ticket
           team: '{{ if match "-prd$" $labels.name }}grid{{ else }}data-platform{{ end }}'
           service: "{{ $labels.name }}"
         annotations:
-          summary: "the metrics store has read no state of {{ $labels.name }} from Healthchecks for 30 minutes, though it reads other checks: deleted, renamed or not scraped"
+          summary: "git declares {{ $labels.name }} in infra/terraform/healthchecks, but Healthchecks does not hold it: never applied (apply infra/terraform/healthchecks), or deleted or renamed by hand"
           runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtcheckgone"
       - alert: PgdtChecksUnseen
         expr: absent(hc_check_up{job="healthchecks"})

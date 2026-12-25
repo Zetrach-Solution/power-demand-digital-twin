@@ -20,6 +20,13 @@ state is `missing`, `slots` (the live slots differ from git's) or `extra`, and o
 extra: Airflow creates it on every metadata database and refuses to delete it, and no PGDT task runs in it. No pool is ever set, created or
 deleted here; the next start converges it.
 
+The Healthchecks checks are the third inventory (#2186): for each check that the clone's infra/terraform/healthchecks/main.tf declares in
+`local.checks` (check_result.healthchecks_checks), one gauge `pgdt.healthchecks_declared.<check name>` of 1, sent every morning whatever
+the account holds. Nothing here reads Healthchecks: the store already scrapes the checks it holds (`hc_check_up`), and PgdtCheckGone fires
+for a declared check it does not hold (never applied, or deleted or renamed by hand). There is no `extra` state: an apply runs from `main`,
+ahead of the release tag, so a check that exists but is not yet released is not drift. A main.tf that is missing, or holds an entry the
+reader refuses, is a reader fault (exit 1).
+
 Lineage is judged per DAG on Airflow's newest run in state success or failed that started within the last 26 hours and ended at least
 10 minutes ago (`GET /api/v2/dags/{dag_id}/dagRuns`); a DAG with no such run is not judged (PgdtAirflowDagStale owns it). The run was received
 when a job of the provider's namespace (`AIRFLOW__OPENLINEAGE__NAMESPACE`) named `<dag_id>` or `<dag_id>.<task_id>` has a latest run that
@@ -322,18 +329,34 @@ def no_lineage(
     return [d for d, s in started.items() if not received(d, s)]
 
 
+def _safe(name: str) -> str:
+    """A character StatsD or the exporter's glob would split on becomes `_`."""
+    return re.sub(r"[^A-Za-z0-9_-]", "_", name)
+
+
 def gauge(state: str, name: str, series: str = "airflow_dag_drift") -> str:
-    """The StatsD name of one difference; a character StatsD or the exporter's glob would split on becomes `_`."""
-    return f"pgdt.{series}.{state}.{re.sub(r'[^A-Za-z0-9_-]', '_', name)}"
+    """The StatsD name of one difference."""
+    return f"pgdt.{series}.{state}.{_safe(name)}"
+
+
+def git_checks(path: pathlib.Path | str = check_result.HEALTHCHECKS_TF) -> list[str]:
+    """The names of the Healthchecks checks main.tf declares, in the file's order; ReportError for a file the reader refuses."""
+    try:
+        return [name for name, *_ in check_result.healthchecks_checks(path).values()]
+    except (ValueError, IndexError) as e:
+        raise ReportError(
+            f"{pathlib.Path(path).name} cannot be read as local.checks: {e}"
+        ) from None
 
 
 def main(argv: list[str] | None = None) -> int:
-    """`python -c 'from dt.publish.dag_states import main; main()'` [--dags FOLDER]: report each live DAG and pool that differs from git; exit 1
-    when Airflow, Marquez or git cannot be read."""
+    """`python -c 'from dt.publish.dag_states import main; main()'` [--dags FOLDER] [--healthchecks MAIN_TF]: report each live DAG and pool that
+    differs from git, and each Healthchecks check git declares; exit 1 when Airflow, Marquez or git cannot be read."""
     import argparse
 
     ap = argparse.ArgumentParser(description=(main.__doc__ or "").split("\n")[0])
     ap.add_argument("--dags", default=str(check_result.DAGS))
+    ap.add_argument("--healthchecks", default=str(check_result.HEALTHCHECKS_TF))
     args = ap.parse_args(argv)
     try:
         git, live = git_dags(args.dags), live_dags()
@@ -341,7 +364,8 @@ def main(argv: list[str] | None = None) -> int:
         lineage = no_lineage(git & set(live))
         found += [("no_lineage", d) for d in lineage or ()]
         pools = pool_differences(git_pools(), live_pools())
-        send = statsd_sender() if found or pools else None
+        checks = git_checks(args.healthchecks)
+        send = statsd_sender() if found or pools or checks else None
     except (ReportError, OSError, SyntaxError) as e:
         print(f"dag_states: {e}", file=sys.stderr)
         return 1
@@ -357,5 +381,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"pool {state}: {pool}")
         if send:
             send(gauge(state, pool, "airflow_pool_drift"))
+    for name in checks:
+        if send:
+            send(f"pgdt.healthchecks_declared.{_safe(name)}")
+    print(f"dag_states: {len(checks)} Healthchecks check(s) declared")
     print(f"dag_states: {len(found) + len(pools)} difference(s) from git")
     return 0
