@@ -21,11 +21,11 @@ import shutil
 import subprocess
 import sys
 
-import healthchecks_tf
 import pytest
 import yaml
 
 from dt.api import telemetry
+from dt.publish import check_result
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 OBS = REPO / "conf" / "observability"
@@ -354,10 +354,14 @@ def _matches(alert, check_name):
 
 
 def test_every_healthchecks_check_but_the_alerting_paths_dead_man_opens_an_issue_when_down_and_none_twice():
-    """#1204: every check of local.checks in infra/terraform/healthchecks/main.tf, read through the tests' own reader of that file, is
-    matched by exactly one Down rule, and by the Gone rule; pgdt-alerting-svc alone by none, named in the group's comment with its reason.
-    The ticket rule excludes by name, so a check held on the account by hand, or one declared later, is matched without being listed."""
-    names = {name for name, *_ in healthchecks_tf.checks().values()}
+    """#1204: every check of local.checks in infra/terraform/healthchecks/main.tf, read through the one reader of that file
+    (check_result.healthchecks_checks, which dag_states sends from), is matched by exactly one Down rule, and by the Gone rule; pgdt-alerting-svc
+    alone by none, named in the group's comment with its reason. The ticket rule excludes by name, so a check held on the account by hand, or
+    one declared later, is matched without being listed. #2186: Gone is the checks git declares unless those Healthchecks holds."""
+    names = {name for name, *_ in check_result.healthchecks_checks().values()}
+    gone = ALERTS["PgdtCheckGone"]["expr"]
+    assert 'group by (name) (pgdt_healthchecks_declared{name!="pgdt-alerting-svc"})' in gone
+    assert 'unless on (name) hc_check_up{job="healthchecks"}' in gone and "last_over_time" not in gone
     assert "pgdt-alerting-svc" in names and "pgdt-warehouse-pitr-check-svc" in names
     for name in sorted(names):
         down = [a for a in ("PgdtCheckDown", "PgdtPitrCheckDown") if _matches(a, name)]
@@ -625,7 +629,10 @@ def test_the_airflow_exporter_publishes_only_its_two_loopback_ports_behind_the_s
     # #2112: one Airflow pool that differs from git, by state and pool, above the drop rule, dropped a day after its last send
     assert rules[9] == {"match": "pgdt.airflow_pool_drift.*.*", "name": "pgdt_airflow_pool_drift", "ttl": "26h",
                         "labels": {"state": "$1", "pool": "$2"}}
-    assert rules[-1] == {"match": ".", "match_type": "regex", "action": "drop", "name": "dropped"} and len(rules) == 11
+    # #2186: one Healthchecks check git declares, by name, above the drop rule, dropped a day after its last send
+    assert rules[10] == {"match": "pgdt.healthchecks_declared.*", "name": "pgdt_healthchecks_declared", "ttl": "26h",
+                         "labels": {"name": "$1"}}
+    assert rules[-1] == {"match": ".", "match_type": "regex", "action": "drop", "name": "dropped"} and len(rules) == 12
     env = (REPO / "orchestration" / "wsl" / "airflow_env.sh").read_text(encoding="utf-8")
     for name, value in (("STATSD_ON", "True"), ("STATSD_HOST", "127.0.0.1"), ("STATSD_PORT", "19125"), ("STATSD_PREFIX", "airflow")):
         assert f'export AIRFLOW__METRICS__{name}="${{AIRFLOW__METRICS__{name}:-{value}}}"' in env, name

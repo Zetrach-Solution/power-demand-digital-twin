@@ -1,7 +1,7 @@
 # The mapping of the Prometheus statsd_exporter v0.28.0 (quay.io/prometheus/statsd-exporter, the release the host setting
 # PGDT_STATSD_EXPORTER_IMAGE pins by digest), the unit pgdt-statsd-exporter.service of conf/deploy/host_tasks.yaml svc_host_services (#1349).
 # Airflow sends StatsD to it (orchestration/wsl/airflow_env.sh, prefix airflow); this file is the one filter of what reaches the metrics store.
-# It keeps ten series:
+# It keeps eleven series:
 #   airflow.dagrun.duration.<status>.<dag_id>  a DAG run's duration, sent by the scheduler when the run ends (status success or failed),
 #                                              a histogram in seconds (the exporter converts StatsD's milliseconds), so its _count counts runs;
 #   airflow.scheduler_heartbeat                the scheduler's loop, a counter: the proof Airflow sends at all;
@@ -29,8 +29,11 @@
 #   pgdt.airflow_pool_drift.<state>.<pool>     an Airflow pool git declares that is missing or has other slots, or a pool git does not declare
 #                                              (state missing, slots or extra), a gauge of 1 sent by the same task dag_states (#2112) each morning
 #                                              it lasts; its ttl drops it a day and two hours after the last send, so a restart through a deploy ends it;
+#   pgdt.healthchecks_declared.<check name>    a Healthchecks check infra/terraform/healthchecks/main.tf declares, a gauge of 1 sent by the same
+#                                              task dag_states (#2186) each morning; its ttl drops it a day and two hours after the last send, so a
+#                                              check that leaves git ends it;
 #   anything else                              dropped (task names, Airflow's own pool metrics, executors), the cardinality bound: a new metric enters only here.
-# Read by tests/unit/test_observability_config.py; the rules that judge these series are the groups pgdt-airflow and pgdt-freshness of rules.yaml.
+# Read by tests/unit/test_observability_config.py; the rules that judge these series are the groups pgdt-airflow, pgdt-freshness and pgdt-incidents of rules.yaml.
 defaults:
   match_type: glob
 mappings:
@@ -86,6 +89,11 @@ mappings:
     labels:
       state: "$1"
       pool: "$2"
+  - match: "pgdt.healthchecks_declared.*"
+    name: pgdt_healthchecks_declared
+    ttl: 26h
+    labels:
+      name: "$1"
   - match: "."
     match_type: regex
     action: drop

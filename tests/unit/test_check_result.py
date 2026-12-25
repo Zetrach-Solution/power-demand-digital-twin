@@ -451,3 +451,13 @@ def test_a_timer_file_whose_service_pings_a_check_or_runs_a_producer_sets_its_pe
         cr.read_units(tmp_path)
     with pytest.raises(FileNotFoundError):
         cr.read_units(tmp_path / "none")                                                       # an image without the folder serves no guess
+
+
+def test_the_one_reader_of_main_tf_returns_its_13_checks_in_the_file_s_order():
+    """#2186: the reader moved here from tests/unit/healthchecks_tf.py, unchanged; the tests' names still reach it."""
+    import healthchecks_tf
+
+    checks = cr.healthchecks_checks()
+    assert len(checks) == 13 and healthchecks_tf.checks() == checks and healthchecks_tf.MAIN_TF == cr.HEALTHCHECKS_TF
+    assert all(name.startswith("pgdt-") and timeout > 0 and grace > 0 for name, timeout, grace, _ in checks.values())
+    assert list(checks) == cr.KEY_LINE.findall(cr.HEALTHCHECKS_TF.read_text(encoding="utf-8"))

@@ -40,8 +40,10 @@ and one StatsD gauge, and the store's PgdtAirflowDagDrift opens one issue per DA
 each DAG whose newest finished run of the last 26 hours left no run in Marquez's API (`GET /api/v1/namespaces/{ns}/jobs`, at the provider's
 own transport URL) is `no_lineage`, and PgdtLineageNotReceived opens one issue per DAG; with PGDT_LINEAGE=off nothing is judged. It also
 compares Airflow's pools (`GET /api/v2/pools`) with the one git declares (#2112): a pool missing, with other slots, or not declared (Airflow's
-own default_pool aside) is one gauge, and PgdtAirflowPoolDrift opens one issue per pool. It is red only when Airflow's API, Marquez or git
-cannot be read. It never pauses, unpauses or triggers a DAG (a new DAG starts paused and a person unpauses it), never sets a pool, and writes
+own default_pool aside) is one gauge, and PgdtAirflowPoolDrift opens one issue per pool. It sends one gauge for each Healthchecks check
+infra/terraform/healthchecks/main.tf declares (#2186), and PgdtCheckGone opens one issue per declared check the store does not read from
+Healthchecks; a check on the account that git does not declare is no drift, since an apply runs from main ahead of the release tag. It
+is red only when Airflow's API, Marquez or git (main.tf among it) cannot be read. It never pauses, unpauses or triggers a DAG (a new DAG starts paused and a person unpauses it), never sets a pool, and writes
 nothing to Marquez.
 **migration_state**, beside them: `db/flyway/migrate.py --target <t> --report info` (#2061), for the warehouse, then pgdt_pub (skipped when
 its setting has no value), through the launcher the release step uses. It reads Flyway's `info -outputType=json` on a read-only session and
