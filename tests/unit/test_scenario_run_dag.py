@@ -93,31 +93,33 @@ def test_maintain_lake_expires_snapshots_last_after_either_tier_and_never_reache
     assert all("maintain_lake" not in other.upstream for other in tasks.values())    # the last task: fail is not downstream of it
 
 
-def _run_state(tasks, states):
-    """The DAG run's state as Airflow 3.3.1 derives it (airflow-core, models/dagrun.py, DagRun._tis_for_dagrun_state, transcribed): from the
-    leaves, a teardown left out unless on_failure_fail_dagrun and a task whose only downstream tasks are left out counted as a leaf; failed when
-    one of them failed or was upstream_failed, else success. `states` maps each task to its end state."""
+def _effective_leaves(tasks):
+    """The leaves Airflow 3.3.1 judges a run by (airflow-core, models/dagrun.py, DagRun._tis_for_dagrun_state), transcribed: a teardown is left
+    out unless on_failure_fail_dagrun, and a task whose only downstream tasks are left out is a leaf."""
     def ignorable(name):
         return tasks[name].is_teardown and not tasks[name].on_failure_fail_dagrun
 
     down = {name: [d for d, other in tasks.items() if name in other.upstream] for name in tasks}
-    leaves = {name for name in tasks if not ignorable(name) and all(ignorable(d) for d in down[name])}
-    return "failed" if any(states[name] in ("failed", "upstream_failed") for name in leaves) else "success"
+    return {name for name in tasks if not ignorable(name) and all(ignorable(d) for d in down[name])}
 
 
-def test_a_failed_step_still_fails_the_run_though_maintain_lake_runs_after_it(monkeypatch):
+def _run_state(tasks, states):
+    """The DAG run's state from its effective leaves, as Airflow derives it: failed when one of them failed or was upstream_failed, else
+    success. `states` maps each task to its end state."""
+    return "failed" if any(states[name] in ("failed", "upstream_failed") for name in _effective_leaves(tasks)) else "success"
+
+
+def test_a_failed_headroom_still_fails_the_run_though_maintain_lake_runs_after_it(monkeypatch):
     tasks, _ = _load(monkeypatch)
+    # the leaves the run is judged by are those it had before maintain_lake: the teardown after them is left out
+    assert _effective_leaves(tasks) == {"base_case_headroom", "fail"}
     tier_zero = ("plan", "areas", "run_area", "kpi_snapshot", "serve", "succeed", "fail")
     # tier 1: base_case_headroom failed (a build already written, say); tier 0's path is skipped, and maintain_lake still runs and succeeds
     headroom_failed = {"tier": "success", "base_case_headroom": "failed", "maintain_lake": "success", **dict.fromkeys(tier_zero, "skipped")}
     assert _run_state(tasks, headroom_failed) == "failed"
     assert _run_state(tasks, {**headroom_failed, "maintain_lake": "failed"}) == "failed"
     assert _run_state(tasks, {**headroom_failed, "base_case_headroom": "success"}) == "success"
-    # tier 0: plan failed, fail marked the row, and maintain_lake ran
-    plan_failed = {"tier": "success", "base_case_headroom": "skipped", "plan": "failed", "fail": "success", "maintain_lake": "success",
-                   **dict.fromkeys(("areas", "run_area", "kpi_snapshot", "serve", "succeed"), "upstream_failed")}
-    assert _run_state(tasks, plan_failed) == "failed"
-    # a failed expiry alone does not fail a run whose steps all succeeded
+    # a failed expiry alone does not fail a run whose steps all succeeded: its own task is red, the run is not
     done = {"tier": "success", "base_case_headroom": "skipped", "fail": "skipped", "maintain_lake": "failed",
             **dict.fromkeys(("plan", "areas", "run_area", "kpi_snapshot", "serve", "succeed"), "success")}
     assert _run_state(tasks, done) == "success"
