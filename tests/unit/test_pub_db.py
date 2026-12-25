@@ -82,7 +82,8 @@ def end_state(g=GRANTS):
     # the scenario write role: reads and inserts runs, reads their served KPIs, and no schema of the read models; no other role touches schema scenario
     assert out["pub_scenario_w"] == {"usage": ["scenario"], "select": ["scenario.scenario_run", "scenario.scenario_result_kpi", "scenario.scenario_result_hourly"],
                                      "insert": ["scenario.scenario_run"]}
-    assert g["roles"]["pub_scenario_w"]["update"] == {"scenario.scenario_run": ["display_name"]}   # a run's name and nothing else (migrate_pub_202612231700)
+    # a run's name (migrate_pub_202612231700) and its cancel (migrate_pub_202612251200, a trigger holds the status to queued or running -> cancelled)
+    assert g["roles"]["pub_scenario_w"]["update"] == {"scenario.scenario_run": ["display_name", "status", "updated_at"]}
     # the scenario runner: reads the runs and updates the four columns of a run's progress, appends their served KPIs, reads a build's base case and its
     # headroom's inputs, nothing else
     assert out["pub_scenario_runner"] == {"usage": ["scenario", "pub", "metadata", "pub_internal"],
@@ -334,7 +335,7 @@ def test_the_declaration_refuses_any_privilege_but_select_and_insert_and_any_sch
         "member_internal_table.yml": lambda s: s["roles"]["pub_api_ro"]["select"].append("pub_internal.station_internal"),
         "member_internal_usage.yml": lambda s: s["roles"]["pub_api_ro"]["usage"].append("pub_internal"),
         "logger_internal_usage.yml": lambda s: s["roles"]["pub_log_w"]["usage"].append("pub_internal"),
-        "writer_update.yml": lambda s: s["roles"]["pub_scenario_w"].__setitem__("update", {"scenario.scenario_run": ["status"]}),
+        "writer_update.yml": lambda s: s["roles"]["pub_scenario_w"].__setitem__("update", {"scenario.scenario_run": ["display_name", "status", "updated_at", "error"]}),
         "runner_spec_update.yml": lambda s: s["roles"]["pub_scenario_runner"]["update"]["scenario.scenario_run"].append("spec_json"),
         "runner_insert.yml": lambda s: s["roles"]["pub_scenario_runner"].__setitem__("insert", ["scenario.scenario_run"]),
     }
@@ -371,7 +372,7 @@ def test_the_apply_tool_serves_only_a_container_named_pgdt_pub_and_orders_the_ve
                                                                       "pub_202612230800", "pub_202612230900", "pub_202612231301", "pub_202612231500",
                                                                       "pub_202612231700", "pub_202612231900", "pub_202612232100", "pub_202612232330",
                                                                       "pub_202612241500", "pub_202612241700", "pub_202612242100", "pub_202612242112",
-                                                                      "pub_202612242301"]
+                                                                      "pub_202612242301", "pub_202612251200"]
 
 
 def test_the_library_applies_lists_and_validates_nothing_flyway_does():

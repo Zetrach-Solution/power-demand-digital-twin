@@ -110,7 +110,15 @@ SCENARIO_RENAME = (
 # After an empty rename, in its transaction: whether the organisation holds the run (#1951). Row-level security bounds it, so an unknown run and another
 # organisation's still read alike; true means a colleague's run, an object-level authorisation failure.
 SCENARIO_HELD = "SELECT EXISTS (SELECT 1 FROM scenario.scenario_run WHERE run_id = %s) AS held"
-NOT_OWNER = object()  # rename's answer for a run the organisation holds under another subject
+NOT_OWNER = object()  # rename's and cancel's answer for a run the organisation holds under another subject
+# A member cancels a run of their own still queued or running (migrate_pub_202612251200, #2189; Google AIP-151): one conditional UPDATE of the two
+# columns pub_scenario_w may set for it, under the rename's policy; the database's trigger admits no other transition of the status. No row: a run that is
+# not the member's own, already ended or already cancelled, which SCENARIO_READ then tells apart.
+SCENARIO_CANCEL = (
+    "UPDATE scenario.scenario_run SET status = 'cancelled', updated_at = now() WHERE run_id = %s AND subject = %s "
+    "AND status IN ('queued', 'running') RETURNING run_id, status, spec_hash, created_at, updated_at"
+)
+NOT_CANCELLABLE = object()  # cancel's answer for the member's own run that has succeeded or failed
 SCENARIO_SPEC = "SELECT spec_json FROM scenario.scenario_run WHERE run_id = %s"  # the project as entered, for a result's file header
 # One subject's runs, newest first, a page at a time after the keyset (created_at, run_id) of the last row of the previous page (#1478). The subject is
 # the token's `sub`; row-level security bounds the organisation. The project as entered is the spec's list of modifications, and the base case it was
@@ -482,6 +490,31 @@ class ScenarioRuns:
                 return cast(Row, rows[0])
             held = conn.execute(SCENARIO_HELD, (key,)).fetchall()
             return NOT_OWNER if held and held[0]["held"] else None
+
+        return cast(Row | object | None, self._as_organisation(organisation, work))
+
+    def cancel(self, organisation: str, subject: str, run_id: str) -> Row | object | None:
+        """Cancels the subject's own queued or running run in the organisation's transaction and returns its run_id, status, spec_hash, created_at and
+        updated_at; the same fields, unchanged, for a run already cancelled; NOT_CANCELLABLE for one that succeeded or failed; NOT_OWNER for a run the
+        organisation holds under another subject; None for a run id that is not a UUID, an unknown run and another organisation's run alike. A cancelled
+        run frees its quota slot (SCENARIO_OPEN_RUNS counts queued and running alone) and is never reused (SCENARIO_SAME_SPEC)."""
+        if not isinstance(subject, str) or not subject:
+            raise ValueError("a subject is required")
+        try:
+            key = uuid.UUID(run_id)
+        except (ValueError, TypeError, AttributeError):
+            return None
+
+        def work(conn: Any) -> Row | object | None:
+            rows = conn.execute(SCENARIO_CANCEL, (key, subject)).fetchall()
+            if rows:
+                return cast(Row, rows[0])
+            found = conn.execute(SCENARIO_READ, (key,)).fetchall()
+            if not found:
+                return None
+            if found[0]["subject"] != subject:
+                return NOT_OWNER
+            return cast(Row, found[0]) if found[0]["status"] == "cancelled" else NOT_CANCELLABLE
 
         return cast(Row | object | None, self._as_organisation(organisation, work))
 

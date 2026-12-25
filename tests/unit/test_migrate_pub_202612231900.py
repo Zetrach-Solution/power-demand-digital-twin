@@ -67,7 +67,7 @@ def test_the_closing_assertions_read_the_column_and_the_privileges_back():
 def test_grants_yml_declares_the_column_and_the_job_writes_it_bound_on_a_running_row():
     grants = yaml.safe_load((PUB / "grants.yml").read_text(encoding="utf-8"))
     assert grants["roles"]["pub_scenario_runner"]["update"] == {TABLE: ["status", "updated_at", "dag_run_id", "error", "base_build"]}
-    assert grants["roles"]["pub_scenario_w"]["update"] == {TABLE: ["display_name"]}
+    assert grants["roles"]["pub_scenario_w"]["update"] == {TABLE: ["display_name", "status", "updated_at"]}   # the cancel's two: migrate_pub_202612251200
     job = (REPO / "packages" / "scenario-engine" / "src" / "pddt_scenarios" / "job.py").read_text(encoding="utf-8")
     joined = re.sub(r'"\s*\n\s*"', "", job)
     assert "UPDATE scenario.scenario_run SET base_build = %s WHERE run_id = %s::uuid AND status = 'running'" in joined
