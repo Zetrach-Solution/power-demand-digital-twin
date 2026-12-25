@@ -26,6 +26,7 @@ const props = (orderServed: boolean): Props => ({
   setTicked: () => {},
   showOnMap: () => {},
   active: null,
+  sides: { load: "value", generation: "value" },
 });
 
 const header = (orderServed: boolean) => renderToStaticMarkup(<Table {...props(orderServed)} />);
