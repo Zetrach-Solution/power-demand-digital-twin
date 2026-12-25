@@ -2318,7 +2318,7 @@
    },
    "/v1/scenarios/runs/{run_id}/hourly/export": {
     "get": {
-     "description": "A succeeded run's hours at every served station as one CSV file (`scenario_export.render_hourly`), recorded with dt.disclosure.release once\nit exists. The hourly route's 403, 404, 409 `not_ready`, 404 `not_served` and 503; 400 for any parameter but lang, a repeat, or a lang outside\nen|ja. The body is held whole until audited; its size is bounded by the serving bound (dbt var lake_target.hourly_stations_max).",
+     "description": "A succeeded run's hours at every served station as one CSV file (`scenario_export.render_hourly`), recorded with dt.disclosure.release once\nit exists. With `compare`, another succeeded run of the organisation on the same base case: the two runs' hours side by side\n(`scenario_export.render_hourly_compare`, #2168), 409 `different_base_case` on another base case. The hourly route's 403, 404, 409\n`not_ready`, 404 `not_served` (either run) and 503; 400 for any parameter but lang and compare, a repeat, or a lang outside en|ja. The body is\nheld whole until audited; its size is bounded by the serving bound (dbt var lake_target.hourly_stations_max), twice for a comparison.",
      "operationId": "scenario_run_hourly_export_v1_scenarios_runs__run_id__hourly_export_get",
      "parameters": [
       {
@@ -2344,6 +2344,22 @@
          }
         ],
         "title": "Lang"
+       }
+      },
+      {
+       "in": "query",
+       "name": "compare",
+       "required": false,
+       "schema": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Compare"
        }
       }
      ],
