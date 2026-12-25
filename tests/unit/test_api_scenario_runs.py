@@ -398,7 +398,10 @@ def test_check_routes_refuses_schema_scenario_outside_the_organisation_scope(ext
 def test_the_methods_stay_read_only_but_the_write_routes():
     assert api.ALLOWED_METHODS == ("GET", "HEAD")
     assert api.WRITE_ROUTES == frozenset({("POST", "/v1/scenarios/runs"), ("PATCH", "/v1/scenarios/runs/{run_id}"),
-                                          ("POST", "/v1/session/backchannel-logout")})
+                                          ("POST", "/v1/scenarios/runs/{run_id}:cancel"), ("POST", "/v1/session/backchannel-logout")})
+    assert ("POST", scenarios.CANCEL_PATH) not in api.WRITE_MEDIA_TYPES                   # the cancel takes no body (#2189)
+    assert api.is_write_route("POST", f"{PATH.format(run_id=MINE)}:cancel") and not api.is_write_route("PUT", f"{PATH.format(run_id=MINE)}:cancel")
+    assert not api.is_write_route("POST", f"{PATH.format(run_id=MINE)}/kpis:cancel") and not api.is_write_route("POST", f"{PATH.format(run_id=MINE)}:cancelled")
     assert api.is_write_route("PATCH", PATH.format(run_id=MINE)) and api.is_write_route("PATCH", "/v1/scenarios/runs/x")
     for method, path in (("PATCH", "/v1/scenarios/runs"), ("PATCH", f"{PATH.format(run_id=MINE)}/kpis"), ("PATCH", "/v1/scenarios/runs/"),
                          ("PUT", PATH.format(run_id=MINE)), ("POST", PATH.format(run_id=MINE)), ("PATCH", "/v1/stations/x")):
@@ -2048,6 +2051,26 @@ class FakeStore:
 
     def __init__(self, quota=3):
         self.rows, self.inserts, self.calls, self.quota = [], 0, [], quota
+        self.owners = {}  # run id: the subject that submitted it, for the cancel (#2189); "u1" when not named
+
+    def cancel(self, organisation, subject, run_id):
+        """`ScenarioRuns.cancel`: the subject's own queued or running run, cancelled; a cancelled one as it is; NOT_CANCELLABLE for one that ended,
+        NOT_OWNER for a colleague's; None for any other, as RLS makes it."""
+        self.calls.append(("cancel", organisation, subject, run_id))
+        try:
+            key = uuid.UUID(run_id)
+        except ValueError:
+            return None
+        row = next((r for r in self.rows if r["run_id"] == key and r["organisation"] == organisation), None)
+        if row is None:
+            return None
+        if self.owners.get(key, "u1") != subject:
+            return pubstore.NOT_OWNER
+        if row["status"] in ("queued", "running"):
+            row["status"], row["updated_at"] = "cancelled", LATER
+        elif row["status"] != "cancelled":
+            return pubstore.NOT_CANCELLABLE
+        return {k: row[k] for k in scenarios.RUN_FIELDS}
 
     def submit(self, organisation, subject, digest, spec_json, stations, modifications, base_build=None):
         self.calls.append((organisation, subject, digest, json.loads(spec_json), stations, modifications, base_build))
@@ -2060,6 +2083,7 @@ class FakeStore:
         self.inserts += 1
         row = {"run_id": uuid.uuid4(), "organisation": organisation, "status": "queued", "spec_hash": digest, "created_at": WHEN, "updated_at": WHEN}
         self.rows.append(row)
+        self.owners[row["run_id"]] = subject
         return {k: v for k, v in row.items() if k != "organisation"}, True
 
 
@@ -2556,6 +2580,103 @@ def test_the_client_raises_on_any_other_answer_and_on_a_missing_credentials_file
     with pytest.raises(dag_runs.TriggerFailed, match="credentials file") as e:
         dag_runs.DagRuns({dag_runs.URL_ENV: "http://x", dag_runs.CREDENTIALS_ENV: str(tmp_path / "absent")}, post=refusing).trigger(MINE)
     assert "absent" not in str(e.value)
+
+
+# ---- the cancel: POST /v1/scenarios/runs/{run_id}:cancel (#2189) ----------------------------------------------------------------------------------
+def cancel(app, run_id, **claims):
+    got = post(app, b"", path=scenarios.CANCEL_PATH.format(run_id=run_id), **claims)
+    return got["status"], json.loads(got["body"])
+
+
+def held_runs(*rows):
+    """A FakeStore holding (run id, organisation, subject, status) rows, as the write route sees them."""
+    store = FakeStore(quota=1)
+    for run_id, organisation, subject, status in rows:
+        key = uuid.UUID(run_id)
+        store.rows.append({"run_id": key, "organisation": organisation, "status": status, "spec_hash": "h", "created_at": WHEN, "updated_at": WHEN})
+        store.owners[key] = subject
+    return store
+
+
+def test_a_member_cancels_their_own_queued_run_a_second_cancel_answers_the_same_and_the_slot_is_free_again(tmp_path, audit):
+    store, airflow = FakeStore(quota=1), FakeAirflow()
+    app = write_app(tmp_path, store, airflow)
+    run_id = json.loads(post(app, SPEC)["body"])["run_id"]
+    other = {**SPEC, "modifications": [{"type": "add_pv", "station_id": "A/1", "size_kw": 600}]}
+    assert post(app, other)["status"] == 429                                                         # the one slot is held
+    status, body = cancel(app, run_id)
+    assert status == 200 and body == {"run_id": run_id, "status": "cancelled", "spec_hash": spec_hash(ScenarioSpec.model_validate(SPEC)),
+                                      "created_at": "2026-12-15T01:02:03.000004Z", "updated_at": "2026-12-15T01:02:03.000000Z"}
+    assert airflow.runs[dag_runs.dag_run_id(run_id)]["state"] == "failed"                            # its DAG run is stopped
+    assert airflow.posts[-1][0].endswith(f"/api/v2/dags/scenario_run/dagRuns/scenario__{run_id}")
+    assert cancel(app, run_id) == (200, body)                                                       # the same answer again
+    again = post(app, SPEC)                                                                          # the slot is free, and the cancelled run is not reused
+    assert again["status"] == 202 and json.loads(again["body"])["status"] == "queued" and json.loads(again["body"])["run_id"] != run_id
+    assert post(app, other)["status"] == 429                                                         # the new run holds the slot
+    new = json.loads(again["body"])["run_id"]
+    assert [(line["decision"], line["run_id"]) for line in audit()] == [
+        ("accepted", run_id), ("quota", None), ("cancelled", run_id), ("cancelled", run_id), ("accepted", new), ("quota", None)]
+    assert all(line["spec_hash"] is None for line in audit() if line["decision"] == "cancelled")
+    assert ("cancel", ORG, "u1", run_id) in store.calls                                              # the token's organisation and subject
+
+
+def test_a_running_run_is_cancelled_and_a_dag_run_airflow_does_not_have_is_200(tmp_path, audit):
+    store = held_runs((MINE, ORG, "u1", "running"))
+    status, body = cancel(write_app(tmp_path, store), MINE)                                          # Airflow answers 404: no DAG run of that id
+    assert (status, body["status"]) == (200, "cancelled") and store.rows[0]["status"] == "cancelled"
+
+
+def test_a_stop_that_fails_is_logged_and_the_cancel_is_still_200(tmp_path, audit, caplog):
+    store = held_runs((MINE, ORG, "u1", "queued"))
+    status, body = cancel(write_app(tmp_path, store, FakeAirflow(fail=True)), MINE)
+    assert (status, body["status"]) == (200, "cancelled") and [line["decision"] for line in audit()] == ["cancelled"]
+    assert "the scenario run's DAG run was not stopped: StopFailed" in caplog.text and "s3cret" not in caplog.text
+    status, _ = cancel(write_app(tmp_path, store, env={}), MINE)                                    # no Airflow settings: the row is still the truth
+    assert status == 200
+
+
+def test_a_colleagues_run_is_403_an_ended_run_409_not_cancellable_and_the_rest_the_one_404_each_one_audit_line(tmp_path, audit):
+    store = held_runs((MINE, ORG, "u2", "queued"), (DONE, ORG, "u1", "succeeded"), (UNKNOWN, ORG, "u1", "failed"), (THEIRS, OTHER, "u1", "queued"))
+    seen, airflow = [], FakeAirflow()
+    app = write_app(tmp_path, store, airflow, log=seen.append)
+    assert cancel(app, MINE) == (403, scenarios.NOT_YOURS)
+    for ended in (DONE, UNKNOWN):
+        assert cancel(app, ended) == (409, {"code": "not_cancellable", "message": "the run has ended: only a queued or running run is cancelled"})
+    for absent in (THEIRS, str(uuid.UUID(int=99))):
+        assert cancel(app, absent) == (404, {"code": "not-found", "message": "not found"})
+    assert [row["status"] for row in store.rows] == ["queued", "succeeded", "failed", "queued"] and airflow.posts == []   # nothing changed, nothing stopped
+    assert [(line["decision"], line["run_id"]) for line in audit()] == [
+        ("not-owner", None), ("not-cancellable", DONE), ("not-cancellable", UNKNOWN), ("not-found", None), ("not-found", None)]
+    assert [(e["method"], e["status"], e["refusal"]) for e in seen] == [
+        ("POST", 403, "run-not-owned"), ("POST", 409, "run-not-cancellable"), ("POST", 409, "run-not-cancellable"),
+        ("POST", 404, "run-not-found"), ("POST", 404, "run-not-found")]
+    malformed = post(app, b"", path=scenarios.CANCEL_PATH.format(run_id="not-a-uuid"))              # the contract's 404, before the route
+    assert malformed["status"] == 404 and len(audit()) == 5
+
+
+@pytest.mark.parametrize("organization", [..., [], [ORG, OTHER]])
+def test_a_cancel_without_one_organisation_is_403_and_a_store_that_fails_is_503(tmp_path, organization, audit):
+    store = held_runs((MINE, ORG, "u1", "queued"))
+    assert cancel(write_app(tmp_path, store), MINE, organization=organization) == (403, scenarios.NO_ORGANISATION)
+    assert [c for c in store.calls if c[0] == "cancel"] == [] and [line["decision"] for line in audit()] == ["no-organisation"]
+    app = api.create_app(FixtureStore(), resolve=RESOLVE, scenario_runs=lambda: pubstore.ScenarioRuns(env={}))
+    assert cancel(app, MINE)[0] == 503 and [line["decision"] for line in audit()][-1] == "unavailable"
+
+
+def test_the_cancel_does_not_collide_with_the_runs_get_and_patch_and_declares_its_organisation_scoped_write(tmp_path, audit):
+    store = held_runs((MINE, ORG, "u1", "queued"))
+    runs = FakeRuns()
+    app = write_app(tmp_path, store)
+    cancel_path = scenarios.CANCEL_PATH.format(run_id=MINE)
+    assert post(app, b"", path=cancel_path)["status"] == 200
+    for method in ("GET", "PATCH", "PUT", "DELETE"):                                                # no other method on the cancel's path
+        assert post(app, b"", path=cancel_path, method=method)["status"] in (404, 405)
+    assert post(app, b"", path=PATH.format(run_id=MINE))["status"] == 405                            # a POST on the run itself is still no route
+    assert get(make_app(runs), MINE)["status"] == 200 and rename(make_app(runs), MINE, {"display_name": NAME})[0] == 200
+    assert [c for c in runs.calls if len(c) == 4] == [(ORG, "u1", MINE, NAME)]                       # the PATCH reached the rename, not the cancel
+    route = next(r for r in app.routes if getattr(r, "path", "") == scenarios.CANCEL_PATH)
+    assert route.methods == {"POST"}
+    assert route.openapi_extra == {api.GRAIN_KEY: "area_hourly", api.READS_KEY: [], api.WRITES_ORGANISATION_KEY: ["scenario.scenario_run"]}
 
 
 @pytest.mark.parametrize("method, path", [("PUT", RUNS), ("PATCH", RUNS), ("DELETE", RUNS), ("POST", f"{RUNS}/{MINE}"), ("POST", "/v1/stations"),

@@ -69,7 +69,7 @@ HEADROOM_PATHS = (
     "/headroom/export",
 )  # a path ending in one of these takes a `kind`, and only reverse or load
 ALLOWED_METHODS = ("GET", "HEAD")
-# The exceptions to read-only: a member submits a scenario run (decision 0081 point 5.3) and names a run of their own (#1727). Every other method and
+# The exceptions to read-only: a member submits a scenario run (decision 0081 point 5.3), names a run of their own (#1727) and cancels it (#2189). Every other method and
 # path stays 405. A path is the contract's template; a `{name}` segment is one path segment. The identity provider posts a logout token to
 # BACKCHANNEL_LOGOUT_PATH (OpenID Connect Back-Channel Logout 1.0, dt/api/sessions.py): it carries no bearer token, so the middleware asks no audience of it,
 # and the route trusts nothing but the logout token's own signature.
@@ -80,7 +80,8 @@ WRITE_MEDIA_TYPES: dict[tuple[str, str], str] = {
     ("PATCH", "/v1/scenarios/runs/{run_id}"): "application/json",
     ("POST", BACKCHANNEL_LOGOUT_PATH): "application/x-www-form-urlencoded",
 }
-WRITE_ROUTES = frozenset(WRITE_MEDIA_TYPES)
+# A write route that takes no body has no media type (#2189: a member cancels a run of their own, an AIP-136 custom method).
+WRITE_ROUTES = frozenset(WRITE_MEDIA_TYPES) | {("POST", "/v1/scenarios/runs/{run_id}:cancel")}
 WRITE_ROUTE_PATTERNS = tuple(
     (m, re.compile(re.sub(r"\\\{\w+\\\}", "[^/]+", re.escape(p)))) for m, p in sorted(WRITE_ROUTES)
 )
@@ -249,7 +250,8 @@ REFUSALS: dict[str, str] = {
     "refused:no-organisation": "a scenario route: the token names no single organisation (403)",
     "quota": "a scenario submit over the organisation's quota of open runs (429)",
     "run-not-found": "a scenario run id the caller's organisation does not hold: unknown, malformed or another organisation's, which read alike, never a colleague's (404)",
-    "run-not-owned": "a scenario run of the caller's organisation that another member submitted: an object-level authorisation failure (OWASP authz_fail), answered as the one 404",
+    "run-not-owned": "a scenario run of the caller's organisation that another member submitted: an object-level authorisation failure (OWASP authz_fail), answered as the one 404 by the rename and 403 by the cancel",
+    "run-not-cancellable": "a cancel of the caller's own scenario run that has already succeeded or failed (409 not_cancellable)",
     "body-invalid": "a write body the route refused: over its byte bound, not strict JSON of its schema, a repeated member name, or outside its bounds or cost cap (422)",
     "unsupported-media-type": "a write whose Content-Type is missing, repeated or not its route's media type (415)",
     "request-invalid": "a request the framework or a route could not read, where no more specific word applies (400)",

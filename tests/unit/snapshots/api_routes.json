@@ -2601,6 +2601,49 @@
      ]
     }
    },
+   "/v1/scenarios/runs/{run_id}:cancel": {
+    "post": {
+     "description": "Cancel one of the caller's own queued or running runs (#2189, the AIP-151 cancel of a long-running operation as an AIP-136 custom\nmethod). The row first, for the database is the truth: the run is cancelled, which frees its quota slot; then its DAG run is stopped\n(`DagRuns.stop`), and a stop that fails is logged and still answered 200, for the runner's guarded statements end it without touching the row.\n200 with the status route's five fields, the same for a run already cancelled; 403 when the token names no single organisation or subject,\nand for a colleague's run; 409 `not_cancellable` for a run that succeeded or failed; the one 404 for the rest; 503 as the submit route. It takes\nno body. Each request is one line of the disclosure audit.",
+     "operationId": "cancel_scenario_run_v1_scenarios_runs__run_id__cancel_post",
+     "parameters": [
+      {
+       "in": "path",
+       "name": "run_id",
+       "required": true,
+       "schema": {
+        "title": "Run Id",
+        "type": "string"
+       }
+      }
+     ],
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {}
+        }
+       },
+       "description": "Successful Response"
+      },
+      "422": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "$ref": "#/components/schemas/HTTPValidationError"
+         }
+        }
+       },
+       "description": "Validation Error"
+      }
+     },
+     "summary": "Cancel Scenario Run",
+     "x-grain": "area_hourly",
+     "x-reads": [],
+     "x-writes-organisation": [
+      "scenario.scenario_run"
+     ]
+    }
+   },
    "/v1/service-areas": {
     "get": {
      "description": "The geometry changes with a rebuild, so an immutable copy may only live at an address that carries the build's content hash. This path is never\ncached (the middleware's no-store) and sends the caller to the current address.",
@@ -3742,6 +3785,13 @@
     "PATCH"
    ],
    "update_scenario_run"
+  ],
+  [
+   "/v1/scenarios/runs/{run_id}:cancel",
+   [
+    "POST"
+   ],
+   "cancel_scenario_run"
   ],
   [
    "/v1/scenarios/runs/{run_id}/kpis",

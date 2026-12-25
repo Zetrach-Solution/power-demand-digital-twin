@@ -110,7 +110,8 @@ SCENARIO_RENAME = (
 # After an empty rename, in its transaction: whether the organisation holds the run (#1951). Row-level security bounds it, so an unknown run and another
 # organisation's still read alike; true means a colleague's run, an object-level authorisation failure.
 SCENARIO_HELD = "SELECT EXISTS (SELECT 1 FROM scenario.scenario_run WHERE run_id = %s) AS held"
-NOT_OWNER = object()  # rename's and cancel's answer for a run the organisation holds under another subject
+# rename's and cancel's answer for a run the organisation holds under another subject
+NOT_OWNER = object()
 # A member cancels a run of their own still queued or running (migrate_pub_202612251200, #2189; Google AIP-151): one conditional UPDATE of the two
 # columns pub_scenario_w may set for it, under the rename's policy; the database's trigger admits no other transition of the status. No row: a run that is
 # not the member's own, already ended or already cancelled, which SCENARIO_READ then tells apart.

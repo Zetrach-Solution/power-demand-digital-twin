@@ -463,6 +463,15 @@ authorisation_matrix:
     field_level: {read: ["a member's body passes disclose.for_audience, which removes", {from: "dt/api/disclose.py:MEMBER_HIDDEN"}],
                   write: [{body: "PATCH /v1/scenarios/runs/{run_id}"}]}
     refusals: ["unauthorised:*", refused:no-organisation, run-not-found, run-not-owned, body-invalid, unsupported-media-type]
+  - family: cancel a scenario run
+    paths: ["/v1/scenarios/runs/{run_id}:cancel"]
+    methods: [POST]
+    function_level: "a member of exactly one organisation: a verified audience whose token names one organisation alias and a subject"
+    data_level: "cancel only by the submitting member, of a run still queued or running, within the organisation's rows under row-level security; the database's trigger admits no other status change by the write role; a colleague's run is run-not-owned, answered 403"
+    anchors: ["db/pub/migrate_pub_202612231700_scenario_run_display_name.sql:scenario_run_rename_own", "db/pub/migrate_pub_202612251200_scenario_run_cancel.sql:scenario_run_writer_cancels_only",
+              "dt/api/store.py:SCENARIO_CANCEL", "dt/api/store.py:NOT_CANCELLABLE"]
+    field_level: {read: ["a member's body passes disclose.for_audience, which removes", {from: "dt/api/disclose.py:MEMBER_HIDDEN"}], write: "the run's status, to cancelled"}
+    refusals: ["unauthorised:*", refused:no-organisation, run-not-found, run-not-owned, run-not-cancellable]
 
 # The session inventory (#2134, ASVS 5.0 V7.1.1, V7.1.2 and V7.1.3), for docs/security/session_inventory.md: one entry per system of the member stack
 # that holds a member's session. A period is read, never typed: `{realm: <key>}` that setting of the realm, `{constant: <path>:<NAME>}` a module-level

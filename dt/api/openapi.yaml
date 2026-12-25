@@ -802,6 +802,27 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/Error"}
         "503": {$ref: "#/components/responses/Error"}
+  /v1/scenarios/runs/{run_id}:cancel:
+    post:
+      tags: [scenarios]
+      operationId: cancelScenarioRun
+      summary: Cancel one of the caller's own scenario runs that is still queued or running.
+      description: |
+        The cancel method of a long-running operation (#2189; Google AIP-151, as the AIP-136 custom method `:cancel`), so a run sent by mistake frees its
+        organisation's quota slot and the run queue. The run's status becomes `cancelled`, a terminal status: the run is never reused by a submit of the
+        same spec and is not counted against the quota. Its Airflow run is then stopped; a stop that fails is logged and the answer is still 200, for the
+        runner changes only a run that is still queued or running. A run already cancelled answers the same 200. Only the run's own submitter may cancel
+        it: a colleague's run is 403. A run that has succeeded or failed is 409 `not_cancellable`. Another organisation's run, an unknown run and a run id
+        that is not a UUID answer the status route's one 404. The status route's 403 and 503. It takes no body. Every request is recorded in the disclosure
+        audit. Declared grain area_hourly, the coarsest: the answer carries no station data.
+      parameters:
+        - {$ref: "#/components/parameters/ScenarioRunId"}
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRunState"}}}}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {description: the run has ended, content: {application/json: {schema: {$ref: "#/components/schemas/ScenarioRunNotCancellable"}}}}
+        "503": {$ref: "#/components/responses/Error"}
   /v1/scenarios/runs/{run_id}/kpis:
     get:
       tags: [scenarios]
@@ -1407,7 +1428,7 @@ components:
         base_built_on: {type: [string, "null"], format: date, description: "The date, in Japan time, of the build the run's base case was read from; null when the run records none."}
         display_name: {type: [string, "null"], maxLength: 80, description: "The member's name of the run (#1727, Google AIP-148), set with the update route; null until one is given. Not part of the spec or its hash."}
         run_id: {type: string, format: uuid}
-        status: {type: string, enum: [queued, running, succeeded, failed]}
+        status: {type: string, enum: [queued, running, succeeded, failed, cancelled], description: "cancelled: its member cancelled it while it was queued or running (#2189); terminal, as succeeded and failed are."}
         spec_hash: {type: string, description: "The hash of the run's scenario specification, as the write half recorded it."}
         created_at: {type: string, format: date-time, description: "When the run was submitted, ISO 8601 in UTC."}
         updated_at: {type: string, format: date-time, description: "When the status last changed, ISO 8601 in UTC."}
@@ -1421,6 +1442,23 @@ components:
       required: [display_name]
       properties:
         display_name: {type: [string, "null"], maxLength: 200, description: "The run's new name, 80 characters at most once surrounding whitespace is stripped; empty or null clears it."}
+    ScenarioRunState:
+      type: object
+      additionalProperties: false
+      required: [run_id, status, spec_hash, created_at, updated_at]
+      properties:
+        run_id: {type: string, format: uuid}
+        status: {type: string, enum: [cancelled]}
+        spec_hash: {type: string, description: "The hash of the run's scenario specification, as the write half recorded it."}
+        created_at: {type: string, format: date-time, description: "When the run was submitted, ISO 8601 in UTC."}
+        updated_at: {type: string, format: date-time, description: "When the run was cancelled, ISO 8601 in UTC."}
+    ScenarioRunNotCancellable:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: {type: string, enum: [not_cancellable]}
+        message: {type: string}
     ScenarioRunList:
       type: object
       additionalProperties: false
@@ -1515,7 +1553,7 @@ components:
       properties:
         code: {type: string, enum: [not_ready]}
         message: {type: string}
-        status: {type: string, enum: [queued, running, failed]}
+        status: {type: string, enum: [queued, running, failed, cancelled]}
     ScenarioRunsDifferentBaseCase:
       type: object
       additionalProperties: false
