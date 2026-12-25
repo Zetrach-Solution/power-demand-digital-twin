@@ -938,6 +938,7 @@ check has no `channels` or a `lifecycle` block ignores them. Why: on
 | `pgdt-restore-drill-svc` | the same, from `pgdt-restore-drill` (Sunday 06:00) | 7 days, 14 h (past the unit's 12-hour limit) | the weekly point-in-time restore began and ended clean, with the development database's dump; the journal has the RTO, the RPO and the dump's line |
 | `pgdt-keycloak-backup-prd`, `pgdt-pub-backup-prd`, `pgdt-offsite-backup-prd` | the units of the systemd user timers `pgdt-prd-keycloak-backup` (01:45), `pgdt-prd-pub-backup` (02:50) and `pgdt-prd-offsite-backup` (04:00) of the production account `pgdt-prd`: start, then success or `fail` by `$SERVICE_RESULT`, as the `-svc` units | 1 day, 1 h (the publication backup and the off-site copy 3.5 h, past their units' 3-hour limit) | the production Keycloak's backup, the backup of `pgdt_pub_prd`, or the off-site copy of the kinds `pub` and `keycloak`, began and ended clean; a `/fail` carries no reason, which is in `archive_keycloak.log` or `archive_offsite.log` in `~/pgdt/logs`, or the publication backup's journal. Until `pgdt-prd` has its remote (#468), its off-site copy stops at its preflight. The URL files are in `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`. `pgdt-offsite-backup-prd` is created when `pgdt-prd` has its remote (The free plan's limit, below, step 3) |
 | `pgdt-check-results-prd` | the unit of the systemd user timer `pgdt-prd-check-results` (04:30) of the production account `pgdt-prd`: start, then success or `fail` by `$SERVICE_RESULT`, as the `-svc` units | 1 day, 1 h | the restore check of `pgdt_pub_prd` passed, and its rows and every file of the landing folder are in its `metadata.check_result` ("Production on ESI", "Check results"); the URL file is in `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR` |
+| `pgdt-admission-audit-prd` | the unit of the systemd user timer `pgdt-prd-admission-audit` (06:15) of the production account `pgdt-prd`: start, then success or `fail` by `$SERVICE_RESULT`, as the `-svc` units | 1 day, 1 h | `staging_deploy.py audit --environment production` found nothing: the running API and web are the served GHCR digests of an `images --release` entry, still attested ("Production on ESI", "Admission audit"); the findings are in the unit's journal and `show`; the URL file is in `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR` |
 | `pgdt-watchdog-databases`, `-exposure` | `governance/watchdog.py`, from `PGDT_DatabaseWatchdog` (declared in `host_tasks.yaml`, registered since 2026-11-27; "The database watchdog") | 600 s, 1,200 s | that check of the watchdog found nothing; a `/fail` ping carries what it found |
 
 Adding a check to `local.checks` does not add the ping line to the job; until the job
@@ -978,7 +979,7 @@ than the slug form); both ping the same check, so rewriting the files is safe.
 
 The production account `pgdt-prd` has no state folder either. After each apply
 that creates one of its checks, the Lead copies its URL file (`keycloak-backup-prd`,
-`pub-backup-prd`, `offsite-backup-prd`, `check-results-prd`), as `<key>.url` with
+`pub-backup-prd`, `offsite-backup-prd`, `check-results-prd`, `admission-audit-prd`), as `<key>.url` with
 mode 0600, into the folder its `PGDT_HEALTHCHECKS_DIR` names, as for `pgdt-svc`
 ("The record upgrade, as `pgdt-svc`"). Until a file is there, its unit logs
 `no url file` and runs on.
@@ -2739,6 +2740,23 @@ in "Staging on ESI" (uv with the locked PyYAML); a breaker stop fails the unit a
 disabled (its file has no `[Install]`): after one dry run by hand shows what the timer would remove, one pull request adds `[Install]` with `WantedBy=timers.target`
 to `pgdt-prd-quarantine-expiry.timer` of `conf/deploy/systemd/prd`, and `install_user_env.sh --role prd` as `pgdt-prd` enables it (decision 0079). Until the timer is enabled, an
 expired copy is removed by running `expire --apply` by hand.
+
+**Admission audit (#2041).** `staging_deploy.py audit --environment production` checks what production runs after admission, and
+reports every finding rather than the first only. The served entry must be an `images` entry with `release` and `deployment`, not one
+whose API and web came from a bundle (`bundle`, or a `rollback` to a bundle entry). Each served `pgdt-api` and `pgdt-web` pin must be a
+GHCR reference by digest. `current.env`'s `PGDT_API_IMAGE` and `PGDT_WEB_IMAGE` must equal those pins. The containers `pgdt-prd-api` and
+`pgdt-prd-web` must be running, each on an image whose RepoDigests carry its pin's digest. Each pin's attestation must still verify
+(`gh attestation verify`; with no `gh`, the finding is `images`' own stop text). It pulls, restarts, rolls back and rewrites nothing,
+and it appends one `audit` line to the deploy log: `outcome` (`ok` or `finding`), `at`, the served `tag`, `running` (each container's
+image Id) and `findings`. `rollback` and the served entry ignore these lines, and `show` prints the newest one as `last audit`. It prints
+`[production] FINDING: <text>` per finding and exits 1, or prints `[production] audit ok` and exits 0. Staging is refused, because
+it serves typed references. The timer `pgdt-prd-admission-audit` (daily 06:15 Tokyo time, `Persistent=true`) runs it from `~/pgdt/repo`,
+as the quarantine expiry is run, and pings `pgdt-admission-audit-prd` ("The outside dead-man switch"). A finding fails the unit, the
+check goes down, and the store's `PgdtCheckDown` opens an `incident/alert` issue (decisions 0076, 0077). The reason is in
+`journalctl --user -u pgdt-prd-admission-audit.service` and in `show`. The timer is written disabled (decision 0079). The Lead's steps:
+`terraform apply` of `infra/terraform/healthchecks`, then copy `admission-audit-prd.url` into `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`;
+as `pgdt-prd`, run `install_user_env.sh --role prd` and then `systemctl --user start pgdt-prd-admission-audit.service` once by hand;
+after a clean run, one pull request adds `[Install]` with `WantedBy=timers.target` to `pgdt-prd-admission-audit.timer`.
 
 **Retire condition.** Production on ESI retires when the members' site moves to another host. Then: `systemctl --user disable --now`
 its units and timers, and one pull request removes `conf/deploy/systemd/prd` and `prd_host_services`, the role `prd` of
