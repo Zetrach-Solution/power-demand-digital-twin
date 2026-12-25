@@ -1333,6 +1333,21 @@ def test_audit_of_a_bundle_served_entry_finds_it_and_main_exits_1(tmp_path, monk
     assert f"last audit: {sd.read_log(stage / sd.DEPLOY_LOG)[-1]['at']}: {len(found)} findings: {found[0]}" in shown
 
 
+def test_audit_of_a_rollback_to_an_admitted_release_is_ok_and_of_a_rollback_to_a_bundle_finds_it(tmp_path, monkeypatch):
+    stage, host, entry = admitted(tmp_path, monkeypatch)
+    api2, web2 = (GHCR_API.split("@")[0] + "@" + digest_of("api 2"), GHCR_WEB.split("@")[0] + "@" + digest_of("web 2"))
+    sd.user_images(stage, host, prober=lambda: (True, "ok"), profile=sd.PRODUCTION, release="grid-0.9.0", gh=FakeRecords(prd_record(6, "grid-0.9.0", ghcr=(api2, web2))))
+    back = sd.user_rollback(stage, host, prober=lambda: (True, "ok"), profile=sd.PRODUCTION, values=PRD_VALUES)
+    assert (back["action"], back["tag"], back["release"], back["deployment"]) == ("rollback", entry["tag"], REL, entry["deployment"])
+    running_on(host, (GHCR_API, GHCR_WEB))
+    assert audited(stage, host)[0] == []
+    first = sd.user_rollback(stage, host, prober=lambda: (True, "ok"), profile=sd.PRODUCTION, values=PRD_VALUES)   # back past the admitted entry to the bundle
+    assert first["tag"] == TAG1 and "release" not in first
+    running_on(host, (first["images"]["pgdt-api"], first["images"]["pgdt-web"]))
+    found, _ = audited(stage, host)
+    assert found[0] == f"{TAG1} is served by `rollback`: its API and web were loaded from a bundle, not admitted from GHCR (images --release)"
+
+
 def test_audit_finds_a_container_on_another_digest(tmp_path, monkeypatch):
     stage, host, _ = admitted(tmp_path, monkeypatch)
     image = host.containers["pgdt-prd-web"][1]

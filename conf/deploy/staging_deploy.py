@@ -780,7 +780,7 @@ def user_rollback(stage, host, prober=None, now=_now, profile=STAGING, values=No
             raise Stop(f"the volume {v} of {target['tag']} is gone: deploy its bundle again instead")
     entry = {"id": max(e.get("id", 0) for e in entries) + 1, "at": now(), "action": "rollback", "tag": target["tag"], "commit": target["commit"],
              "run_id": target["run_id"], "images": dict(target["images"]), "volume": target["volume"], "basemap": target["basemap"],
-             "bundle": target.get("bundle", ""),
+             "bundle": target.get("bundle", ""), **{k: target[k] for k in ("release", "deployment") if k in target},
              "previous": target.get("previous"), "rolled_back_from": current["tag"]}
     return switch(stage, host, entry, current, prober, profile, values)
 
@@ -895,7 +895,7 @@ def user_audit(stage, host, now=_now, profile=PRODUCTION) -> list[str]:
     cur = served_entry(read_log(stage / DEPLOY_LOG))
     if cur is None:
         found.append("nothing is served: the deploy log has no served entry")
-    elif cur.get("action") != "images" or not cur.get("release") or not cur.get("deployment"):
+    elif cur.get("action") not in ("images", "rollback") or not cur.get("release") or not cur.get("deployment"):   # a rollback carries its target's admission
         found.append(f"{cur['tag']} is served by `{cur.get('action')}`: its API and web were loaded from a bundle, not admitted from GHCR (images --release)")
     path = stage / SERVED_FILE
     env = dict(ln.split("=", 1) for ln in path.read_text(encoding="utf-8").splitlines() if "=" in ln and not ln.startswith("#")) if path.is_file() else {}

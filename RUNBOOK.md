@@ -2742,8 +2742,9 @@ to `pgdt-prd-quarantine-expiry.timer` of `conf/deploy/systemd/prd`, and `install
 expired copy is removed by running `expire --apply` by hand.
 
 **Admission audit (#2041).** `staging_deploy.py audit --environment production` checks what production runs after admission, and
-reports every finding rather than the first only. The served entry must be an `images` entry with `release` and `deployment`, not one
-whose API and web came from a bundle (`bundle`, or a `rollback` to a bundle entry). Each served `pgdt-api` and `pgdt-web` pin must be a
+reports every finding rather than the first only. The served entry must be an `images` entry with `release` and `deployment`, or a
+`rollback` to one (a rollback copies its target's `release` and `deployment`). It must not be one whose API and web came from a bundle
+(`bundle`, or a `rollback` to a bundle entry). Each served `pgdt-api` and `pgdt-web` pin must be a
 GHCR reference by digest. `current.env`'s `PGDT_API_IMAGE` and `PGDT_WEB_IMAGE` must equal those pins. The containers `pgdt-prd-api` and
 `pgdt-prd-web` must be running, each on an image whose RepoDigests carry its pin's digest. Each pin's attestation must still verify
 (`gh attestation verify`; with no `gh`, the finding is `images`' own stop text). It pulls, restarts, rolls back and rewrites nothing,
