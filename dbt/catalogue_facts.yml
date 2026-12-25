@@ -644,3 +644,137 @@ crypto_inventory:
     may_protect: "a request key a caller cannot choose (the access row's entry_id, X-Request-ID)"
     may_not_protect: "authentication or authorisation: an id is no credential"
     set_by: "#1792"
+
+# The limits inventory (#2193, ASVS 5.0 V2.1.3 and V15.1.3), for docs/security/limit_inventory.md: one entry per input bound, quota, rate limit and
+# deadline a caller can reach. A value is read, never typed: `{constant: <path>:<NAME>}` a module-level constant (ast; a TypeScript `export const`;
+# the dotted key of a JSON or YAML file), `{caddy_zone: <zone>}` a rate_limit zone of the Caddyfile, its events and window the defaults its
+# `{$GATEWAY_RATE_*:<default>}` text writes. `scope` is request, member, organisation, client address or process; `answer` is what the caller gets.
+# --check refuses a `_MAX` constant of limits.py or dt/api, READ_STATEMENT_TIMEOUT_MS or a Caddyfile zone without exactly one entry (limit_problems).
+limit_inventory:
+  - {id: LIM-01, bounds: "the per-run cost: a spec's distinct stations times its modifications", scope: request, unit: station-modifications,
+     value: {constant: "packages/scenario-engine/src/pddt_scenarios/limits.py:RUN_COST_MAX"}, enforced_by: &spec_by [packages/scenario-engine/src/pddt_scenarios/limits.py,
+     packages/scenario-engine/src/pddt_scenarios/spec.py, dt/api/routes/scenarios.py, orchestration/dags/scenario_run.py],
+     answer: &spec_answer "422 invalid (body-invalid), a problem whose errors point at the field; the DAG's plan step refuses the same spec", asvs: [V2.2.1, V15.2.2]}
+  - {id: LIM-02, bounds: "the modifications one spec lists", scope: request, unit: modifications,
+     value: {constant: "packages/scenario-engine/src/pddt_scenarios/limits.py:MODIFICATIONS_MAX"}, enforced_by: *spec_by, answer: *spec_answer, asvs: [V2.2.1, V15.2.2]}
+  - {id: LIM-03, bounds: "the size of one modification (added PV, added load, the power of added storage)", scope: request, unit: kW,
+     value: {constant: "packages/scenario-engine/src/pddt_scenarios/limits.py:SIZE_KW_MAX"}, enforced_by: *spec_by, answer: *spec_answer, asvs: [V2.2.1]}
+  - {id: LIM-04, bounds: "the length of a station identifier", scope: request, unit: characters,
+     value: {constant: "packages/scenario-engine/src/pddt_scenarios/limits.py:STATION_ID_MAX"}, enforced_by: *spec_by, answer: *spec_answer, asvs: [V2.2.1]}
+  - {id: LIM-05, bounds: "the length of the base case's registered model name", scope: request, unit: characters,
+     value: {constant: "packages/scenario-engine/src/pddt_scenarios/limits.py:MODEL_NAME_MAX"}, enforced_by: *spec_by, answer: *spec_answer, asvs: [V2.2.1]}
+  - {id: LIM-06, bounds: "the length of the base case's model alias", scope: request, unit: characters,
+     value: {constant: "packages/scenario-engine/src/pddt_scenarios/limits.py:ALIAS_MAX"}, enforced_by: *spec_by, answer: *spec_answer, asvs: [V2.2.1]}
+  - {id: LIM-07, bounds: "the parameters one spec carries", scope: request, unit: parameters,
+     value: {constant: "packages/scenario-engine/src/pddt_scenarios/limits.py:PARAMETERS_MAX"}, enforced_by: *spec_by, answer: *spec_answer, asvs: [V2.2.1]}
+  - {id: LIM-08, bounds: "the length of a parameter name", scope: request, unit: characters,
+     value: {constant: "packages/scenario-engine/src/pddt_scenarios/limits.py:PARAMETER_NAME_MAX"}, enforced_by: *spec_by, answer: *spec_answer, asvs: [V2.2.1]}
+  - {id: LIM-09, bounds: "the length of a parameter's string value", scope: request, unit: characters,
+     value: {constant: "packages/scenario-engine/src/pddt_scenarios/limits.py:PARAMETER_TEXT_MAX"}, enforced_by: *spec_by, answer: *spec_answer, asvs: [V2.2.1]}
+  - {id: LIM-10, bounds: "the length of a custom load profile, a storage schedule or a price curve", scope: request, unit: hours,
+     value: {constant: "packages/scenario-engine/src/pddt_scenarios/limits.py:SHAPE_HOURS_MAX"}, enforced_by: *spec_by, answer: *spec_answer, asvs: [V2.2.1]}
+  - {id: LIM-11, bounds: "the magnitude of one hour of a price curve, either sign", scope: request, unit: yen per kWh,
+     value: {constant: "packages/scenario-engine/src/pddt_scenarios/limits.py:PRICE_YEN_PER_KWH_MAX"}, enforced_by: *spec_by, answer: *spec_answer, asvs: [V2.2.1]}
+  - {id: LIM-12, bounds: "the hourly series one spec carries together (custom profiles, storage schedules, price curves)", scope: request, unit: series,
+     value: {constant: "packages/scenario-engine/src/pddt_scenarios/limits.py:CUSTOM_PROFILES_MAX"}, enforced_by: *spec_by, answer: *spec_answer, asvs: [V2.2.1, V15.2.2]}
+  - {id: LIM-13, bounds: "the bytes of a submitted spec, read on the wire, and of its canonical JSON", scope: request, unit: bytes,
+     value: {constant: "packages/scenario-engine/src/pddt_scenarios/limits.py:SPEC_JSON_BYTES_MAX"},
+     enforced_by: [packages/scenario-engine/src/pddt_scenarios/limits.py, dt/api/body.py, dt/api/routes/scenarios.py],
+     answer: "422 invalid (body-invalid), from Content-Length or at the first chunk past it, with no more read", asvs: [V2.2.1, V15.2.2]}
+  - {id: LIM-14, bounds: "an organisation's runs still queued or running at once", scope: organisation, unit: runs,
+     value: {constant: "dt/api/store.py:SCENARIO_OPEN_RUNS_MAX"}, enforced_by: [dt/api/store.py, dt/api/routes/scenarios.py],
+     answer: "429 quota; a cancel frees a slot", asvs: [V2.4.1, V15.2.2]}
+  - {id: LIM-15, bounds: "the errors one refused submit lists", scope: request, unit: errors,
+     value: {constant: "dt/api/routes/scenarios.py:ERRORS_MAX"}, enforced_by: [dt/api/routes/scenarios.py], answer: "the 422 lists the first ones only", asvs: [V15.2.2]}
+  - {id: LIM-16, bounds: "the length of a run's display name", scope: request, unit: characters,
+     value: {constant: "dt/api/routes/scenarios.py:DISPLAY_NAME_MAX"}, enforced_by: [dt/api/routes/scenarios.py], answer: "422 invalid (body-invalid)", asvs: [V2.2.1]}
+  - {id: LIM-17, bounds: "the bytes of a rename body", scope: request, unit: bytes,
+     value: {constant: "dt/api/routes/scenarios.py:DISPLAY_NAME_BODY_MAX"}, enforced_by: [dt/api/routes/scenarios.py, dt/api/body.py],
+     answer: "422 invalid (body-invalid), with no more read", asvs: [V2.2.1, V15.2.2]}
+  - {id: LIM-18, bounds: "the KPI rows of one page of a run's KPIs", scope: request, unit: rows,
+     value: {constant: "dt/api/routes/scenarios.py:KPI_LIMIT_MAX"}, enforced_by: [dt/api/routes/scenarios.py], answer: "400 bad-request", asvs: [V2.2.1]}
+  - {id: LIM-19, bounds: "a member's runs on one page of the list", scope: request, unit: runs,
+     value: {constant: "dt/api/routes/scenarios.py:RUNS_PAGE_MAX"}, enforced_by: [dt/api/routes/scenarios.py], answer: "400 bad-request", asvs: [V2.2.1]}
+  - {id: LIM-20, bounds: "the length of a station search's text", scope: request, unit: characters,
+     value: {constant: "dt/api/app.py:SEARCH_MAX_QUERY"}, enforced_by: [dt/api/routes/catalogue.py, dt/api/openapi.yaml], answer: "400 bad-request", asvs: [V2.2.1]}
+  - {id: LIM-21, bounds: "the results of one station search", scope: request, unit: results,
+     value: {constant: "dt/api/app.py:SEARCH_MAX_LIMIT"}, enforced_by: [dt/api/routes/catalogue.py], answer: "400 bad-request", asvs: [V2.2.1]}
+  - {id: LIM-22, bounds: "the magnitude of a statistic's threshold (hours_above), either sign", scope: request, unit: MW,
+     value: {constant: "dt/api/app.py:STATISTIC_X_MAX"}, enforced_by: [dt/api/routes/stations.py], answer: "400 bad-request", asvs: [V2.2.1]}
+  - {id: LIM-23, bounds: "the check results one answer carries", scope: request, unit: results,
+     value: {constant: "dt/api/routes/checks.py:CHECK_MAX_LIMIT"}, enforced_by: [dt/api/routes/checks.py], answer: "400 bad-request", asvs: [V2.2.1]}
+  - {id: LIM-24, bounds: "the results of each check one answer carries", scope: request, unit: results per check,
+     value: {constant: "dt/api/routes/checks.py:CHECK_MAX_HISTORY"}, enforced_by: [dt/api/routes/checks.py], answer: "400 bad-request", asvs: [V2.2.1]}
+  - {id: LIM-25, bounds: "the bytes of a back-channel logout body", scope: request, unit: bytes,
+     value: {constant: "dt/api/routes/session.py:LOGOUT_BODY_MAX"}, enforced_by: [dt/api/routes/session.py, dt/api/body.py],
+     answer: "400 bad-request (logout-token-invalid), with no more read", asvs: [V2.2.1, V15.2.2]}
+  - {id: LIM-26, bounds: "the age of a logout token (its iat), plus the leeway", scope: request, unit: seconds,
+     value: {constant: "dt/api/sessions.py:LOGOUT_TOKEN_MAX_AGE_SECONDS"}, enforced_by: [dt/api/sessions.py], answer: "400 bad-request (logout-token-invalid)", asvs: [V10.5.5]}
+  - {id: LIM-27, bounds: "the entries of the API's ended-session list", scope: process, unit: entries,
+     value: {constant: "dt/api/sessions.py:ENDED_SESSIONS_MAX"}, enforced_by: [dt/api/sessions.py],
+     answer: "the entry nearest its expiry is dropped and a warning is logged", asvs: [V15.2.2]}
+  - {id: LIM-28, bounds: "the age of a member's sign-in (auth_time), plus the leeway", scope: member, unit: seconds,
+     value: {constant: "dt/api/tokens.py:SESSION_MAX_LIFESPAN_SECONDS"}, enforced_by: [dt/api/tokens.py], answer: "401 unauthorised:session-max-age", asvs: [V7.3.2]}
+  - {id: LIM-29, bounds: "the length of the token's organisation alias", scope: request, unit: characters,
+     value: {constant: "dt/api/tokens.py:ORGANISATION_ALIAS_MAX"}, enforced_by: [dt/api/tokens.py],
+     answer: "no organisation is read: the scenario routes answer 403 refused:no-organisation", asvs: [V2.2.1]}
+  - {id: LIM-30, bounds: "the time one read of the publication database may take", scope: request, unit: milliseconds,
+     value: {constant: "dt/api/store.py:READ_STATEMENT_TIMEOUT_MS"}, enforced_by: [dt/api/store.py, dt/api/app.py],
+     answer: "503 unavailable with Retry-After (store-unavailable); a file route reads without it", asvs: [V15.1.3, V15.2.2]}
+  - {id: LIM-31, bounds: "the idle database connections kept per view", scope: process, unit: connections,
+     value: {constant: "dt/api/store.py:POOL_MAX"}, enforced_by: [dt/api/store.py], answer: "a connection returned past it is closed", asvs: [V15.2.2]}
+  - {id: LIM-32, bounds: "the year matrices the statistic reads keep in memory", scope: process, unit: matrices,
+     value: {constant: "dt/api/store.py:STATISTICS_CACHE_MAX"}, enforced_by: [dt/api/store.py], answer: "the least recently used is dropped", asvs: [V15.2.2]}
+  - {id: LIM-33, bounds: "the summed years of an area or the country kept in memory", scope: process, unit: scopes,
+     value: {constant: "dt/api/store.py:AGGREGATE_CACHE_MAX"}, enforced_by: [dt/api/store.py], answer: "the least recently used is dropped", asvs: [V15.2.2]}
+  - {id: LIM-34, bounds: "the length of the path an access-log row keeps", scope: request, unit: characters,
+     value: {constant: "dt/api/store.py:LOG_PATH_MAX"}, enforced_by: [dt/api/store.py], answer: "the row keeps the path's start", asvs: [V15.2.2]}
+  - {id: LIM-35, bounds: "the requests to the two public documents", scope: client address, unit: "", value: {caddy_zone: api_public},
+     enforced_by: [conf/gateway/Caddyfile], answer: &gateway_answer "429 with Retry-After, at the gateway: the API never sees the request", asvs: [V2.4.1, V15.2.2]}
+  - {id: LIM-36, bounds: "the scenario write requests (POST, PUT, PATCH, DELETE)", scope: member, unit: "", value: {caddy_zone: api_write},
+     enforced_by: [conf/gateway/Caddyfile], answer: *gateway_answer, asvs: [V2.4.1, V15.2.2]}
+  - {id: LIM-37, bounds: "every request to the API", scope: member, unit: "", value: {caddy_zone: api_read},
+     enforced_by: [conf/gateway/Caddyfile], answer: *gateway_answer, asvs: [V2.4.1, V15.2.2]}
+  - {id: LIM-38, bounds: "the substations one series export holds", scope: request, unit: substations,
+     value: {constant: "governance/policies/disclosure.yaml:series_export.max_stations"}, enforced_by: [governance/policies/disclosure.yaml, dt/api/routes/exports.py],
+     answer: &export_answer "413 too-large, naming the narrower scope; without the setting 503 not-available", asvs: [V15.1.3, V15.2.2]}
+  - {id: LIM-39, bounds: "the stations one station-list file holds", scope: request, unit: stations,
+     value: {constant: "governance/policies/disclosure.yaml:station_list_export.max_stations"}, enforced_by: [governance/policies/disclosure.yaml, dt/api/routes/exports.py],
+     answer: *export_answer, asvs: [V15.1.3, V15.2.2]}
+  - {id: LIM-40, bounds: "the dataset files sent at once", scope: process, unit: deliveries,
+     value: {constant: "governance/policies/disclosure.yaml:dataset_export.max_concurrent"}, enforced_by: [governance/policies/disclosure.yaml, dt/api/routes/exports.py],
+     answer: "503 busy; without the setting 503 not-available", asvs: [V15.1.3, V15.2.2]}
+  - {id: LIM-41, bounds: "the distinct stations of a run whose hours are served (the serving bound)", scope: request, unit: stations,
+     value: {constant: "dbt/dbt_project.yml:vars.lake_target.hourly_stations_max"},
+     enforced_by: [dbt/dbt_project.yml, dbt/models/scenario/scenario_result_hourly.sql, dt/api/routes/scenarios.py],
+     answer: "the run is accepted and its KPIs served; its hourly routes answer 404 not_served", asvs: [V15.2.2]}
+  - {id: LIM-42, bounds: "the stations the What-if tab's site picker takes", scope: request, unit: stations,
+     value: {constant: "web/src/data/scenarioBounds.json:screening.stations_max"}, enforced_by: [web/src/regions/whatif/whatIf.ts, web/src/regions/whatif/Sites.tsx],
+     answer: "the search offers no more stations; a larger run re-opens as an area screening", asvs: [V2.2.1]}
+  - {id: LIM-43, bounds: "the parts the What-if form takes", scope: request, unit: parts,
+     value: {constant: "web/src/regions/whatif/whatIf.ts:PARTS_MAX"}, enforced_by: [web/src/regions/whatif/whatIf.ts, web/src/regions/whatif/WhatIfTab.tsx],
+     answer: "the form offers no more parts; the API's modifications bound stays the authority", asvs: [V2.2.1]}
+
+# The resource-demanding functions (#2193, ASVS 5.0 V15.1.3): each with its defences, ids of `limit_inventory`, outermost first.
+resource_demanding:
+  - function: "the scenario submit (POST /v1/scenarios/runs) and its run"
+    defences: [LIM-36, LIM-37, LIM-13, LIM-02, LIM-03, LIM-04, LIM-05, LIM-06, LIM-07, LIM-08, LIM-09, LIM-10, LIM-11, LIM-12, LIM-01, LIM-15, LIM-14]
+    asvs: [V15.1.3, V15.2.2, V2.4.1]
+  - function: "an area screening: the What-if tab's submit of every station of an area"
+    defences: [LIM-36, LIM-37, LIM-13, LIM-02, LIM-12, LIM-01, LIM-14, LIM-41]
+    asvs: [V15.1.3, V15.2.2]
+  - function: "the hourly export of a run (GET /v1/scenarios/runs/{run_id}/hourly/export)"
+    defences: [LIM-37, LIM-41]
+    asvs: [V15.1.3, V15.2.2]
+  - function: "the series export (GET /v1/export/series)"
+    defences: [LIM-37, LIM-38]
+    asvs: [V15.1.3, V15.2.2]
+  - function: "the station-list export (GET /v1/export/stations)"
+    defences: [LIM-37, LIM-39]
+    asvs: [V15.1.3, V15.2.2]
+  - function: "the dataset downloads (GET /v1/export/dataset)"
+    defences: [LIM-37, LIM-40]
+    asvs: [V15.1.3, V15.2.2]
+  - function: "the statistic reads (GET /v1/station-statistics)"
+    defences: [LIM-37, LIM-22, LIM-30, LIM-32, LIM-31]
+    asvs: [V15.1.3, V15.2.2]
