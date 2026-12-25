@@ -583,6 +583,15 @@ def test_a_catalogue_only_relation_is_a_catalogue_row_dbt_neither_holds_a_grant_
         assert all(not {"data_tests", "tests"} & set(c) for c in t.get("columns") or []), rel
 
 
+def test_the_declared_columns_of_the_uncertainty_band_are_the_columns_its_frozen_pin_holds():
+    """#2170: estimates.uncertainty_band, a catalogue-only table, declares the columns dt/validate/uncertainty_band.py pins, in order, with
+    their types. The module connects only in main, so importing it reads no database."""
+    from dt.validate import uncertainty_band
+
+    (band,) = [t for s in _all_sources() if s["name"] == "estimates" for t in s["tables"] if t["name"] == "uncertainty_band"] or [{}]
+    assert [(c["name"], c.get("data_type")) for c in band.get("columns") or []] == uncertainty_band.SCHEMA
+
+
 def test_a_table_inherits_catalogue_only_from_its_source_and_its_own_flag_wins():
     """dbt's config inheritance: a table's config.meta overrides its source's meta (#1489)."""
     flagged, plain = {"meta": {"catalogue_only": True}}, {"meta": {"grant_migration": "047"}}
