@@ -7,7 +7,6 @@ python -m substation_load score     --inputs DIR --area AREA --out DIR --fiscal-
 python -m substation_load run       --inputs DIR --truth DIR --out DIR
                                      [--calibration calibration.json]
 python -m substation_load fit       --inputs DIR --truth DIR [--out DIR]
-python -m substation_load evaluate  --estimate DIR --truth DIR
 """
 
 from __future__ import annotations
@@ -45,9 +44,6 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--inputs", required=True)
     p.add_argument("--truth", required=True)
     p.add_argument("--out", default=None)
-    p = sub.add_parser("evaluate", help="the eight metrics in the calibration area")
-    p.add_argument("--estimate", required=True)
-    p.add_argument("--truth", required=True)
     a = ap.parse_args(argv)
 
     from . import batch, inputs
@@ -79,7 +75,3 @@ def main(argv: list[str] | None = None) -> None:
             pathlib.Path(a.out) if a.out else None,
         )
         print(json.dumps(est.fit_report_["against_published"], indent=1))
-    else:
-        from . import evaluate
-
-        evaluate.main(pathlib.Path(a.estimate), pathlib.Path(a.truth))
