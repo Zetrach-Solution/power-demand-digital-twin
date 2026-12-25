@@ -45,6 +45,8 @@ ALLOWED_NAMES=(
   pypi.org
   files.pythonhosted.org
   registry.npmjs.org
+  hub.getdbt.com          # dbt's package registry, for `dbt deps` of decision 0059's packages: its index names each package's tarball
+  codeload.github.com     # where that index points the tarballs; its address is in none of GitHub's published meta ranges
 )
 GITHUB_META_KEYS=(web api git)
 RUNNER_PROFILE_FILE=/etc/pgdt/egress-profile
