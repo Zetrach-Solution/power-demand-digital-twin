@@ -14,7 +14,12 @@ export const pollDelay = (polls: number) => Math.min(FIRST_POLL_MS * 2 ** Math.m
 /** The key of the member's own runs (`scenarioRunsQuery`). */
 export const SCENARIO_RUNS = ["scenario-runs"] as const;
 
-export const isTerminal = (status: ScenarioRun["status"] | undefined) => status === "succeeded" || status === "failed";
+/** A run that changes no more: succeeded, failed, or cancelled by its member (#2189). Polling stops at it. */
+export const isTerminal = (status: ScenarioRun["status"] | undefined) =>
+  status === "succeeded" || status === "failed" || status === "cancelled";
+
+/** Whether the member may still cancel the run (#2189): it is queued or running. */
+export const isCancellable = (status: ScenarioRun["status"] | undefined) => status === "queued" || status === "running";
 
 /** Whether a run on any loaded page of the member's list is still queued or running. */
 export const anyInFlight = (pages: readonly ScenarioRunPage[] | undefined) =>

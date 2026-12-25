@@ -13,6 +13,8 @@ import { mockHandlers } from "./mockApi";
 import {
   allKpis,
   anyInFlight,
+  isCancellable,
+  isTerminal,
   notServed,
   pollDelay,
   scenarioKpisQuery,
@@ -39,6 +41,14 @@ describe("the scenario routes over the contract mock", () => {
     api = createApiData(BASE);
   });
   afterAll(() => server.close());
+
+  it("cancels a member's own run at its :cancel path, and the status route then answers it cancelled (#2189)", async () => {
+    const a = await api.submitScenario(spec(4321));
+    const cancelled = await api.cancelScenarioRun(a.run_id);
+    expect([cancelled.run_id, cancelled.status]).toEqual([a.run_id, "cancelled"]);
+    expect((await api.getScenarioRun(a.run_id)).status).toBe("cancelled");
+    await expect(api.cancelScenarioRun(FIXTURE_COLLEAGUE_RUN_ID)).rejects.toMatchObject({ status: 403 });
+  });
 
   it("serves the base case a spec names, which the write route accepts as it stands", async () => {
     const base_case = await api.getScenarioBaseCase();
@@ -313,6 +323,27 @@ describe("the fixture's runs", () => {
     await expect(data.renameScenarioRun(FIXTURE_COLLEAGUE_RUN_ID, "x")).rejects.toMatchObject({ status: 404 });
     expect(Object.keys(colleague)).not.toContain("subject");
   });
+  it("are cancelled as the cancel route does: a queued or running run once and again alike, never moved on, never reused; an ended one 409, a colleague's 403 (#2189)", async () => {
+    const data = createFixtureData("member");
+    const { run_id } = await data.submitScenario(spec(500));
+    await data.getScenarioRun(run_id);
+    expect((await data.getScenarioRun(run_id)).status).toBe("running");
+    const cancelled = await data.cancelScenarioRun(run_id);
+    expect(Object.keys(cancelled).sort()).toEqual(["created_at", "run_id", "spec_hash", "status", "updated_at"]);
+    expect(cancelled.status).toBe("cancelled");
+    expect(await data.cancelScenarioRun(run_id)).toEqual(cancelled);
+    expect((await data.getScenarioRun(run_id)).status).toBe("cancelled"); // a poll never moves it on
+    expect((await data.listScenarioRuns()).runs[0]!.status).toBe("cancelled");
+    expect((await data.submitScenario(spec(500))).run_id).not.toBe(run_id); // the same project again: a new run
+    await expect(data.cancelScenarioRun(FIXTURE_COLLEAGUE_RUN_ID)).rejects.toMatchObject({ status: 403 });
+    const done = (await data.submitScenario(spec(700))).run_id;
+    for (let i = 0; i < 3; i++) await data.getScenarioRun(done);
+    await expect(data.cancelScenarioRun(done)).rejects.toMatchObject({
+      status: 409,
+      body: { code: "not_cancellable" },
+    });
+    await expect(data.cancelScenarioRun("no-such-run")).rejects.toMatchObject({ status: 404 });
+  });
 });
 
 /**
@@ -462,14 +493,30 @@ describe("the member's list of runs (scenarioRunsQuery)", () => {
     expect(await read()).toBe(false);
   });
 
-  it("does not poll a list whose runs have all succeeded or failed", async () => {
+  it("does not poll a list whose runs have all succeeded, failed or been cancelled", async () => {
     const data = createFixtureData();
     vi.spyOn(data, "listScenarioRuns").mockResolvedValue({
-      runs: [run("b", "failed"), run("a", "succeeded")],
+      runs: [run("c", "cancelled"), run("b", "failed"), run("a", "succeeded")],
       next_page_token: null,
     });
     expect(await reader(data)()).toBe(false);
     expect(anyInFlight(undefined)).toBe(false);
+  });
+
+  it("stops polling a run once it is cancelled, and only a queued or running run is cancellable (#2189)", async () => {
+    expect(
+      ["queued", "running", "succeeded", "failed", "cancelled"].map((s) => isTerminal(s as ScenarioRun["status"])),
+    ).toEqual([false, false, true, true, true]);
+    expect(
+      ["queued", "running", "succeeded", "failed", "cancelled"].map((s) => isCancellable(s as ScenarioRun["status"])),
+    ).toEqual([true, true, false, false, false]);
+    const data = createFixtureData();
+    vi.spyOn(data, "getScenarioRun")
+      .mockResolvedValueOnce(run("r", "running"))
+      .mockResolvedValueOnce(run("r", "cancelled"));
+    const { data: last, delays } = await poll<ScenarioRun>(scenarioRunQuery(data, "r"));
+    expect(last.status).toBe("cancelled");
+    expect(delays).toEqual([2000]);
   });
 
   it("polls while the only running run is on the second loaded page", async () => {

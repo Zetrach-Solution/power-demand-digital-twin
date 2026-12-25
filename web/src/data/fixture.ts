@@ -1192,11 +1192,12 @@ export function createFixtureData(
       keep();
       return { run_id, status: "queued", spec_hash };
     },
-    // Each read of the status moves a run one step on, queued to running to succeeded, so a page sees every state.
+    // Each read of the status moves a run one step on, queued to running to succeeded, so a page sees every state; a cancelled run stays cancelled.
     getScenarioRun: async (id) => {
       const r = runOf(id);
       const next = r.run.status === "queued" ? "running" : "succeeded";
-      if (r.polls++ > 0 && r.run.status !== "succeeded") r.run = { ...r.run, status: next };
+      if (r.polls++ > 0 && (r.run.status === "queued" || r.run.status === "running"))
+        r.run = { ...r.run, status: next };
       keep();
       return answerOf(r);
     },
@@ -1224,6 +1225,32 @@ export function createFixtureData(
       r.name = name;
       keep();
       return answerOf(r);
+    },
+    // The cancel route's rules (#2189): the member's own queued or running run is cancelled, a cancelled one answers the same, a colleague's is 403 and
+    // an ended one 409 not_cancellable.
+    cancelScenarioRun: async (id) => {
+      const r = runOf(id);
+      if (colleagues.has(id))
+        throw new ApiError(403, {
+          code: "refused",
+          message: "only the member who submitted the run may cancel it",
+          refusedBy: "subject",
+        });
+      if (r.run.status === "succeeded" || r.run.status === "failed")
+        throw new ApiError(409, {
+          code: "not_cancellable",
+          message: "the run has ended: only a queued or running run is cancelled",
+        });
+      if (r.run.status !== "cancelled") {
+        r.run = {
+          ...r.run,
+          status: "cancelled",
+          updated_at: new Date(Date.parse(r.run.created_at) + 1000).toISOString(),
+        };
+        keep();
+      }
+      const { run_id, spec_hash, created_at, updated_at } = r.run;
+      return { run_id, status: "cancelled", spec_hash, created_at, updated_at };
     },
     // Two rows a page, so a page follows `next`. The values are synthetic, from the fixture's own series: never a real figure.
     getScenarioKpis: async (id, cursor) => {

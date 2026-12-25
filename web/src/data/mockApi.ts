@@ -70,6 +70,14 @@ export function mockHandlers(audience: Audience, base = "http://127.0.0.1:18960"
         .renameScenarioRun(String(params.runId), body?.display_name ?? null)
         .then((r) => HttpResponse.json(r satisfies S["ScenarioRun"]), refusal);
     }),
+    // The cancel of a member's own run (#2189), an AIP-136 custom method: a `:` ends the run id, so the path is matched as a pattern, not a template.
+    http.post(
+      new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/v1/scenarios/runs/([^/]+):cancel$`),
+      async ({ request }) => {
+        const runId = decodeURIComponent(/\/runs\/([^/]+):cancel$/.exec(new URL(request.url).pathname)![1]!);
+        return data.cancelScenarioRun(runId).then((r) => HttpResponse.json(r satisfies S["ScenarioRunState"]), refusal);
+      },
+    ),
     http.get(url("/v1/scenarios/runs/:runId/kpis"), async ({ params, request }) =>
       data
         .getScenarioKpis(String(params.runId), q(request).get("cursor") ?? undefined)
