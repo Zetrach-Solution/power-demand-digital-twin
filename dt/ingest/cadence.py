@@ -173,8 +173,9 @@ RELATIONS_SQL = (
 
 def loaded_sql(table: str, dlt: bool) -> Any:
     """The read of whether `table` has a completed load: a row whose load id is a completed load (status 0) in dlt's `_dlt_loads` of the
-    table's schema, or, for a table dlt does not write, any row. The names are composed as identifiers (psycopg.sql), never as text."""
-    from psycopg import sql
+    table's schema, or, for a table dlt does not write, any row. The names are composed as identifiers (dt.db.sql, psycopg's sql
+    module), never as text."""
+    sql = _db().sql
 
     schema, _, name = checked([table])[0].partition(".")
     if not dlt:
