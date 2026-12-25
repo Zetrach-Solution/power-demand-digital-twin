@@ -17,7 +17,7 @@ SHEET = SHEET_PATH.read_text(encoding="utf-8")
 RUNBOOK = (REPO / "RUNBOOK.md").read_text(encoding="utf-8")
 
 UNIT = re.compile(r"\bpgdt-prd-[a-z0-9]+(?:-[a-z0-9]+)*(?:\.service|\.timer)?")
-CHECK = re.compile(r"\bpgdt-((?:[a-z0-9]+-)+(?:prd|wsl))\b")
+CHECK = re.compile(r"\bpgdt-((?:[a-z0-9]+-)+prd)\b")
 URL_FILE = re.compile(r"\b((?:[a-z0-9]+-)+prd)\.url\b")
 RUNBOOK_QUOTE = re.compile(r'RUNBOOK,? "([^"]+)"')
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -49,8 +49,7 @@ def _liveness_module():
 
 
 def _liveness_names():
-    """Every check liveness_ping.py pings: NAMES, which holds the WSL checks of the transition backups (WSL_UNTIL_EXIT) while they stand. A retired
-    check is in no table there (#744), so a sheet that still names one fails here."""
+    """Every check liveness_ping.py pings: NAMES. A retired check is in no table there (#744), so a sheet that still names one fails here."""
     return set(_liveness_module().NAMES)
 
 
@@ -74,7 +73,7 @@ def unknown_units(text, units):
 
 
 def unknown_checks(text, names):
-    """The Healthchecks checks `text` names (`pgdt-<key>` ending -prd or -wsl, and `<key>.url`) whose key liveness_ping.py does not know."""
+    """The Healthchecks checks `text` names (`pgdt-<key>` ending -prd, and `<key>.url`) whose key liveness_ping.py does not know."""
     keys = set(CHECK.findall(text)) | set(URL_FILE.findall(text))
     return sorted(k for k in keys if k not in names)
 
@@ -114,14 +113,6 @@ def test_every_check_the_sheet_names_is_one_liveness_ping_knows():
         "check-results-prd",
     }
     assert unknown_checks(SHEET, _liveness_names()) == []
-
-
-def test_the_sheet_names_each_check_of_the_transition_backups_while_they_stand():
-    """The WSL checks that watch the backups of the Windows site (liveness_ping.WSL_UNTIL_EXIT) stay until #744's retirement of the
-    Windows site, and the sheet says when they go: each is named by its full name, so a renamed or retired one fails the check above."""
-    kept = set(_liveness_module().WSL_UNTIL_EXIT)
-    assert kept and kept <= _liveness_names()
-    assert set(CHECK.findall(SHEET)) >= kept
 
 
 def test_every_file_the_sheet_names_exists():

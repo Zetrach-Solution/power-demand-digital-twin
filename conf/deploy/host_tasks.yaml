@@ -1,6 +1,6 @@
-# The scheduled tasks of the Windows host, as they are registered (architecture review of 2026-11-26, section D item 4), the WSL timers of the transition backups (wsl_timers, until #744's retirement of the Windows site), and the user services of the user-space host (user_host_services; its housekeeping timers are unit files of conf/deploy/systemd/common, decision 0079), then the services of its staging account pgdt-stg, stg_host_services, of its data platform account pgdt-svc, svc_host_services (its timers are unit files of conf/deploy/systemd/svc, decision 0079), and of its production account pgdt-prd, prd_host_services (its timers are unit files of conf/deploy/systemd/prd), at the end).
+# The scheduled tasks of the Windows host, as they are registered (architecture review of 2026-11-26, section D item 4), and the user services of the user-space host (user_host_services; its housekeeping timers are unit files of conf/deploy/systemd/common, decision 0079), then the services of its staging account pgdt-stg, stg_host_services, of its data platform account pgdt-svc, svc_host_services (its timers are unit files of conf/deploy/systemd/svc, decision 0079), and of its production account pgdt-prd, prd_host_services (its timers are unit files of conf/deploy/systemd/prd), at the end).
 # Checked by tests/unit/test_host_tasks.py (governance/host_tasks.py): the shape, the placeholders, and that every Healthchecks check of
-# infra/terraform/healthchecks local.checks is pinged by a task or a timer here or listed under pending_checks. CI cannot read the host, so the Lead
+# infra/terraform/healthchecks local.checks is pinged by a task here or a unit file of conf/deploy/systemd, or listed under pending_checks. CI cannot read the host, so the Lead
 # compares the live tasks with this file by the read-only command in RUNBOOK, "Host tasks", and applies a change with what `render` prints.
 # A task registered, removed or changed on the host changes this file in the same pull request; a change made here first is applied by the Lead.
 #
@@ -110,115 +110,10 @@ tasks:
         arguments: '--headless "${SystemRoot}\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "${PGDT_STATE_DIR}\platform\services\svc_run.ps1" -Name api_lan'
     # Not a job: svc_run.ps1 serves api_lan from the main checkout, the service the jobs checkout exists to be apart from.
 
-  # ---- the CI runner in the logged-on session, being retired (docs/architecture/deployment.md, "The CI runners and their accounts")
-  GitHubActionsRunner_PGDT_unit2:
-    purpose: Starts the runner of the logged-on session (deploy-staging) at logon
-    enabled: true
-    triggers: [at logon]
-    account: operator
-    logon_type: InteractiveToken
-    run_level: LeastPrivilege
-    time_limit: PT72H
-    actions:
-      - command: '${USERPROFILE}\actions-runner-unit2\run.cmd'
-        working_directory: '${USERPROFILE}\actions-runner-unit2'
-
-# Checks of infra/terraform/healthchecks local.checks that no task or timer here pings, and why (check: reason). No Airflow DAG pings a check:
+# Checks of infra/terraform/healthchecks local.checks that no task here or unit file of conf/deploy/systemd pings, and why (check: reason). No Airflow DAG pings a check:
 # a scheduled DAG is judged by the metrics store's pgdt-airflow rules (decision 0086).
 pending_checks:
   alerting-svc: pinged by Alertmanager (the unit pgdt-alertmanager.service of pgdt-svc), the receiver healthchecks-deadman of conf/observability/alertmanager.yml delivering the always-firing PgdtWatchdog every 5 minutes, not by a host task or timer
-
-# The transition backups (#744; the project lead's decision of 2026-12-15 on the review of #1031): the WSL systemd timers that back up the
-# Windows host's pgdt_pub, a store of the members' site, and copy the backup archives off-site. Each is
-# declared with its units, their text whole, and pings its Healthchecks check (liveness_ping.WSL_UNTIL_EXIT, held on the account by hand
-# outside infra/terraform/healthchecks local.checks), so a failed or missed backup of the serving stores alarms. The rest of the WSL
-# runtime retired with #744: its Airflow, MLflow, warehouse backup and liveness ping t0, and the seal task. The `lan` Keycloak's
-# timer and its check retired on 2026-12-21, after the Windows site and its Keycloak stopped on 2026-12-19 (RUNBOOK, "Host tasks").
-# Retire condition: #744's retirement of the Windows site (stopped since 2026-12-19; no way back to it, the project lead, 2026-12-23).
-# Then one pull request deletes this section and WSL_UNTIL_EXIT, and the Lead disables the units and deletes their two checks
-# (docs/runbook/members_site_cutover.md, The transition backups).
-# They run as systemd system units of the WSL service account pgdt since the A4 cut-over of 2026-12-01, rendered then from the text
-# below by `render --system-units`, which retired with #744: `%h/pgdt` is pgdt's home /var/lib/pgdt, and each .service also has
-# User=pgdt, Group=pgdt, UMask=0027, After=docker.service, and RequiresMountsFor= the backup folder it sets, a mount of its D: folder
-# (/etc/fstab). A `${NAME}` is a host setting of that account's host env file. The units run from its clone ~pgdt/repo, which stays
-# where it is: nothing renders, compares or changes them before they retire; `systemctl list-timers 'pgdt-*'` in Ubuntu shows them.
-wsl_timers:
-  publication backup:
-    schedule: daily 02:50, Persistent=true (a missed run starts when the account's systemd next runs)
-    command: db/pub/archive_pub.py, the WSL clone's copy, with the Healthchecks start and end pings in the unit (ExecStartPre, ExecStopPost)
-    healthchecks: []
-    enabled: true
-    # Its check pub-backup-wsl is outside infra/terraform/healthchecks local.checks (so `healthchecks` is empty) and pinged
-    # (liveness_ping.WSL_UNTIL_EXIT). It retires with this section: at #744's retirement of the Windows site.
-    units:
-      pgdt-pub-backup-wsl.service: |
-        [Unit]
-        Description=PGDT publication database backup (writes only ${DT_PUB_BACKUP_DIR})
-        After=network.target
-
-        [Service]
-        Type=oneshot
-        WorkingDirectory=%h/pgdt/repo
-        Environment=DT_PUB_BACKUP_DIR=${DT_PUB_BACKUP_DIR}
-        Environment=PGDT_BACKUP_ENV_FILE=${PGDT_BACKUP_ENV_FILE}
-        Environment=PGDT_STATE_DIR=${PGDT_DAG_STATE_DIR}
-        ExecStartPre=-%h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py pub-backup-wsl start
-        ExecStart=%h/pgdt/repo/.venv/bin/python db/pub/archive_pub.py
-        ExecStopPost=/bin/sh -c 'if [ "$SERVICE_RESULT" = success ]; then %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py pub-backup-wsl; else %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py pub-backup-wsl fail; fi; exit 0'
-        TimeoutStartSec=3h
-      pgdt-pub-backup-wsl.timer: |
-        [Unit]
-        Description=PGDT publication database backup, daily 02:50 Tokyo time
-
-        [Timer]
-        OnCalendar=*-*-* 02:50:00 Asia/Tokyo
-        Persistent=true
-        AccuracySec=10s
-
-        [Install]
-        WantedBy=timers.target
-  off-site copy:
-    schedule: daily 04:00, Persistent=true (a missed run starts when the account's systemd next runs)
-    command: db/archive_warehouse.py offsite (db/archive_offsite.py), the WSL clone's copy, with rclone to the remote the account's PGDT_OFFSITE_REMOTE names, pinging the check itself (--healthcheck)
-    healthchecks: []
-    enabled: true
-    # Its check offsite-backup-wsl is outside infra/terraform/healthchecks local.checks (so `healthchecks` is empty) and pinged
-    # (liveness_ping.WSL_UNTIL_EXIT). It retires with this section: at #744's retirement of the Windows site; its slot then goes
-    # to pgdt-prd's offsite-backup-prd, the one check of local.checks the account cannot hold until then (RUNBOOK, "The outside
-    # dead-man switch (Healthchecks.io)", The free plan's limit).
-    # Since to-do E13's cut-over the kinds are split by host, each kind with one writer on the remote: this account's host env file sets
-    # PGDT_OFFSITE_KINDS=pub,keycloak (the keycloak kind's newest archive is
-    # the retired Keycloak timer's last, already on the remote), and pgdt-svc's pgdt-offsite-backup copies warehouse and airflow.
-    # The newest encrypted archive of each backup above goes to the project lead's OneDrive (the ruling of 2026-12-01, gap S4, decision 0054;
-    # RUNBOOK, "Off-site copy (OneDrive)"). 04:00 follows the start of the last backup above (the publication backup's, 02:50). The script
-    # reads the backup folders and its own settings from the account's host env file through dt/paths.py, as the backups do, so the unit
-    # sets only the state folder, where the ping URL file is. It writes nothing locally but its log, in DT_BACKUP_DIR, the folder of the
-    # retired WSL warehouse backup: that folder and its mount stay while this timer runs. The 3-hour limit is the first night's upload of
-    # every kind whole over a slow line.
-    units:
-      pgdt-offsite-backup-wsl.service: |
-        [Unit]
-        Description=PGDT off-site copy of the encrypted backup archives (reads the backup folders, writes the remote)
-        After=network-online.target
-        Wants=network-online.target
-
-        [Service]
-        Type=oneshot
-        WorkingDirectory=%h/pgdt/repo
-        Environment=PGDT_STATE_DIR=${PGDT_DAG_STATE_DIR}
-        ExecStart=%h/pgdt/repo/.venv/bin/python db/archive_warehouse.py offsite --log ${DT_BACKUP_DIR}/archive_offsite.log --healthcheck offsite-backup-wsl
-        TimeoutStartSec=3h
-      pgdt-offsite-backup-wsl.timer: |
-        [Unit]
-        Description=PGDT off-site copy of the backups, daily 04:00 Tokyo time
-
-        [Timer]
-        OnCalendar=*-*-* 04:00:00 Asia/Tokyo
-        Persistent=true
-        AccuracySec=10s
-
-        [Install]
-        WantedBy=timers.target
 
 # Long-running systemd user services of the user-space host: a Linux account with no sudo, such as the account on the shared university server
 # (RUNBOOK, "A user-space host (no sudo)"). orchestration/host/install_user_env.sh reads each unit's text through `render <unit>` and writes it
