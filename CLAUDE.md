@@ -55,7 +55,8 @@ the evaluation harness, and a result that reaches main only as a challenger thro
 2. **Published figures come only from `docs/key_numbers.json`.** Never type a number into a
    slide, a document, the paper or the map. Generate with `dt/publish/gen_key_numbers.py`.
 3. **Run the contracts after touching the data layer**: `governance/check_contracts.py`,
-   5 of them, from the answer-key firewall to the mesh allocation.
+   5 of them, from the estimation input's exclusion of the evaluation set to the mesh allocation. The
+   validation firewall is a research rule, not a platform gate (decision 0069).
 4. **Look at it.** After changing the map or a document, open it and look.
 5. **Derived quantities are computed and recorded, never configured.** `LF_REAL` and
    `PLOAD_SCALE` come from the data on every run, never from a config file or a commit message.
