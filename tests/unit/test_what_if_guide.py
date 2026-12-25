@@ -4,6 +4,9 @@ Each worked request (`docs/product/guides/what-if-examples/*.json`) is a valid `
 JSON Schema, which this test reads and never writes. Run as the run job runs a station (`job._with_curve`: `engine.run` with its
 sensitivities and the storage sizing hint) on synthetic base cases, the examples emit only KPI names the page's table has a row for, and
 every row is emitted by some example. Every copy row the table names is a row of `docs/product/copy/headroom.md`, read only.
+
+Each table of the page's "Result files" part names, in order, the columns of the tuple its heading names in `dt.api.scenario_export`, the
+tuples the API writes the four files with. Its copy rows are rows of `headroom.md` and `workbench.md`, read only.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ import jsonschema
 import pytest
 import yaml
 
+from dt.api import scenario_export
 from pddt_scenarios.base_case import BaseCase
 from pddt_scenarios.engine import ONE_AT_A_TIME, SWEEP_KPIS
 from pddt_scenarios.job import _with_curve, station_spec
@@ -28,6 +32,7 @@ REPO = Path(__file__).resolve().parents[2]
 PAGE = REPO / "docs" / "product" / "guides" / "what-if-results.md"
 EXAMPLES = sorted((PAGE.parent / "what-if-examples").glob("*.json"))
 COPY = REPO / "docs" / "product" / "copy" / "headroom.md"
+WORKBENCH = REPO / "docs" / "product" / "copy" / "workbench.md"
 OPENAPI = REPO / "dt" / "api" / "openapi.yaml"
 
 _PV_DAY = [0.0] * 6 + [200, 600, 1000, 1300, 1400, 1400, 1400, 1300, 1000, 600, 200] + [0.0] * 7
@@ -42,14 +47,43 @@ def _base_case(station: str, overloaded: bool) -> BaseCase:
     return BaseCase(station, demand - pv, demand, pv, 1000.0 if overloaded else 2000.0)
 
 
+def _section(heading: str) -> str:
+    """The page's `## <heading>` section, up to the next `## ` heading."""
+    text = PAGE.read_text(encoding="utf-8")
+    start = text.index(f"\n## {heading}\n")
+    end = text.find("\n## ", start + 1)
+    return text[start : None if end < 0 else end]
+
+
+def _cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
 def _table() -> list[tuple[list[str], str]]:
-    """The reference table's rows: the KPI names of the first cell, and the copy row cell."""
+    """The reference table's rows (the `## Reference` section alone): the KPI names of the first cell, and the copy row cell."""
     rows = []
-    for line in PAGE.read_text(encoding="utf-8").splitlines():
+    for line in _section("Reference").splitlines():
         if line.startswith("| `"):
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            cells = _cells(line)
             rows.append((re.findall(r"`([^`]+)`", cells[0]), cells[-1]))
     return rows
+
+
+def _file_tables() -> dict[str, list[str]]:
+    """Each `### ...` table under `## Result files`: the column tuple its heading names, and the column names of its rows' first cells."""
+    tables: dict[str, list[str]] = {}
+    current = None
+    for line in _section("Result files").splitlines():
+        if line.startswith("### "):
+            named = re.findall(r"`dt\.api\.scenario_export\.([A-Z_]+)`", line)
+            assert len(named) == 1, line
+            current = named[0]
+            tables[current] = []
+        elif line.startswith("| `"):
+            column = re.fullmatch(r"`([^`]+)`", _cells(line)[0])
+            assert current is not None and column, line
+            tables[current].append(column[1])
+    return tables
 
 
 def _pattern(name: str) -> str:
@@ -125,7 +159,26 @@ def test_the_page_shows_every_example_and_each_json_block_is_one():
 
 
 def test_every_code_symbol_the_page_names_exists():
-    named = re.findall(r"`pddt_scenarios\.([a-z0-9_]+)\.([A-Za-z_]+)`", PAGE.read_text(encoding="utf-8"))
-    assert named
+    text = PAGE.read_text(encoding="utf-8")
+    named = re.findall(r"`(pddt_scenarios\.[a-z0-9_]+|dt\.api\.scenario_export)\.([A-Za-z_]+)`", text)
+    assert {m for m, _ in named} >= {"dt.api.scenario_export"}
     for module, symbol in named:
-        assert hasattr(importlib.import_module(f"pddt_scenarios.{module}"), symbol), (module, symbol)
+        assert hasattr(importlib.import_module(module), symbol), (module, symbol)
+
+
+def test_each_result_file_table_names_its_columns_in_order():
+    """Both ways: no column the API writes lacks a row, and no row names a column the file does not have."""
+    tables = _file_tables()
+    assert list(tables) == ["COLUMNS", "COMPARE_COLUMNS", "HOURLY_COLUMNS", "HOURLY_COMPARE_COLUMNS"]
+    for tuple_name, documented in tables.items():
+        assert documented == list(getattr(scenario_export, tuple_name)), tuple_name
+
+
+def test_every_copy_row_the_result_files_name_is_a_row_of_the_copy():
+    part = _section("Result files")
+    keys = set(re.findall(r"^\| (What-if, [^|]+?) \|", COPY.read_text(encoding="utf-8"), re.MULTILINE))
+    named = set(re.findall(r'"(What-if, [^"]+)"', part.replace("\n", " ")))
+    assert named
+    assert named <= keys, sorted(named - keys)
+    assert '"Series export, sign"' in part
+    assert re.search(r"^\| Series export, sign \|", WORKBENCH.read_text(encoding="utf-8"), re.MULTILINE)
