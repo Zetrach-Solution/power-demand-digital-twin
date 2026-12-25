@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { makeFetchRetrying } from "./fetchRetrying.mjs";
 
 const manifest = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), "glyphs.manifest.json"), "utf8"),
@@ -27,31 +28,9 @@ if (!process.env.VITE_PLACE_NAMES_URL && !process.env.VITE_BASEMAP_PMTILES_URL) 
   process.exit(0);
 }
 const blobSha = (buf) => createHash("sha1").update(`blob ${buf.length}\0`).update(buf).digest("hex");
-// GitHub's raw host answers a burst of 256 requests with 429 or 5xx now and then: those and network errors are retried, 5 attempts each with
-// exponential backoff (Retry-After when it gives seconds), and at most about 2 minutes of waiting in all; then the last answer stands.
-let waitBudget = 120_000;
-async function fetchRetrying(url) {
-  for (let attempt = 1; ; attempt++) {
-    let res, err;
-    try {
-      res = await fetch(url);
-      if (res.status !== 429 && res.status < 500) return res;
-    } catch (e) {
-      err = e;
-    }
-    const after = parseFloat(res?.headers.get("retry-after"));
-    const wait = (Number.isFinite(after) ? after : 2 ** attempt) * 1000;
-    if (attempt === 5 || wait > waitBudget) {
-      if (err) throw err;
-      return res;
-    }
-    waitBudget -= wait;
-    console.log(
-      `fetch-glyphs: ${url.split("/").pop()}: ${err ? err.message : res.status}, retrying in ${wait / 1000} s`,
-    );
-    await new Promise((r) => setTimeout(r, wait));
-  }
-}
+// GitHub's raw host answers a burst of 256 requests with 429 or 5xx, most of all when several builds of main start together with a cold cache (#2167):
+// those and network errors are retried (fetchRetrying.mjs), 8 attempts a file and at most 10 minutes of waiting in all; then the last answer stands.
+const fetchRetrying = makeFetchRetrying(8, 600_000);
 const files = Object.entries(manifest.files);
 if (files.length !== 256) throw new Error(`fetch-glyphs: the manifest lists ${files.length} files, expected 256`);
 mkdirSync(OUT, { recursive: true });
