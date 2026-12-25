@@ -26,6 +26,10 @@ the account holds. Nothing here reads Healthchecks: the store already scrapes th
 for a declared check it does not hold (never applied, or deleted or renamed by hand). There is no `extra` state: an apply runs from `main`,
 ahead of the release tag, so a check that exists but is not yet released is not drift. A main.tf that is missing, or holds an entry the
 reader refuses, is a reader fault (exit 1).
+Product: Healthchecks.io's Prometheus endpoint and the statsd_exporter, joined in PromQL. Terraform's own drift detection (`terraform plan
+-refresh-only -detailed-exitcode`, HCP Terraform's health assessments) is the right owner and was searched: it does not fit yet, since no run
+of infra/terraform/healthchecks can be made while its HCP Terraform token is parked (#1415), and this host holds neither that token nor the
+Healthchecks API key. When the scheduled drift plan of that folder runs, this gauge and the declared side of PgdtCheckGone leave.
 
 Lineage is judged per DAG on Airflow's newest run in state success or failed that started within the last 26 hours and ended at least
 10 minutes ago (`GET /api/v2/dags/{dag_id}/dagRuns`); a DAG with no such run is not judged (PgdtAirflowDagStale owns it). The run was received

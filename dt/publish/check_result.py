@@ -758,8 +758,11 @@ def read_units(folder: pathlib.Path | str = UNITS) -> dict[str, dict[str, Any]]:
     }
 
 
-# The Healthchecks checks as infra/terraform/healthchecks/main.tf declares them in local.checks, read as text: no HCL parser is in the lock,
-# and the map is written one attribute per line in a fixed order, so a regular expression reads it whole.
+# The Healthchecks checks as infra/terraform/healthchecks/main.tf declares them in local.checks, read as text. Product: none fits (searched
+# python-hcl2, the HCL parser, which is not in requirements_lock.txt, and Terraform itself, which cannot run on the verify host while #1415
+# parks the workspace token). The map is written one attribute per line in a fixed order, so a regular expression reads it whole and refuses
+# any entry written another way; governance/host_tasks.py check_names reads the same block the same way. python-hcl2 replaces both readers
+# once it is locked.
 HEALTHCHECKS_TF = ROOT / "infra" / "terraform" / "healthchecks" / "main.tf"
 KEY_LINE = re.compile(r'^    "([a-z0-9-]+)" = \{$', re.M)
 ENTRY = re.compile(
