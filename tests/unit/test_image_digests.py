@@ -34,7 +34,6 @@ B = "b" * 40
 C = "c" * 40
 TAG_AND_DIGEST = re.compile(r"\S+:[\w.-]+@sha256:[0-9a-f]{64}")      # a third-party reference as Dependabot reads and raises it (#799)
 BLOB1 = "1" * 40
-BLOB2 = "2" * 40
 
 
 def digest_of(text):
@@ -96,14 +95,6 @@ def test_the_record_folder_is_named_by_the_environment_and_never_inside_the_repo
     with pytest.raises(idg.RecordError, match="inside the repository"):
         idg.records_dir({idg.ENV_NAME: str(ROOT / "artifacts" / "images")})
     assert idg.records_dir({idg.ENV_NAME: str(tmp_path)}) == tmp_path
-
-
-def test_pgdt_pubdb_is_carried_from_the_newest_image_built_from_the_same_dockerfile():
-    recs = [record(A, BLOB1, built_at="2026-11-25T01:00:00Z"), record(B, BLOB2, built_at="2026-11-25T02:00:00Z"),
-            record(C, BLOB1, pubdb_by=A, built_at="2026-11-25T03:00:00Z")]
-    assert idg.carried_pubdb(recs, BLOB1)["built_by"] == A                                       # C only carried A's: the image is A's
-    assert idg.carried_pubdb(recs, BLOB2)["built_by"] == B
-    assert idg.carried_pubdb(recs, "3" * 40) is None                                             # a changed db/Dockerfile: build it
 
 
 def test_the_pin_lines_are_what_env_check_accepts_and_what_the_compose_files_read():
@@ -218,70 +209,6 @@ def test_a_failed_prepare_step_stops_it_with_the_steps_message(tmp_path, prepare
         assert "the dataset definitions do not hold: broken" in err                                # build_bundle's own message stays
 
 
-def test_build_makes_its_inputs_with_the_same_function(tmp_path, checkout, monkeypatch):
-    seen = []
-    real = idg.prepare_inputs
-    monkeypatch.setattr(idg, "prepare_inputs", lambda glyphs, bb=None: seen.append(glyphs) or real(glyphs, bb))
-    docker = FakeDocker()
-    idg.build(A, "https://github.com/o/r", "", tmp_path, docker=docker, scanner=FakeScanner(), bb=FakeBundle(docker))
-    assert seen == ["release-dir/_cache/glyphs"]
-
-
-# ---- the build step -----------------------------------------------------------------------------------------------------------------------------------------------------------
-
-class FakeDocker(idg.Docker):
-    """The local image store. `containerd` True resolves `<name>@<digest>` as the containerd image store does: an image of that repository whose ID is the digest."""
-
-    def __init__(self, containerd=True, compose_renders=None):
-        super().__init__(run=lambda *a, **k: None)
-        self.images = {}                                   # "<name>:<tag>" -> inspect output
-        self.containerd = containerd
-        self.compose_renders = compose_renders
-        self.compose_env = []
-
-    def inspect(self, ref):
-        if "@" in ref:
-            name, digest = ref.split("@", 1)
-            hit = [i for r, i in self.images.items() if r.split(":")[0] == name and i["Id"] == digest]
-            return hit[0] if hit and self.containerd else None
-        return self.images.get(ref)
-
-    def compose_images(self, compose_file, env):
-        self.compose_env.append(env)
-        if self.compose_renders is not None:
-            return self.compose_renders
-        out = []
-        for svc in yaml.safe_load(pathlib.Path(compose_file).read_text(encoding="utf-8"))["services"].values():
-            m = re.fullmatch(r"\$\{(\w+):-(pgdt-[a-z]+):\$\{PGDT_IMAGE_TAG:\?[^}]*\}\}", svc["image"])      # compose's `:-` with a nested required default
-            out.append(env.get(m.group(1)) or f"{m.group(2)}:{env['PGDT_IMAGE_TAG']}")
-        return out
-
-
-class FakeBundle:
-    OWN_IMAGES = idg.build_bundle().OWN_IMAGES                       # the real Dockerfiles: their FROM lines are what the provenance reads
-    DATASETS = idg.build_bundle().DATASETS
-
-    def __init__(self, docker, labels_ok=True):
-        self.docker, self.labels_ok, self.built = docker, labels_ok, []
-
-    @staticmethod
-    def release_dir():
-        return "release-dir"
-
-    def glyph_folder(self, cache):
-        self.glyph_cache = cache
-        return pathlib.Path(cache)
-
-    def dataset_definitions(self):
-        return 2
-
-    def build_images(self, tag, glyphs, names=None, labels=None):
-        for n in names:
-            self.built.append(n)
-            image_labels = dict(labels) if self.labels_ok else {}
-            self.docker.images[f"{n}:{tag}"] = {"Id": digest_of(n + tag), "RepoDigests": [f"{n}@{digest_of(n + tag)}"], "Config": {"Labels": image_labels}}
-
-
 def grype_report(*found):
     """grype's JSON report: one match per (id, package, severity, fix state)."""
     return {"matches": [{"vulnerability": {"id": i, "severity": sev, "fix": {"state": state}}, "artifact": {"name": pkg, "version": "1", "type": "deb"}}
@@ -289,115 +216,10 @@ def grype_report(*found):
             "descriptor": {"name": "grype", "version": "0.121.3", "db": {"status": {"built": "2026-11-25T00:00:00Z", "schemaVersion": "v6.0.2"}}}}
 
 
-class FakeScanner:
-    """syft and grype. `report` is grype's report for every image; `fail` names the part ('sbom' or 'scan') that cannot be made."""
-
-    def __init__(self, report=None, fail=None):
-        self.report, self.fail, self.saved = report if report is not None else grype_report(), fail, []
-
-    def tools(self):
-        return {"syft": {"version": "1.57.1", "sha256": digest_of("syft")}, "grype": {"version": "0.121.3", "sha256": digest_of("grype")},
-                "grype_config": {"file": ".grype.yaml", "sha256": digest_of("config")}}
-
-    def sbom(self, name, digest, tag, out):
-        if self.fail == "sbom":
-            raise idg.RecordError("syft: the archive cannot be read")
-        self.saved.append(tag)
-        pathlib.Path(out).write_text(json.dumps({"spdxVersion": "SPDX-2.3", "name": name, "documentNamespace": digest}), encoding="utf-8")
-
-    def scan(self, sbom, out):
-        if self.fail == "scan":
-            raise idg.RecordError("grype: the vulnerability database is older than allowed")
-        pathlib.Path(out).write_text(json.dumps(self.report), encoding="utf-8")
-
-
-RUNNER_ENV = {"GITHUB_WORKFLOW_REF": "o/r/.github/workflows/build_images.yml@refs/heads/main", "GITHUB_RUN_ID": "77", "GITHUB_RUN_ATTEMPT": "1",
-              "GITHUB_EVENT_NAME": "push", "RUNNER_NAME": "session-runner-2", "RUNNER_OS": "Windows", "RUNNER_ARCH": "X64"}
-
-
-@pytest.fixture
-def checkout(monkeypatch):
-    state = {"head": A, "blob": BLOB1, "files": {}}
-
-    def git(*args):
-        if args == ("rev-parse", "HEAD"):
-            return state["head"]
-        if args[0] == "rev-parse" and args[1].endswith(":db/Dockerfile"):
-            return state["blob"]
-        raise AssertionError(args)
-
-    def git_blob(sha, path):
-        if path in state["files"]:
-            return state["files"][path].encode()
-        if path in idg.LOCK_FILES:
-            return f"{path} at {sha}".encode()
-        return (ROOT / path).read_bytes()                                                       # a Dockerfile: the committed one
-    monkeypatch.setattr(idg, "git", git)
-    monkeypatch.setattr(idg, "git_blob", git_blob)
-    monkeypatch.setattr(idg, "ensure_dbt", lambda: None)
-    return state
-
-
-def test_the_first_build_builds_all_three_labels_them_and_records_the_digests(tmp_path, checkout):
-    docker = FakeDocker()
-    bb = FakeBundle(docker)
-    rec, already = idg.build(A, "https://github.com/o/r", "https://github.com/o/r/actions/runs/1", tmp_path, docker=docker, scanner=FakeScanner(), bb=bb)
-    assert not already and bb.built == ["pgdt-api", "pgdt-web", "pgdt-pubdb"]
-    assert idg.read(tmp_path, A) == rec and rec["run"].endswith("/runs/1")
-    assert rec["images"]["pgdt-api"] == {"digest": digest_of("pgdt-api" + A), "tag": f"pgdt-api:{A}", "repo_digests": [f"pgdt-api@{digest_of('pgdt-api' + A)}"], "built_by": A}
-    assert rec["images"]["pgdt-pubdb"]["dockerfile_blob"] == BLOB1
-    assert docker.compose_env[0]["PGDT_API_IMAGE"] == "pgdt-api@" + digest_of("pgdt-api" + A) and docker.compose_env[1]["PGDT_API_IMAGE"] == ""
-    text = idg.summary(rec)
-    assert all(f"`{e['digest']}`" in text for e in rec["images"].values()) and f"pin --sha {A}" in text and "this commit" in text
-    assert bb.glyph_cache == "release-dir/_cache/glyphs"                   # with no --glyph-cache, build_bundle's own default under PGDT_RELEASE_DIR
-
-
-def test_the_build_uses_only_names_the_real_build_bundle_has():
-    # 2026-11-26: build_bundle.DEFAULT_GLYPH_CACHE went with Zetrach-Solution/power-grid-dt-history#1864 while build() still read it, and every main build failed until this test.
+def test_prepare_uses_only_names_the_real_build_bundle_has():
+    # 2026-11-26: build_bundle.DEFAULT_GLYPH_CACHE went with Zetrach-Solution/power-grid-dt-history#1864 while a caller still read it, and every main build failed until this test.
     real = idg.build_bundle()
-    assert all(callable(getattr(real, name, None)) for name in ("release_dir", "glyph_folder", "build_images", "dataset_definitions"))
-
-
-def test_a_commit_already_recorded_is_not_built_again_and_the_next_one_carries_pgdt_pubdb(tmp_path, checkout):
-    docker = FakeDocker()
-    first = FakeBundle(docker)
-    idg.build(A, "u", "", tmp_path, docker=docker, scanner=FakeScanner(), bb=first)
-    again = FakeBundle(docker)
-    rec, already = idg.build(A, "u", "", tmp_path, docker=docker, scanner=FakeScanner(), bb=again)
-    assert already and again.built == [] and rec == idg.read(tmp_path, A)                     # build once
-    assert "built once and not again" in idg.summary(rec, already=True)
-    checkout["head"] = B
-    nxt = FakeBundle(docker)
-    rec_b, _ = idg.build(B, "u", "", tmp_path, docker=docker, scanner=FakeScanner(), bb=nxt)
-    assert nxt.built == ["pgdt-api", "pgdt-web"]                                                # db/Dockerfile unchanged: no pgdt-pubdb build
-    assert rec_b["images"]["pgdt-pubdb"] == idg.read(tmp_path, A)["images"]["pgdt-pubdb"]
-    assert "unchanged since" in idg.summary(rec_b)
-    checkout["head"], checkout["blob"] = C, BLOB2
-    changed = FakeBundle(docker)
-    idg.build(C, "u", "", tmp_path, docker=docker, scanner=FakeScanner(), bb=changed)
-    assert changed.built == ["pgdt-api", "pgdt-web", "pgdt-pubdb"]                              # db/Dockerfile changed: built
-
-
-def test_a_recorded_image_gone_from_the_store_stops_the_run(tmp_path, checkout):
-    docker = FakeDocker()
-    idg.build(A, "u", "", tmp_path, docker=docker, scanner=FakeScanner(), bb=FakeBundle(docker))
-    del docker.images[f"pgdt-web:{A}"]
-    with pytest.raises(idg.RecordError, match="gone from the local image store"):
-        idg.build(A, "u", "", tmp_path, docker=docker, scanner=FakeScanner(), bb=FakeBundle(docker))
-
-
-@pytest.mark.parametrize("case", ["classic store", "wrong label", "compose renders the tag", "another checkout"])
-def test_a_build_whose_result_cannot_be_pinned_writes_no_record(tmp_path, checkout, case):
-    docker = FakeDocker(containerd=case != "classic store", compose_renders=["pgdt-api:x", "pgdt-web:x"] if case == "compose renders the tag" else None)
-    bb = FakeBundle(docker, labels_ok=case != "wrong label")
-    if case == "another checkout":
-        checkout["head"] = B
-    with pytest.raises(idg.RecordError) as e:
-        idg.build(A, "u", "", tmp_path, docker=docker, scanner=FakeScanner(), bb=bb)
-    want = {"classic store": "containerd image store", "wrong label": "org.opencontainers.image.revision", "compose renders the tag": "pin form",
-            "another checkout": "this checkout"}[case]
-    assert want in str(e.value)
-    assert idg.read(tmp_path, A) is None
+    assert all(callable(getattr(real, name, None)) for name in ("glyph_folder", "dataset_definitions")) and real.DATASETS
 
 
 # ---- the workflow ----------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -571,12 +393,11 @@ def test_the_base_images_are_read_from_the_from_lines_and_each_must_be_pinned_by
     text = chr(10).join(["# syntax=docker/dockerfile:1", f"ARG BASE={pinned}   # python:3.12", "ARG NODE=node@sha256:" + "6" * 64,
                     "FROM ${NODE} AS node", "FROM $BASE AS build", "COPY --from=node /x /x", "FROM build", "FROM --platform=linux/amd64 scratch"])
     assert idg.base_images(text) == sorted([pinned, "node@sha256:" + "6" * 64])                                 # a stage and scratch are no base image
-    assert idg.syntax_directive(text) == "docker/dockerfile:1" and idg.syntax_directive("FROM x\n# syntax=late") == ""
     with pytest.raises(idg.RecordError, match="not pinned by digest"):
         idg.base_images("FROM python:3.12-slim\n", "api.Dockerfile")
     with pytest.raises(idg.RecordError, match="not pinned by digest"):
         idg.base_images("ARG LATER=python@sha256:" + "7" * 64 + "\nFROM ${UNSET}\n")
-    for name, (dockerfile, _, _) in FakeBundle.OWN_IMAGES.items():                                                # the committed Dockerfiles hold today
+    for name, (dockerfile, _, _) in idg.build_bundle().OWN_IMAGES.items():                                       # the committed Dockerfiles hold today
         refs = idg.base_images((ROOT / dockerfile).read_text(encoding="utf-8"), dockerfile)
         assert refs and all(TAG_AND_DIGEST.fullmatch(r) for r in refs), (name, refs)                             # each with the tag Dependabot reads (#799)
 
@@ -590,71 +411,6 @@ def test_the_agent_sandbox_dockerfile_is_pinned_like_the_released_ones_and_runs_
     digest = {r.split("@", 1)[1] for r in api}
     assert len(sandbox) == 3 and digest <= {r.split("@", 1)[1] for r in sandbox}, sandbox                     # python, node, uv; python is the API's digest
     assert all(TAG_AND_DIGEST.fullmatch(r) for r in sandbox), sandbox                                            # each FROM carries its tag (#799)
-
-
-def test_findings_count_each_vulnerability_once_per_package_by_severity_and_by_fix():
-    got = idg.findings(grype_report(("CVE-1", "openssl", "Critical", "fixed"), ("CVE-1", "openssl", "Critical", "fixed"),       # two matchers, one finding
-                                    ("CVE-2", "zlib", "High", "not-fixed"), ("CVE-3", "zlib", "High", "wont-fix"),
-                                    ("CVE-4", "glibc", "Medium", "fixed"), ("GHSA-5", "x", "Unrated", "unknown")))
-    assert got["counts"] == {"critical": 1, "high": 2, "medium": 1, "low": 0, "negligible": 0, "unknown": 1}
-    assert got["fixable"] == {"critical": 1, "high": 0, "medium": 1, "low": 0, "negligible": 0, "unknown": 0}
-    assert got["db_built"] == "2026-11-25T00:00:00Z" and got["db_schema"] == "v6.0.2"
-    assert idg.findings({"matches": None})["counts"]["critical"] == 0
-
-
-def test_the_first_build_records_the_provenance_and_an_sbom_and_a_scan_of_each_image_beside_the_record(tmp_path, checkout):
-    docker = FakeDocker()
-    scanner = FakeScanner(grype_report(("CVE-1", "openssl", "Critical", "not-fixed")))
-    rec, _ = idg.build(A, "u", "https://github.com/o/r/actions/runs/77", tmp_path, docker=docker, bb=FakeBundle(docker), scanner=scanner, environ=RUNNER_ENV)
-    assert idg.read(tmp_path, A) == rec and idg.problems(rec) == []
-    prov = rec["provenance"]
-    assert prov["commit"] == A and prov["run_id"] == "77" and prov["run_attempt"] == "1" and prov["run_url"].endswith("/runs/77")
-    assert prov["workflow"].endswith("build_images.yml@refs/heads/main") and prov["runner"] == {"name": "session-runner-2", "os": "Windows", "arch": "X64"}
-    assert set(prov["base_images"]) == set(idg.NAMES) and all(prov["base_images"].values())
-    assert prov["base_images"]["pgdt-pubdb"] == ["postgis/postgis:18-3.7@sha256:d15ce49573815bae77db4299ef43571efe5cb334eb9002a761492b6ce3f21269"]
-    assert prov["lock_files"]["requirements_lock.txt"] == digest_of(f"requirements_lock.txt at {A}")              # the committed bytes, not the checkout's
-    sc = rec["supply_chain"]
-    assert sc["tools"]["syft"]["version"] == "1.57.1" and "fail_on" not in sc and sc["sbom_format"] == "spdx-json"
-    assert sc["tools"]["grype_config"] == {"file": ".grype.yaml", "sha256": digest_of("config")}                 # the acceptances it was judged under
-    assert scanner.saved == [f"{n}:{A}" for n in idg.NAMES]                                                        # saved by the tag that names the digest
-    for name in idg.NAMES:
-        e = sc["images"][name]
-        assert e["sbom"]["file"] == f"{A}/{name}.spdx.json" and e["scan"]["file"] == f"{A}/{name}.grype.json"
-        assert idg.sha256_file(tmp_path / e["sbom"]["file"]) == e["sbom"]["sha256"]
-        assert e["scan"]["counts"]["critical"] == 1 and e["scan"]["fixable"]["critical"] == 0
-    assert sorted(p.name for p in (tmp_path / A).iterdir()) == sorted(f"{n}.{k}.json" for n in idg.NAMES for k in ("spdx", "grype"))   # no temporary file left
-    assert idg.kept_digests(tmp_path) == {e["digest"] for e in rec["images"].values()}                             # the subfolder is never read as a record
-    text = idg.summary(rec)
-    assert "SBOM and vulnerability scan" in text and "Report only: the release gate is the promotion's scan" in text
-
-
-def test_a_base_image_named_by_tag_stops_the_build_before_anything_is_built(tmp_path, checkout):
-    checkout["files"]["db/Dockerfile"] = "FROM postgis/postgis:16-3.4\n"
-    docker = FakeDocker()
-    bb = FakeBundle(docker)
-    with pytest.raises(idg.RecordError, match="not pinned by digest"):
-        idg.build(A, "u", "", tmp_path, docker=docker, bb=bb, scanner=FakeScanner())
-    assert bb.built == [] and idg.read(tmp_path, A) is None
-
-
-@pytest.mark.parametrize("part", ["sbom", "scan"])
-def test_an_sbom_or_scan_that_cannot_be_made_is_recorded_and_reported(tmp_path, checkout, part):
-    docker = FakeDocker()
-    rec, _ = idg.build(A, "u", "", tmp_path, docker=docker, bb=FakeBundle(docker), scanner=FakeScanner(fail=part))
-    assert idg.problems(rec) == [] and idg.read(tmp_path, A) == rec                                               # the digests are kept whatever the scanner did
-    e = rec["supply_chain"]["images"]["pgdt-api"]
-    assert "error" in e[part] and ("error" in e["scan"])                                                         # no SBOM: nothing to scan
-    assert "scan error" in idg.summary(rec) or "error:" in idg.summary(rec)
-    assert "before the SBOM and the scan existed" in idg.summary(record(B))                                       # a record written before the scan
-
-
-def test_a_finding_an_accepted_risk_covers_is_not_counted(tmp_path, checkout):
-    report = grype_report(("CVE-2", "zlib", "High", "fixed"))
-    report["ignoredMatches"] = grype_report(("CVE-1", "openssl", "Critical", "fixed"))["matches"]                # grype moves a match a .grype.yaml rule covers here
-    docker = FakeDocker()
-    rec, _ = idg.build(A, "u", "", tmp_path, docker=docker, bb=FakeBundle(docker), scanner=FakeScanner(report))
-    scan = rec["supply_chain"]["images"]["pgdt-api"]["scan"]
-    assert scan["counts"]["critical"] == 0 and scan["fixable"]["high"] == 1
 
 
 def _grype_yaml(tmp_path, *reasons):
@@ -706,9 +462,23 @@ def test_grype_config_from_the_command_line_writes_the_file_and_names_what_it_dr
     assert "0 accepted risks kept; expired, so no longer ignored: CVE-9 zlib" in summ.read_text(encoding="utf-8")
 
 
-def test_a_supply_chain_section_that_does_not_hold_is_refused(tmp_path, checkout):
-    docker = FakeDocker()
-    rec, _ = idg.build(A, "u", "", tmp_path, docker=docker, bb=FakeBundle(docker), scanner=FakeScanner(), environ=RUNNER_ENV)
+def recorded_with_supply_chain(sha):
+    """A host record as the retired build wrote it, with its provenance and supply_chain sections."""
+    counts = dict.fromkeys(idg.SEVERITIES, 0)
+    scanned = {n: {"sbom": {"file": f"{sha}/{n}.spdx.json", "sha256": digest_of(n + "sbom")},
+                   "scan": {"file": f"{sha}/{n}.grype.json", "sha256": digest_of(n + "scan"), "counts": dict(counts), "fixable": dict(counts)}} for n in idg.NAMES}
+    prov = {"commit": sha, "runner": {"name": "r", "os": "Windows", "arch": "X64"}, "base_images": {n: ["python:3.12@" + digest_of(n)] for n in idg.NAMES},
+            "lock_files": {p: digest_of(p) for p in idg.LOCK_FILES}}
+    return {**record(sha), "provenance": prov, "supply_chain": {"tools": {}, "sbom_format": "spdx-json", "images": scanned}}
+
+
+def test_a_supply_chain_section_that_does_not_hold_is_refused(tmp_path):
+    rec = recorded_with_supply_chain(A)
+    assert idg.problems(rec) == []
+    idg.write(tmp_path, rec)
+    (tmp_path / A).mkdir()
+    (tmp_path / A / "pgdt-api.spdx.json").write_text("{}", encoding="utf-8")
+    assert idg.read(tmp_path, A) == rec and idg.kept_digests(tmp_path) == {e["digest"] for e in rec["images"].values()}   # the subfolder is never a record
 
     def bad(change):
         r = json.loads(json.dumps(rec))
@@ -723,61 +493,6 @@ def test_a_supply_chain_section_that_does_not_hold_is_refused(tmp_path, checkout
     assert "error is empty" in bad(lambda r: r["supply_chain"]["images"]["pgdt-api"].update(scan={"error": ""}))[0]
 
 
-def test_a_tag_that_no_longer_names_the_recorded_digest_is_not_scanned(tmp_path, checkout):
-    docker = FakeDocker()
-    idg.build(A, "u", "", tmp_path, docker=docker, bb=FakeBundle(docker), scanner=FakeScanner())
-    checkout["head"] = B
-    docker.images[f"pgdt-pubdb:{A}"] = dict(docker.images[f"pgdt-pubdb:{A}"], Id=digest_of("moved"))           # the carried image's tag was moved
-    docker.images[f"pgdt-pubdb:{A}-pin"] = dict(docker.images[f"pgdt-pubdb:{A}"], Id=digest_of("pgdt-pubdb" + A))  # the recorded digest still resolves by pin
-    scanner = FakeScanner()
-    rec, _ = idg.build(B, "u", "", tmp_path, docker=docker, bb=FakeBundle(docker), scanner=scanner)
-    assert f"pgdt-pubdb:{A}" not in scanner.saved and "does not name" in rec["supply_chain"]["images"]["pgdt-pubdb"]["sbom"]["error"]
-
-
-def test_the_scanner_saves_the_image_and_runs_syft_and_grype_offline_on_the_archive(tmp_path):
-    calls = []
-
-    class R:
-        def __init__(self, rc=0, out=""):
-            self.returncode, self.stdout, self.stderr = rc, out, ""
-
-    def run(cmd, env=None):
-        calls.append([str(c) for c in cmd])
-        return R(out=json.dumps({"version": "1.57.1"}) if cmd[1:] == ["version", "-o", "json"] else "")
-    exe = tmp_path / "syft.exe"
-    exe.write_bytes(b"syft")
-    sc = idg.Scanner(exe, exe, run=run)
-    assert sc.tools()["syft"] == {"version": "1.57.1", "sha256": "sha256:" + hashlib.sha256(b"syft").hexdigest()}
-    sc.sbom("pgdt-api", digest_of("x"), f"pgdt-api:{A}", tmp_path / "out.json")
-    save, syft = calls[-2], calls[-1]
-    assert save[:3] == ["docker", "save", "-o"] and save[-1] == f"pgdt-api:{A}" and not pathlib.Path(save[3]).exists()   # the archive is removed after
-    assert syft[1:4] == ["scan", "--from", "docker-archive"] and syft[4] == save[3] and f"spdx-json={tmp_path / 'out.json'}" in syft
-    sc.scan(tmp_path / "out.json", tmp_path / "found.json")
-    assert calls[-1][1] == f"sbom:{tmp_path / 'out.json'}" and calls[-1][-2:] == ["--file", str(tmp_path / "found.json")]
-    config = ROOT / ".grype.yaml"                                                                                   # the checkout's, not the working directory's
-    assert calls[-1][2:4] == ["-c", str(config)] and sc.config == config
-    assert sc.tools()["grype_config"] == {"file": ".grype.yaml", "sha256": "sha256:" + hashlib.sha256(config.read_bytes()).hexdigest()}
-    with pytest.raises(idg.RecordError, match="is not there"):
-        idg.Scanner(tmp_path / "grype.exe", exe, run=run).tools()                                                # a missing binary: stop before any build
-    sc.config = tmp_path / ".grype.yaml"
-    with pytest.raises(idg.RecordError, match="is not there"):
-        sc.tools()                                                                                               # and so does a missing config
-    fail = idg.Scanner(exe, exe, run=lambda cmd, env=None: R(rc=1))
-    with pytest.raises(idg.RecordError, match="docker save"):
-        fail.sbom("pgdt-api", digest_of("x"), "t", tmp_path / "o.json")
-
-
-def test_build_from_the_command_line_reports_and_exports_and_never_stops_on_a_finding(tmp_path, checkout, monkeypatch, capsys):
-    records, out, summ = tmp_path / "records", tmp_path / "artifact", tmp_path / "summary.md"
-    monkeypatch.setenv(idg.ENV_NAME, str(records))
-    docker = FakeDocker()
-    report = grype_report(("CVE-1", "openssl", "Critical", "fixed"))
-    real_build = idg.build
-    monkeypatch.setattr(idg, "build", lambda *a, **k: real_build(*a, **{**k, "docker": docker, "bb": FakeBundle(docker), "scanner": FakeScanner(report)}))
-    argv = ["build", "--sha", A, "--source", "u", "--syft", "s.exe", "--grype", "g.exe", "--summary", str(summ), "--artifacts", str(out)]
-    assert idg.main(argv) == 0                                                                                       # report only: recorded, not stopped
-    assert (out / f"{A}.json").is_file() and sorted(p.name for p in (out / A).iterdir()) == sorted(p.name for p in (records / A).iterdir())
-    assert "Report only" in summ.read_text(encoding="utf-8")
+def test_build_is_no_command_any_more():
     with pytest.raises(SystemExit):
-        idg.main(argv + ["--fail-on", "none"])                                                                      # no threshold on main's build any more (#1414)
-    assert idg.read(records, A)["supply_chain"]["images"]["pgdt-api"]["scan"]["fixable"]["critical"] == 1            # recorded, and the run stayed green
+        idg.main(["build", "--sha", A])                                                                          # the Windows host build is retired (#744)

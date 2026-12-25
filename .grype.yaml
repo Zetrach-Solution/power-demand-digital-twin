@@ -1,5 +1,5 @@
 # Grype's configuration: the accepted risks of the image vulnerability gate (#1317, #1414; RUNBOOK, "Images are built once per merge").
-# The scans read it: the host build (conf/deploy/image_digests.py passes it with -c), and through `image_digests.py grype-config` (the rules whose date has
+# The scans read it through `conf/deploy/image_digests.py grype-config` (the rules whose date has
 # passed dropped) anchore/scan-action in the publish job, which reports, and in promote.yml's plan, the release gate at promotion (#1414).
 # The gate refuses a critical finding with a fix: `only-fixed` leaves out a finding no upgrade can remove. The ignore list starts empty.
 # Every rule is a risk acceptance by the project lead. Each names `vulnerability`, `package.name` and `package.version` (so it cannot hide
