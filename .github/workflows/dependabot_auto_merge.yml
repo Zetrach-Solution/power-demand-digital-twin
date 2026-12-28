@@ -96,7 +96,7 @@ jobs:
       - name: a token for the reviewer App (the key is an input, never written to disk)
         id: reviewer
         if: ${{ steps.commits.outputs.ok == 'true' }}
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc   # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e   # v3.5.0
         with:
           app-id: ${{ vars.PGDT_REVIEWER_APP_ID || '4954199' }}
           private-key: ${{ secrets.PGDT_REVIEWER_KEY_PEM }}
@@ -117,7 +117,7 @@ jobs:
       - name: a token for the agents App (the key is an input, never written to disk)
         id: agents
         if: ${{ steps.reviewer.outcome == 'success' }}
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc   # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e   # v3.5.0
         with:
           app-id: "4929812"
           private-key: ${{ secrets.PGDT_AGENTS_KEY_PEM }}
