@@ -2661,9 +2661,9 @@ opentelemetry-instrumentation==0.67b1 \
 opentelemetry-instrumentation-asgi==0.67b1 \
     --hash=sha256:0e3454a7c3a7e689826031965446b21c5110cd701b6f85250e8af140283732cc \
     --hash=sha256:a33815f6d10777e62c409a35c2a3d342ae3c59cabe372394bb166fa0d02f1060
-opentelemetry-instrumentation-fastapi==0.67b1 \
-    --hash=sha256:b1db989507f9d4b404ba7dfd1204a2e8cd29a31bda90a05cc3195ecafa7c27c2 \
-    --hash=sha256:c19b8b1dd79b1d7d3223913a742d606e1f703985e52a910f4245531e00a03a73
+opentelemetry-instrumentation-fastapi==0.67b2 \
+    --hash=sha256:973808b93bd5847f334b151b1af5d7776a77fdf3576c8bb98261320075a253ba \
+    --hash=sha256:d8d6d899096a75a323f78a0dfba5b4471b16f44ac9df5bac05decaf78296416a
 opentelemetry-proto==1.46.1 \
     --hash=sha256:434cad6e36f5a009a35805abb0feb3fd7a061a9ab43fcf8b33312d2a550b9793 \
     --hash=sha256:a7548cab4c5211b75ca87f8cc8a49dff19d2f70785fd7074833604401e5b4234
