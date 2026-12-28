@@ -15,8 +15,8 @@ dependencies = [
     "numpy==2.5.5",
     "shapely==2.2.0",
     "openlineage-dbt==1.52.0; sys_platform == 'linux'",
-    "openlineage-python==1.52.0; sys_platform == 'linux'",
-    "openlineage-sql==1.52.0; sys_platform == 'linux'",
+    "openlineage-python==1.56.0; sys_platform == 'linux'",
+    "openlineage-sql==1.56.0; sys_platform == 'linux'",
 ]
 
 [tool.uv]
