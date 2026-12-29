@@ -220,7 +220,7 @@ jobs:
       - name: a token for the agents App, only now (the key is an input, never written to disk)
         id: app
         if: steps.artifact.outputs.found == 'true' && steps.result.outputs.no_commit == 'false'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc   # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e   # v3.5.0
         with:
           app-id: "4929812"
           private-key: ${{ secrets.PGDT_AGENTS_KEY_PEM }}
@@ -271,7 +271,7 @@ jobs:
         if: >-
           (steps.artifact.outputs.stopped == 'true' && success()) ||
           (steps.artifact.outputs.found == 'true' && (steps.result.outputs.no_commit == 'true' || (failure() && steps.check.outputs.stale == 'true')))
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc   # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e   # v3.5.0
         with:
           app-id: "4929812"
           private-key: ${{ secrets.PGDT_AGENTS_KEY_PEM }}
