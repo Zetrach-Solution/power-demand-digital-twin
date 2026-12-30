@@ -200,7 +200,7 @@ def test_each_backup_and_the_off_site_copy_of_pgdt_prd_pings_its_own_check_from_
     texts = {f.stem: f.read_text(encoding="utf-8") for f in PRD_UNITS.glob("*.service")}
     feeds = {stem for stem, text in texts.items() if re.search(r"^ExecStart=\S+ db/(archive_\w+|pub/archive_pub)\.py", text, re.M)}
     restic = {stem for stem, text in texts.items() if re.search(r"^ExecStart=\S*/resticprofile ", text, re.M)}
-    assert feeds == set(PRD_PINGED)                                # the restic units ping no check, as pgdt-svc's (decision 0071: the free plan's 20 are in use)
+    assert feeds == set(PRD_PINGED)                                # the restic units ping no check: pgdt-prd-restic-fresh judges them (#1992)
     assert restic == {"pgdt-prd-keycloak-restic", "pgdt-prd-pub-restic", "pgdt-prd-restic-check"} and not [s for s in restic if "liveness_ping" in texts[s]]
     for name, key in PRD_PINGED.items():
         service = texts[name]
@@ -213,6 +213,26 @@ def test_each_backup_and_the_off_site_copy_of_pgdt_prd_pings_its_own_check_from_
         if "TimeoutStartSec=3h" in service:
             assert checks[key][2] > 3 * 3600, name
     assert len(set(PRD_PINGED.values())) == len(PRD_PINGED)
+
+
+@pytest.mark.parametrize(("folder", "stem", "key", "kinds"), [(SVC_UNITS, "pgdt-restic-fresh", "restic-svc", ("airflow", "lineage")),
+                                                               (PRD_UNITS, "pgdt-prd-restic-fresh", "restic-prd", ("keycloak", "pub"))])
+def test_each_accounts_restic_fresh_unit_judges_every_kind_and_restic_unit_and_alone_pings_its_check(folder, stem, key, kinds):
+    """#1992, the pgBackRest pattern: the restic backups ping nothing; one judge per account pings its own check, as pgdt-warehouse-pitr-check
+    does, runs check_backup_fresh.py --restic for every kind of its account (a missing run), then fails while any of the account's restic
+    backup or check services is failed (a failed run)."""
+    texts = {f.stem: f.read_text(encoding="utf-8") for f in folder.glob("*.service")}
+    service, py = texts[stem], "%h/pgdt/repo/.venv/bin/python"
+    pitr = svc_unit("pgdt-warehouse-pitr-check.service").replace("warehouse-pitr-check-svc", key).splitlines()
+    for prefix in ("ExecStartPre=", "ExecStopPost="):
+        assert [ln for ln in service.splitlines() if ln.startswith(prefix)] == [ln for ln in pitr if ln.startswith(prefix)], prefix
+    assert [s for s, text in texts.items() if re.search(rf"liveness_ping\.py {key}\b", text)] == [stem]        # one sender per check
+    assert key in healthchecks_tf.checks()
+    restic = sorted(f"{s}.service" for s, text in texts.items() if re.search(r"^ExecStart=\S*/resticprofile .* (backup|check)$", text, re.M))
+    starts = [ln for ln in service.splitlines() if ln.startswith("ExecStart=")]
+    assert starts == [f"ExecStart={py} governance/check_backup_fresh.py --restic {kind}" for kind in kinds] + [
+        f"ExecStart=/bin/sh -c '! systemctl --user is-failed --quiet {' '.join(restic)}'"]
+    assert len(restic) == 3 and not [s for s in restic if "liveness_ping" in texts[s[:-len(".service")]]]
 
 
 # ---- sample XML, in the shape the host prints
@@ -608,7 +628,8 @@ def test_render_prints_a_service_account_unit_as_declared_and_the_role_svcs_time
         rc, out = _run(monkeypatch, capsys, ["render", unit])
         assert rc == 0 and out == text, unit
     assert {f.name for f in SVC_UNITS.glob("*.timer") if "[Install]" in f.read_text(encoding="utf-8")} == {
-        "pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer"}
+        "pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer",
+        "pgdt-airflow-db-restic.timer", "pgdt-lineage-restic.timer", "pgdt-restic-check.timer", "pgdt-restic-fresh.timer"}
     assert set(ht.user_host_units(d, None)) == (set(ht.user_host_units(d, "user")) | set(ht.user_host_units(d, "stg")) | set(svc)
                                                 | set(ht.user_host_units(d, "prd")))
 
@@ -647,7 +668,7 @@ def test_the_role_prd_has_its_five_services_and_its_timers_are_unit_files(monkey
     assert {f.stem: "[Install]" in f.read_text(encoding="utf-8") for f in PRD_UNITS.glob("*.timer")} == {
         "pgdt-prd-keycloak-backup": True, "pgdt-prd-pub-backup": True, "pgdt-prd-offsite-backup": True, "pgdt-prd-check-results": True,
         "pgdt-prd-restore-drill": False, "pgdt-prd-offsite-drill": False, "pgdt-prd-quarantine-expiry": False,
-        "pgdt-prd-keycloak-restic": False, "pgdt-prd-pub-restic": False, "pgdt-prd-restic-check": False}
+        "pgdt-prd-keycloak-restic": True, "pgdt-prd-pub-restic": True, "pgdt-prd-restic-check": True, "pgdt-prd-restic-fresh": True}
     for stem, at in (("pgdt-prd-keycloak-backup", "01:45"), ("pgdt-prd-pub-backup", "02:50"), ("pgdt-prd-offsite-backup", "04:00")):
         when = [ln for ln in prd_unit(stem + ".timer").splitlines() if ln.startswith("OnCalendar=")]
         assert when == [f"OnCalendar=*-*-* {at}:00 Asia/Tokyo"], stem                         # the retired WSL timers' times (#744)

@@ -1,0 +1,16 @@
+[Unit]
+Description=PGDT restic backups of pgdt-prd: the freshness of each kind's snapshots, then no failed restic backup or check
+After=pgdt-prd-keycloak-restic.service pgdt-prd-pub-restic.service pgdt-prd-restic-check.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pgdt/repo
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStartPre=-%h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py restic-prd start
+ExecStart=%h/pgdt/repo/.venv/bin/python governance/check_backup_fresh.py --restic keycloak
+ExecStart=%h/pgdt/repo/.venv/bin/python governance/check_backup_fresh.py --restic pub
+ExecStart=/bin/sh -c '! systemctl --user is-failed --quiet pgdt-prd-keycloak-restic.service pgdt-prd-pub-restic.service pgdt-prd-restic-check.service'
+ExecStopPost=/bin/sh -c 'if [ "$SERVICE_RESULT" = success ]; then %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py restic-prd; else %h/pgdt/repo/.venv/bin/python orchestration/liveness_ping.py restic-prd fail; fi; exit 0'
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=15min

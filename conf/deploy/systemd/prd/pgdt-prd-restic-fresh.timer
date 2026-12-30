@@ -1,0 +1,10 @@
+[Unit]
+Description=PGDT restic backups of pgdt-prd judged, daily 04:40 Tokyo time
+
+[Timer]
+OnCalendar=*-*-* 04:40:00 Asia/Tokyo
+Persistent=true
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

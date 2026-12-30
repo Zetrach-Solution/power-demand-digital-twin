@@ -183,7 +183,8 @@ def mutant(old, new):
      '         "alerting-svc", "watchdog-databases", "watchdog-exposure",\n'
      '         "offsite-backup-prd",\n'
      '         "warehouse-backup-svc", "airflow-db-backup-svc", "offsite-backup-svc",\n'
-     '         "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd")',
+     '         "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd",\n'
+     '         "restic-svc", "restic-prd")',
      'NAMES = ("retention",)'),
     ('if not url.startswith("https://"):', 'if not url:'),
     ('return "ok" if 200 <= r.status < 300 else "failed"', 'return "ok"'),

@@ -21,10 +21,13 @@ MOVED = {"common": ("user_host_timers", {"pgdt-docker-hygiene.timer", "pgdt-disk
          "svc": ("svc_host_timers", {"pgdt-warehouse-backup.timer", "pgdt-airflow-db-backup.timer", "pgdt-offsite-backup.timer"}),
          "prd": ("prd_host_timers", {"pgdt-prd-keycloak-backup.timer", "pgdt-prd-pub-backup.timer", "pgdt-prd-offsite-backup.timer",
                                      "pgdt-prd-check-results.timer"})}
-# the units changed after the move: the restore drill weekly, with the development database's dump (#1355; tests/unit/test_host_tasks.py)
-CHANGED = {"pgdt-restore-drill.service", "pgdt-restore-drill.timer"}
-# the units added to a moved folder after the move, which their own tests hold: Marquez's restic backup (#1368)
-ADDED = {"svc": {"pgdt-lineage-restic.service", "pgdt-lineage-restic.timer"}}
+# the units changed after the move: the restore drill weekly, with the development database's dump (#1355; tests/unit/test_host_tasks.py),
+# and the restic timers enabled by the deploy (#1992; tests/unit/test_install_user_env.py)
+CHANGED = {"pgdt-restore-drill.service", "pgdt-restore-drill.timer", "pgdt-airflow-db-restic.timer", "pgdt-restic-check.timer",
+           "pgdt-prd-keycloak-restic.timer", "pgdt-prd-pub-restic.timer", "pgdt-prd-restic-check.timer"}
+# the units added to a moved folder after the move, which their own tests hold: Marquez's restic backup (#1368), each account's restic judge (#1992)
+ADDED = {"svc": {"pgdt-lineage-restic.service", "pgdt-lineage-restic.timer", "pgdt-restic-fresh.service", "pgdt-restic-fresh.timer"},
+         "prd": {"pgdt-prd-restic-fresh.service", "pgdt-prd-restic-fresh.timer"}}
 NEW = {"user"}                                         # the folders no section of host_tasks.yaml declared: the development account's (#1355)
 sys.path.insert(0, str(ROOT / "governance"))
 import host_tasks as ht  # noqa: E402
@@ -76,7 +79,7 @@ def test_each_timer_and_its_service_is_the_unit_the_base_rendered_and_installed_
 def test_the_timers_a_folder_enables_are_the_ones_the_base_enabled(base, role):
     mod, declared = base
     section = mod.load(declared)[MOVED[role][0]]
-    enabled = {u for u, data in _files(role).items() if u.endswith(".timer") and INSTALL.encode() in data} - ADDED.get(role, set())
+    enabled = {u for u, data in _files(role).items() if u.endswith(".timer") and INSTALL.encode() in data} - ADDED.get(role, set()) - CHANGED
     assert enabled == {u for e in section.values() if e["enabled"] for u in e["units"] if u.endswith(".timer")} == MOVED[role][1]
 
 

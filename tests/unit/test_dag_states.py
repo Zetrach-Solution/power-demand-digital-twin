@@ -97,7 +97,7 @@ def test_no_difference_sends_only_the_declared_checks(monkeypatch):
     monkeypatch.setattr(ds, "no_lineage", lambda dags: [])
     monkeypatch.setattr(ds, "statsd_sender", lambda: sent.append)
     assert ds.main([]) == 0
-    assert sent == DECLARED and len(DECLARED) == 13
+    assert sent == DECLARED and len(DECLARED) == 15
 
 
 MAIN_TF = '''locals {

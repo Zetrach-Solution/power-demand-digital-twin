@@ -683,6 +683,33 @@ tests:
         alertname: PgdtPitrCheckDown
         exp_alerts: []
 
+  # The restic checks (decision 0071, #1992): restic is not of record, so each check down is a ticket, never a page, of its account's team
+  # (pgdt-restic-prd: grid; pgdt-restic-svc: data-platform), and up again past keep_firing_for (15m) both are silent.
+  - interval: 1m
+    input_series:
+      - series: 'hc_check_up{job="healthchecks", name="pgdt-restic-svc"}'
+        values: '0+0x4 1+0x30'
+      - series: 'hc_check_up{job="healthchecks", name="pgdt-restic-prd"}'
+        values: '0+0x4 1+0x30'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PgdtCheckDown
+        exp_alerts:
+          - exp_labels: {job: healthchecks, name: pgdt-restic-svc, severity: ticket, team: data-platform, service: pgdt-restic-svc}
+            exp_annotations:
+              summary: "Healthchecks holds pgdt-restic-svc down: it failed or did not report in time; the check's description names the log with the reason"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtcheckdown"
+          - exp_labels: {job: healthchecks, name: pgdt-restic-prd, severity: ticket, team: grid, service: pgdt-restic-prd}
+            exp_annotations:
+              summary: "Healthchecks holds pgdt-restic-prd down: it failed or did not report in time; the check's description names the log with the reason"
+              runbook_url: "https://github.com/Zetrach-Solution/power-demand-digital-twin/blob/main/docs/runbook/alerts.md#pgdtcheckdown"
+      - eval_time: 3m
+        alertname: PgdtPitrCheckDown
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: PgdtCheckDown
+        exp_alerts: []
+
   # PgdtCheckGone: git declares pgdt-verify, pgdt-retention and pgdt-alerting-svc (pgdt_healthchecks_declared, from dag_states); the store
   # reads pgdt-verify from Healthchecks throughout and never reads the other two (never applied). pgdt-verify, read, stays quiet;
   # pgdt-retention is pending under 30 minutes and fires after, with its labels; pgdt-alerting-svc, the alerting path's dead-man, never fires.

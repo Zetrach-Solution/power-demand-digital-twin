@@ -36,7 +36,8 @@ NAMES = ("pub-backup-prd",
          "alerting-svc", "watchdog-databases", "watchdog-exposure",
          "offsite-backup-prd",
          "warehouse-backup-svc", "airflow-db-backup-svc", "offsite-backup-svc",
-         "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd")
+         "warehouse-pitr-check-svc", "restore-drill-svc", "check-results-prd",
+         "restic-svc", "restic-prd")
 SIGNALS = ("start", "fail")
 ACCOUNT_SETTING = "PGDT_HEALTHCHECKS_DIR"     # the host setting naming the URL folder of an account with no state folder
 BODY_MAX = 200

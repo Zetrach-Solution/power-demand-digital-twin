@@ -935,6 +935,7 @@ check has no `channels` or a `lifecycle` block ignores them. Why: on
 | `pgdt-retention` | the ping wrapper of `PGDT_Retention` (03:40), until pgdt-ops `retention.py` runs `liveness_ping.py retention` itself | 1 day, 1 h | the job finished |
 | `pgdt-warehouse-backup-svc`, `pgdt-airflow-db-backup-svc`, `pgdt-offsite-backup-svc` | the units of the systemd user timers `pgdt-warehouse-backup` (02:00), `pgdt-airflow-db-backup` (03:15) and `pgdt-offsite-backup` (04:00) of the ESI account `pgdt-svc`: `liveness_ping.py <key> start` (`ExecStartPre`), then success or `fail` by `$SERVICE_RESULT` (`ExecStopPost`) | 1 day, 1 h (the off-site copy 3.5 h) | the backup of record (the warehouse, Airflow's metadata database, the off-site copy of the kinds `warehouse` and `airflow`) began and ended clean; a `/fail` carries no reason, which is in its log in `~/pgdt/logs`. The URL files are a hand copy ("The record upgrade, as `pgdt-svc`") |
 | `pgdt-warehouse-pitr-check-svc` | the same, from `pgdt-warehouse-pitr-check` (hourly at :20) of `pgdt-svc` | 1 hour, 2 h | `pgbackrest check` and the freshness judge (`check_backup_fresh.py --pgbackrest`) passed: the newest backup is at most 26 h old, the newest full at most 8 days, and WAL archiving works. It carries the outcome of the full, diff and incr backups, which have no check of their own, so a failed or missing backup of any type shows here. While the full backup runs, the unit skips `pgbackrest check` (one journal line) and stays green |
+| `pgdt-restic-svc`, `pgdt-restic-prd` | the same, from the restic judges `pgdt-restic-fresh` (04:50) of `pgdt-svc` and `pgdt-prd-restic-fresh` (04:40) of `pgdt-prd` | 1 day, 1 h | every kind of the account's restic repository has a snapshot at most 26 h old (`check_backup_fresh.py --restic`), and none of its restic backup or check units is `failed`. It carries the outcome of those units, which ping nothing ("restic for the small stores"); the reason is in the judge's journal |
 | `pgdt-restore-drill-svc` | the same, from `pgdt-restore-drill` (Sunday 06:00) | 7 days, 14 h (past the unit's 12-hour limit) | the weekly point-in-time restore began and ended clean, with the development database's dump; the journal has the RTO, the RPO and the dump's line |
 | `pgdt-keycloak-backup-prd`, `pgdt-pub-backup-prd`, `pgdt-offsite-backup-prd` | the units of the systemd user timers `pgdt-prd-keycloak-backup` (01:45), `pgdt-prd-pub-backup` (02:50) and `pgdt-prd-offsite-backup` (04:00) of the production account `pgdt-prd`: start, then success or `fail` by `$SERVICE_RESULT`, as the `-svc` units | 1 day, 1 h (the publication backup and the off-site copy 3.5 h, past their units' 3-hour limit) | the production Keycloak's backup, the backup of `pgdt_pub_prd`, or the off-site copy of the kinds `pub` and `keycloak`, began and ended clean; a `/fail` carries no reason, which is in `archive_keycloak.log` or `archive_offsite.log` in `~/pgdt/logs`, or the publication backup's journal. Until `pgdt-prd` has its remote (#468), its off-site copy stops at its preflight. The URL files are in `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`. `pgdt-offsite-backup-prd` is created when `pgdt-prd` has its remote (The free plan's limit, below, step 3) |
 | `pgdt-check-results-prd` | the unit of the systemd user timer `pgdt-prd-check-results` (04:30) of the production account `pgdt-prd`: start, then success or `fail` by `$SERVICE_RESULT`, as the `-svc` units | 1 day, 1 h | the restore check of `pgdt_pub_prd` passed, and its rows and every file of the landing folder are in its `metadata.check_result` ("Production on ESI", "Check results"); the URL file is in `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR` |
@@ -983,11 +984,17 @@ mode 0600, into the folder its `PGDT_HEALTHCHECKS_DIR` names, as for `pgdt-svc`
 ("The record upgrade, as `pgdt-svc`"). Until a file is there, its unit logs
 `no url file` and runs on.
 
+**The restic checks (#1992), after the merge**: run `plan` and `apply` ("Applying the checks"; the plan creates
+`pgdt-restic-svc` and `pgdt-restic-prd` and destroys nothing), then copy `restic-svc.url` into `pgdt-svc`'s and `restic-prd.url`
+into `pgdt-prd`'s `PGDT_HEALTHCHECKS_DIR`, mode 0600. A check that has never been pinged stays `new` on Healthchecks and cannot go
+down, so a missing URL file hides the judge: check that each shows `up` after the judge's first morning run.
+
 **The free plan's limit.** The account is on Healthchecks' free plan, 20 checks,
-and the project spends nothing extra. `local.checks` declares 13 (a unit test holds the
-count within 20). The pgBackRest backups
+and the project spends nothing extra. `local.checks` declares 15 (a unit test holds the
+count within 20). The pgBackRest and restic backups
 are monitored by their outcome, not each run: `pgdt-warehouse-pitr-check-svc`
-alone covers the full, diff and incr backups. **Retired checks**: every WSL timer's check
+alone covers the full, diff and incr backups, and `pgdt-restic-svc` and `pgdt-restic-prd`
+each account's restic backups and repository check. **Retired checks**: every WSL timer's check
 (`pgdt-warehouse-backup-wsl`, `pgdt-keycloak-backup-wsl`, `pgdt-host-liveness` (`t0`), and the publication backup's and off-site copy's
 at #744's retirement of the Windows site, "Host tasks"), and the seal task's
 `pgdt-seal-backups`, which retired with the Windows exit (#744): the frozen Windows
@@ -999,7 +1006,7 @@ backups of record. The four availability checks `pgdt-members-site`, `pgdt-membe
 the store's `pgdt-airflow` rules judge every scheduled DAG. A ping with a name `liveness_ping.py` does not know is answered `failed` and sends nothing.
 The `-prd` checks watch ESI's site.
 
-**The count.** Once step 2 below is done, the account holds the 13 of `local.checks` less one: 12 of 20. The one left out is
+**The count.** Once step 2 below is done, the account holds the 15 of `local.checks` less one: 14 of 20. The one left out is
 `pgdt-offsite-backup-prd`: it cannot go green before #468 gives `pgdt-prd` its remote,
 and until then the Lead reads `pgdt-prd-offsite-backup`'s result on
 the host instead (`systemctl --user --failed` as `pgdt-prd`). Nothing in
@@ -1028,7 +1035,7 @@ Lead deletes by hand in Healthchecks, **before** each apply:
    5 minutes) is the check's first ping; no restart is needed.
 3. **When #468 gives `pgdt-prd` its remote.** The WSL checks are gone (#744's retirement of the Windows site; their
    one-time removal is in "Host tasks"), so the slot is free: run `plan` and `apply` again with `TF_VAR_deferred_checks`
-   unset (the account then holds 13 of 20) and copy `offsite-backup-prd.url` into `pgdt-prd`'s
+   unset (the account then holds 15 of 20) and copy `offsite-backup-prd.url` into `pgdt-prd`'s
    `PGDT_HEALTHCHECKS_DIR`.
 
 **Why one check stays for the alerting path (#1117).** On 2026-11-26 Docker Desktop
@@ -1123,16 +1130,14 @@ text at `127.0.0.1:15001/metrics` (the job `marquez` of `conf/observability/prom
 answering for 10 minutes. Cost: one scrape a minute; harm it guards against: lineage lost in silence; owner: the platform role; it goes with Marquez.
 
 **Read after the first such deploy, changing nothing**: the scrape job `marquez` is up (`PgdtTargetDown` clear) and a `pgdt_*` DAG run
-appears in Marquez (`curl -fsS http://127.0.0.1:15000/api/v1/namespaces`). The backup's first run stays the Lead's, by hand, as
-`pgdt-svc` (`XDG_RUNTIME_DIR` and `DOCKER_HOST` set as in "restic for the small stores"):
+appears in Marquez (`curl -fsS http://127.0.0.1:15000/api/v1/namespaces`). The deploy enables the backup's timer `pgdt-lineage-restic`
+(decision 0079), and `pgdt-restic-fresh` judges it for `pgdt-restic-svc`; an optional smoke test by hand, as `pgdt-svc`
+(`XDG_RUNTIME_DIR` and `DOCKER_HOST` set as in "restic for the small stores"):
 
 ```bash
-cd ~/pgdt/repo && ~/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml --name lineage backup   # the first run by hand
+cd ~/pgdt/repo && ~/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml --name lineage backup   # a run by hand
 .venv/bin/python governance/check_backup_fresh.py --restic lineage                                         # exit 0: a fresh snapshot
 ```
-
-After that first run ended clean, one pull request adds `[Install]` with `WantedBy=timers.target` to `pgdt-lineage-restic.timer` of
-`conf/deploy/systemd/svc`; the next deploy enables it (decision 0079).
 
 Then, on the Windows host, `docker compose -p pgdt_lineage stop`: its volume stays (never `down -v`; removing it is a one-way door for the
 project lead, after ESI has held 30 days of events).
@@ -2573,7 +2578,7 @@ verify` asks for a login, the Lead signs the account in once with a read-only to
 | listener | 127.0.0.1:18443, Caddy's internal CA | two modes, switched by the host settings `PGDT_MEMBERS_SITE_CERT` and `PGDT_MEMBERS_SITE_KEY`. Loopback (both unset, until the UPKI certificate): 127.0.0.1:8443, Caddy's internal CA, for the team only. Public (both set): port 8443 on the address of the host setting `PGDT_MEMBERS_SITE_ADDRESS`, which `conf/gateway/preflight.py` must admit; the site's own certificate |
 | origin and probe | https://localhost:18443: `/api/v1/copy` and `/` | the host setting `PGDT_MEMBERS_SITE_ORIGIN`: loopback, https://localhost:8443 (an internal certificate is made for a name); public, https://<members-site-host>:8443, never written in the repository. The probe asks the same two and the Keycloak sign-in page (`promote.PROBE_PATHS`), connected to the bind address (127.0.0.1, or `PGDT_MEMBERS_SITE_ADDRESS`) with the origin's host name for TLS and `Host` (as `curl --resolve`) |
 | secrets | the four database passwords | those four and `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD`; none shared with staging or the Windows host |
-| timers | the housekeeping two | and the unit files of `conf/deploy/systemd/prd` (decision 0079): the Keycloak backup (01:45), the publication backup (02:50), the off-site copy (04:00) and the check results (04:30), enabled by their `[Install]`; the restic backups of Keycloak (02:05) and the publication database (02:30) and the restic check (Sunday 05:00), written disabled until the Lead's first run by hand ("restic for the small stores") |
+| timers | the housekeeping two | and the unit files of `conf/deploy/systemd/prd` (decision 0079): the Keycloak backup (01:45), the publication backup (02:50), the off-site copy (04:00) and the check results (04:30), enabled by their `[Install]`; the restic backups of Keycloak (02:05) and the publication database (02:30), their judge `pgdt-prd-restic-fresh` (04:40) and the restic check (Sunday 05:00), enabled the same way ("restic for the small stores") |
 
 **Set it up, once, as `pgdt-prd`.** After an administrator has made the account (subordinate ids, linger) and opened TCP 8443 in
 firewalld to the campus and VPN sources (rootless Docker listens in user space, so firewalld filters it): staging's setup with
@@ -3753,9 +3758,10 @@ account's own socket; a host setting comes from the account's host env file (`~/
 | `pgdt-warehouse-backup.timer` 02:00, `pgdt-airflow-db-backup.timer` 03:15, `pgdt-offsite-backup.timer` 04:00 | `db/archive_warehouse.py` and its `offsite` mode, from this clone, logs in `~/pgdt/logs`; no Healthchecks ping | written and enabled: the backups of record and the off-site writer of the kinds `warehouse` and `airflow` ("The cut-over", below) |
 | `pgdt-warehouse-pitr-full.timer`, `-diff`, `-incr`, `-check` | pgBackRest's backups and the hourly check of the warehouse of record, `docker exec` in `pgdt-db` ("Point-in-time recovery of the warehouse (pgBackRest)"); no Healthchecks ping | written disabled; the Lead enables them after the first full backup |
 | `pgdt-restore-drill.timer`, Sunday 06:00 | `db/pub/restore_drill.py --pgbackrest pgdt-warehouse --container pgdt-db --devdb-dump`, a weekly restore to the end of the archive into `pgdt_wh_drill`, then the development database's dump of that copy into `PGDT_DEVDB_HANDOFF_DIR` ("Development database on ESI") | written disabled until the Lead has run it once |
-| `pgdt-airflow-db-restic.timer` 03:45 | `resticprofile --name airflow backup`: `pgdt_airflow_db`'s dump streamed into the restic repository `~/pgdt/backups/restic`, then `forget --keep-daily 7 --keep-monthly 12 --prune`; log `~/pgdt/logs/restic_airflow.log`; no Healthchecks ping | written disabled until the Lead's first run by hand ("restic for the small stores", below) |
-| `pgdt-lineage-restic.timer` 04:15 | `resticprofile --name lineage backup`: `pgdt_marquez_db`'s dump streamed into the same repository, then the same forget; log `~/pgdt/logs/restic_lineage.log`; no Healthchecks ping | written disabled until the Lead's first run by hand ("Lineage on ESI (Marquez)") |
-| `pgdt-restic-check.timer`, Sunday 05:00 | `resticprofile --name repository check`: `restic check --read-data-subset=10%`; log `~/pgdt/logs/restic_check.log`; no Healthchecks ping | written disabled, enabled with the backup above |
+| `pgdt-airflow-db-restic.timer` 03:45 | `resticprofile --name airflow backup`: `pgdt_airflow_db`'s dump streamed into the restic repository `~/pgdt/backups/restic`, then `forget --keep-daily 7 --keep-monthly 12 --prune`; log `~/pgdt/logs/restic_airflow.log`; no Healthchecks ping | written and enabled ("restic for the small stores", below) |
+| `pgdt-lineage-restic.timer` 04:15 | `resticprofile --name lineage backup`: `pgdt_marquez_db`'s dump streamed into the same repository, then the same forget; log `~/pgdt/logs/restic_lineage.log`; no Healthchecks ping | written and enabled ("Lineage on ESI (Marquez)") |
+| `pgdt-restic-check.timer`, Sunday 05:00 | `resticprofile --name repository check`: `restic check --read-data-subset=10%`; log `~/pgdt/logs/restic_check.log`; no Healthchecks ping | written and enabled |
+| `pgdt-restic-fresh.timer` 04:50 | `check_backup_fresh.py --restic airflow` and `--restic lineage`, then none of the three restic units above `failed`; pings `restic-svc` | written and enabled ("restic for the small stores", below) |
 | `pgdt-airflow-restic-drill.timer`, the first Saturday 06:00 | `conf/deploy/restic/drill.sh airflow`: the newest snapshot restored into `pgdt_airflow_drill` and counted against `pgdt_airflow_db`; no Healthchecks ping | written disabled, enabled after the first drill by hand ("restic for the small stores", below) |
 
 **What an administrator does, once**: the account, then the lines `install_user_env.sh --role svc --check` prints (subordinate ids,
@@ -3823,9 +3829,16 @@ comes after them. Like the pgBackRest repository, this one is on the same server
 | `pgdt-prd` | `pgdt-prd-keycloak-restic` 02:05 | `resticprofile --name keycloak backup`, log `~/pgdt/logs/restic_keycloak.log` | 15 min |
 | `pgdt-prd` | `pgdt-prd-pub-restic` 02:30 | `resticprofile --name pub backup`, log `~/pgdt/logs/restic_pub.log` | 2 h |
 | `pgdt-prd` | `pgdt-prd-restic-check` Sunday 05:00 | `resticprofile --name repository check`, log `~/pgdt/logs/restic_check.log` | 50 min, so the repository is free for the 06:00 drill |
+| `pgdt-svc` | `pgdt-restic-fresh` 04:50 | `check_backup_fresh.py --restic airflow`, then `--restic lineage`, then no restic unit above `failed`; pings `restic-svc` | 15 min |
+| `pgdt-prd` | `pgdt-prd-restic-fresh` 04:40 | `check_backup_fresh.py --restic keycloak`, then `--restic pub`, then no restic unit above `failed`; pings `restic-prd` | 15 min |
 
-Every unit runs `~/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml` from the clone. `install_user_env.sh --role svc`
-and `--role prd` write them all disabled; none pings Healthchecks (the free plan's 20 are in use). Every backup runs
+Every restic unit runs `~/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml` from the clone. `install_user_env.sh --role svc`
+and `--role prd` enable every timer above but the drill's, which stays written disabled (decision 0079: the `[Install]` in the file is the
+switch). The backup and check units ping nothing; as `pgdt-warehouse-pitr-check` does for pgBackRest, each account's `*-restic-fresh`
+judge pings one Healthchecks check, `pgdt-restic-svc` or `pgdt-restic-prd`: it fails on a missing run (no snapshot of a kind, or one over
+26 h old) and on a failed one (a restic backup or check unit left `failed`, which a failed weekly check stays until the next one
+passes). Its reason is in the judge's journal (`journalctl --user -u pgdt-restic-fresh`), the run's own in its log above. A check down
+opens a ticket through `PgdtCheckDown` (grid for `-prd`, data-platform for `-svc`), never a page: restic is not of record. Every backup runs
 `forget --keep-daily 7 --keep-monthly 12 --prune` on its own kind after it (the profile's `retention`, `after-backup`), and the first
 backup makes the repository (`initialize`). Each run's result is also in resticprofile's status file `~/pgdt/logs/restic_status.json`.
 
@@ -3833,8 +3846,8 @@ backup makes the repository (`initialize`). Each run's result is also in resticp
 `checksums.txt`) is the Lead's. Until it is, put the release's `resticprofile` binary in `~/.local/bin` by hand, checked against that
 file, on each account that takes these backups.
 
-**The first run**, as `pgdt-svc`, the clone at a commit with this change, `install_user_env.sh --role svc` run (restic in
-`~/.local/bin`) and resticprofile in `~/.local/bin`:
+**A smoke test by hand** (optional: the timers run without it), as `pgdt-svc`, after `install_user_env.sh --role svc` (restic in
+`~/.local/bin`) and with resticprofile in `~/.local/bin`:
 
 ```bash
 cd ~/pgdt/repo
@@ -3846,8 +3859,8 @@ rp --name airflow snapshots --tag airflow                       # time, id and p
 bash conf/deploy/restic/drill.sh airflow                        # the drill, below; its last line says `clean`
 ```
 
-After the drill ended clean, one pull request adds `[Install]` with `WantedBy=timers.target` to `pgdt-airflow-db-restic.timer`,
-`pgdt-restic-check.timer` and `pgdt-airflow-restic-drill.timer` of `conf/deploy/systemd/svc`; the next deploy enables the three (decision 0079).
+After the drill ended clean, one pull request adds `[Install]` with `WantedBy=timers.target` to `pgdt-airflow-restic-drill.timer` of
+`conf/deploy/systemd/svc`; the next deploy enables it (decision 0079).
 
 **On `pgdt-prd`**, the same, with its two kinds, once the clone is at a release with this change (`checkout --target clone --role prd`,
 "The clone of an ESI account") and `install_user_env.sh --role prd` has run; the host env file already names `PGDT_BACKUP_ENV_FILE`
@@ -3856,7 +3869,7 @@ for the 7-Zip backups:
 ```bash
 sudo -iu pgdt-prd
 export XDG_RUNTIME_DIR=/run/user/$(id -u) && export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
-cd ~/pgdt/repo && bash orchestration/host/install_user_env.sh --role prd      # restic in ~/.local/bin, the three units written disabled
+cd ~/pgdt/repo && bash orchestration/host/install_user_env.sh --role prd      # restic in ~/.local/bin, the restic timers enabled
 rp() { ~/.local/bin/resticprofile --config conf/deploy/restic/profiles.yaml "$@"; }
 rp --name keycloak backup && rp --name pub backup               # the first makes the repository
 .venv/bin/python governance/check_backup_fresh.py --restic keycloak; .venv/bin/python governance/check_backup_fresh.py --restic pub
@@ -3864,9 +3877,6 @@ bash conf/deploy/restic/drill.sh keycloak                       # last line: res
 bash conf/deploy/restic/drill.sh pub                            # last line: restic restore drill of pub clean: ...
 rp --name repository check
 ```
-
-After the drills ended clean, one pull request adds `[Install]` with `WantedBy=timers.target` to `pgdt-prd-keycloak-restic.timer`, `pgdt-prd-pub-restic.timer` and
-`pgdt-prd-restic-check.timer` of `conf/deploy/systemd/prd`; the next `install_user_env.sh --role prd` enables the three (decision 0079).
 
 A failed run exits non-zero and leaves its unit failed (`systemctl --user --failed`); its lines are in its log under `~/pgdt/logs`.
 
